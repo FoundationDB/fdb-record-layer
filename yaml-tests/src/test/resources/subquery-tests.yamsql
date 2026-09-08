@@ -276,7 +276,7 @@ test_block:
     -
       # The same subquery with NOT EXISTS.
       - query: SELECT p.id FROM T5 p WHERE NOT EXISTS (SELECT c.id FROM T6 c WHERE c.i1 = p.id)
-      - explain: "SCAN([IS T5]) | FLATMAP q0 -> { COVERING(T6_i1 [EQUALS q0.id] -> [i1: KEY:[0], id: KEY:[2]]) | MAP (_.id AS id) | DEFAULT NULL | FILTER NOT _ NOT_NULL AS q1 RETURN (q0.id AS id) }"
+      - explain: "SCAN([IS T5]) | FLATMAP q0 -> { COVERING(T6_i1 [EQUALS q0.id] -> [i1: KEY:[0], id: KEY:[2]]) | MAP (_.id AS id) | DEFAULT NULL | FILTER _ IS_NULL AS q1 RETURN (q0.id AS id) }"
       - unorderedResult: [{3}]
     -
       # Correlated EXISTS subquery in the WHERE clause, as one term of an OR disjunction.

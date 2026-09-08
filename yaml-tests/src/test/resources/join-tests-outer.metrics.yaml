@@ -74,13 +74,13 @@ left-outer-join:
     insert_reused_count: 8
 -   query: EXPLAIN SELECT "e"."fname", "e"."lname" FROM "emp" "e" WHERE NOT EXISTS
         (SELECT "d"."id" FROM "dept" "d" WHERE "e"."dept_id" = "d"."id");
-    ref: join-tests-outer.yamsql:104
+    ref: join-tests-outer.yamsql:105
     explain: ISCAN(emp$fname <,>) | FLATMAP q0 -> { SCAN([IS dept, EQUALS q0.dept_id])
-        | MAP (_.id AS id) | DEFAULT NULL | FILTER NOT _ NOT_NULL AS q1 RETURN (q0.fname
+        | MAP (_.id AS id) | DEFAULT NULL | FILTER _ IS_NULL AS q1 RETURN (q0.fname
         AS fname, q0.lname AS lname) }
     task_count: 703
     task_total_time_ms: 23
-    transform_count: 196
+    transform_count: 195
     transform_time_ms: 10
     transform_yield_count: 60
     insert_time_ms: 0
@@ -88,16 +88,16 @@ left-outer-join:
     insert_reused_count: 3
 -   query: EXPLAIN SELECT "e"."fname", "e"."lname" FROM "emp" "e" WHERE NOT EXISTS
         (SELECT "d"."id" FROM "dept" "d" WHERE "d"."id" = "e"."dept_id");
-    ref: join-tests-outer.yamsql:111
+    ref: join-tests-outer.yamsql:112
     explain: ISCAN(emp$fname <,>) | FLATMAP q0 -> { SCAN([IS dept, EQUALS q0.dept_id])
-        | MAP (_.id AS id) | DEFAULT NULL | FILTER NOT _ NOT_NULL AS q1 RETURN (q0.fname
+        | MAP (_.id AS id) | DEFAULT NULL | FILTER _ IS_NULL AS q1 RETURN (q0.fname
         AS fname, q0.lname AS lname) }
     task_count: 703
-    task_total_time_ms: 28
-    transform_count: 196
-    transform_time_ms: 14
+    task_total_time_ms: 18
+    transform_count: 195
+    transform_time_ms: 8
     transform_yield_count: 60
-    insert_time_ms: 2
+    insert_time_ms: 0
     insert_new_count: 86
     insert_reused_count: 3
 -   query: EXPLAIN SELECT "d"."name", "p"."name" FROM "dept" "d" LEFT JOIN "project"

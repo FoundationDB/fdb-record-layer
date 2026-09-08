@@ -52,6 +52,7 @@ import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.List;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 import static com.apple.foundationdb.record.query.plan.cascades.predicates.NotPredicate.not;
 import static com.apple.foundationdb.record.query.plan.cascades.values.ValueTestHelpers.field;
@@ -479,5 +480,32 @@ public class QueryPredicateTest {
         assertEquals(nameIsNotNull,
                 Simplification.optimize(not(nameIsNull), EvaluationContext.empty(), AliasMap.emptyMap(),
                         ImmutableSet.of(), DefaultQueryPredicateRuleSet.ofSimplificationRules()).get());
+    }
+
+    /**
+     * Tests that {@link AndPredicate#allConjuncts} flattens nested conjunctions, in contrast to
+     * {@link AndPredicate#conjuncts}, which only splits the top level.
+     */
+    @Test
+    void allConjunctsFlattensNestedConjunctions() {
+        final var rcv = rcv2();
+        final var qov = QuantifiedObjectValue.of(Quantifier.current(), rcv.getResultType());
+        final var name = field(qov, "name");
+        final var restNo = field(qov, "rest_no");
+        final var p1 = new ValuePredicate(name, new Comparisons.NullComparison(Comparisons.Type.NOT_NULL));
+        final var p2 = new ValuePredicate(restNo, new Comparisons.NullComparison(Comparisons.Type.NOT_NULL));
+        final var p3 = new ValuePredicate(name, new Comparisons.SimpleComparison(Comparisons.Type.EQUALS, "foo"));
+
+        // A predicate that is not a conjunction is its own only conjunct.
+        assertEquals(List.of(p1), AndPredicate.allConjuncts(p1).collect(Collectors.toList()));
+
+        // A nested conjunction is flattened, and no `AndPredicate` is returned.
+        final QueryPredicate nested = and(p1, and(p2, p3));
+        assertTrue(nested instanceof AndPredicate);
+        assertTrue(((AndPredicate)nested).getChildren().stream().anyMatch(AndPredicate.class::isInstance));
+        assertEquals(List.of(p1, p2, p3), AndPredicate.allConjuncts(nested).collect(Collectors.toList()));
+
+        // `conjuncts()` in contrast only splits the top level.
+        assertEquals(2, AndPredicate.conjuncts(nested).size());
     }
 }

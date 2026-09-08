@@ -413,11 +413,11 @@ exists-subquery:
         c.i1 = p.id)
     ref: subquery-tests.yamsql:279
     explain: 'SCAN([IS T5]) | FLATMAP q0 -> { COVERING(T6_i1 [EQUALS q0.id] -> [i1:
-        KEY:[0], id: KEY:[2]]) | MAP (_.id AS id) | DEFAULT NULL | FILTER NOT _ NOT_NULL
+        KEY:[0], id: KEY:[2]]) | MAP (_.id AS id) | DEFAULT NULL | FILTER _ IS_NULL
         AS q1 RETURN (q0.id AS id) }'
     task_count: 643
-    task_total_time_ms: 40
-    transform_count: 182
+    task_total_time_ms: 29
+    transform_count: 181
     transform_time_ms: 17
     transform_yield_count: 50
     insert_time_ms: 1

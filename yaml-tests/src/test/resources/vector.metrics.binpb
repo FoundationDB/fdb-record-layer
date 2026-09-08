@@ -264,10 +264,10 @@ G
   3 -> 2 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   4 -> 3 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   2 -> 1 [ label=<&nbsp;q23> label="q23" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
-}ò
+}ã
 B
-vector-tests2EXPLAIN select a from tFloatVector where b != null«
-ÚÄè@ âÅ6(0óü8@ESCAN([IS TFLOATVECTOR]) | FILTER _.B NOT_EQUALS NULL | MAP (_.A AS A)Çdigraph G {
+vector-tests2EXPLAIN select a from tFloatVector where b != nullœ
+ÚÄè@ âÅ6(0óü8@6SCAN([IS TFLOATVECTOR]) | FILTER null | MAP (_.A AS A)Çdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -292,10 +292,10 @@ B
   3 -> 2 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   4 -> 3 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   2 -> 1 [ label=<&nbsp;q23> label="q23" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
-}ò
+}ã
 B
-vector-tests2EXPLAIN select a from tFloatVector where null != b«
-Ú²Þ†@ ì±7(0–Š8@ESCAN([IS TFLOATVECTOR]) | FILTER _.B NOT_EQUALS NULL | MAP (_.A AS A)Çdigraph G {
+vector-tests2EXPLAIN select a from tFloatVector where null != bœ
+Ú²Þ†@ ì±7(0–Š8@6SCAN([IS TFLOATVECTOR]) | FILTER null | MAP (_.A AS A)Çdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
