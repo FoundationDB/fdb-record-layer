@@ -170,19 +170,19 @@ join-tests:
     insert_reused_count: 9
 -   query: EXPLAIN SELECT fname FROM emp WHERE NOT EXISTS (SELECT * FROM dept CROSS
         JOIN project WHERE project.emp_id = emp.id AND dept.id = emp.dept_id)
-    ref: cross-join-tests.yamsql:283
+    ref: cross-join-tests.yamsql:286
     explain: ISCAN(EMPDEPT <,>) | FLATMAP q0 -> { SCAN([IS DEPT, EQUALS q0.DEPT_ID])
         | FLATMAP q1 -> { SCAN([IS PROJECT]) | FILTER _.EMP_ID EQUALS q0.ID AS q2
         RETURN (q1.ID AS _0, q1.NAME AS _1, q2.ID AS _2, q2.NAME AS _3, q2.DSC AS
-        DSC, q2.EMP_ID AS EMP_ID) } | DEFAULT NULL | FILTER NOT _ NOT_NULL AS q3 RETURN
+        DSC, q2.EMP_ID AS EMP_ID) } | DEFAULT NULL | FILTER _ IS_NULL AS q3 RETURN
         (q0.FNAME AS FNAME) }
-    task_count: 949
-    task_total_time_ms: 203
-    transform_count: 266
-    transform_time_ms: 76
-    transform_yield_count: 90
+    task_count: 966
+    task_total_time_ms: 153
+    transform_count: 270
+    transform_time_ms: 56
+    transform_yield_count: 92
     insert_time_ms: 4
-    insert_new_count: 127
+    insert_new_count: 132
     insert_reused_count: 8
 -   query: EXPLAIN SELECT emp.fname, dept.name, project.name FROM emp CROSS JOIN dept
         CROSS JOIN project WHERE emp.dept_id = dept.id AND project.emp_id = emp.id

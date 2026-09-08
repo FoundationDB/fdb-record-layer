@@ -25,17 +25,17 @@ join-tests:
     insert_reused_count: 7
 -   query: EXPLAIN select fname, lname from emp where not exists (select * from project
         where emp_id = emp.id);
-    ref: join-tests.yamsql:137
+    ref: join-tests.yamsql:168
     explain: ISCAN(EMPDEPT <,>) | FLATMAP q0 -> { SCAN([IS PROJECT]) | FILTER _.EMP_ID
-        EQUALS q0.ID | DEFAULT NULL | FILTER NOT _ NOT_NULL AS q1 RETURN (q0.FNAME
-        AS FNAME, q0.LNAME AS LNAME) }
-    task_count: 466
+        EQUALS q0.ID | DEFAULT NULL | FILTER _ IS_NULL AS q1 RETURN (q0.FNAME AS FNAME,
+        q0.LNAME AS LNAME) }
+    task_count: 483
     task_total_time_ms: 53
-    transform_count: 142
+    transform_count: 146
     transform_time_ms: 27
-    transform_yield_count: 49
+    transform_yield_count: 51
     insert_time_ms: 1
-    insert_new_count: 52
+    insert_new_count: 57
     insert_reused_count: 2
 -   query: EXPLAIN select emp.fname, emp.lname from emp left join project on project.emp_id
         = emp.id where project.id is null;
