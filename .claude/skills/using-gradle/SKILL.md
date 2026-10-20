@@ -24,6 +24,10 @@ Compile a single module without running tests:
 
 # Running tests
 
+Prefer `./scripts/run_tests.py <gradle args>` over calling `./gradlew` directly — it takes the
+same arguments, exits with the same code, and prints a digest naming what failed and why. See the
+`test-runner` skill.
+
 ## Standard test tasks
 
 | Task | What it runs |
@@ -36,23 +40,24 @@ Compile a single module without running tests:
 | `rpcTest` | Tests via embedded RPC server rather than embedded connection |
 | `mixedModeTest` | Tests tagged `MixedMode` (requires external server JARs) |
 | `singleVersionTest` | Tests against a single external server version |
+| `scalarFallbackTest` | `fdb-extensions` only: vector tests forced onto the scalar SIMD path |
 
 Run a specific test class or method in a module:
 ```
-./gradlew :fdb-relational-core:test --tests 'com.apple.foundationdb.relational.recordlayer.EmbeddedRelationalStatementTest'
-./gradlew :fdb-relational-core:test --tests 'com.apple.foundationdb.relational.recordlayer.EmbeddedRelationalStatementTest.testGet'
+./scripts/run_tests.py :fdb-relational-core:test --tests 'com.apple.foundationdb.relational.recordlayer.EmbeddedRelationalStatementTest'
+./scripts/run_tests.py :fdb-relational-core:test --tests 'com.apple.foundationdb.relational.recordlayer.EmbeddedRelationalStatementTest.testGet'
 ```
 
 ## yaml-tests
 
 ```
-./gradlew :yaml-tests:test             # run all yaml integration tests
-./gradlew :yaml-tests:test --tests 'YamlIntegrationTests.myTestName'
+./scripts/run_tests.py :yaml-tests:test             # run all yaml integration tests
+./scripts/run_tests.py :yaml-tests:test --tests 'YamlIntegrationTests.myTestName'
 ```
 
 Custom seed and iteration count (for reproducing flaky yaml tests):
 ```
-./gradlew :yaml-tests:test -Ptests.yaml.seed=12345 -Ptests.yaml.iterations=10
+./scripts/run_tests.py :yaml-tests:test -Ptests.yaml.seed=12345 -Ptests.yaml.iterations=10
 ```
 
 ## FDB prerequisite
