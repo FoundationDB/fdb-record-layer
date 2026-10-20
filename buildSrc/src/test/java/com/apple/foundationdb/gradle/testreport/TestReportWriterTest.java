@@ -36,8 +36,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * Tests for {@link TestReportWriter}.
  *
- * <p>The JSON Lines assertions are an on-disk contract for tools that read the results; if a field
- * is renamed here, those tools silently stop seeing it, and these tests are what should catch it.
+ * <p>The JSON Lines assertions are an on-disk contract for tools that read the results, notably
+ * {@code scripts/run_tests.py}; if a field is renamed here, the digest silently stops reporting it,
+ * and these tests are what should catch it.
  */
 class TestReportWriterTest {
 
