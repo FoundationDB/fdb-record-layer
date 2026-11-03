@@ -552,7 +552,7 @@ left-outer-join:
 -   query: EXPLAIN SELECT "e"."fname", "d"."name" FROM "emp" "e" LEFT JOIN "dept"
         "d" ON "e"."dept_id" = "d"."id" WHERE "e"."fname" = 'Alice' OR "e"."fname"
         = 'Dave';
-    ref: join-tests-outer.yamsql:426
+    ref: join-tests-outer.yamsql:466
     explain: 'COVERING(emp$fname [EQUALS promote(@c28 AS STRING)] -> [fname: KEY:[0],
         id: KEY:[2]]) ∪ COVERING(emp$fname [EQUALS promote(@c34 AS STRING)] -> [fname:
         KEY:[0], id: KEY:[2]]) COMPARE BY (_.fname, _.id) | FETCH | FLATMAP q0 ->
@@ -560,9 +560,9 @@ left-outer-join:
         EQUALS _.id | FETCH | ON EMPTY NULL AS q1 RETURN (q0.fname AS fname, q1.name
         AS name) }'
     task_count: 1780
-    task_total_time_ms: 47
-    transform_count: 392
-    transform_time_ms: 28
+    task_total_time_ms: 16
+    transform_count: 391
+    transform_time_ms: 6
     transform_yield_count: 110
     insert_time_ms: 2
     insert_new_count: 234
