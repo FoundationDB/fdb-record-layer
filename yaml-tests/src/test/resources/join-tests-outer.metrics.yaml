@@ -480,9 +480,9 @@ left-outer-join:
         EQUALS _.id | FETCH | ON EMPTY NULL AS q1 RETURN (q0.fname AS fname, q1.name
         AS name) }'
     task_count: 1843
-    task_total_time_ms: 47
-    transform_count: 404
-    transform_time_ms: 28
+    task_total_time_ms: 25
+    transform_count: 403
+    transform_time_ms: 10
     transform_yield_count: 117
     insert_time_ms: 2
     insert_new_count: 250
