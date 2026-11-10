@@ -4,9 +4,9 @@ unnamed-1:
     explain: SCAN([IS T1]) | MAP (_ AS _0) | AGG (sum_l(_._0.COL1) AS _0, count_star(*)
         AS _1) GROUP BY () | ON EMPTY NULL | MAP (_._0._0 AS A, coalesce_long(_._0._1,
         0l) AS B)
-    task_count: 243
+    task_count: 245
     task_total_time_ms: 12
-    transform_count: 62
+    transform_count: 63
     transform_time_ms: 2
     transform_yield_count: 17
     insert_time_ms: 0
@@ -21,10 +21,10 @@ unnamed-1:
         AS _1) GROUP BY () | ON EMPTY NULL | MAP (_._0._0 AS A, coalesce_long(_._0._1,
         0l) AS B) | MAP (_ AS _0) | AGG (sum_l(_._0.A) AS _0, sum_l(_._0.B) AS _1)
         GROUP BY () | ON EMPTY NULL | MAP (_._0._0 AS A, _._0._1 AS B)
-    task_count: 653
-    task_total_time_ms: 34
-    transform_count: 165
-    transform_time_ms: 6
+    task_count: 659
+    task_total_time_ms: 15
+    transform_count: 168
+    transform_time_ms: 3
     transform_yield_count: 42
     insert_time_ms: 0
     insert_new_count: 58
@@ -33,7 +33,7 @@ unnamed-1:
     ref: union-empty-tables.yamsql:41
     explain: SCAN([IS T1]) | MAP (_.COL1 AS COL1, _.COL2 AS COL2) ⊎ SCAN([IS T1])
         | MAP (_.COL1 AS COL1, _.COL2 AS COL2)
-    task_count: 293
+    task_count: 295
     task_total_time_ms: 16
     transform_count: 79
     transform_time_ms: 4
@@ -44,7 +44,7 @@ unnamed-1:
 -   query: EXPLAIN select * from t1 union all select * from t1;
     ref: union-empty-tables.yamsql:45
     explain: SCAN([IS T1]) ⊎ SCAN([IS T1])
-    task_count: 281
+    task_count: 283
     task_total_time_ms: 14
     transform_count: 83
     transform_time_ms: 4
@@ -55,7 +55,7 @@ unnamed-1:
 -   query: EXPLAIN select * from t1 union all select id, col1, col2 from t1;
     ref: union-empty-tables.yamsql:49
     explain: SCAN([IS T1]) ⊎ SCAN([IS T1])
-    task_count: 301
+    task_count: 303
     task_total_time_ms: 17
     transform_count: 86
     transform_time_ms: 4
@@ -66,7 +66,7 @@ unnamed-1:
 -   query: EXPLAIN select id, col1, col2 from t1 union all select * from t1;
     ref: union-empty-tables.yamsql:53
     explain: SCAN([IS T1]) ⊎ SCAN([IS T1])
-    task_count: 301
+    task_count: 303
     task_total_time_ms: 17
     transform_count: 86
     transform_time_ms: 4
@@ -80,8 +80,8 @@ unnamed-1:
     explain: SCAN([IS T1]) | MAP (_.ID AS W, _.COL1 AS X, _.COL2 AS Y) | MAP (_.W
         AS W, _.X AS X, _.Y AS Y) ⊎ SCAN([IS T1]) | MAP (_.ID AS ID, _.COL1 AS COL1,
         _.COL2 AS COL2)
-    task_count: 405
-    task_total_time_ms: 24
+    task_count: 409
+    task_total_time_ms: 17
     transform_count: 113
     transform_time_ms: 4
     transform_yield_count: 29
@@ -94,7 +94,7 @@ unnamed-1:
     explain: SCAN([IS T1]) | MAP (_.ID AS W, _.COL1 AS X, _.COL2 AS Y) | MAP (_.W
         AS W, _.X AS X, _.Y AS Y) ⊎ SCAN([IS T1]) | MAP (_.ID AS ID, _.COL1 AS COL1,
         _.COL2 AS COL2)
-    task_count: 405
+    task_count: 409
     task_total_time_ms: 21
     transform_count: 113
     transform_time_ms: 4
@@ -108,7 +108,7 @@ unnamed-1:
     explain: SCAN([IS T1]) | MAP (_.ID AS W, _.COL1 AS X, _.COL2 AS Y) | MAP (_.W
         AS W, _.X AS X, _.Y AS Y) ⊎ SCAN([IS T1]) | MAP (_.ID AS ID, _.COL1 AS COL1,
         _.COL2 AS COL2)
-    task_count: 405
+    task_count: 409
     task_total_time_ms: 21
     transform_count: 113
     transform_time_ms: 4
@@ -122,7 +122,7 @@ unnamed-1:
     explain: SCAN([IS T1]) | MAP (_.ID AS W, _.COL1 AS X, _.COL2 AS Y) | MAP (_.W
         AS W, _.X AS X, _.Y AS Y) ⊎ SCAN([IS T1]) | MAP (_.ID AS ID, _.COL1 AS COL1,
         _.COL2 AS COL2)
-    task_count: 405
+    task_count: 409
     task_total_time_ms: 23
     transform_count: 113
     transform_time_ms: 4
@@ -136,10 +136,10 @@ unnamed-1:
     explain: SCAN([IS T1]) | MAP (_.ID AS W, _.COL1 AS X, _.COL2 AS Y) | MAP (_.W
         AS W, _.X AS X, _.Y AS Y) ⊎ SCAN([IS T1]) | MAP (_.ID AS ID, _.COL1 AS COL1,
         _.COL2 AS COL2)
-    task_count: 405
-    task_total_time_ms: 32
+    task_count: 409
+    task_total_time_ms: 23
     transform_count: 113
-    transform_time_ms: 6
+    transform_time_ms: 4
     transform_yield_count: 29
     insert_time_ms: 0
     insert_new_count: 33
@@ -149,7 +149,7 @@ unnamed-1:
     explain: SCAN([IS T3]) | MAP (_.A AS A, _.B AS B) | MAP (_.A AS A, promote(_.B
         AS DOUBLE) AS B) ⊎ SCAN([IS T4]) | MAP (_.A AS A, _.B AS B) | MAP (promote(_.A
         AS DOUBLE) AS A, _.B AS B)
-    task_count: 451
+    task_count: 455
     task_total_time_ms: 20
     transform_count: 125
     transform_time_ms: 4
@@ -165,12 +165,12 @@ unnamed-1:
         AS _0) GROUP BY () | ON EMPTY NULL | MAP (promote(coalesce_long(_._0._0, 0l)
         AS LONG) AS _0) | MAP (_ AS _0) | AGG (sum_l(_._0.Y) AS _0) GROUP BY () |
         ON EMPTY NULL | MAP (_._0._0 AS S)'
-    task_count: 745
-    task_total_time_ms: 142
-    transform_count: 206
-    transform_time_ms: 95
+    task_count: 753
+    task_total_time_ms: 45
+    transform_count: 209
+    transform_time_ms: 17
     transform_yield_count: 55
-    insert_time_ms: 4
+    insert_time_ms: 0
     insert_new_count: 65
     insert_reused_count: 3
 -   query: EXPLAIN select sum(Y) as S from (select count(*) as Y from t3 union all
@@ -182,9 +182,9 @@ unnamed-1:
         BY () | ON EMPTY NULL | MAP (coalesce_long(_._0._0, 0l) AS _0) | MAP (_ AS
         _0) | AGG (sum_l(_._0.Y) AS _0) GROUP BY () | ON EMPTY NULL | MAP (_._0._0
         AS S)'
-    task_count: 760
+    task_count: 768
     task_total_time_ms: 46
-    transform_count: 196
+    transform_count: 200
     transform_time_ms: 14
     transform_yield_count: 54
     insert_time_ms: 1
@@ -197,8 +197,8 @@ unnamed-1:
         q0.COL2]]) | MAP (_.A AS A) ⊎ SCAN([IS T4, [GREATER_THAN_OR_EQUALS q0.COL2]])
         | MAP (_.B AS B) | DEFAULT NULL | FILTER _ NOT_NULL AS q1 RETURN (q0.COL2
         AS COL2) }
-    task_count: 682
-    task_total_time_ms: 32
+    task_count: 689
+    task_total_time_ms: 43
     transform_count: 206
     transform_time_ms: 12
     transform_yield_count: 61

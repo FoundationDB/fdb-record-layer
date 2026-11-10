@@ -8,12 +8,12 @@ union-tests:
         AS _1) GROUP BY () | ON EMPTY NULL | MAP (_._0._0 AS A, coalesce_long(_._0._1,
         0l) AS B) | MAP (_ AS _0) | AGG (sum_l(_._0.A) AS _0, sum_l(_._0.B) AS _1)
         GROUP BY () | ON EMPTY NULL | MAP (_._0._0 AS A, _._0._1 AS B)
-    task_count: 727
-    task_total_time_ms: 106
-    transform_count: 180
-    transform_time_ms: 58
+    task_count: 733
+    task_total_time_ms: 38
+    transform_count: 183
+    transform_time_ms: 7
     transform_yield_count: 53
-    insert_time_ms: 4
+    insert_time_ms: 0
     insert_new_count: 70
     insert_reused_count: 6
 -   query: EXPLAIN select a, b from t3 union all select a, b from t4
@@ -21,24 +21,24 @@ union-tests:
     explain: SCAN([IS T3]) | MAP (_.A AS A, _.B AS B) | MAP (_.A AS A, promote(_.B
         AS DOUBLE) AS B) ⊎ SCAN([IS T4]) | MAP (_.A AS A, _.B AS B) | MAP (promote(_.A
         AS DOUBLE) AS A, _.B AS B)
-    task_count: 451
-    task_total_time_ms: 101
+    task_count: 455
+    task_total_time_ms: 28
     transform_count: 125
-    transform_time_ms: 62
+    transform_time_ms: 5
     transform_yield_count: 39
-    insert_time_ms: 3
+    insert_time_ms: 0
     insert_new_count: 38
     insert_reused_count: 4
 -   query: EXPLAIN select a from t3 union all select a from t4
     ref: union.yamsql:170
     explain: SCAN([IS T3]) | MAP (_.A AS A) ⊎ SCAN([IS T4]) | MAP (_.A AS A) | MAP
         (promote(_.A AS DOUBLE) AS A)
-    task_count: 391
-    task_total_time_ms: 95
+    task_count: 394
+    task_total_time_ms: 20
     transform_count: 109
-    transform_time_ms: 63
+    transform_time_ms: 5
     transform_yield_count: 37
-    insert_time_ms: 3
+    insert_time_ms: 0
     insert_new_count: 34
     insert_reused_count: 4
 -   query: EXPLAIN select sum(Y) as S from (select count(*) as Y from t3 where a <
@@ -49,12 +49,12 @@ union-tests:
         AS _0) GROUP BY () | ON EMPTY NULL | MAP (promote(coalesce_long(_._0._0, 0l)
         AS LONG) AS _0) | MAP (_ AS _0) | AGG (sum_l(_._0.Y) AS _0) GROUP BY () |
         ON EMPTY NULL | MAP (_._0._0 AS S)'
-    task_count: 745
-    task_total_time_ms: 99
-    transform_count: 206
-    transform_time_ms: 56
+    task_count: 753
+    task_total_time_ms: 46
+    transform_count: 209
+    transform_time_ms: 17
     transform_yield_count: 55
-    insert_time_ms: 3
+    insert_time_ms: 0
     insert_new_count: 65
     insert_reused_count: 3
 -   query: EXPLAIN select sum(Y) as S from (select count(*) as Y from t3 union all
@@ -66,12 +66,12 @@ union-tests:
         BY () | ON EMPTY NULL | MAP (coalesce_long(_._0._0, 0l) AS _0) | MAP (_ AS
         _0) | AGG (sum_l(_._0.Y) AS _0) GROUP BY () | ON EMPTY NULL | MAP (_._0._0
         AS S)'
-    task_count: 834
-    task_total_time_ms: 74
-    transform_count: 211
-    transform_time_ms: 30
+    task_count: 842
+    task_total_time_ms: 30
+    transform_count: 215
+    transform_time_ms: 9
     transform_yield_count: 65
-    insert_time_ms: 3
+    insert_time_ms: 1
     insert_new_count: 82
     insert_reused_count: 7
 -   query: EXPLAIN select sum(Y) as S from (select count(*) as Y from t6 union all
@@ -82,25 +82,25 @@ union-tests:
         [_0: VALUE:[0]]) | MAP (_ AS _0) | ON EMPTY NULL | MAP (coalesce_long(_._0._0,
         0l) AS _0) | MAP (_ AS _0) | AGG (sum_l(_._0.Y) AS _0) GROUP BY () | ON EMPTY
         NULL | MAP (_._0._0 AS S)'
-    task_count: 816
-    task_total_time_ms: 117
-    transform_count: 219
-    transform_time_ms: 66
+    task_count: 824
+    task_total_time_ms: 38
+    transform_count: 223
+    transform_time_ms: 12
     transform_yield_count: 62
-    insert_time_ms: 4
+    insert_time_ms: 0
     insert_new_count: 74
     insert_reused_count: 6
 -   query: EXPLAIN select arr_st, arr_bigint from t8 union all select [(100, 101)],
         [100] from range(1, 2)
-    ref: union.yamsql:198
+    ref: union.yamsql:199
     explain: SCAN([IS T8]) | MAP (_.ARR_ST AS ARR_ST, _.ARR_BIGINT AS ARR_BIGINT)
         ⊎ TF range(promote(@c23 AS LONG), promote(@c25 AS LONG), STEP 1l) | MAP (array((@c11
         AS _0, @c13 AS _1)) AS _0, array(@c11) AS _1) | MAP (promote(_._0 AS ARRAY(LONG
         AS A, LONG AS B)) AS _0, promote(_._1 AS ARRAY(LONG)) AS _1)
-    task_count: 347
-    task_total_time_ms: 23
+    task_count: 350
+    task_total_time_ms: 8
     transform_count: 89
-    transform_time_ms: 5
+    transform_time_ms: 1
     transform_yield_count: 23
     insert_time_ms: 0
     insert_new_count: 31

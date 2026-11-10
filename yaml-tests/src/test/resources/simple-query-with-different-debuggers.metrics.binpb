@@ -1,7 +1,7 @@
 Ş
 U
 %simple-query-with-different-debuggers,EXPLAIN select id, col1 from t1 where id > 1„
-ÌÂÒ–9 ÏäE(0Çõ8@USCAN([IS T1, [GREATER_THAN promote(@c9 AS LONG)]]) | MAP (_.ID AS ID, _.COL1 AS COL1)digraph G {
+ÍÂÒ–9 ÏäE(0Çõ8@USCAN([IS T1, [GREATER_THAN promote(@c9 AS LONG)]]) | MAP (_.ID AS ID, _.COL1 AS COL1)digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -13,7 +13,7 @@ U
 }Ş
 U
 %simple-query-with-different-debuggers,EXPLAIN select id, col2 from t1 where id > 1„
-Ìí¸”9 ç·d(0×°8@USCAN([IS T1, [GREATER_THAN promote(@c9 AS LONG)]]) | MAP (_.ID AS ID, _.COL2 AS COL2)digraph G {
+Íí¸”9 ç·d(0×°8@USCAN([IS T1, [GREATER_THAN promote(@c9 AS LONG)]]) | MAP (_.ID AS ID, _.COL2 AS COL2)digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -25,7 +25,7 @@ U
 }ß
 U
 %simple-query-with-different-debuggers,EXPLAIN select id, col3 from t1 where id > 1…
-ÌÅÓú9 ¥–ï(0şëp8@USCAN([IS T1, [GREATER_THAN promote(@c9 AS LONG)]]) | MAP (_.ID AS ID, _.COL3 AS COL3)digraph G {
+ÍÅÓú9 ¥–ï(0şëp8@USCAN([IS T1, [GREATER_THAN promote(@c9 AS LONG)]]) | MAP (_.ID AS ID, _.COL3 AS COL3)digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;

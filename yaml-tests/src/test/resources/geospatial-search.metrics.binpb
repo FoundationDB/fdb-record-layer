@@ -1,7 +1,7 @@
-∫
+π
 ~
-geospatial-within-distance`EXPLAIN select id, name from places where haversine_distance(lat, lon, 37.5, -122.0) <= 100000.0∑
-£¢Ì÷#W ü¡œ( 0¨«ö8@êISCAN(PLACES_GEO_IDX <,>:{WITHIN @c20 OF (promote(@c13 AS DOUBLE), promote(@c15 AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ID AS ID, _.NAME AS NAME)Ödigraph G {
+geospatial-within-distance`EXPLAIN select id, name from places where haversine_distance(lat, lon, 37.5, -122.0) <= 100000.0∂
+•Áå‘W ç¶∞( 0«æ8@êISCAN(PLACES_GEO_IDX <,>:{WITHIN @c20 OF (promote(@c13 AS DOUBLE), promote(@c15 AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ID AS ID, _.NAME AS NAME)Ödigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -10,10 +10,10 @@
   3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index</td></tr><tr><td align="left">PLACES_GEO_IDX</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(STRING AS ZONE, STRING AS ID, DOUBLE AS LAT, DOUBLE AS LON, STRING AS NAME)" ];
   3 -> 2 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   2 -> 1 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
-}Ó
+}Ì
 }
-geospatial-within-distance_EXPLAIN select id, name from places where haversine_distance(lat, lon, 37.5, -122.0) < 100000.0Ï
-ÚÒ∞Ö	H µ‚Ù(0’∂88@xSCAN([IS PLACES]) | FILTER HaversineDistance(_.LAT, _.LON, @c13, @c15) LESS_THAN @c19 | MAP (_.ID AS ID, _.NAME AS NAME)‘digraph G {
+geospatial-within-distance_EXPLAIN select id, name from places where haversine_distance(lat, lon, 37.5, -122.0) < 100000.0Î
+Ù◊ßÛH  ƒz(0’∂88@xSCAN([IS PLACES]) | FILTER HaversineDistance(_.LAT, _.LON, @c13, @c15) LESS_THAN @c19 | MAP (_.ID AS ID, _.NAME AS NAME)‘digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -27,7 +27,7 @@
 }í
 ê
 geospatial-within-distancerEXPLAIN select id, name from places where zone = 'west' and haversine_distance(lat, lon, 37.5, -122.0) <= 100000.0¸
-¸ü±Æm ˙ó»(&0‚¯X8%@¥ISCAN(PLACES_GEO_BY_ZONE_IDX [EQUALS promote(@c9 AS STRING)]:{WITHIN @c24 OF (promote(@c17 AS DOUBLE), promote(@c19 AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ID AS ID, _.NAME AS NAME)ßdigraph G {
+˛Ô™öm ñàÀ(&0‚¯X8%@¥ISCAN(PLACES_GEO_BY_ZONE_IDX [EQUALS promote(@c9 AS STRING)]:{WITHIN @c24 OF (promote(@c17 AS DOUBLE), promote(@c19 AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ID AS ID, _.NAME AS NAME)ßdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -39,7 +39,7 @@
 }è
 Ä
 geospatial-filtered-indexcEXPLAIN select id from northern_places where haversine_distance(lat, lon, 37.5, -122.0) <= 100000.0â
-â‘¶òq ﬁ§Ó((0ÂÁ/8)@ÇISCAN(NORTHERN_GEO_IDX <,>:{WITHIN @c18 OF (promote(@c11 AS DOUBLE), promote(@c13 AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ID AS ID)Êdigraph G {
+é¸«—q ˆı™((0ÂÁ/8)@ÇISCAN(NORTHERN_GEO_IDX <,>:{WITHIN @c18 OF (promote(@c11 AS DOUBLE), promote(@c13 AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ID AS ID)Êdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -51,7 +51,7 @@
 }î
 Ö
 geospatial-filtered-indexhEXPLAIN select id from northern_places where haversine_distance(lat, lon, 37.3382, -121.8863) <= 10000.0â
-â‘¶òq ﬁ§Ó((0ÂÁ/8)@ÇISCAN(NORTHERN_GEO_IDX <,>:{WITHIN @c18 OF (promote(@c11 AS DOUBLE), promote(@c13 AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ID AS ID)Êdigraph G {
+é¸«—q ˆı™((0ÂÁ/8)@ÇISCAN(NORTHERN_GEO_IDX <,>:{WITHIN @c18 OF (promote(@c11 AS DOUBLE), promote(@c13 AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ID AS ID)Êdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -60,10 +60,10 @@
   3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index</td></tr><tr><td align="left">NORTHERN_GEO_IDX</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(STRING AS ZONE, STRING AS ID, DOUBLE AS LAT, DOUBLE AS LON, STRING AS NAME)" ];
   3 -> 2 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   2 -> 1 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
-}Ü
+}Ö
 |
-geospatial-filtered-index_EXPLAIN select id from places where haversine_distance(lat, lon, 37.3382, -121.8863) <= 10000.0Ö
-£€Ä	W »Ëæ( 0¸Ò@8@ÄISCAN(PLACES_GEO_IDX <,>:{WITHIN @c18 OF (promote(@c11 AS DOUBLE), promote(@c13 AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ID AS ID)‰digraph G {
+geospatial-filtered-index_EXPLAIN select id from places where haversine_distance(lat, lon, 37.3382, -121.8863) <= 10000.0Ñ
+•Ú´ÌW ®˚~( 0¸Ò@8@ÄISCAN(PLACES_GEO_IDX <,>:{WITHIN @c18 OF (promote(@c11 AS DOUBLE), promote(@c13 AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ID AS ID)‰digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -75,7 +75,7 @@
 }ñ
 á
 geospatial-filtered-indexjEXPLAIN select id from places where lat >= 37.4 and haversine_distance(lat, lon, 37.5, -122.0) <= 100000.0â
-Íòæß	j ÁïÌ(%0ÕóQ8#@ÇISCAN(NORTHERN_GEO_IDX <,>:{WITHIN @c23 OF (promote(@c16 AS DOUBLE), promote(@c18 AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ID AS ID)Êdigraph G {
+Ï•êßj óêö(%0ÕóQ8#@ÇISCAN(NORTHERN_GEO_IDX <,>:{WITHIN @c23 OF (promote(@c16 AS DOUBLE), promote(@c18 AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ID AS ID)Êdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;

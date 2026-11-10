@@ -9,7 +9,7 @@ in-query-union-intersection-no-nv3:
         KEY:[2]]) COMPARE BY (_.NUM_VALUE_3_INDEXED, _.REC_NO) | FETCH } COMPARE BY
         (_.NUM_VALUE_3_INDEXED, _.REC_NO, _.STR_VALUE_INDEXED) } COMPARE BY (_.NUM_VALUE_3_INDEXED,
         _.REC_NO, _.NUM_VALUE_2)'
-    task_count: 1839
+    task_count: 1840
     task_total_time_ms: 50
     transform_count: 725
     transform_time_ms: 23
@@ -27,7 +27,7 @@ in-query-union-intersection-no-nv3:
         KEY:[2]]) COMPARE BY (_.NUM_VALUE_3_INDEXED, _.REC_NO) | FETCH } COMPARE BY
         (_.NUM_VALUE_3_INDEXED, _.REC_NO, _.STR_VALUE_INDEXED) } COMPARE BY (_.NUM_VALUE_3_INDEXED,
         _.REC_NO, _.NUM_VALUE_2)'
-    task_count: 1839
+    task_count: 1840
     task_total_time_ms: 50
     transform_count: 725
     transform_time_ms: 23
@@ -45,7 +45,7 @@ in-query-union-intersection-no-nv3:
         KEY:[2]]) COMPARE BY (_.NUM_VALUE_3_INDEXED, _.REC_NO) | FETCH } COMPARE BY
         (_.NUM_VALUE_3_INDEXED, _.REC_NO, _.STR_VALUE_INDEXED) } COMPARE BY (_.NUM_VALUE_3_INDEXED,
         _.REC_NO, _.NUM_VALUE_2)'
-    task_count: 1839
+    task_count: 1840
     task_total_time_ms: 50
     transform_count: 725
     transform_time_ms: 23

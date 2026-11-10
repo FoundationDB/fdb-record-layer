@@ -4,7 +4,7 @@ struct-type-variants-tests:
     ref: struct-type-nullability-variants.yamsql:93
     explain: SCAN([IS USERS]) | FILTER _.HOME_ADDRESS.CITY EQUALS promote(@c13 AS
         STRING)
-    task_count: 206
+    task_count: 208
     task_total_time_ms: 13
     transform_count: 55
     transform_time_ms: 3
@@ -17,7 +17,7 @@ struct-type-variants-tests:
     ref: struct-type-nullability-variants.yamsql:99
     explain: SCAN([IS USERS]) | FILTER _.HOME_ADDRESS.CITY EQUALS promote(@c13 AS
         STRING)
-    task_count: 206
+    task_count: 208
     task_total_time_ms: 13
     transform_count: 55
     transform_time_ms: 3
@@ -28,7 +28,7 @@ struct-type-variants-tests:
 -   query: EXPLAIN SELECT id, name, addresses FROM locations WHERE id = 1
     ref: struct-type-nullability-variants.yamsql:105
     explain: SCAN([IS LOCATIONS, EQUALS promote(@c11 AS INT)])
-    task_count: 183
+    task_count: 185
     task_total_time_ms: 13
     transform_count: 52
     transform_time_ms: 3
@@ -40,7 +40,7 @@ struct-type-variants-tests:
     ref: struct-type-nullability-variants.yamsql:111
     explain: SCAN([IS LOCATIONS]) | FILTER _.NAME EQUALS promote(@c9 AS STRING) |
         MAP (_.ID AS ID, _.NAME AS NAME)
-    task_count: 218
+    task_count: 220
     task_total_time_ms: 13
     transform_count: 64
     transform_time_ms: 3
@@ -53,7 +53,7 @@ struct-type-variants-tests:
     ref: struct-type-nullability-variants.yamsql:119
     explain: SCAN([IS BUSINESSES]) | FILTER _.HEADQUARTERS.CITY EQUALS promote(@c15
         AS STRING)
-    task_count: 206
+    task_count: 208
     task_total_time_ms: 14
     transform_count: 55
     transform_time_ms: 3
