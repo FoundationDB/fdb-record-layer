@@ -7,10 +7,10 @@ permuted-min-max:
         [EQUALS q0._0] BY_GROUP REVERSE -> [_0: KEY:[0], _1: KEY:[2], _2: KEY:[1]])
         | MAP (_._0 AS NUM_VALUE_2, _._1 AS NUM_VALUE_3_INDEXED, _._2 AS M) } COMPARE
         BY (_.M, _.NUM_VALUE_2, _.NUM_VALUE_3_INDEXED)'
-    task_count: 556
-    task_total_time_ms: 33
+    task_count: 558
+    task_total_time_ms: 21
     transform_count: 221
-    transform_time_ms: 22
+    transform_time_ms: 14
     transform_yield_count: 63
     insert_time_ms: 1
     insert_new_count: 36
@@ -23,10 +23,10 @@ permuted-min-max:
         [EQUALS q0._0] BY_GROUP REVERSE -> [_0: KEY:[0], _1: KEY:[2], _2: KEY:[1]])
         | MAP (_._0 AS NUM_VALUE_2, _._1 AS NUM_VALUE_3_INDEXED, _._2 AS M) } COMPARE
         BY (_.M, _.NUM_VALUE_2, _.NUM_VALUE_3_INDEXED)'
-    task_count: 556
-    task_total_time_ms: 33
+    task_count: 558
+    task_total_time_ms: 21
     transform_count: 221
-    transform_time_ms: 22
+    transform_time_ms: 14
     transform_yield_count: 63
     insert_time_ms: 1
     insert_new_count: 36
@@ -39,10 +39,10 @@ permuted-min-max:
         [EQUALS q0._0] BY_GROUP REVERSE -> [_0: KEY:[0], _1: KEY:[2], _2: KEY:[1]])
         | MAP (_._0 AS NUM_VALUE_2, _._1 AS NUM_VALUE_3_INDEXED, _._2 AS M) } COMPARE
         BY (_.M, _.NUM_VALUE_2, _.NUM_VALUE_3_INDEXED)'
-    task_count: 556
-    task_total_time_ms: 33
+    task_count: 558
+    task_total_time_ms: 21
     transform_count: 221
-    transform_time_ms: 22
+    transform_time_ms: 14
     transform_yield_count: 63
     insert_time_ms: 1
     insert_new_count: 36
@@ -56,10 +56,10 @@ permuted-min-max-prepared:
         [EQUALS q0._0] BY_GROUP REVERSE -> [_0: KEY:[0], _1: KEY:[2], _2: KEY:[1]])
         | MAP (_._0 AS NUM_VALUE_2, _._1 AS NUM_VALUE_3_INDEXED, _._2 AS M) } COMPARE
         BY (_.M, _.NUM_VALUE_2, _.NUM_VALUE_3_INDEXED)'
-    task_count: 556
-    task_total_time_ms: 38
+    task_count: 558
+    task_total_time_ms: 20
     transform_count: 221
-    transform_time_ms: 27
+    transform_time_ms: 13
     transform_yield_count: 63
     insert_time_ms: 1
     insert_new_count: 36
@@ -72,10 +72,10 @@ permuted-min-max-prepared:
         [EQUALS q0._0] BY_GROUP REVERSE -> [_0: KEY:[0], _1: KEY:[2], _2: KEY:[1]])
         | MAP (_._0 AS NUM_VALUE_2, _._1 AS NUM_VALUE_3_INDEXED, _._2 AS M) } COMPARE
         BY (_.M, _.NUM_VALUE_2, _.NUM_VALUE_3_INDEXED)'
-    task_count: 556
-    task_total_time_ms: 38
+    task_count: 558
+    task_total_time_ms: 20
     transform_count: 221
-    transform_time_ms: 27
+    transform_time_ms: 13
     transform_yield_count: 63
     insert_time_ms: 1
     insert_new_count: 36
@@ -88,10 +88,10 @@ permuted-min-max-prepared:
         [EQUALS q0._0] BY_GROUP REVERSE -> [_0: KEY:[0], _1: KEY:[2], _2: KEY:[1]])
         | MAP (_._0 AS NUM_VALUE_2, _._1 AS NUM_VALUE_3_INDEXED, _._2 AS M) } COMPARE
         BY (_.M, _.NUM_VALUE_2, _.NUM_VALUE_3_INDEXED)'
-    task_count: 556
-    task_total_time_ms: 38
+    task_count: 558
+    task_total_time_ms: 20
     transform_count: 221
-    transform_time_ms: 27
+    transform_time_ms: 13
     transform_yield_count: 63
     insert_time_ms: 1
     insert_new_count: 36

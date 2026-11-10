@@ -2,7 +2,7 @@ pseudo-field-clash-queries:
 -   query: EXPLAIN SELECT * FROM t1
     ref: pseudo-field-clash.yamsql:69
     explain: SCAN([IS T1])
-    task_count: 138
+    task_count: 139
     task_total_time_ms: 5
     transform_count: 42
     transform_time_ms: 1
@@ -13,7 +13,7 @@ pseudo-field-clash-queries:
 -   query: EXPLAIN SELECT * FROM t2
     ref: pseudo-field-clash.yamsql:80
     explain: ISCAN(T2_VERSION <,>)
-    task_count: 300
+    task_count: 301
     task_total_time_ms: 21
     transform_count: 82
     transform_time_ms: 8
@@ -24,7 +24,7 @@ pseudo-field-clash-queries:
 -   query: EXPLAIN SELECT * FROM t3
     ref: pseudo-field-clash.yamsql:91
     explain: ISCAN(T3_VERSION <,>) | MAP (_.ID AS ID, _.COL1 AS COL1, _.COL2 AS COL2)
-    task_count: 278
+    task_count: 279
     task_total_time_ms: 22
     transform_count: 70
     transform_time_ms: 9
@@ -35,8 +35,8 @@ pseudo-field-clash-queries:
 -   query: EXPLAIN SELECT ID, "__ROW_VERSION" FROM t1
     ref: pseudo-field-clash.yamsql:102
     explain: SCAN([IS T1]) | MAP (_.ID AS ID, _.__ROW_VERSION AS __ROW_VERSION)
-    task_count: 144
-    task_total_time_ms: 8
+    task_count: 145
+    task_total_time_ms: 5
     transform_count: 40
     transform_time_ms: 2
     transform_yield_count: 13
@@ -47,10 +47,10 @@ pseudo-field-clash-queries:
     ref: pseudo-field-clash.yamsql:113
     explain: 'COVERING(T2_VERSION <,> -> [ID: KEY:[2], __ROW_VERSION: KEY:[0]]) |
         MAP (_.ID AS ID, _.__ROW_VERSION AS __ROW_VERSION)'
-    task_count: 334
+    task_count: 335
     task_total_time_ms: 28
     transform_count: 78
-    transform_time_ms: 9
+    transform_time_ms: 6
     transform_yield_count: 37
     insert_time_ms: 0
     insert_new_count: 38
@@ -58,7 +58,7 @@ pseudo-field-clash-queries:
 -   query: EXPLAIN SELECT ID, "__ROW_VERSION" FROM t3
     ref: pseudo-field-clash.yamsql:124
     explain: ISCAN(T3_VERSION <,>) | MAP (_.ID AS ID, _.__ROW_VERSION AS __ROW_VERSION)
-    task_count: 278
+    task_count: 279
     task_total_time_ms: 22
     transform_count: 70
     transform_time_ms: 8
@@ -69,7 +69,7 @@ pseudo-field-clash-queries:
 -   query: EXPLAIN SELECT * FROM t2 ORDER BY "__ROW_VERSION" DESC
     ref: pseudo-field-clash.yamsql:135
     explain: ISCAN(T2_VERSION <,> REVERSE)
-    task_count: 206
+    task_count: 207
     task_total_time_ms: 10
     transform_count: 58
     transform_time_ms: 4
@@ -81,8 +81,8 @@ pseudo-field-clash-queries:
     ref: pseudo-field-clash.yamsql:146
     explain: ISCAN(T3_VERSION <,> REVERSE) | MAP (_.ID AS ID, _.COL1 AS COL1, _.COL2
         AS COL2)
-    task_count: 314
-    task_total_time_ms: 21
+    task_count: 316
+    task_total_time_ms: 14
     transform_count: 83
     transform_time_ms: 5
     transform_yield_count: 33
@@ -92,7 +92,7 @@ pseudo-field-clash-queries:
 -   query: EXPLAIN SELECT id, col1 FROM t2 ORDER BY "__ROW_VERSION" DESC
     ref: pseudo-field-clash.yamsql:157
     explain: ISCAN(T2_VERSION <,> REVERSE) | MAP (_.ID AS ID, _.COL1 AS COL1)
-    task_count: 314
+    task_count: 316
     task_total_time_ms: 18
     transform_count: 83
     transform_time_ms: 5
@@ -104,7 +104,7 @@ pseudo-field-clash-queries:
     ref: pseudo-field-clash.yamsql:168
     explain: ISCAN(T3_VERSION <,> REVERSE) | MAP (_.ID AS ID, _.COL1 AS COL1, _.__ROW_VERSION
         AS __ROW_VERSION) | MAP (_.ID AS ID, _.COL1 AS COL1)
-    task_count: 252
+    task_count: 254
     task_total_time_ms: 16
     transform_count: 69
     transform_time_ms: 6
@@ -115,7 +115,7 @@ pseudo-field-clash-queries:
 -   query: EXPLAIN SELECT * FROM t1 WHERE "__ROW_VERSION" > x'0010'
     ref: pseudo-field-clash.yamsql:179
     explain: SCAN([IS T1]) | FILTER _.__ROW_VERSION GREATER_THAN promote(@c7 AS BYTES)
-    task_count: 175
+    task_count: 177
     task_total_time_ms: 10
     transform_count: 51
     transform_time_ms: 3
@@ -126,7 +126,7 @@ pseudo-field-clash-queries:
 -   query: EXPLAIN SELECT * FROM t2 WHERE "__ROW_VERSION" > 'ab'
     ref: pseudo-field-clash.yamsql:187
     explain: ISCAN(T2_VERSION [[GREATER_THAN promote(@c7 AS STRING)]])
-    task_count: 474
+    task_count: 476
     task_total_time_ms: 28
     transform_count: 112
     transform_time_ms: 9
@@ -137,7 +137,7 @@ pseudo-field-clash-queries:
 -   query: EXPLAIN SELECT * FROM t2 WHERE col1 = 20
     ref: pseudo-field-clash.yamsql:196
     explain: ISCAN(T2_COL1_VERSION [EQUALS promote(@c7 AS LONG)])
-    task_count: 421
+    task_count: 422
     task_total_time_ms: 27
     transform_count: 101
     transform_time_ms: 9
@@ -149,7 +149,7 @@ pseudo-field-clash-queries:
     ref: pseudo-field-clash.yamsql:204
     explain: ISCAN(T3_COL1_VERSION [EQUALS promote(@c7 AS LONG)]) | MAP (_.ID AS ID,
         _.COL1 AS COL1, _.COL2 AS COL2)
-    task_count: 523
+    task_count: 524
     task_total_time_ms: 35
     transform_count: 138
     transform_time_ms: 10
@@ -160,7 +160,7 @@ pseudo-field-clash-queries:
 -   query: EXPLAIN SELECT * FROM t2 WHERE col1 = 20 ORDER BY "__ROW_VERSION" DESC
     ref: pseudo-field-clash.yamsql:212
     explain: ISCAN(T2_COL1_VERSION [EQUALS promote(@c7 AS LONG)] REVERSE)
-    task_count: 279
+    task_count: 280
     task_total_time_ms: 13
     transform_count: 75
     transform_time_ms: 4
@@ -172,7 +172,7 @@ pseudo-field-clash-queries:
     ref: pseudo-field-clash.yamsql:220
     explain: ISCAN(T3_COL1_VERSION [EQUALS promote(@c7 AS LONG)] REVERSE) | MAP (_.ID
         AS ID, _.COL1 AS COL1, _.COL2 AS COL2)
-    task_count: 386
+    task_count: 388
     task_total_time_ms: 25
     transform_count: 97
     transform_time_ms: 6
@@ -186,8 +186,8 @@ pseudo-field-clash-queries:
     explain: 'COVERING(T2_COL1_VERSION [EQUALS promote(@c9 AS LONG)] REVERSE -> [COL1:
         KEY:[0], ID: KEY:[3], __ROW_VERSION: KEY:[1]]) | MAP (_.ID AS ID, _.COL1 AS
         COL1)'
-    task_count: 404
-    task_total_time_ms: 19
+    task_count: 406
+    task_total_time_ms: 23
     transform_count: 100
     transform_time_ms: 5
     transform_yield_count: 38
@@ -200,7 +200,7 @@ pseudo-field-clash-queries:
     explain: ISCAN(T3_COL1_VERSION [EQUALS promote(@c9 AS LONG)] REVERSE) | MAP (_.ID
         AS ID, _.COL1 AS COL1, _.__ROW_VERSION AS __ROW_VERSION) | MAP (_.ID AS ID,
         _.COL1 AS COL1)
-    task_count: 403
+    task_count: 405
     task_total_time_ms: 25
     transform_count: 113
     transform_time_ms: 9
@@ -215,7 +215,7 @@ pseudo-field-clash-queries:
         q1 -> { SCAN([IS T2, EQUALS q0.ID]) AS q2 RETURN (q2 AS _0, q1 AS _1) } AS
         q3 RETURN (q0 AS T1, q3._0 AS T2, (q3._1.ID AS ID, q3._1.COL1 AS COL1, q3._1.COL2
         AS COL2) AS T3) }
-    task_count: 2541
+    task_count: 2542
     task_total_time_ms: 307
     transform_count: 825
     transform_time_ms: 102
@@ -233,10 +233,10 @@ pseudo-field-clash-queries:
         AS _0, (q3._0.ID AS ID, q3._0.COL1 AS COL1, q3._0.__ROW_VERSION AS __ROW_VERSION)
         AS _1, (q3._1.ID AS ID, q3._1.COL1 AS COL1, q3._1.COL2 AS COL2, q3._1.__ROW_VERSION
         AS __ROW_VERSION) AS _2) }
-    task_count: 2541
-    task_total_time_ms: 325
+    task_count: 2542
+    task_total_time_ms: 243
     transform_count: 825
-    transform_time_ms: 126
+    transform_time_ms: 90
     transform_yield_count: 182
     insert_time_ms: 8
     insert_new_count: 465

@@ -5,8 +5,8 @@ simple_value_index:
     explain: 'COVERING(IDX_MV_PRICE_DESC [[LESS_THAN to_ordered_bytes(promote(@c7
         AS DOUBLE), DESC_NULLS_LAST)]] REVERSE -> [ID: KEY:[2], PRICE: from_ordered_bytes(KEY:[0],
         DESC_NULLS_LAST)]) | MAP (_.PRICE AS PRICE)'
-    task_count: 903
-    task_total_time_ms: 105
+    task_count: 905
+    task_total_time_ms: 83
     transform_count: 218
     transform_time_ms: 45
     transform_yield_count: 121
@@ -19,7 +19,7 @@ simple_value_index:
     explain: 'COVERING(IDX_IOT_PRICE_DESC [[LESS_THAN to_ordered_bytes(promote(@c7
         AS DOUBLE), DESC_NULLS_LAST)]] REVERSE -> [ID: KEY:[2], PRICE: from_ordered_bytes(KEY:[0],
         DESC_NULLS_LAST)]) | MAP (_.PRICE AS PRICE)'
-    task_count: 903
+    task_count: 905
     task_total_time_ms: 103
     transform_count: 218
     transform_time_ms: 45
@@ -31,24 +31,24 @@ simple_value_index:
     ref: index-ddl-values-only.yamsql:141
     explain: 'COVERING(IDX_MV_CATEGORY [EQUALS promote(@c7 AS STRING)] -> [CATEGORY:
         KEY:[0], ID: KEY:[2]]) | MAP (_.CATEGORY AS CATEGORY)'
-    task_count: 2206
-    task_total_time_ms: 264
+    task_count: 2208
+    task_total_time_ms: 165
     transform_count: 536
-    transform_time_ms: 125
+    transform_time_ms: 78
     transform_yield_count: 194
-    insert_time_ms: 11
+    insert_time_ms: 7
     insert_new_count: 259
     insert_reused_count: 22
 -   query: EXPLAIN select category from products_index_on where category = 'Electronics'
     ref: index-ddl-values-only.yamsql:145
     explain: 'COVERING(IDX_IOT_CATEGORY [EQUALS promote(@c7 AS STRING)] -> [CATEGORY:
         KEY:[0], ID: KEY:[2]]) | MAP (_.CATEGORY AS CATEGORY)'
-    task_count: 2206
-    task_total_time_ms: 253
+    task_count: 2208
+    task_total_time_ms: 165
     transform_count: 536
-    transform_time_ms: 121
+    transform_time_ms: 81
     transform_yield_count: 194
-    insert_time_ms: 11
+    insert_time_ms: 7
     insert_new_count: 259
     insert_reused_count: 22
 multi_column_value_index:
@@ -58,10 +58,10 @@ multi_column_value_index:
     explain: 'COVERING(IDX_MV_CAT_PRICE [EQUALS promote(@c9 AS STRING)] -> [CATEGORY:
         KEY:[0], ID: KEY:[3], PRICE: KEY:[1]]) | MAP (_.CATEGORY AS CATEGORY, _.PRICE
         AS PRICE)'
-    task_count: 781
-    task_total_time_ms: 110
+    task_count: 783
+    task_total_time_ms: 86
     transform_count: 199
-    transform_time_ms: 50
+    transform_time_ms: 37
     transform_yield_count: 116
     insert_time_ms: 2
     insert_new_count: 72
@@ -72,10 +72,10 @@ multi_column_value_index:
     explain: 'COVERING(IDX_IOT_CAT_PRICE [EQUALS promote(@c9 AS STRING)] -> [CATEGORY:
         KEY:[0], ID: KEY:[3], PRICE: KEY:[1]]) | MAP (_.CATEGORY AS CATEGORY, _.PRICE
         AS PRICE)'
-    task_count: 781
+    task_count: 783
     task_total_time_ms: 109
     transform_count: 199
-    transform_time_ms: 49
+    transform_time_ms: 38
     transform_yield_count: 116
     insert_time_ms: 1
     insert_new_count: 72
@@ -86,12 +86,12 @@ multi_column_value_index:
     explain: 'COVERING(IDX_MV_NAME_RATING [EQUALS promote(@c9 AS STRING)] -> [ID:
         KEY:[3], NAME: KEY:[0], RATING: KEY:[1]]) | MAP (_.NAME AS NAME, _.RATING
         AS RATING)'
-    task_count: 2027
-    task_total_time_ms: 258
+    task_count: 2029
+    task_total_time_ms: 157
     transform_count: 510
-    transform_time_ms: 131
+    transform_time_ms: 71
     transform_yield_count: 178
-    insert_time_ms: 9
+    insert_time_ms: 6
     insert_new_count: 243
     insert_reused_count: 20
 -   query: EXPLAIN select name, rating from products_index_on where name = 'Widget
@@ -100,12 +100,12 @@ multi_column_value_index:
     explain: 'COVERING(IDX_IOT_NAME_RATING [EQUALS promote(@c9 AS STRING)] -> [ID:
         KEY:[3], NAME: KEY:[0], RATING: KEY:[1]]) | MAP (_.NAME AS NAME, _.RATING
         AS RATING)'
-    task_count: 2027
-    task_total_time_ms: 243
+    task_count: 2029
+    task_total_time_ms: 161
     transform_count: 510
-    transform_time_ms: 114
+    transform_time_ms: 74
     transform_yield_count: 178
-    insert_time_ms: 8
+    insert_time_ms: 6
     insert_new_count: 243
     insert_reused_count: 20
 covering_value_index:
@@ -115,10 +115,10 @@ covering_value_index:
     explain: 'COVERING(IDX_MV_PRICE_COVERING [[GREATER_THAN promote(@c11 AS DOUBLE)]]
         -> [ID: KEY:[2], NAME: VALUE:[0], PRICE: KEY:[0], SUPPLIER: VALUE:[1]]) |
         MAP (_.PRICE AS PRICE, _.NAME AS NAME, _.SUPPLIER AS SUPPLIER)'
-    task_count: 785
-    task_total_time_ms: 106
+    task_count: 787
+    task_total_time_ms: 80
     transform_count: 204
-    transform_time_ms: 45
+    transform_time_ms: 32
     transform_yield_count: 113
     insert_time_ms: 2
     insert_new_count: 74
@@ -129,10 +129,10 @@ covering_value_index:
     explain: 'COVERING(IDX_IOT_PRICE_COVERING [[GREATER_THAN promote(@c11 AS DOUBLE)]]
         -> [ID: KEY:[2], NAME: VALUE:[0], PRICE: KEY:[0], SUPPLIER: VALUE:[1]]) |
         MAP (_.PRICE AS PRICE, _.NAME AS NAME, _.SUPPLIER AS SUPPLIER)'
-    task_count: 785
-    task_total_time_ms: 109
+    task_count: 787
+    task_total_time_ms: 79
     transform_count: 204
-    transform_time_ms: 51
+    transform_time_ms: 32
     transform_yield_count: 113
     insert_time_ms: 1
     insert_new_count: 74
@@ -144,10 +144,10 @@ covering_value_index:
         -> [CATEGORY: KEY:[0], ID: KEY:[3], NAME: VALUE:[0], PRICE: KEY:[1], STOCK:
         VALUE:[1]]) | MAP (_.CATEGORY AS CATEGORY, _.PRICE AS PRICE, _.NAME AS NAME,
         _.STOCK AS STOCK)'
-    task_count: 694
-    task_total_time_ms: 113
+    task_count: 696
+    task_total_time_ms: 88
     transform_count: 188
-    transform_time_ms: 58
+    transform_time_ms: 40
     transform_yield_count: 110
     insert_time_ms: 1
     insert_new_count: 63
@@ -159,10 +159,10 @@ covering_value_index:
         -> [CATEGORY: KEY:[0], ID: KEY:[3], NAME: VALUE:[0], PRICE: KEY:[1], STOCK:
         VALUE:[1]]) | MAP (_.CATEGORY AS CATEGORY, _.PRICE AS PRICE, _.NAME AS NAME,
         _.STOCK AS STOCK)'
-    task_count: 694
-    task_total_time_ms: 115
+    task_count: 696
+    task_total_time_ms: 88
     transform_count: 188
-    transform_time_ms: 57
+    transform_time_ms: 40
     transform_yield_count: 110
     insert_time_ms: 1
     insert_new_count: 63
@@ -172,10 +172,10 @@ mixed_asc_desc_ordering:
     ref: index-ddl-values-only.yamsql:203
     explain: 'COVERING(IDX_MV_PRICE_DESC <,> -> [ID: KEY:[2], PRICE: from_ordered_bytes(KEY:[0],
         DESC_NULLS_LAST)]) | MAP (_.PRICE AS PRICE)'
-    task_count: 486
-    task_total_time_ms: 68
+    task_count: 487
+    task_total_time_ms: 49
     transform_count: 124
-    transform_time_ms: 39
+    transform_time_ms: 26
     transform_yield_count: 98
     insert_time_ms: 1
     insert_new_count: 44
@@ -184,10 +184,10 @@ mixed_asc_desc_ordering:
     ref: index-ddl-values-only.yamsql:207
     explain: 'COVERING(IDX_IOT_PRICE_DESC <,> -> [ID: KEY:[2], PRICE: from_ordered_bytes(KEY:[0],
         DESC_NULLS_LAST)]) | MAP (_.PRICE AS PRICE)'
-    task_count: 486
-    task_total_time_ms: 69
+    task_count: 487
+    task_total_time_ms: 49
     transform_count: 124
-    transform_time_ms: 38
+    transform_time_ms: 24
     transform_yield_count: 98
     insert_time_ms: 1
     insert_new_count: 44
@@ -198,10 +198,10 @@ mixed_asc_desc_ordering:
     explain: 'COVERING(IDX_MV_CAT_DESC_PRICE_ASC <,> -> [CATEGORY: from_ordered_bytes(KEY:[0],
         DESC_NULLS_LAST), ID: KEY:[3], PRICE: KEY:[1]]) | MAP (_.CATEGORY AS CATEGORY,
         _.PRICE AS PRICE)'
-    task_count: 340
-    task_total_time_ms: 61
+    task_count: 341
+    task_total_time_ms: 42
     transform_count: 99
-    transform_time_ms: 42
+    transform_time_ms: 25
     transform_yield_count: 88
     insert_time_ms: 0
     insert_new_count: 20
@@ -212,10 +212,10 @@ mixed_asc_desc_ordering:
     explain: 'COVERING(IDX_IOT_CAT_DESC_PRICE_ASC <,> -> [CATEGORY: from_ordered_bytes(KEY:[0],
         DESC_NULLS_LAST), ID: KEY:[3], PRICE: KEY:[1]]) | MAP (_.CATEGORY AS CATEGORY,
         _.PRICE AS PRICE)'
-    task_count: 340
-    task_total_time_ms: 58
+    task_count: 341
+    task_total_time_ms: 42
     transform_count: 99
-    transform_time_ms: 38
+    transform_time_ms: 25
     transform_yield_count: 88
     insert_time_ms: 0
     insert_new_count: 20
@@ -226,10 +226,10 @@ nulls_ordering:
     ref: index-ddl-values-only.yamsql:227
     explain: 'COVERING(IDX_MV_RATING_NULLS_FIRST <,> -> [ID: KEY:[2], RATING: KEY:[0]])
         | MAP (_.RATING AS RATING)'
-    task_count: 340
+    task_count: 341
     task_total_time_ms: 39
     transform_count: 99
-    transform_time_ms: 25
+    transform_time_ms: 19
     transform_yield_count: 88
     insert_time_ms: 0
     insert_new_count: 20
@@ -239,10 +239,10 @@ nulls_ordering:
     ref: index-ddl-values-only.yamsql:231
     explain: 'COVERING(IDX_IOT_RATING_NULLS_FIRST <,> -> [ID: KEY:[2], RATING: KEY:[0]])
         | MAP (_.RATING AS RATING)'
-    task_count: 340
+    task_count: 341
     task_total_time_ms: 41
     transform_count: 99
-    transform_time_ms: 27
+    transform_time_ms: 19
     transform_yield_count: 88
     insert_time_ms: 0
     insert_new_count: 20
@@ -252,10 +252,10 @@ nulls_ordering:
     ref: index-ddl-values-only.yamsql:237
     explain: 'COVERING(IDX_MV_RATING_NULLS_LAST <,> -> [ID: KEY:[2], RATING: from_ordered_bytes(KEY:[0],
         ASC_NULLS_LAST)]) | MAP (_.RATING AS RATING)'
-    task_count: 340
-    task_total_time_ms: 43
+    task_count: 341
+    task_total_time_ms: 34
     transform_count: 99
-    transform_time_ms: 28
+    transform_time_ms: 19
     transform_yield_count: 88
     insert_time_ms: 0
     insert_new_count: 20
@@ -265,10 +265,10 @@ nulls_ordering:
     ref: index-ddl-values-only.yamsql:241
     explain: 'COVERING(IDX_IOT_RATING_NULLS_LAST <,> -> [ID: KEY:[2], RATING: from_ordered_bytes(KEY:[0],
         ASC_NULLS_LAST)]) | MAP (_.RATING AS RATING)'
-    task_count: 340
+    task_count: 341
     task_total_time_ms: 40
     transform_count: 99
-    transform_time_ms: 25
+    transform_time_ms: 19
     transform_yield_count: 88
     insert_time_ms: 0
     insert_new_count: 20
@@ -278,10 +278,10 @@ nulls_ordering:
     ref: index-ddl-values-only.yamsql:247
     explain: 'COVERING(IDX_MV_SUPPLIER_DESC_NULLS_FIRST <,> -> [ID: KEY:[2], SUPPLIER:
         from_ordered_bytes(KEY:[0], DESC_NULLS_FIRST)]) | MAP (_.SUPPLIER AS SUPPLIER)'
-    task_count: 340
-    task_total_time_ms: 43
+    task_count: 341
+    task_total_time_ms: 11
     transform_count: 99
-    transform_time_ms: 27
+    transform_time_ms: 7
     transform_yield_count: 88
     insert_time_ms: 0
     insert_new_count: 20
@@ -291,10 +291,10 @@ nulls_ordering:
     ref: index-ddl-values-only.yamsql:251
     explain: 'COVERING(IDX_IOT_SUPPLIER_DESC_NULLS_FIRST <,> -> [ID: KEY:[2], SUPPLIER:
         from_ordered_bytes(KEY:[0], DESC_NULLS_FIRST)]) | MAP (_.SUPPLIER AS SUPPLIER)'
-    task_count: 340
+    task_count: 341
     task_total_time_ms: 43
     transform_count: 99
-    transform_time_ms: 27
+    transform_time_ms: 19
     transform_yield_count: 88
     insert_time_ms: 0
     insert_new_count: 20
@@ -304,10 +304,10 @@ reverse_scan_tests:
     ref: index-ddl-values-only.yamsql:261
     explain: 'COVERING(IDX_MV_PRICE_DESC <,> -> [ID: KEY:[2], PRICE: from_ordered_bytes(KEY:[0],
         DESC_NULLS_LAST)]) | MAP (_.PRICE AS PRICE)'
-    task_count: 486
-    task_total_time_ms: 68
+    task_count: 487
+    task_total_time_ms: 49
     transform_count: 124
-    transform_time_ms: 39
+    transform_time_ms: 26
     transform_yield_count: 98
     insert_time_ms: 1
     insert_new_count: 44
@@ -316,10 +316,10 @@ reverse_scan_tests:
     ref: index-ddl-values-only.yamsql:265
     explain: 'COVERING(IDX_IOT_PRICE_DESC <,> -> [ID: KEY:[2], PRICE: from_ordered_bytes(KEY:[0],
         DESC_NULLS_LAST)]) | MAP (_.PRICE AS PRICE)'
-    task_count: 486
-    task_total_time_ms: 69
+    task_count: 487
+    task_total_time_ms: 49
     transform_count: 124
-    transform_time_ms: 38
+    transform_time_ms: 24
     transform_yield_count: 98
     insert_time_ms: 1
     insert_new_count: 44
@@ -328,10 +328,10 @@ reverse_scan_tests:
     ref: index-ddl-values-only.yamsql:271
     explain: 'COVERING(IDX_MV_PRICE_DESC <,> REVERSE -> [ID: KEY:[2], PRICE: from_ordered_bytes(KEY:[0],
         DESC_NULLS_LAST)]) | MAP (_.PRICE AS PRICE)'
-    task_count: 486
-    task_total_time_ms: 59
+    task_count: 487
+    task_total_time_ms: 38
     transform_count: 124
-    transform_time_ms: 33
+    transform_time_ms: 20
     transform_yield_count: 98
     insert_time_ms: 1
     insert_new_count: 44
@@ -340,10 +340,10 @@ reverse_scan_tests:
     ref: index-ddl-values-only.yamsql:275
     explain: 'COVERING(IDX_IOT_PRICE_DESC <,> REVERSE -> [ID: KEY:[2], PRICE: from_ordered_bytes(KEY:[0],
         DESC_NULLS_LAST)]) | MAP (_.PRICE AS PRICE)'
-    task_count: 486
+    task_count: 487
     task_total_time_ms: 24
     transform_count: 124
-    transform_time_ms: 16
+    transform_time_ms: 11
     transform_yield_count: 98
     insert_time_ms: 0
     insert_new_count: 44
@@ -355,10 +355,10 @@ filtered_indexes:
     explain: 'COVERING(IDX_MV_PRICE_COVERING [[GREATER_THAN promote(@c9 AS DOUBLE)]]
         -> [ID: KEY:[2], NAME: VALUE:[0], PRICE: KEY:[0], SUPPLIER: VALUE:[1]]) |
         MAP (_.NAME AS NAME, _.PRICE AS PRICE)'
-    task_count: 870
-    task_total_time_ms: 93
+    task_count: 871
+    task_total_time_ms: 56
     transform_count: 224
-    transform_time_ms: 40
+    transform_time_ms: 22
     transform_yield_count: 119
     insert_time_ms: 1
     insert_new_count: 81
@@ -369,7 +369,7 @@ filtered_indexes:
     explain: 'COVERING(IDX_IOT_PRICE_COVERING [[GREATER_THAN promote(@c9 AS DOUBLE)]]
         -> [ID: KEY:[2], NAME: VALUE:[0], PRICE: KEY:[0], SUPPLIER: VALUE:[1]]) |
         MAP (_.NAME AS NAME, _.PRICE AS PRICE)'
-    task_count: 842
+    task_count: 843
     task_total_time_ms: 90
     transform_count: 220
     transform_time_ms: 39
@@ -383,10 +383,10 @@ filtered_indexes:
     explain: 'COVERING(IDX_MV_FILTERED_ELECTRONICS <,> -> [ID: KEY:[2], NAME: KEY:[0],
         PRICE: VALUE:[0], STOCK: VALUE:[1]]) | MAP (_.NAME AS NAME, _.PRICE AS PRICE,
         _.STOCK AS STOCK)'
-    task_count: 503
-    task_total_time_ms: 72
+    task_count: 505
+    task_total_time_ms: 50
     transform_count: 149
-    transform_time_ms: 39
+    transform_time_ms: 26
     transform_yield_count: 99
     insert_time_ms: 1
     insert_new_count: 40
@@ -397,10 +397,10 @@ filtered_indexes:
     explain: 'COVERING(IDX_IOT_FILTERED_ELECTRONICS <,> -> [ID: KEY:[2], NAME: KEY:[0],
         PRICE: VALUE:[0], STOCK: VALUE:[1]]) | MAP (_.NAME AS NAME, _.PRICE AS PRICE,
         _.STOCK AS STOCK)'
-    task_count: 503
-    task_total_time_ms: 73
+    task_count: 505
+    task_total_time_ms: 57
     transform_count: 149
-    transform_time_ms: 40
+    transform_time_ms: 26
     transform_yield_count: 99
     insert_time_ms: 1
     insert_new_count: 40
@@ -411,12 +411,12 @@ filtered_indexes:
     explain: 'COVERING(IDX_MV_FILTERED_MULTI <,> -> [CATEGORY: KEY:[0], ID: KEY:[2],
         PRICE: VALUE:[0], STOCK: VALUE:[1]]) | MAP (_.CATEGORY AS CATEGORY, _.PRICE
         AS PRICE, _.STOCK AS STOCK)'
-    task_count: 1160
-    task_total_time_ms: 106
+    task_count: 1162
+    task_total_time_ms: 37
     transform_count: 288
-    transform_time_ms: 50
+    transform_time_ms: 20
     transform_yield_count: 130
-    insert_time_ms: 3
+    insert_time_ms: 1
     insert_new_count: 125
     insert_reused_count: 7
 -   query: EXPLAIN select category, price, stock from products_index_on where price
@@ -425,7 +425,7 @@ filtered_indexes:
     explain: 'COVERING(IDX_IOT_FILTERED_MULTI <,> -> [CATEGORY: KEY:[0], ID: KEY:[2],
         PRICE: VALUE:[0], STOCK: VALUE:[1]]) | MAP (_.CATEGORY AS CATEGORY, _.PRICE
         AS PRICE, _.STOCK AS STOCK)'
-    task_count: 1160
+    task_count: 1162
     task_total_time_ms: 107
     transform_count: 288
     transform_time_ms: 51
@@ -439,10 +439,10 @@ filtered_indexes:
     explain: 'COVERING(IDX_MV_PRICE_COVERING [[GREATER_THAN promote(@c9 AS DOUBLE)]]
         -> [ID: KEY:[2], NAME: VALUE:[0], PRICE: KEY:[0], SUPPLIER: VALUE:[1]]) |
         MAP (_.NAME AS NAME, _.PRICE AS PRICE)'
-    task_count: 870
-    task_total_time_ms: 93
+    task_count: 871
+    task_total_time_ms: 56
     transform_count: 224
-    transform_time_ms: 40
+    transform_time_ms: 22
     transform_yield_count: 119
     insert_time_ms: 1
     insert_new_count: 81
@@ -453,7 +453,7 @@ filtered_indexes:
     explain: 'COVERING(IDX_IOT_PRICE_COVERING [[GREATER_THAN promote(@c9 AS DOUBLE)]]
         -> [ID: KEY:[2], NAME: VALUE:[0], PRICE: KEY:[0], SUPPLIER: VALUE:[1]]) |
         MAP (_.NAME AS NAME, _.PRICE AS PRICE)'
-    task_count: 842
+    task_count: 843
     task_total_time_ms: 90
     transform_count: 220
     transform_time_ms: 39

@@ -5,10 +5,10 @@ left-outer-join:
     explain: 'ISCAN(emp$fname <,>) | FLATMAP q0 -> { COVERING(dept$name <,> -> [id:
         KEY:[2], name: KEY:[0]]) | FILTER q0.dept_id EQUALS _.id | FETCH | ON EMPTY
         NULL AS q1 RETURN (q0.fname AS fname, q1.name AS name) }'
-    task_count: 444
-    task_total_time_ms: 11
-    transform_count: 124
-    transform_time_ms: 6
+    task_count: 446
+    task_total_time_ms: 6
+    transform_count: 125
+    transform_time_ms: 3
     transform_yield_count: 46
     insert_time_ms: 0
     insert_new_count: 51
@@ -19,10 +19,10 @@ left-outer-join:
     explain: 'ISCAN(emp$fname <,>) | FLATMAP q0 -> { COVERING(dept$name <,> -> [id:
         KEY:[2], name: KEY:[0]]) | FILTER q0.dept_id EQUALS _.id | FETCH | ON EMPTY
         NULL AS q1 RETURN (q0.fname AS fname, q1.name AS name) }'
-    task_count: 444
-    task_total_time_ms: 11
-    transform_count: 124
-    transform_time_ms: 6
+    task_count: 446
+    task_total_time_ms: 6
+    transform_count: 125
+    transform_time_ms: 3
     transform_yield_count: 46
     insert_time_ms: 0
     insert_new_count: 51
@@ -34,10 +34,10 @@ left-outer-join:
         | FLATMAP q0 -> { COVERING(dept$name <,> -> [id: KEY:[2], name: KEY:[0]])
         | FILTER q0.dept_id EQUALS _.id | FETCH | ON EMPTY NULL AS q1 RETURN (q0.fname
         AS fname, q1.name AS name) }'
-    task_count: 630
-    task_total_time_ms: 13
-    transform_count: 183
-    transform_time_ms: 7
+    task_count: 632
+    task_total_time_ms: 8
+    transform_count: 184
+    transform_time_ms: 4
     transform_yield_count: 58
     insert_time_ms: 0
     insert_new_count: 77
@@ -45,18 +45,17 @@ left-outer-join:
 -   query: EXPLAIN SELECT "e"."fname", "d"."name" FROM "emp" "e" LEFT JOIN "dept"
         "d" ON "e"."dept_id" = "d"."id" WHERE "d"."name" = 'Engineering';
     ref: join-tests-outer.yamsql:86
-    explain: 'ISCAN(emp$fname <,>) | FLATMAP q0 -> { COVERING(dept$name <,> -> [id:
-        KEY:[2], name: KEY:[0]]) | FILTER q0.dept_id EQUALS _.id | FILTER _.name EQUALS
-        promote(@c28 AS STRING) | FETCH AS q1 RETURN (q0.fname AS fname, q1.name AS
-        name) }'
-    task_count: 839
-    task_total_time_ms: 25
-    transform_count: 217
-    transform_time_ms: 13
-    transform_yield_count: 61
+    explain: ISCAN(emp$fname <,>) | FLATMAP q0 -> { SCAN([IS dept, EQUALS q0.dept_id])
+        | FILTER _.name EQUALS promote(@c28 AS STRING) AS q1 RETURN (q0.fname AS fname,
+        q1.name AS name) }
+    task_count: 1012
+    task_total_time_ms: 13
+    transform_count: 267
+    transform_time_ms: 5
+    transform_yield_count: 84
     insert_time_ms: 0
-    insert_new_count: 105
-    insert_reused_count: 10
+    insert_new_count: 144
+    insert_reused_count: 8
 -   query: EXPLAIN SELECT "e"."fname", "e"."lname" FROM "emp" "e" LEFT JOIN "dept"
         "d" ON "e"."dept_id" = "d"."id" WHERE "d"."id" IS NULL;
     ref: join-tests-outer.yamsql:95
@@ -64,10 +63,10 @@ left-outer-join:
         KEY:[2], name: KEY:[0]]) | FILTER q0.dept_id EQUALS _.id | FETCH | ON EMPTY
         NULL | FILTER _.id IS_NULL AS q1 RETURN (q0.fname AS fname, q0.lname AS lname)
         }'
-    task_count: 629
-    task_total_time_ms: 13
-    transform_count: 167
-    transform_time_ms: 7
+    task_count: 631
+    task_total_time_ms: 8
+    transform_count: 168
+    transform_time_ms: 4
     transform_yield_count: 50
     insert_time_ms: 0
     insert_new_count: 72
@@ -78,7 +77,7 @@ left-outer-join:
     explain: ISCAN(emp$fname <,>) | FLATMAP q0 -> { SCAN([IS dept, EQUALS q0.dept_id])
         | MAP (_.id AS id) | DEFAULT NULL | FILTER NOT _ NOT_NULL AS q1 RETURN (q0.fname
         AS fname, q0.lname AS lname) }
-    task_count: 686
+    task_count: 688
     task_total_time_ms: 9
     transform_count: 191
     transform_time_ms: 4
@@ -92,12 +91,12 @@ left-outer-join:
     explain: ISCAN(emp$fname <,>) | FLATMAP q0 -> { SCAN([IS dept, EQUALS q0.dept_id])
         | MAP (_.id AS id) | DEFAULT NULL | FILTER NOT _ NOT_NULL AS q1 RETURN (q0.fname
         AS fname, q0.lname AS lname) }
-    task_count: 686
-    task_total_time_ms: 89
+    task_count: 688
+    task_total_time_ms: 9
     transform_count: 191
-    transform_time_ms: 53
+    transform_time_ms: 3
     transform_yield_count: 58
-    insert_time_ms: 2
+    insert_time_ms: 0
     insert_new_count: 81
     insert_reused_count: 3
 -   query: EXPLAIN SELECT "d"."name", "p"."name" FROM "dept" "d" LEFT JOIN "project"
@@ -106,9 +105,9 @@ left-outer-join:
     explain: ISCAN(dept$name <,>) | FLATMAP q0 -> { SCAN([IS project]) | FILTER q0.id
         EQUALS _.emp_id | ON EMPTY NULL AS q1 RETURN (q0.name AS _0, q1.name AS _1)
         }
-    task_count: 311
+    task_count: 313
     task_total_time_ms: 4
-    transform_count: 95
+    transform_count: 96
     transform_time_ms: 2
     transform_yield_count: 32
     insert_time_ms: 0
@@ -120,10 +119,10 @@ left-outer-join:
     explain: 'ISCAN(emp$fname <,>) | FLATMAP q0 -> { COVERING(dept$name <,> -> [id:
         KEY:[2], name: KEY:[0]]) | FILTER q0.dept_id EQUALS _.id | FETCH | ON EMPTY
         NULL AS q1 RETURN (q0.id AS id, q0.fname AS fname) }'
-    task_count: 444
-    task_total_time_ms: 8
-    transform_count: 124
-    transform_time_ms: 5
+    task_count: 446
+    task_total_time_ms: 5
+    transform_count: 125
+    transform_time_ms: 2
     transform_yield_count: 46
     insert_time_ms: 0
     insert_new_count: 51
@@ -134,10 +133,10 @@ left-outer-join:
     explain: 'ISCAN(emp$fname <,>) | FLATMAP q0 -> { COVERING(dept$name <,> -> [id:
         KEY:[2], name: KEY:[0]]) | FILTER q0.id EQUALS _.id | FETCH | ON EMPTY NULL
         AS q1 RETURN (q0.fname AS fname, q1.name AS name) }'
-    task_count: 444
-    task_total_time_ms: 10
-    transform_count: 124
-    transform_time_ms: 5
+    task_count: 446
+    task_total_time_ms: 5
+    transform_count: 125
+    transform_time_ms: 3
     transform_yield_count: 46
     insert_time_ms: 0
     insert_new_count: 51
@@ -151,10 +150,10 @@ left-outer-join:
         NULL | FLATMAP q1 -> { SCAN([IS project]) | FILTER q0.id EQUALS _.emp_id |
         ON EMPTY NULL AS q2 RETURN (q1 AS _0, q2 AS _1) } AS q3 RETURN (q0.fname AS
         fname, q3._0.name AS _1, q3._1.name AS _2) }'
-    task_count: 683
-    task_total_time_ms: 22
-    transform_count: 210
-    transform_time_ms: 12
+    task_count: 686
+    task_total_time_ms: 9
+    transform_count: 211
+    transform_time_ms: 4
     transform_yield_count: 67
     insert_time_ms: 0
     insert_new_count: 77
@@ -166,9 +165,9 @@ left-outer-join:
         KEY:[2], name: KEY:[0]]) | FILTER q0.dept_id EQUALS _.id | FETCH | ON EMPTY
         NULL AS q1 RETURN (q0.id AS _0, q0.fname AS fname, q0.lname AS lname, q0.dept_id
         AS dept_id, q1.id AS _4, q1.name AS name) }'
-    task_count: 444
-    task_total_time_ms: 9
-    transform_count: 124
+    task_count: 446
+    task_total_time_ms: 6
+    transform_count: 125
     transform_time_ms: 3
     transform_yield_count: 46
     insert_time_ms: 0
@@ -179,9 +178,9 @@ left-outer-join:
     explain: ISCAN(emp$fname <,>) | FLATMAP q0 -> { SCAN([IS dept, EQUALS q0.dept_id])
         | ON EMPTY NULL AS q1 RETURN (q0.id AS _0, q0.fname AS fname, q0.lname AS
         lname, q0.dept_id AS dept_id, q1.id AS _4, q1.name AS name) }
-    task_count: 434
-    task_total_time_ms: 9
-    transform_count: 121
+    task_count: 436
+    task_total_time_ms: 5
+    transform_count: 122
     transform_time_ms: 3
     transform_yield_count: 46
     insert_time_ms: 0
@@ -194,10 +193,10 @@ left-outer-join:
         KEY:[2], name: KEY:[0]]) | FILTER q0.dept_id EQUALS _.id AND _.name NOT_EQUALS
         promote(@c29 AS STRING) | FETCH | ON EMPTY NULL AS q1 RETURN (q0.fname AS
         fname, q1.name AS name) }'
-    task_count: 458
-    task_total_time_ms: 13
-    transform_count: 129
-    transform_time_ms: 7
+    task_count: 461
+    task_total_time_ms: 7
+    transform_count: 130
+    transform_time_ms: 3
     transform_yield_count: 48
     insert_time_ms: 0
     insert_new_count: 55
@@ -208,9 +207,9 @@ left-outer-join:
     explain: 'ISCAN(emp$fname <,>) | FLATMAP q0 -> { COVERING(dept$name <,> -> [id:
         KEY:[2], name: KEY:[0]]) | FILTER @c16 EQUALS @c16 | FETCH | ON EMPTY NULL
         AS q1 RETURN (q0.fname AS fname, q1.name AS name) }'
-    task_count: 476
-    task_total_time_ms: 9
-    transform_count: 128
+    task_count: 478
+    task_total_time_ms: 6
+    transform_count: 129
     transform_time_ms: 3
     transform_yield_count: 48
     insert_time_ms: 0
@@ -222,9 +221,9 @@ left-outer-join:
     explain: ISCAN(emp$fname <,>) | FLATMAP q0 -> { SCAN([IS award]) | FILTER q0.id
         EQUALS _.emp_id | ON EMPTY NULL AS q1 RETURN (q0.fname AS fname, q1.name AS
         name) }
-    task_count: 311
+    task_count: 313
     task_total_time_ms: 5
-    transform_count: 95
+    transform_count: 96
     transform_time_ms: 2
     transform_yield_count: 32
     insert_time_ms: 0
@@ -238,10 +237,10 @@ left-outer-join:
         _.dept_id EQUALS q0.id | FLATMAP q1 -> { SCAN([IS project]) | FILTER q1.id
         EQUALS _.emp_id | ON EMPTY NULL AS q2 RETURN (q1 AS _0, q2 AS _1) } AS q3
         RETURN (q3._0.fname AS fname, q0.name AS _1, q3._1.name AS _2) }
-    task_count: 944
+    task_count: 946
     task_total_time_ms: 21
-    transform_count: 318
-    transform_time_ms: 11
+    transform_count: 319
+    transform_time_ms: 7
     transform_yield_count: 83
     insert_time_ms: 0
     insert_new_count: 113
@@ -252,10 +251,10 @@ left-outer-join:
     explain: 'ISCAN(emp$fname <,>) | FLATMAP q0 -> { COVERING(dept$name <,> -> [id:
         KEY:[2], name: KEY:[0]]) | FILTER q0.dept_id EQUALS _.id | FETCH | ON EMPTY
         NULL AS q1 RETURN (q0.fname AS fname, q1.name AS name) }'
-    task_count: 437
-    task_total_time_ms: 13
-    transform_count: 122
-    transform_time_ms: 8
+    task_count: 439
+    task_total_time_ms: 7
+    transform_count: 123
+    transform_time_ms: 3
     transform_yield_count: 45
     insert_time_ms: 0
     insert_new_count: 49
@@ -269,10 +268,10 @@ left-outer-join:
         KEY:[0], id: KEY:[2]]) | FILTER _.id GREATER_THAN_OR_EQUALS promote(coalesce_long(q0._0._0,
         0l) AS LONG) | FETCH | ON EMPTY NULL AS q1 RETURN (coalesce_long(q0._0._0,
         0l) AS c, q1.fname AS fname, q1.lname AS lname) }'
-    task_count: 579
-    task_total_time_ms: 13
-    transform_count: 155
-    transform_time_ms: 8
+    task_count: 585
+    task_total_time_ms: 7
+    transform_count: 158
+    transform_time_ms: 3
     transform_yield_count: 57
     insert_time_ms: 0
     insert_new_count: 71
@@ -284,10 +283,10 @@ left-outer-join:
         EQUALS _.emp_id | ON EMPTY NULL AS q1 RETURN (q0 AS _0, q1 AS _1) } | AGG
         (count_star(*) AS _0) GROUP BY (_._0.name AS _0) | MAP (_._0._0 AS name, _._1._0
         AS _1)
-    task_count: 392
-    task_total_time_ms: 11
-    transform_count: 114
-    transform_time_ms: 6
+    task_count: 395
+    task_total_time_ms: 6
+    transform_count: 115
+    transform_time_ms: 2
     transform_yield_count: 35
     insert_time_ms: 0
     insert_new_count: 36
@@ -299,9 +298,9 @@ left-outer-join:
         KEY:[2], name: KEY:[0]]) | FILTER q0.dept_id EQUALS _.id | FETCH | ON EMPTY
         NULL AS q1 RETURN (q0 AS _0, q1 AS _1) } | AGG (count_star(*) AS _0) GROUP
         BY () | ON EMPTY NULL | MAP (coalesce_long(_._0._0, 0l) AS _0)'
-    task_count: 542
+    task_count: 545
     task_total_time_ms: 7
-    transform_count: 146
+    transform_count: 148
     transform_time_ms: 3
     transform_yield_count: 50
     insert_time_ms: 0
@@ -313,10 +312,10 @@ left-outer-join:
     explain: ISCAN(emp$fname <,>) | FLATMAP q0 -> { SCAN([IS dept, [LESS_THAN promote(@c23
         AS LONG)]]) | FILTER q0.dept_id EQUALS _.id | ON EMPTY NULL AS q1 RETURN (q0.fname
         AS fname, q1.name AS name) }
-    task_count: 515
-    task_total_time_ms: 11
-    transform_count: 133
-    transform_time_ms: 5
+    task_count: 517
+    task_total_time_ms: 6
+    transform_count: 134
+    transform_time_ms: 3
     transform_yield_count: 49
     insert_time_ms: 0
     insert_new_count: 59
@@ -328,10 +327,10 @@ left-outer-join:
         { COVERING(dept$name <,> -> [id: KEY:[2], name: KEY:[0]]) | FILTER q0.dept_id
         EQUALS _.id | FETCH | ON EMPTY NULL | FILTER _.id IS_NULL AS q1 RETURN (q0.fname
         AS fname) }'
-    task_count: 831
-    task_total_time_ms: 16
-    transform_count: 213
-    transform_time_ms: 8
+    task_count: 833
+    task_total_time_ms: 10
+    transform_count: 214
+    transform_time_ms: 4
     transform_yield_count: 63
     insert_time_ms: 0
     insert_new_count: 98
@@ -345,10 +344,10 @@ left-outer-join:
         [id: KEY:[2], name: KEY:[0]]) | FILTER q0.dept_id EQUALS _.id | FETCH | ON
         EMPTY NULL | FILTER _.id IS_NULL AS q2 RETURN (q2 AS _0, q1 AS _1) } AS q3
         RETURN (q0.fname AS fname, q3._0.name AS _1, q3._1.name AS _2) }'
-    task_count: 933
-    task_total_time_ms: 15
-    transform_count: 276
-    transform_time_ms: 7
+    task_count: 936
+    task_total_time_ms: 12
+    transform_count: 277
+    transform_time_ms: 5
     transform_yield_count: 73
     insert_time_ms: 0
     insert_new_count: 104
@@ -362,10 +361,10 @@ left-outer-join:
         NULL | FLATMAP q1 -> { SCAN([IS project]) | FILTER q0.id EQUALS _.emp_id |
         ON EMPTY NULL | FILTER _.id IS_NULL AS q2 RETURN q1 } AS q1 RETURN (q0.fname
         AS fname, q1.name AS name) }'
-    task_count: 1244
+    task_count: 1247
     task_total_time_ms: 24
-    transform_count: 418
-    transform_time_ms: 11
+    transform_count: 419
+    transform_time_ms: 7
     transform_yield_count: 88
     insert_time_ms: 1
     insert_new_count: 160
@@ -379,54 +378,53 @@ left-outer-join:
         <,> -> [id: KEY:[2], name: KEY:[0]]) | FILTER q0.dept_id EQUALS _.id | FETCH
         | ON EMPTY NULL | FILTER _.id IS_NULL AS q2 RETURN (1 AS _0) } AS q3 RETURN
         (q0.fname AS fname) }'
-    task_count: 2407
-    task_total_time_ms: 53
-    transform_count: 846
-    transform_time_ms: 23
+    task_count: 2410
+    task_total_time_ms: 41
+    transform_count: 847
+    transform_time_ms: 13
     transform_yield_count: 138
     insert_time_ms: 4
     insert_new_count: 320
     insert_reused_count: 35
 -   query: EXPLAIN SELECT "e"."fname" FROM "emp" "e" LEFT JOIN "dept" "d" ON "e"."dept_id"
         = "d"."id" AND "d"."name" = 'Sales' WHERE "d"."id" IS NULL;
-    ref: join-tests-outer.yamsql:353
+    ref: join-tests-outer.yamsql:354
     explain: 'ISCAN(emp$fname <,>) | FLATMAP q0 -> { COVERING(dept$name [EQUALS promote(@c24
         AS STRING)] -> [id: KEY:[2], name: KEY:[0]]) | FILTER q0.dept_id EQUALS _.id
         | FETCH | ON EMPTY NULL | FILTER _.id IS_NULL AS q1 RETURN (q0.fname AS fname)
         }'
-    task_count: 658
-    task_total_time_ms: 13
-    transform_count: 173
-    transform_time_ms: 6
+    task_count: 661
+    task_total_time_ms: 9
+    transform_count: 174
+    transform_time_ms: 4
     transform_yield_count: 52
     insert_time_ms: 0
     insert_new_count: 77
     insert_reused_count: 7
 -   query: EXPLAIN SELECT "e"."fname", "p"."name" FROM "emp" "e" LEFT JOIN "dept"
         "d" ON "e"."dept_id" = "d"."id" JOIN "project" "p" ON "p"."emp_id" = "d"."id";
-    ref: join-tests-outer.yamsql:362
-    explain: 'ISCAN(emp$fname <,>) | FLATMAP q0 -> { COVERING(dept$name <,> -> [id:
-        KEY:[2], name: KEY:[0]]) | FILTER q0.dept_id EQUALS _.id | FETCH | FLATMAP
-        q1 -> { SCAN([IS project]) | FILTER _.emp_id EQUALS q1.id AS q2 RETURN q2
-        } AS q2 RETURN (q0.fname AS fname, q2.name AS name) }'
-    task_count: 1217
-    task_total_time_ms: 23
-    transform_count: 412
-    transform_time_ms: 10
-    transform_yield_count: 87
+    ref: join-tests-outer.yamsql:363
+    explain: ISCAN(emp$fname <,>) | FLATMAP q0 -> { SCAN([IS dept, EQUALS q0.dept_id])
+        | FLATMAP q1 -> { SCAN([IS project]) | FILTER _.emp_id EQUALS q1.id AS q2
+        RETURN q2 } AS q2 RETURN (q0.fname AS fname, q2.name AS name) }
+    task_count: 2519
+    task_total_time_ms: 40
+    transform_count: 838
+    transform_time_ms: 14
+    transform_yield_count: 170
     insert_time_ms: 1
-    insert_new_count: 146
-    insert_reused_count: 15
+    insert_new_count: 372
+    insert_reused_count: 29
 -   query: EXPLAIN SELECT "e"."fname", COALESCE("d"."name", 'None') FROM "emp" "e"
         LEFT JOIN "dept" "d" ON "e"."dept_id" = "d"."id";
-    ref: join-tests-outer.yamsql:333
+    ref: join-tests-outer.yamsql:373
     explain: 'ISCAN(emp$fname <,>) | FLATMAP q0 -> { COVERING(dept$name <,> -> [id:
         KEY:[2], name: KEY:[0]]) | FILTER q0.dept_id EQUALS _.id | FETCH | ON EMPTY
         NULL AS q1 RETURN (q0.fname AS fname, coalesce_string(q1.name, @c11) AS _1)
         }'
-    task_count: 444
+    task_count: 446
     task_total_time_ms: 6
-    transform_count: 124
+    transform_count: 125
     transform_time_ms: 3
     transform_yield_count: 46
     insert_time_ms: 0
@@ -434,101 +432,100 @@ left-outer-join:
     insert_reused_count: 4
 -   query: EXPLAIN SELECT "e1"."fname" FROM "emp" "e1" LEFT JOIN "emp" "e2" ON "e1"."dept_id"
         = "e2"."id" WHERE "e2"."id" IS NULL;
-    ref: join-tests-outer.yamsql:342
+    ref: join-tests-outer.yamsql:382
     explain: 'ISCAN(emp$fname <,>) | FLATMAP q0 -> { COVERING(emp$fname <,> -> [fname:
         KEY:[0], id: KEY:[2]]) | FILTER q0.dept_id EQUALS _.id | FETCH | ON EMPTY
         NULL | FILTER _.id IS_NULL AS q1 RETURN (q0.fname AS fname) }'
-    task_count: 595
-    task_total_time_ms: 17
-    transform_count: 155
-    transform_time_ms: 9
+    task_count: 597
+    task_total_time_ms: 8
+    transform_count: 156
+    transform_time_ms: 3
     transform_yield_count: 42
     insert_time_ms: 0
     insert_new_count: 69
     insert_reused_count: 8
 -   query: EXPLAIN SELECT "e"."fname", "d"."name" FROM "emp" "e" JOIN "dept" "d" ON
         "e"."dept_id" = "d"."id" LEFT JOIN "project" "p" USING ("name");
-    ref: join-tests-outer.yamsql:348
+    ref: join-tests-outer.yamsql:388
     explain: ISCAN(emp$fname <,>) | FLATMAP q0 -> { SCAN([IS dept, EQUALS q0.dept_id])
         | FLATMAP q1 -> { SCAN([IS project]) | FILTER q1.name EQUALS _.name | ON EMPTY
         NULL AS q2 RETURN q1 } AS q1 RETURN (q0.fname AS fname, q1.name AS name) }
-    task_count: 1072
-    task_total_time_ms: 21
-    transform_count: 358
-    transform_time_ms: 10
+    task_count: 1074
+    task_total_time_ms: 16
+    transform_count: 359
+    transform_time_ms: 7
     transform_yield_count: 89
     insert_time_ms: 0
     insert_new_count: 132
     insert_reused_count: 8
 -   query: EXPLAIN SELECT "e"."fname", "d"."name" FROM "emp" "e" LEFT JOIN "dept"
         "d" ON "e"."dept_id" >= "d"."id";
-    ref: join-tests-outer.yamsql:356
+    ref: join-tests-outer.yamsql:396
     explain: 'ISCAN(emp$fname <,>) | FLATMAP q0 -> { COVERING(dept$name <,> -> [id:
         KEY:[2], name: KEY:[0]]) | FILTER q0.dept_id GREATER_THAN_OR_EQUALS _.id |
         FETCH | ON EMPTY NULL AS q1 RETURN (q0.fname AS fname, q1.name AS name) }'
-    task_count: 444
-    task_total_time_ms: 13
-    transform_count: 124
-    transform_time_ms: 7
+    task_count: 446
+    task_total_time_ms: 5
+    transform_count: 125
+    transform_time_ms: 2
     transform_yield_count: 46
     insert_time_ms: 0
     insert_new_count: 51
     insert_reused_count: 4
 -   query: EXPLAIN SELECT "e"."fname", "d"."name" FROM "emp" "e" LEFT JOIN "dept"
         "d" ON "e"."dept_id" = "d"."id" WHERE "e"."fname" > 'Bob';
-    ref: join-tests-outer.yamsql:369
+    ref: join-tests-outer.yamsql:409
     explain: 'ISCAN(emp$fname [[GREATER_THAN promote(@c28 AS STRING)]]) | FLATMAP
         q0 -> { COVERING(dept$name <,> -> [id: KEY:[2], name: KEY:[0]]) | FILTER q0.dept_id
         EQUALS _.id | FETCH | ON EMPTY NULL AS q1 RETURN (q0.fname AS fname, q1.name
         AS name) }'
-    task_count: 696
-    task_total_time_ms: 14
-    transform_count: 192
-    transform_time_ms: 7
+    task_count: 699
+    task_total_time_ms: 9
+    transform_count: 194
+    transform_time_ms: 4
     transform_yield_count: 62
     insert_time_ms: 0
     insert_new_count: 88
     insert_reused_count: 7
 -   query: EXPLAIN SELECT "e"."fname", "d"."name" FROM "emp" "e" LEFT JOIN "dept"
         "d" ON "e"."dept_id" = "d"."id" AND "d"."name" > 'M';
-    ref: join-tests-outer.yamsql:378
+    ref: join-tests-outer.yamsql:418
     explain: 'ISCAN(emp$fname <,>) | FLATMAP q0 -> { COVERING(dept$name [[GREATER_THAN
         promote(@c28 AS STRING)]] -> [id: KEY:[2], name: KEY:[0]]) | FILTER q0.dept_id
         EQUALS _.id | FETCH | ON EMPTY NULL AS q1 RETURN (q0.fname AS fname, q1.name
         AS name) }'
-    task_count: 487
-    task_total_time_ms: 12
-    transform_count: 133
-    transform_time_ms: 7
+    task_count: 490
+    task_total_time_ms: 6
+    transform_count: 134
+    transform_time_ms: 2
     transform_yield_count: 49
     insert_time_ms: 0
     insert_new_count: 58
     insert_reused_count: 3
 -   query: EXPLAIN SELECT "e"."fname", "d"."name" FROM "emp" "e" LEFT JOIN "dept"
         "d" ON "e"."dept_id" = "d"."id" WHERE "d"."name" > 'M';
-    ref: join-tests-outer.yamsql:391
-    explain: 'ISCAN(emp$fname <,>) | FLATMAP q0 -> { COVERING(dept$name <,> -> [id:
-        KEY:[2], name: KEY:[0]]) | FILTER q0.dept_id EQUALS _.id | FILTER _.name GREATER_THAN
-        promote(@c28 AS STRING) | FETCH AS q1 RETURN (q0.fname AS fname, q1.name AS
-        name) }'
-    task_count: 839
-    task_total_time_ms: 16
-    transform_count: 217
+    ref: join-tests-outer.yamsql:430
+    explain: ISCAN(emp$fname <,>) | FLATMAP q0 -> { SCAN([IS dept, EQUALS q0.dept_id])
+        | FILTER _.name GREATER_THAN promote(@c28 AS STRING) AS q1 RETURN (q0.fname
+        AS fname, q1.name AS name) }
+    task_count: 1012
+    task_total_time_ms: 13
+    transform_count: 267
     transform_time_ms: 5
-    transform_yield_count: 61
+    transform_yield_count: 84
     insert_time_ms: 0
-    insert_new_count: 105
-    insert_reused_count: 10
+    insert_new_count: 144
+    insert_reused_count: 8
 -   query: EXPLAIN SELECT "e"."fname", ("d"."id", "d"."name") FROM "emp" "e" LEFT
         JOIN "dept" "d" ON "e"."dept_id" = "d"."id";
-    ref: join-tests-outer.yamsql:399
+    ref: join-tests-outer.yamsql:438
     explain: 'ISCAN(emp$fname <,>) | FLATMAP q0 -> { COVERING(dept$name <,> -> [id:
         KEY:[2], name: KEY:[0]]) | FILTER q0.dept_id EQUALS _.id | FETCH | ON EMPTY
         NULL AS q1 RETURN (q0.fname AS fname, (q1.id AS id, q1.name AS name) AS _1)
         }'
-    task_count: 444
-    task_total_time_ms: 9
-    transform_count: 124
+    task_count: 446
+    task_total_time_ms: 5
+    transform_count: 125
     transform_time_ms: 3
     transform_yield_count: 46
     insert_time_ms: 0
@@ -537,14 +534,14 @@ left-outer-join:
 -   query: EXPLAIN SELECT "e"."fname", "sq"."info" FROM "emp" "e" LEFT JOIN (SELECT
         "id" AS "k", ("id", "name") AS "info" FROM "dept") "sq" ON "e"."dept_id" =
         "sq"."k";
-    ref: join-tests-outer.yamsql:412
+    ref: join-tests-outer.yamsql:451
     explain: ISCAN(emp$fname <,>) | FLATMAP q0 -> { SCAN([IS dept]) | FILTER q0.dept_id
         EQUALS _.id | MAP (_.id AS k, _ AS info) | ON EMPTY NULL AS q1 RETURN (q0.fname
         AS fname, q1.info AS info) }
-    task_count: 590
-    task_total_time_ms: 12
-    transform_count: 159
-    transform_time_ms: 6
+    task_count: 592
+    task_total_time_ms: 6
+    transform_count: 160
+    transform_time_ms: 2
     transform_yield_count: 51
     insert_time_ms: 0
     insert_new_count: 66
@@ -552,17 +549,17 @@ left-outer-join:
 -   query: EXPLAIN SELECT "e"."fname", "d"."name" FROM "emp" "e" LEFT JOIN "dept"
         "d" ON "e"."dept_id" = "d"."id" WHERE "e"."fname" = 'Alice' OR "e"."fname"
         = 'Dave';
-    ref: join-tests-outer.yamsql:426
+    ref: join-tests-outer.yamsql:465
     explain: 'COVERING(emp$fname [EQUALS promote(@c28 AS STRING)] -> [fname: KEY:[0],
         id: KEY:[2]]) ∪ COVERING(emp$fname [EQUALS promote(@c34 AS STRING)] -> [fname:
         KEY:[0], id: KEY:[2]]) COMPARE BY (_.fname, _.id) | FETCH | FLATMAP q0 ->
         { COVERING(dept$name <,> -> [id: KEY:[2], name: KEY:[0]]) | FILTER q0.dept_id
         EQUALS _.id | FETCH | ON EMPTY NULL AS q1 RETURN (q0.fname AS fname, q1.name
         AS name) }'
-    task_count: 1780
-    task_total_time_ms: 47
-    transform_count: 392
-    transform_time_ms: 28
+    task_count: 1783
+    task_total_time_ms: 24
+    transform_count: 394
+    transform_time_ms: 9
     transform_yield_count: 110
     insert_time_ms: 2
     insert_new_count: 234
@@ -570,15 +567,15 @@ left-outer-join:
 -   query: EXPLAIN SELECT "e"."fname", "d"."name" FROM "emp" "e" LEFT JOIN "dept"
         "d" ON "e"."dept_id" = "d"."id" WHERE "d"."name" = 'Sales' OR "d"."name" IS
         NULL;
-    ref: join-tests-outer.yamsql:434
+    ref: join-tests-outer.yamsql:473
     explain: 'ISCAN(emp$fname <,>) | FLATMAP q0 -> { COVERING(dept$name <,> -> [id:
         KEY:[2], name: KEY:[0]]) | FILTER q0.dept_id EQUALS _.id | FETCH | ON EMPTY
         NULL | FILTER _.name EQUALS promote(@c28 AS STRING) OR _.name IS_NULL AS q1
         RETURN (q0.fname AS fname, q1.name AS name) }'
-    task_count: 646
-    task_total_time_ms: 17
-    transform_count: 172
-    transform_time_ms: 9
+    task_count: 649
+    task_total_time_ms: 12
+    transform_count: 174
+    transform_time_ms: 6
     transform_yield_count: 52
     insert_time_ms: 1
     insert_new_count: 77
@@ -586,14 +583,14 @@ left-outer-join:
 -   query: EXPLAIN SELECT "e"."fname", "d"."name" FROM "emp" "e" LEFT JOIN "dept"
         "d" ON "e"."dept_id" = "d"."id" WHERE "e"."fname" = 'Dave' OR "d"."name" IS
         NULL;
-    ref: join-tests-outer.yamsql:442
+    ref: join-tests-outer.yamsql:481
     explain: 'ISCAN(emp$fname <,>) | FLATMAP q0 -> { COVERING(dept$name <,> -> [id:
         KEY:[2], name: KEY:[0]]) | FILTER q0.dept_id EQUALS _.id | FETCH | ON EMPTY
         NULL | FILTER q0.fname EQUALS promote(@c28 AS STRING) OR _.name IS_NULL AS
         q1 RETURN (q0.fname AS fname, q1.name AS name) }'
-    task_count: 646
+    task_count: 649
     task_total_time_ms: 14
-    transform_count: 172
+    transform_count: 174
     transform_time_ms: 7
     transform_yield_count: 52
     insert_time_ms: 0
@@ -602,14 +599,14 @@ left-outer-join:
 -   query: EXPLAIN SELECT "e"."fname", "d"."name" FROM "emp" "e" LEFT JOIN "dept"
         "d" ON "e"."dept_id" = "d"."id" WHERE "e"."fname" = 'Alice' OR "d"."name"
         = 'Sales';
-    ref: join-tests-outer.yamsql:448
+    ref: join-tests-outer.yamsql:487
     explain: 'ISCAN(emp$fname <,>) | FLATMAP q0 -> { COVERING(dept$name <,> -> [id:
         KEY:[2], name: KEY:[0]]) | FILTER q0.dept_id EQUALS _.id | FETCH | ON EMPTY
         NULL | FILTER q0.fname EQUALS promote(@c28 AS STRING) OR _.name EQUALS promote(@c34
         AS STRING) AS q1 RETURN (q0.fname AS fname, q1.name AS name) }'
-    task_count: 646
-    task_total_time_ms: 17
-    transform_count: 172
+    task_count: 649
+    task_total_time_ms: 13
+    transform_count: 174
     transform_time_ms: 7
     transform_yield_count: 52
     insert_time_ms: 0
@@ -617,31 +614,31 @@ left-outer-join:
     insert_reused_count: 8
 -   query: EXPLAIN SELECT "e"."fname", "d"."name" FROM "emp" "e" LEFT JOIN "dept"
         "d" ON "e"."dept_id" = "d"."id" WHERE "d"."id" IN (2, 3);
-    ref: join-tests-outer.yamsql:456
+    ref: join-tests-outer.yamsql:495
     explain: 'ISCAN(emp$fname <,>) | FLATMAP q0 -> { TF explode(arrayDistinct(promote(@c28
         AS ARRAY(LONG)))) | FLATMAP q1 -> { COVERING(dept$name <,> -> [id: KEY:[2],
         name: KEY:[0]]) | FILTER q0.dept_id EQUALS _.id | FILTER _.id EQUALS q1._0
         | FETCH AS q2 RETURN q2 } AS q2 RETURN (q0.fname AS fname, q2.name AS name)
         }'
-    task_count: 2387
-    task_total_time_ms: 67
-    transform_count: 791
-    transform_time_ms: 24
+    task_count: 2389
+    task_total_time_ms: 46
+    transform_count: 792
+    transform_time_ms: 16
     transform_yield_count: 129
-    insert_time_ms: 5
+    insert_time_ms: 3
     insert_new_count: 362
     insert_reused_count: 24
 -   query: EXPLAIN SELECT "e"."fname", "d"."name" FROM "emp" "e" LEFT JOIN "dept"
         "d" ON "e"."dept_id" = "d"."id" WHERE "e"."fname" IN ('Carol', 'Dave');
-    ref: join-tests-outer.yamsql:462
+    ref: join-tests-outer.yamsql:501
     explain: '[IN arrayDistinct(@c28)] | INJOIN q0 -> { COVERING(emp$fname [EQUALS
         q0._0] -> [fname: KEY:[0], id: KEY:[2]]) } | FETCH | FLATMAP q1 -> { COVERING(dept$name
         <,> -> [id: KEY:[2], name: KEY:[0]]) | FILTER q1.dept_id EQUALS _.id | FETCH
         | ON EMPTY NULL AS q2 RETURN (q1.fname AS fname, q2.name AS name) }'
-    task_count: 1886
-    task_total_time_ms: 46
-    transform_count: 598
-    transform_time_ms: 20
+    task_count: 1888
+    task_total_time_ms: 30
+    transform_count: 599
+    transform_time_ms: 10
     transform_yield_count: 122
     insert_time_ms: 1
     insert_new_count: 276
@@ -649,14 +646,14 @@ left-outer-join:
 -   query: EXPLAIN SELECT "e"."fname", "u"."n" FROM "emp" "e" LEFT JOIN (SELECT "emp_id"
         AS "k", "name" AS "n" FROM "project" UNION ALL SELECT "id" AS "k", "name"
         AS "n" FROM "dept") "u" ON "e"."id" = "u"."k";
-    ref: join-tests-outer.yamsql:470
+    ref: join-tests-outer.yamsql:509
     explain: 'ISCAN(emp$fname <,>) | FLATMAP q0 -> { SCAN([IS project]) | MAP (_.emp_id
         AS k, _.name AS n) ⊎ COVERING(dept$name <,> -> [id: KEY:[2], name: KEY:[0]])
         | MAP (_.id AS k, _.name AS n) | FILTER q0.id EQUALS _.k | ON EMPTY NULL AS
         q1 RETURN (q0.fname AS fname, q1.n AS n) }'
-    task_count: 644
-    task_total_time_ms: 11
-    transform_count: 178
+    task_count: 653
+    task_total_time_ms: 9
+    transform_count: 179
     transform_time_ms: 5
     transform_yield_count: 66
     insert_time_ms: 0
@@ -665,15 +662,15 @@ left-outer-join:
 -   query: EXPLAIN SELECT "d"."name" FROM "emp" "e" LEFT JOIN "dept" "d" ON "e"."dept_id"
         = "d"."id" WHERE "e"."fname" = 'Dave' UNION ALL SELECT "name" FROM "dept"
         WHERE "id" = 3;
-    ref: join-tests-outer.yamsql:482
+    ref: join-tests-outer.yamsql:521
     explain: 'ISCAN(emp$fname [EQUALS promote(@c24 AS STRING)]) | FLATMAP q0 -> {
         COVERING(dept$name <,> -> [id: KEY:[2], name: KEY:[0]]) | FILTER q0.dept_id
         EQUALS _.id | FETCH | ON EMPTY NULL AS q1 RETURN (q1.name AS name) } ⊎ SCAN([IS
         dept, EQUALS promote(@c34 AS LONG)]) | MAP (_.name AS name)'
-    task_count: 1147
-    task_total_time_ms: 20
-    transform_count: 300
-    transform_time_ms: 8
+    task_count: 1151
+    task_total_time_ms: 14
+    transform_count: 302
+    transform_time_ms: 5
     transform_yield_count: 94
     insert_time_ms: 1
     insert_new_count: 143
@@ -681,27 +678,27 @@ left-outer-join:
 right-outer-join:
 -   query: EXPLAIN SELECT "e"."fname", "d"."name" FROM "emp" "e" RIGHT JOIN "dept"
         "d" ON "e"."dept_id" = "d"."id";
-    ref: join-tests-outer.yamsql:495
+    ref: join-tests-outer.yamsql:534
     explain: ISCAN(dept$name <,>) | FLATMAP q0 -> { ISCAN(emp$fname <,>) | FILTER
         _.dept_id EQUALS q0.id | ON EMPTY NULL AS q1 RETURN (q1.fname AS fname, q0.name
         AS name) }
-    task_count: 415
-    task_total_time_ms: 8
-    transform_count: 120
-    transform_time_ms: 4
+    task_count: 417
+    task_total_time_ms: 5
+    transform_count: 121
+    transform_time_ms: 2
     transform_yield_count: 45
     insert_time_ms: 0
     insert_new_count: 45
     insert_reused_count: 3
 -   query: EXPLAIN SELECT "e"."fname", "d"."name" FROM "emp" "e" RIGHT OUTER JOIN
         "dept" "d" ON "e"."dept_id" = "d"."id";
-    ref: join-tests-outer.yamsql:504
+    ref: join-tests-outer.yamsql:543
     explain: ISCAN(dept$name <,>) | FLATMAP q0 -> { ISCAN(emp$fname <,>) | FILTER
         _.dept_id EQUALS q0.id | ON EMPTY NULL AS q1 RETURN (q1.fname AS fname, q0.name
         AS name) }
-    task_count: 415
-    task_total_time_ms: 8
-    transform_count: 120
+    task_count: 417
+    task_total_time_ms: 5
+    transform_count: 121
     transform_time_ms: 3
     transform_yield_count: 45
     insert_time_ms: 0
@@ -709,13 +706,13 @@ right-outer-join:
     insert_reused_count: 3
 -   query: EXPLAIN SELECT "e"."fname", "d"."name" FROM "dept" "d" RIGHT JOIN "emp"
         "e" ON "e"."dept_id" = "d"."id";
-    ref: join-tests-outer.yamsql:537
+    ref: join-tests-outer.yamsql:576
     explain: 'ISCAN(emp$fname <,>) | FLATMAP q0 -> { COVERING(dept$name <,> -> [id:
         KEY:[2], name: KEY:[0]]) | FILTER q0.dept_id EQUALS _.id | FETCH | ON EMPTY
         NULL AS q1 RETURN (q0.fname AS fname, q1.name AS name) }'
-    task_count: 444
+    task_count: 446
     task_total_time_ms: 6
-    transform_count: 124
+    transform_count: 125
     transform_time_ms: 3
     transform_yield_count: 46
     insert_time_ms: 0
@@ -723,109 +720,109 @@ right-outer-join:
     insert_reused_count: 4
 -   query: EXPLAIN SELECT "e"."fname", "d"."name" FROM "emp" "e" RIGHT JOIN "dept"
         "d" ON "e"."dept_id" = "d"."id" WHERE "d"."id" < 3;
-    ref: join-tests-outer.yamsql:546
+    ref: join-tests-outer.yamsql:585
     explain: SCAN([IS dept, [LESS_THAN promote(@c28 AS LONG)]]) | FLATMAP q0 -> {
         ISCAN(emp$fname <,>) | FILTER _.dept_id EQUALS q0.id | ON EMPTY NULL AS q1
         RETURN (q1.fname AS fname, q0.name AS name) }
-    task_count: 660
-    task_total_time_ms: 13
-    transform_count: 186
-    transform_time_ms: 7
+    task_count: 662
+    task_total_time_ms: 9
+    transform_count: 187
+    transform_time_ms: 4
     transform_yield_count: 60
     insert_time_ms: 0
     insert_new_count: 79
     insert_reused_count: 6
 -   query: EXPLAIN SELECT "d"."name" FROM "emp" "e" RIGHT JOIN "dept" "d" ON "e"."dept_id"
         = "d"."id" WHERE "e"."id" IS NULL;
-    ref: join-tests-outer.yamsql:555
+    ref: join-tests-outer.yamsql:594
     explain: ISCAN(dept$name <,>) | FLATMAP q0 -> { ISCAN(emp$fname <,>) | FILTER
         _.dept_id EQUALS q0.id | ON EMPTY NULL | FILTER _.id IS_NULL AS q1 RETURN
         (q0.name AS name) }
-    task_count: 594
-    task_total_time_ms: 20
-    transform_count: 163
-    transform_time_ms: 11
+    task_count: 596
+    task_total_time_ms: 9
+    transform_count: 164
+    transform_time_ms: 4
     transform_yield_count: 49
     insert_time_ms: 0
     insert_new_count: 65
     insert_reused_count: 7
 -   query: EXPLAIN SELECT "d"."name" FROM "dept" "d" WHERE NOT EXISTS (SELECT "e"."id"
         FROM "emp" "e" WHERE "e"."dept_id" = "d"."id");
-    ref: join-tests-outer.yamsql:560
+    ref: join-tests-outer.yamsql:599
     explain: ISCAN(dept$name <,>) | FLATMAP q0 -> { ISCAN(emp$fname <,>) | FILTER
         _.dept_id EQUALS q0.id | MAP (_.id AS id) | DEFAULT NULL | FILTER NOT _ NOT_NULL
         AS q1 RETURN (q0.name AS name) }
-    task_count: 638
-    task_total_time_ms: 11
+    task_count: 640
+    task_total_time_ms: 8
     transform_count: 185
-    transform_time_ms: 5
+    transform_time_ms: 3
     transform_yield_count: 55
     insert_time_ms: 0
     insert_new_count: 71
     insert_reused_count: 4
 -   query: EXPLAIN SELECT "d"."name", "p"."name" FROM "project" "p" RIGHT JOIN "dept"
         "d" ON "d"."id" = "p"."emp_id";
-    ref: join-tests-outer.yamsql:565
+    ref: join-tests-outer.yamsql:604
     explain: ISCAN(dept$name <,>) | FLATMAP q0 -> { SCAN([IS project]) | FILTER q0.id
         EQUALS _.emp_id | ON EMPTY NULL AS q1 RETURN (q0.name AS _0, q1.name AS _1)
         }
-    task_count: 311
-    task_total_time_ms: 7
-    transform_count: 95
-    transform_time_ms: 4
+    task_count: 313
+    task_total_time_ms: 3
+    transform_count: 96
+    transform_time_ms: 1
     transform_yield_count: 32
     insert_time_ms: 0
     insert_new_count: 30
     insert_reused_count: 2
 -   query: EXPLAIN SELECT "a"."name", "d"."name" FROM "award" "a" RIGHT JOIN "dept"
         "d" ON "a"."emp_id" = "d"."id";
-    ref: join-tests-outer.yamsql:574
+    ref: join-tests-outer.yamsql:613
     explain: ISCAN(dept$name <,>) | FLATMAP q0 -> { SCAN([IS award]) | FILTER _.emp_id
         EQUALS q0.id | ON EMPTY NULL AS q1 RETURN (q1.name AS _0, q0.name AS _1) }
-    task_count: 311
-    task_total_time_ms: 7
-    transform_count: 95
-    transform_time_ms: 3
+    task_count: 313
+    task_total_time_ms: 3
+    transform_count: 96
+    transform_time_ms: 1
     transform_yield_count: 32
     insert_time_ms: 0
     insert_new_count: 30
     insert_reused_count: 2
 -   query: EXPLAIN SELECT "e"."fname", "d"."name" FROM "emp" "e" RIGHT JOIN "dept"
         "d" USING ("id");
-    ref: join-tests-outer.yamsql:583
+    ref: join-tests-outer.yamsql:622
     explain: ISCAN(dept$name <,>) | FLATMAP q0 -> { SCAN([IS emp, EQUALS q0.id]) |
         ON EMPTY NULL AS q1 RETURN (q1.fname AS fname, q0.name AS name) }
-    task_count: 434
-    task_total_time_ms: 11
-    transform_count: 121
-    transform_time_ms: 6
+    task_count: 436
+    task_total_time_ms: 5
+    transform_count: 122
+    transform_time_ms: 2
     transform_yield_count: 46
     insert_time_ms: 0
     insert_new_count: 50
     insert_reused_count: 3
 -   query: EXPLAIN SELECT COALESCE("e"."fname", 'None'), "d"."name" FROM "emp" "e"
         RIGHT JOIN "dept" "d" ON "e"."dept_id" = "d"."id";
-    ref: join-tests-outer.yamsql:591
+    ref: join-tests-outer.yamsql:630
     explain: ISCAN(dept$name <,>) | FLATMAP q0 -> { ISCAN(emp$fname <,>) | FILTER
         _.dept_id EQUALS q0.id | ON EMPTY NULL AS q1 RETURN (coalesce_string(q1.fname,
         @c7) AS _0, q0.name AS name) }
-    task_count: 415
-    task_total_time_ms: 9
-    transform_count: 120
-    transform_time_ms: 5
+    task_count: 417
+    task_total_time_ms: 4
+    transform_count: 121
+    transform_time_ms: 2
     transform_yield_count: 45
     insert_time_ms: 0
     insert_new_count: 45
     insert_reused_count: 3
 -   query: EXPLAIN SELECT ("e"."id", "e"."fname"), "d"."name" FROM "emp" "e" RIGHT
         JOIN "dept" "d" ON "e"."dept_id" = "d"."id";
-    ref: join-tests-outer.yamsql:602
+    ref: join-tests-outer.yamsql:641
     explain: ISCAN(dept$name <,>) | FLATMAP q0 -> { ISCAN(emp$fname <,>) | FILTER
         _.dept_id EQUALS q0.id | ON EMPTY NULL AS q1 RETURN ((q1.id AS id, q1.fname
         AS fname) AS _0, q0.name AS name) }
-    task_count: 415
-    task_total_time_ms: 8
-    transform_count: 120
+    task_count: 417
+    task_total_time_ms: 5
+    transform_count: 121
     transform_time_ms: 4
     transform_yield_count: 45
     insert_time_ms: 0

@@ -1,108 +1,108 @@
 unnamed-4:
 -   query: EXPLAIN select * from C WHERE C2 LIKE '%'
-    ref: like.yamsql:228
+    ref: like.yamsql:245
     explain: 'COVERING(C2 <,> -> [C1: KEY:[2], C2: KEY:[0]]) | FILTER _.C2 LIKE @c7
         ESCAPE ''null'' | FETCH'
-    task_count: 312
-    task_total_time_ms: 8
+    task_count: 313
+    task_total_time_ms: 17
     transform_count: 77
-    transform_time_ms: 3
+    transform_time_ms: 5
     transform_yield_count: 29
     insert_time_ms: 0
     insert_new_count: 35
     insert_reused_count: 4
 -   query: EXPLAIN select * from C WHERE C2 LIKE 'a%'
-    ref: like.yamsql:252
+    ref: like.yamsql:269
     explain: 'COVERING(C2 <,> -> [C1: KEY:[2], C2: KEY:[0]]) | FILTER _.C2 LIKE @c7
         ESCAPE ''null'' | FETCH'
-    task_count: 312
-    task_total_time_ms: 8
+    task_count: 313
+    task_total_time_ms: 17
     transform_count: 77
-    transform_time_ms: 3
+    transform_time_ms: 5
     transform_yield_count: 29
     insert_time_ms: 0
     insert_new_count: 35
     insert_reused_count: 4
 -   query: EXPLAIN select * from C WHERE C2 LIKE 'ap%'
-    ref: like.yamsql:264
+    ref: like.yamsql:281
     explain: 'COVERING(C2 <,> -> [C1: KEY:[2], C2: KEY:[0]]) | FILTER _.C2 LIKE @c7
         ESCAPE ''null'' | FETCH'
-    task_count: 312
-    task_total_time_ms: 8
+    task_count: 313
+    task_total_time_ms: 17
     transform_count: 77
-    transform_time_ms: 3
+    transform_time_ms: 5
     transform_yield_count: 29
     insert_time_ms: 0
     insert_new_count: 35
     insert_reused_count: 4
 -   query: EXPLAIN select * from C WHERE C2 LIKE 'a%l%'
-    ref: like.yamsql:273
+    ref: like.yamsql:290
     explain: 'COVERING(C2 <,> -> [C1: KEY:[2], C2: KEY:[0]]) | FILTER _.C2 LIKE @c7
         ESCAPE ''null'' | FETCH'
-    task_count: 312
-    task_total_time_ms: 8
+    task_count: 313
+    task_total_time_ms: 17
     transform_count: 77
-    transform_time_ms: 3
+    transform_time_ms: 5
     transform_yield_count: 29
     insert_time_ms: 0
     insert_new_count: 35
     insert_reused_count: 4
 -   query: EXPLAIN select * from C WHERE C2 LIKE 'ca%'
-    ref: like.yamsql:352
+    ref: like.yamsql:369
     explain: 'COVERING(C2 <,> -> [C1: KEY:[2], C2: KEY:[0]]) | FILTER _.C2 LIKE @c7
         ESCAPE ''null'' | FETCH'
-    task_count: 312
-    task_total_time_ms: 8
+    task_count: 313
+    task_total_time_ms: 17
     transform_count: 77
-    transform_time_ms: 3
+    transform_time_ms: 5
     transform_yield_count: 29
     insert_time_ms: 0
     insert_new_count: 35
     insert_reused_count: 4
 -   query: EXPLAIN select * from C WHERE C2 LIKE 'ca_al'
-    ref: like.yamsql:365
+    ref: like.yamsql:382
     explain: 'COVERING(C2 <,> -> [C1: KEY:[2], C2: KEY:[0]]) | FILTER _.C2 LIKE @c7
         ESCAPE ''null'' | FETCH'
-    task_count: 312
-    task_total_time_ms: 8
+    task_count: 313
+    task_total_time_ms: 17
     transform_count: 77
-    transform_time_ms: 3
+    transform_time_ms: 5
     transform_yield_count: 29
     insert_time_ms: 0
     insert_new_count: 35
     insert_reused_count: 4
 -   query: EXPLAIN select * from C WHERE C2 LIKE 'ca%al'
-    ref: like.yamsql:374
+    ref: like.yamsql:391
     explain: 'COVERING(C2 <,> -> [C1: KEY:[2], C2: KEY:[0]]) | FILTER _.C2 LIKE @c7
         ESCAPE ''null'' | FETCH'
-    task_count: 312
-    task_total_time_ms: 8
+    task_count: 313
+    task_total_time_ms: 17
     transform_count: 77
-    transform_time_ms: 3
+    transform_time_ms: 5
     transform_yield_count: 29
     insert_time_ms: 0
     insert_new_count: 35
     insert_reused_count: 4
 -   query: EXPLAIN select * from C WHERE C2 LIKE 'ca_al%'
-    ref: like.yamsql:382
+    ref: like.yamsql:399
     explain: 'COVERING(C2 <,> -> [C1: KEY:[2], C2: KEY:[0]]) | FILTER _.C2 LIKE @c7
         ESCAPE ''null'' | FETCH'
-    task_count: 312
-    task_total_time_ms: 8
+    task_count: 313
+    task_total_time_ms: 17
     transform_count: 77
-    transform_time_ms: 3
+    transform_time_ms: 5
     transform_yield_count: 29
     insert_time_ms: 0
     insert_new_count: 35
     insert_reused_count: 4
 -   query: EXPLAIN select * from C WHERE C2 LIKE 'ca%al%'
-    ref: like.yamsql:390
+    ref: like.yamsql:407
     explain: 'COVERING(C2 <,> -> [C1: KEY:[2], C2: KEY:[0]]) | FILTER _.C2 LIKE @c7
         ESCAPE ''null'' | FETCH'
-    task_count: 312
-    task_total_time_ms: 8
+    task_count: 313
+    task_total_time_ms: 17
     transform_count: 77
-    transform_time_ms: 3
+    transform_time_ms: 5
     transform_yield_count: 29
     insert_time_ms: 0
     insert_new_count: 35

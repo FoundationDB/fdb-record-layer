@@ -1,7 +1,7 @@
 ¶
 1
 uuid-as-a-field-testsEXPLAIN select * from ta
-äÁÉÖ* ∫óÅ(0å±
+ãÁÅ£* ∫óÅ(0å±
 8
 @SCAN([IS TA])√digraph G {
   fontname=courier;
@@ -13,7 +13,7 @@
 }–
 =
 uuid-as-a-field-tests$EXPLAIN select * from ta where b > ?é
-Ø∫ﬁ˝3 àÙ(0ñΩ38@<SCAN([IS TA]) | FILTER _.B GREATER_THAN promote(@c7 AS UUID)≤
+±∫ﬁ˝3 ©™π(0ñΩ38@<SCAN([IS TA]) | FILTER _.B GREATER_THAN promote(@c7 AS UUID)≤
 digraph G {
   fontname=courier;
   rankdir=BT;
@@ -26,7 +26,7 @@ digraph G {
 } 
 =
 uuid-as-a-field-tests$EXPLAIN select * from ta where b < ?à
-ØÑ”˝3 Ä˛Õ(0Ä∂/8@9SCAN([IS TA]) | FILTER _.B LESS_THAN promote(@c7 AS UUID)Ø
+±Ñ”˝3 œì¡(0Ä∂/8@9SCAN([IS TA]) | FILTER _.B LESS_THAN promote(@c7 AS UUID)Ø
 digraph G {
   fontname=courier;
   rankdir=BT;
@@ -39,7 +39,7 @@ digraph G {
 }Â
 >
 uuid-as-a-field-tests%EXPLAIN select * from ta where b >= ?¢
-Ø¨åá3 êäﬂ(0€…68@FSCAN([IS TA]) | FILTER _.B GREATER_THAN_OR_EQUALS promote(@c8 AS UUID)º
+±¨åá3 Ùè√(0€…68@FSCAN([IS TA]) | FILTER _.B GREATER_THAN_OR_EQUALS promote(@c8 AS UUID)º
 digraph G {
   fontname=courier;
   rankdir=BT;
@@ -52,7 +52,7 @@ digraph G {
 }ﬂ
 >
 uuid-as-a-field-tests%EXPLAIN select * from ta where b <= ?ú
-Øïéä3 í§¸(0Ãí78@CSCAN([IS TA]) | FILTER _.B LESS_THAN_OR_EQUALS promote(@c8 AS UUID)π
+±ïéä3 ˚ª (0Ãí78@CSCAN([IS TA]) | FILTER _.B LESS_THAN_OR_EQUALS promote(@c8 AS UUID)π
 digraph G {
   fontname=courier;
   rankdir=BT;
@@ -65,7 +65,7 @@ digraph G {
 }ƒ
 =
 uuid-as-a-field-tests$EXPLAIN select * from ta where b = ?Ç
-Ø°ùã3 »¬˛(0Í˛>8@6SCAN([IS TA]) | FILTER _.B EQUALS promote(@c7 AS UUID)¨
+±°ùã3 ˇ´∏(0Í˛>8@6SCAN([IS TA]) | FILTER _.B EQUALS promote(@c7 AS UUID)¨
 digraph G {
   fontname=courier;
   rankdir=BT;
@@ -78,7 +78,7 @@ digraph G {
 }Õ
 >
 uuid-as-a-field-tests%EXPLAIN select * from ta where b != ?ä
-Øú⁄Ü3 ÃâÀ(0Ë‹78@:SCAN([IS TA]) | FILTER _.B NOT_EQUALS promote(@c8 AS UUID)∞
+±ú⁄Ü3 ˇˇ∏(0Ë‹78@:SCAN([IS TA]) | FILTER _.B NOT_EQUALS promote(@c8 AS UUID)∞
 digraph G {
   fontname=courier;
   rankdir=BT;
@@ -92,7 +92,7 @@ digraph G {
 A
 uuid-as-a-field-tests(EXPLAIN select * from ta where b is null⁄
 
-°òÃ÷. ‚Ë∫(0ùŸ8@"SCAN([IS TA]) | FILTER _.B IS_NULLò
+¢¿Äã. ‚Ë∫(0ùŸ8@"SCAN([IS TA]) | FILTER _.B IS_NULLò
 digraph G {
   fontname=courier;
   rankdir=BT;
@@ -105,7 +105,7 @@ digraph G {
 }È
 V
 .uuid-as-a-field-tests_uuid_parameter_as_string$EXPLAIN select * from ta where b > ?é
-Ø∫ﬁ˝3 àÙ(0ñΩ38@<SCAN([IS TA]) | FILTER _.B GREATER_THAN promote(@c7 AS UUID)≤
+±∫ﬁ˝3 ©™π(0ñΩ38@<SCAN([IS TA]) | FILTER _.B GREATER_THAN promote(@c7 AS UUID)≤
 digraph G {
   fontname=courier;
   rankdir=BT;
@@ -118,7 +118,7 @@ digraph G {
 }„
 V
 .uuid-as-a-field-tests_uuid_parameter_as_string$EXPLAIN select * from ta where b < ?à
-ØÑ”˝3 Ä˛Õ(0Ä∂/8@9SCAN([IS TA]) | FILTER _.B LESS_THAN promote(@c7 AS UUID)Ø
+±Ñ”˝3 œì¡(0Ä∂/8@9SCAN([IS TA]) | FILTER _.B LESS_THAN promote(@c7 AS UUID)Ø
 digraph G {
   fontname=courier;
   rankdir=BT;
@@ -131,7 +131,7 @@ digraph G {
 }˛
 W
 .uuid-as-a-field-tests_uuid_parameter_as_string%EXPLAIN select * from ta where b >= ?¢
-Ø¨åá3 êäﬂ(0€…68@FSCAN([IS TA]) | FILTER _.B GREATER_THAN_OR_EQUALS promote(@c8 AS UUID)º
+±¨åá3 Ùè√(0€…68@FSCAN([IS TA]) | FILTER _.B GREATER_THAN_OR_EQUALS promote(@c8 AS UUID)º
 digraph G {
   fontname=courier;
   rankdir=BT;
@@ -144,7 +144,7 @@ digraph G {
 }¯
 W
 .uuid-as-a-field-tests_uuid_parameter_as_string%EXPLAIN select * from ta where b <= ?ú
-Øïéä3 í§¸(0Ãí78@CSCAN([IS TA]) | FILTER _.B LESS_THAN_OR_EQUALS promote(@c8 AS UUID)π
+±ïéä3 ˚ª (0Ãí78@CSCAN([IS TA]) | FILTER _.B LESS_THAN_OR_EQUALS promote(@c8 AS UUID)π
 digraph G {
   fontname=courier;
   rankdir=BT;
@@ -157,7 +157,7 @@ digraph G {
 }›
 V
 .uuid-as-a-field-tests_uuid_parameter_as_string$EXPLAIN select * from ta where b = ?Ç
-Ø°ùã3 »¬˛(0Í˛>8@6SCAN([IS TA]) | FILTER _.B EQUALS promote(@c7 AS UUID)¨
+±°ùã3 ˇ´∏(0Í˛>8@6SCAN([IS TA]) | FILTER _.B EQUALS promote(@c7 AS UUID)¨
 digraph G {
   fontname=courier;
   rankdir=BT;
@@ -170,7 +170,7 @@ digraph G {
 }Ê
 W
 .uuid-as-a-field-tests_uuid_parameter_as_string%EXPLAIN select * from ta where b != ?ä
-Øú⁄Ü3 ÃâÀ(0Ë‹78@:SCAN([IS TA]) | FILTER _.B NOT_EQUALS promote(@c8 AS UUID)∞
+±ú⁄Ü3 ˇˇ∏(0Ë‹78@:SCAN([IS TA]) | FILTER _.B NOT_EQUALS promote(@c8 AS UUID)∞
 digraph G {
   fontname=courier;
   rankdir=BT;
@@ -184,7 +184,7 @@ digraph G {
 4
 uuid-as-a-primary-keyEXPLAIN select B, A from TBÈ
 
-êÖµû( ∂§◊(0á•&8@(SCAN([IS TB]) | MAP (_.B AS B, _.A AS A)°
+ë¯Îﬁ( ∂Ÿà(0á•&8@(SCAN([IS TB]) | MAP (_.B AS B, _.A AS A)°
 digraph G {
   fontname=courier;
   rankdir=BT;
@@ -197,7 +197,7 @@ digraph G {
 }¯
 @
 uuid-as-a-primary-key'EXPLAIN select B, A from TB where a > ?≥
-⁄âæÅ> ÉõØ(0Ê˜38@MSCAN([IS TB, [GREATER_THAN promote(@c9 AS UUID)]]) | MAP (_.B AS B, _.A AS A)∆
+‹åÚÚ> ì¿æ(0Ê˜38@MSCAN([IS TB, [GREATER_THAN promote(@c9 AS UUID)]]) | MAP (_.B AS B, _.A AS A)∆
 digraph G {
   fontname=courier;
   rankdir=BT;
@@ -210,7 +210,7 @@ digraph G {
 }Ú
 @
 uuid-as-a-primary-key'EXPLAIN select B, A from TB where a < ?≠
-⁄›ã≠> çü⁄(0¢Œ?8@JSCAN([IS TB, [LESS_THAN promote(@c9 AS UUID)]]) | MAP (_.B AS B, _.A AS A)√
+‹™ºù> ØÊõ(0¢Œ?8@JSCAN([IS TB, [LESS_THAN promote(@c9 AS UUID)]]) | MAP (_.B AS B, _.A AS A)√
 digraph G {
   fontname=courier;
   rankdir=BT;
@@ -223,8 +223,7 @@ digraph G {
 }è
 A
 uuid-as-a-primary-key(EXPLAIN select B, A from TB where a >= ?…
-⁄Ìô˛
-> Ωíô(0…ò58@XSCAN([IS TB, [GREATER_THAN_OR_EQUALS promote(@c10 AS UUID)]]) | MAP (_.B AS B, _.A AS A)—
+‹π∑ò> ∆Çê(0…ò58@XSCAN([IS TB, [GREATER_THAN_OR_EQUALS promote(@c10 AS UUID)]]) | MAP (_.B AS B, _.A AS A)—
 digraph G {
   fontname=courier;
   rankdir=BT;
@@ -237,7 +236,7 @@ digraph G {
 }â
 A
 uuid-as-a-primary-key(EXPLAIN select B, A from TB where a <= ?√
-⁄Ô…≠> ÿºÌ(0òÍ@8@USCAN([IS TB, [LESS_THAN_OR_EQUALS promote(@c10 AS UUID)]]) | MAP (_.B AS B, _.A AS A)Œ
+‹Ô…≠> èè¿(0òÍ@8@USCAN([IS TB, [LESS_THAN_OR_EQUALS promote(@c10 AS UUID)]]) | MAP (_.B AS B, _.A AS A)Œ
 digraph G {
   fontname=courier;
   rankdir=BT;
@@ -250,7 +249,7 @@ digraph G {
 }Ë
 @
 uuid-as-a-primary-key'EXPLAIN select B, A from TB where a = ?£
-⁄¡˛î> Êñ≥(0 µ58@ESCAN([IS TB, EQUALS promote(@c9 AS UUID)]) | MAP (_.B AS B, _.A AS A)æ
+‹Ùë£> —ô√(0 µ58@ESCAN([IS TB, EQUALS promote(@c9 AS UUID)]) | MAP (_.B AS B, _.A AS A)æ
 digraph G {
   fontname=courier;
   rankdir=BT;
@@ -263,7 +262,7 @@ digraph G {
 }œ
 A
 uuid-as-a-primary-key(EXPLAIN select B, A from TB where a != ?â
-⁄˛¢∫	@ æú¢(0’–B8@VSCAN([IS TB]) | FILTER _.A NOT_EQUALS promote(@c10 AS UUID) | MAP (_.B AS B, _.A AS A)ìdigraph G {
+‹ò˚€@ é……(0’–B8@VSCAN([IS TB]) | FILTER _.A NOT_EQUALS promote(@c10 AS UUID) | MAP (_.B AS B, _.A AS A)ìdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -277,8 +276,7 @@ A
 }Œ
 H
 uuid-as-a-primary-key/EXPLAIN select B, A from TB where a is not nullÅ
-Ãéíí
-9 ç£Í(0Î˘8@4SCAN([IS TB, [NOT_NULL]]) | MAP (_.B AS B, _.A AS A)≠
+ÕüÙ¯9 ›¸Ö(0Î˘8@4SCAN([IS TB, [NOT_NULL]]) | MAP (_.B AS B, _.A AS A)≠
 digraph G {
   fontname=courier;
   rankdir=BT;
@@ -291,7 +289,7 @@ digraph G {
 }‚
 B
 uuid-in-index-definition&EXPLAIN select b, c from tc order by bõ
-Øµ¡„H ’˘ ("0¸¶z8!@VCOVERING(TC1 <,> -> [A: KEY:[2], B: KEY:[0], C: VALUE:[0]]) | MAP (_.B AS B, _.C AS C)•
+∞µ‹ºH ∫ƒ∏("0¸¶z8!@VCOVERING(TC1 <,> -> [A: KEY:[2], B: KEY:[0], C: VALUE:[0]]) | MAP (_.B AS B, _.C AS C)•
 digraph G {
   fontname=courier;
   rankdir=BT;
@@ -304,7 +302,7 @@ digraph G {
 }¨
 ?
 uuid-in-index-definition#EXPLAIN select * from tc order by bË
-ì˙∂¿J áÈƒ("0–øQ8@ISCAN(TC1 <,>)∫digraph G {
+îÎ“•	J Û¬ƒ("0–øQ8@ISCAN(TC1 <,>)∫digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -314,7 +312,7 @@ digraph G {
 }ô
 p
 uuid-in-index-definitionTEXPLAIN select * from tc where b > 'a8708750-d70f-4800-8c3b-13700d5b369f' order by b§
-ô⁄ÂØ_ ÷µ…(*0òöm8)@0ISCAN(TC1 [[GREATER_THAN promote(@c7 AS UUID)]])‘digraph G {
+öÿÄ¢_ ª—Œ(*0òöm8)@0ISCAN(TC1 [[GREATER_THAN promote(@c7 AS UUID)]])‘digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -324,7 +322,7 @@ p
 }“
 u
 uuid-in-index-definitionYEXPLAIN select * from tc where b < 'a8708750-d70f-4800-8c3b-13700d5b369f' order by b descÿ
-ôÛ˛å_ ·≈¨(*0∆∑U8)@5ISCAN(TC1 [[LESS_THAN promote(@c7 AS UUID)]] REVERSE)Édigraph G {
+ö”≈ë_ û§±(*0∆∑U8)@5ISCAN(TC1 [[LESS_THAN promote(@c7 AS UUID)]] REVERSE)Édigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -334,7 +332,7 @@ u
 }¯
 
 uuid-in-index-definitioncEXPLAIN select * from tc where b < 'a8708750-d70f-4800-8c3b-13700d5b369f' and c > 4 order by b descÙ
-Å€∑•m íø¬	(.0¸”y87@öCOVERING(TC1 [[LESS_THAN promote(@c7 AS UUID)]] REVERSE -> [A: KEY:[2], B: KEY:[0], C: VALUE:[0]]) | FILTER _.C GREATER_THAN promote(@c11 AS LONG) | FETCHπdigraph G {
+Çæﬂ≈m æ¡ä(.0¸”y87@öCOVERING(TC1 [[LESS_THAN promote(@c7 AS UUID)]] REVERSE -> [A: KEY:[2], B: KEY:[0], C: VALUE:[0]]) | FILTER _.C GREATER_THAN promote(@c11 AS LONG) | FETCHπdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;

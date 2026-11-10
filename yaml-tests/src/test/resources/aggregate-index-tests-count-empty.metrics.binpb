@@ -1,7 +1,7 @@
 Ø
 >
 agg-index-tests-count-emptyEXPLAIN select count(*) from t1Ï
-°•ÔÂx ùÅ»(.0Œ—8#@tAISCAN(MV1 <,> BY_GROUP -> [_0: VALUE:[0]]) | MAP (_ AS _0) | ON EMPTY NULL | MAP (coalesce_long(_._0._0, 0l) AS _0)ÿdigraph G {
+£•ÔÂy ùÅ»(.0Œ—8#@tAISCAN(MV1 <,> BY_GROUP -> [_0: VALUE:[0]]) | MAP (_ AS _0) | ON EMPTY NULL | MAP (coalesce_long(_._0._0, 0l) AS _0)ÿdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -17,7 +17,7 @@
 }Ò
 L
 agg-index-tests-count-empty-EXPLAIN select count(*) from t1 group by col2†
-‡ÇΩ—
+‚ÇΩ—
 r –Öô(,0™Æ8@KAISCAN(MV2 <,> BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._1 AS _0)µ
 digraph G {
   fontname=courier;
@@ -31,7 +31,7 @@ digraph G {
 }≤
 A
 agg-index-tests-count-empty"EXPLAIN select count(col1) from t1Ï
-°˙˚·x ±ïË(.0•ù8#@tAISCAN(MV3 <,> BY_GROUP -> [_0: VALUE:[0]]) | MAP (_ AS _0) | ON EMPTY NULL | MAP (coalesce_long(_._0._0, 0l) AS _0)ÿdigraph G {
+£Éòüy ’Î•(.0•ù8#@tAISCAN(MV3 <,> BY_GROUP -> [_0: VALUE:[0]]) | MAP (_ AS _0) | ON EMPTY NULL | MAP (coalesce_long(_._0._0, 0l) AS _0)ÿdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -47,7 +47,7 @@ A
 }Ù
 O
 agg-index-tests-count-empty0EXPLAIN select count(col1) from t1 group by col2†
-‡“⁄Ãr ® Ó(,0≤ 8@KAISCAN(MV4 <,> BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._1 AS _0)µ
+‚ª»Ìr ≈ÿ∑(,0≤ 8@KAISCAN(MV4 <,> BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._1 AS _0)µ
 digraph G {
   fontname=courier;
   rankdir=BT;
@@ -60,7 +60,7 @@ digraph G {
 }ı
 >
 agg-index-tests-count-emptyEXPLAIN select count(*) from t2≤
-ª·µÚL »ﬁ°(0íÒ#8!@ISCAN(MV5 <,>) | MAP (_ AS _0) | AGG (count_star(*) AS _0) GROUP BY () | ON EMPTY NULL | MAP (coalesce_long(_._0._0, 0l) AS _0)ìdigraph G {
+Ω·µÚM »ﬁ°(0íÒ#8!@ISCAN(MV5 <,>) | MAP (_ AS _0) | AGG (count_star(*) AS _0) GROUP BY () | ON EMPTY NULL | MAP (coalesce_long(_._0._0, 0l) AS _0)ìdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -78,7 +78,7 @@ digraph G {
 }¥
 L
 agg-index-tests-count-empty-EXPLAIN select count(*) from t2 group by col2„
-ç£çÅF Ø”ï(0Î√8@kISCAN(MV5 <,>) | MAP (_ AS _0) | AGG (count_star(*) AS _0) GROUP BY (_._0.COL2 AS _0) | MAP (_._1._0 AS _0)ÿdigraph G {
+èÄÂøF Ø”ï(0Î√8@kISCAN(MV5 <,>) | MAP (_ AS _0) | AGG (count_star(*) AS _0) GROUP BY (_._0.COL2 AS _0) | MAP (_._1._0 AS _0)ÿdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -94,7 +94,7 @@ L
 }Å
 A
 agg-index-tests-count-empty"EXPLAIN select count(col1) from t2ª
-ªÛ¿«L ¬©ù(0‰µ$8!@ÇISCAN(MV5 <,>) | MAP (_ AS _0) | AGG (count(_._0.COL1) AS _0) GROUP BY () | ON EMPTY NULL | MAP (coalesce_long(_._0._0, 0l) AS _0)òdigraph G {
+ΩÛ¿«M ¬©ù(0‰µ$8!@ÇISCAN(MV5 <,>) | MAP (_ AS _0) | AGG (count(_._0.COL1) AS _0) GROUP BY () | ON EMPTY NULL | MAP (coalesce_long(_._0._0, 0l) AS _0)òdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -112,7 +112,7 @@ A
 }ø
 O
 agg-index-tests-count-empty0EXPLAIN select count(col1) from t2 group by col2Î
-çÀíêF Ã‰ø(0æû8@nISCAN(MV5 <,>) | MAP (_ AS _0) | AGG (count(_._0.COL1) AS _0) GROUP BY (_._0.COL2 AS _0) | MAP (_._1._0 AS _0)›digraph G {
+èÀíêF Ã‰ø(0æû8@nISCAN(MV5 <,>) | MAP (_ AS _0) | AGG (count(_._0.COL1) AS _0) GROUP BY (_._0.COL2 AS _0) | MAP (_._1._0 AS _0)›digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -128,7 +128,7 @@ O
 }ˆ
 Q
 agg-index-tests-count-empty2EXPLAIN select count(col2) from t1 where col1 = 22†
-°º¥◊{ ï∫Å(,0∏Á8#@‹AISCAN(MV6 [EQUALS promote(@c10 AS LONG)] BY_GROUP -> [_0: KEY:[0], _1: KEY:[1], _2: VALUE:[0]]) | AGG sum_l(_._2) GROUP BY (_._0 AS _0) | MAP ((_._2 AS _0) AS _0) | ON EMPTY NULL | MAP (coalesce_long(_._0._0, 0l) AS _0)£digraph G {
+£Éÿæ| ŸÔ—(,0∏Á8#@‹AISCAN(MV6 [EQUALS promote(@c10 AS LONG)] BY_GROUP -> [_0: KEY:[0], _1: KEY:[1], _2: VALUE:[0]]) | AGG sum_l(_._2) GROUP BY (_._0 AS _0) | MAP ((_._2 AS _0) AS _0) | ON EMPTY NULL | MAP (coalesce_long(_._0._0, 0l) AS _0)£digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;

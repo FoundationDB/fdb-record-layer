@@ -8,7 +8,7 @@ permuted-min-max-ordering-keys:
         [EQUALS q0._0] BY_GROUP -> [_0: KEY:[0], _1: KEY:[2], _2: KEY:[3], _3: KEY:[1]])
         | MAP (_._0 AS STR_VALUE_INDEXED, _._3 AS M, _._1 AS NUM_VALUE_2, _._2 AS
         NUM_VALUE_3_INDEXED) }'
-    task_count: 986
+    task_count: 988
     task_total_time_ms: 74
     transform_count: 294
     transform_time_ms: 42
@@ -26,10 +26,10 @@ permuted-min-max-ordering-keys:
         _3: KEY:[1]]) | MAP (_._0 AS STR_VALUE_INDEXED, _._3 AS M, _._1 AS NUM_VALUE_2,
         _._2 AS NUM_VALUE_3_INDEXED) } COMPARE BY (_.M, _.STR_VALUE_INDEXED, _.NUM_VALUE_2,
         _.NUM_VALUE_3_INDEXED)'
-    task_count: 564
-    task_total_time_ms: 72
+    task_count: 566
+    task_total_time_ms: 45
     transform_count: 221
-    transform_time_ms: 48
+    transform_time_ms: 30
     transform_yield_count: 59
     insert_time_ms: 1
     insert_new_count: 39
@@ -44,10 +44,10 @@ permuted-min-max-ordering-keys:
         _3: KEY:[1]]) | MAP (_._0 AS STR_VALUE_INDEXED, _._3 AS M, _._1 AS NUM_VALUE_2,
         _._2 AS NUM_VALUE_3_INDEXED) } COMPARE BY (_.M, _.NUM_VALUE_2, _.STR_VALUE_INDEXED,
         _.NUM_VALUE_3_INDEXED)'
-    task_count: 544
-    task_total_time_ms: 61
+    task_count: 546
+    task_total_time_ms: 40
     transform_count: 217
-    transform_time_ms: 43
+    transform_time_ms: 27
     transform_yield_count: 57
     insert_time_ms: 1
     insert_new_count: 36
@@ -63,8 +63,8 @@ permuted-min-max-ordering-keys:
         _3: KEY:[1]]) | MAP (_._0 AS STR_VALUE_INDEXED, _._3 AS M, _._1 AS NUM_VALUE_2,
         _._2 AS NUM_VALUE_3_INDEXED) } COMPARE BY (_.M, _.NUM_VALUE_2, _.NUM_VALUE_3_INDEXED,
         _.STR_VALUE_INDEXED)'
-    task_count: 535
-    task_total_time_ms: 55
+    task_count: 537
+    task_total_time_ms: 42
     transform_count: 214
     transform_time_ms: 39
     transform_yield_count: 55
@@ -80,7 +80,7 @@ permuted-min-max-ordering-keys-prepared:
         [EQUALS q0._0] BY_GROUP -> [_0: KEY:[0], _1: KEY:[2], _2: KEY:[3], _3: KEY:[1]])
         | MAP (_._0 AS STR_VALUE_INDEXED, _._3 AS M, _._1 AS NUM_VALUE_2, _._2 AS
         NUM_VALUE_3_INDEXED) }'
-    task_count: 986
+    task_count: 988
     task_total_time_ms: 47
     transform_count: 294
     transform_time_ms: 25
@@ -98,7 +98,7 @@ permuted-min-max-ordering-keys-prepared:
         _3: KEY:[1]]) | MAP (_._0 AS STR_VALUE_INDEXED, _._3 AS M, _._1 AS NUM_VALUE_2,
         _._2 AS NUM_VALUE_3_INDEXED) } COMPARE BY (_.M, _.STR_VALUE_INDEXED, _.NUM_VALUE_2,
         _.NUM_VALUE_3_INDEXED)'
-    task_count: 564
+    task_count: 566
     task_total_time_ms: 43
     transform_count: 221
     transform_time_ms: 29
@@ -116,7 +116,7 @@ permuted-min-max-ordering-keys-prepared:
         _3: KEY:[1]]) | MAP (_._0 AS STR_VALUE_INDEXED, _._3 AS M, _._1 AS NUM_VALUE_2,
         _._2 AS NUM_VALUE_3_INDEXED) } COMPARE BY (_.M, _.NUM_VALUE_2, _.STR_VALUE_INDEXED,
         _.NUM_VALUE_3_INDEXED)'
-    task_count: 544
+    task_count: 546
     task_total_time_ms: 41
     transform_count: 217
     transform_time_ms: 29
@@ -134,10 +134,10 @@ permuted-min-max-ordering-keys-prepared:
         _3: KEY:[1]]) | MAP (_._0 AS STR_VALUE_INDEXED, _._3 AS M, _._1 AS NUM_VALUE_2,
         _._2 AS NUM_VALUE_3_INDEXED) } COMPARE BY (_.M, _.NUM_VALUE_2, _.NUM_VALUE_3_INDEXED,
         _.STR_VALUE_INDEXED)'
-    task_count: 535
-    task_total_time_ms: 40
+    task_count: 537
+    task_total_time_ms: 31
     transform_count: 214
-    transform_time_ms: 29
+    transform_time_ms: 21
     transform_yield_count: 55
     insert_time_ms: 1
     insert_new_count: 34

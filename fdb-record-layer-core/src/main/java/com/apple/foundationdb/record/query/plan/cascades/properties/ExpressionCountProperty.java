@@ -21,6 +21,7 @@
 package com.apple.foundationdb.record.query.plan.cascades.properties;
 
 import com.apple.foundationdb.record.query.plan.cascades.ExpressionProperty;
+import com.apple.foundationdb.record.query.plan.cascades.Quantifier;
 import com.apple.foundationdb.record.query.plan.cascades.Reference;
 import com.apple.foundationdb.record.query.plan.cascades.expressions.LogicalFilterExpression;
 import com.apple.foundationdb.record.query.plan.cascades.expressions.RelationalExpression;
@@ -36,11 +37,13 @@ import javax.annotation.Nonnull;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
-import java.util.function.Predicate;
+import java.util.function.ToIntFunction;
 
 /**
- * A property representing the count of any of a set of relational planner expression types in a relational
- * planner expression: that is, the number of times one of those types appears in the DAG of the root expression.
+ * A property representing a count over a relational planner expression; that is, the sum of a per-expression count
+ * over all expressions in the DAG of the root expression. Most instances count the expressions of any of a set of
+ * relational planner expression types. Others, such as {@link #nullOnEmptyCount()}, count a feature of each expression,
+ * in which case an expression can contribute more than once.
  */
 public class ExpressionCountProperty implements ExpressionProperty<Integer> {
     /**
@@ -51,13 +54,18 @@ public class ExpressionCountProperty implements ExpressionProperty<Integer> {
     private static final ExpressionCountProperty SELECT_COUNT = ofTrackedTypes(SelectExpression.class, LogicalFilterExpression.class);
     @Nonnull
     private static final ExpressionCountProperty TABLE_FUNCTION_COUNT = ofTrackedTypes(TableFunctionExpression.class);
+    @Nonnull
+    private static final ExpressionCountProperty NULL_ON_EMPTY_COUNT =
+            new ExpressionCountProperty(expr -> expr.getQuantifiers().stream()
+                    .mapToInt(q -> q instanceof Quantifier.ForEach forEach && forEach.isNullOnEmpty() ? 1 : 0)
+                    .sum(), true);
 
     private final boolean isTracked;
-    private final Predicate<? super RelationalExpression> filter;
+    private final ToIntFunction<? super RelationalExpression> counter;
 
-    private ExpressionCountProperty(@Nonnull final Predicate<? super RelationalExpression> filter,
+    private ExpressionCountProperty(@Nonnull final ToIntFunction<? super RelationalExpression> counter,
                                     final boolean isTracked) {
-        this.filter = filter;
+        this.counter = counter;
         this.isTracked = isTracked;
     }
 
@@ -85,6 +93,14 @@ public class ExpressionCountProperty implements ExpressionProperty<Integer> {
         return TABLE_FUNCTION_COUNT;
     }
 
+    /**
+     * {@return a property that counts the null-on-empty quantifiers in a subtree}
+     */
+    @Nonnull
+    public static ExpressionCountProperty nullOnEmptyCount() {
+        return NULL_ON_EMPTY_COUNT;
+    }
+
     public class ExpressionCountVisitor implements RelationalExpressionVisitorWithDefaults<Integer> {
         // Note: This inner class is not static. It relies on state that is contained within the parent class
 
@@ -92,7 +108,7 @@ public class ExpressionCountProperty implements ExpressionProperty<Integer> {
         @Override
         public Integer visitDefault(@Nonnull final RelationalExpression expression) {
             return fromChildren(expression).stream().mapToInt(Integer::intValue).sum() +
-                    (filter.test(expression) ? 1 : 0);
+                    counter.applyAsInt(expression);
         }
 
         @Nonnull
@@ -127,6 +143,6 @@ public class ExpressionCountProperty implements ExpressionProperty<Integer> {
     private static ExpressionCountProperty ofTypes(final boolean isTracked,
                                                    Class<? extends RelationalExpression>... expressionTypes) {
         return new ExpressionCountProperty(expr -> Arrays.stream(expressionTypes)
-                .anyMatch(type -> type.isInstance(expr)), isTracked);
+                .anyMatch(type -> type.isInstance(expr)) ? 1 : 0, isTracked);
     }
 }

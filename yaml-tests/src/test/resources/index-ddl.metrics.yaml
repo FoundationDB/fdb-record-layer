@@ -4,10 +4,10 @@ basic_index:
     explain: 'COVERING(IDX_MV_INCLUDE [EQUALS promote(@c7 AS STRING)] -> [COUNTRY:
         VALUE:[1], EMAIL: VALUE:[0], ID: KEY:[2], NAME: KEY:[0]]) | MAP (_.NAME AS
         NAME)'
-    task_count: 1845
+    task_count: 1847
     task_total_time_ms: 147
     transform_count: 467
-    transform_time_ms: 80
+    transform_time_ms: 61
     transform_yield_count: 173
     insert_time_ms: 6
     insert_new_count: 216
@@ -17,10 +17,10 @@ basic_index:
     explain: 'COVERING(IDX_IOT_INCLUDE [EQUALS promote(@c7 AS STRING)] -> [COUNTRY:
         VALUE:[1], EMAIL: VALUE:[0], ID: KEY:[2], NAME: KEY:[0]]) | MAP (_.NAME AS
         NAME)'
-    task_count: 1845
+    task_count: 1847
     task_total_time_ms: 139
     transform_count: 467
-    transform_time_ms: 73
+    transform_time_ms: 54
     transform_yield_count: 173
     insert_time_ms: 5
     insert_new_count: 216
@@ -29,10 +29,10 @@ basic_index:
     ref: index-ddl.yamsql:121
     explain: 'COVERING(IDX_MV_EMAIL <,> -> [EMAIL: from_ordered_bytes(KEY:[0], DESC_NULLS_LAST),
         ID: KEY:[2]]) | MAP (_.EMAIL AS EMAIL)'
-    task_count: 348
+    task_count: 349
     task_total_time_ms: 37
     transform_count: 105
-    transform_time_ms: 24
+    transform_time_ms: 18
     transform_yield_count: 92
     insert_time_ms: 0
     insert_new_count: 20
@@ -41,7 +41,7 @@ basic_index:
     ref: index-ddl.yamsql:125
     explain: 'COVERING(IDX_IOT_EMAIL <,> -> [EMAIL: from_ordered_bytes(KEY:[0], DESC_NULLS_LAST),
         ID: KEY:[2]]) | MAP (_.EMAIL AS EMAIL)'
-    task_count: 348
+    task_count: 349
     task_total_time_ms: 36
     transform_count: 105
     transform_time_ms: 23
@@ -54,10 +54,10 @@ basic_index:
     ref: index-ddl.yamsql:130
     explain: 'COVERING(IDX_MV_MULTI [[GREATER_THAN promote(@c9 AS INT)]] -> [AGE:
         KEY:[0], CITY: KEY:[1], ID: KEY:[3]]) | MAP (_.AGE AS AGE, _.CITY AS CITY)'
-    task_count: 500
+    task_count: 502
     task_total_time_ms: 59
     transform_count: 141
-    transform_time_ms: 32
+    transform_time_ms: 24
     transform_yield_count: 101
     insert_time_ms: 0
     insert_new_count: 38
@@ -67,10 +67,10 @@ basic_index:
     ref: index-ddl.yamsql:134
     explain: 'COVERING(IDX_IOT_MULTI [[GREATER_THAN promote(@c9 AS INT)]] -> [AGE:
         KEY:[0], CITY: KEY:[1], ID: KEY:[3]]) | MAP (_.AGE AS AGE, _.CITY AS CITY)'
-    task_count: 500
+    task_count: 502
     task_total_time_ms: 57
     transform_count: 141
-    transform_time_ms: 32
+    transform_time_ms: 25
     transform_yield_count: 101
     insert_time_ms: 0
     insert_new_count: 38
@@ -82,10 +82,10 @@ include_clause:
     explain: 'COVERING(IDX_MV_INCLUDE [EQUALS promote(@c11 AS STRING)] -> [COUNTRY:
         VALUE:[1], EMAIL: VALUE:[0], ID: KEY:[2], NAME: KEY:[0]]) | MAP (_.NAME AS
         NAME, _.EMAIL AS EMAIL, _.COUNTRY AS COUNTRY)'
-    task_count: 1786
-    task_total_time_ms: 254
+    task_count: 1788
+    task_total_time_ms: 202
     transform_count: 463
-    transform_time_ms: 110
+    transform_time_ms: 82
     transform_yield_count: 169
     insert_time_ms: 9
     insert_new_count: 210
@@ -96,10 +96,10 @@ include_clause:
     explain: 'COVERING(IDX_IOT_INCLUDE [EQUALS promote(@c11 AS STRING)] -> [COUNTRY:
         VALUE:[1], EMAIL: VALUE:[0], ID: KEY:[2], NAME: KEY:[0]]) | MAP (_.NAME AS
         NAME, _.EMAIL AS EMAIL, _.COUNTRY AS COUNTRY)'
-    task_count: 1786
-    task_total_time_ms: 258
+    task_count: 1788
+    task_total_time_ms: 203
     transform_count: 463
-    transform_time_ms: 115
+    transform_time_ms: 82
     transform_yield_count: 169
     insert_time_ms: 8
     insert_new_count: 210
@@ -111,7 +111,7 @@ mixed_asc_desc:
     explain: 'COVERING(IDX_MV_ASC_DESC [[GREATER_THAN promote(@c9 AS INT)]] -> [AGE:
         KEY:[0], CITY: from_ordered_bytes(KEY:[1], DESC_NULLS_LAST), ID: KEY:[3]])
         | MAP (_.AGE AS AGE, _.CITY AS CITY)'
-    task_count: 500
+    task_count: 502
     task_total_time_ms: 62
     transform_count: 141
     transform_time_ms: 34
@@ -125,7 +125,7 @@ mixed_asc_desc:
     explain: 'COVERING(IDX_IOT_ASC_DESC [[GREATER_THAN promote(@c9 AS INT)]] -> [AGE:
         KEY:[0], CITY: from_ordered_bytes(KEY:[1], DESC_NULLS_LAST), ID: KEY:[3]])
         | MAP (_.AGE AS AGE, _.CITY AS CITY)'
-    task_count: 500
+    task_count: 502
     task_total_time_ms: 61
     transform_count: 141
     transform_time_ms: 33
@@ -138,10 +138,10 @@ mixed_asc_desc:
     ref: index-ddl.yamsql:164
     explain: 'COVERING(IDX_MV_MULTI [[LESS_THAN promote(@c9 AS INT)]] REVERSE -> [AGE:
         KEY:[0], CITY: KEY:[1], ID: KEY:[3]]) | MAP (_.AGE AS AGE, _.CITY AS CITY)'
-    task_count: 500
-    task_total_time_ms: 62
+    task_count: 502
+    task_total_time_ms: 47
     transform_count: 141
-    transform_time_ms: 33
+    transform_time_ms: 26
     transform_yield_count: 101
     insert_time_ms: 0
     insert_new_count: 38
@@ -152,7 +152,7 @@ mixed_asc_desc:
     explain: 'COVERING(IDX_IOT_MULTI [[LESS_THAN promote(@c9 AS INT)]] REVERSE ->
         [AGE: KEY:[0], CITY: KEY:[1], ID: KEY:[3]]) | MAP (_.AGE AS AGE, _.CITY AS
         CITY)'
-    task_count: 500
+    task_count: 502
     task_total_time_ms: 60
     transform_count: 141
     transform_time_ms: 32
@@ -166,7 +166,7 @@ mixed_asc_desc:
     explain: 'COVERING(IDX_MV_ASC_DESC [[LESS_THAN promote(@c9 AS INT)]] REVERSE ->
         [AGE: KEY:[0], CITY: from_ordered_bytes(KEY:[1], DESC_NULLS_LAST), ID: KEY:[3]])
         | MAP (_.AGE AS AGE, _.CITY AS CITY)'
-    task_count: 500
+    task_count: 502
     task_total_time_ms: 63
     transform_count: 141
     transform_time_ms: 36
@@ -180,7 +180,7 @@ mixed_asc_desc:
     explain: 'COVERING(IDX_IOT_ASC_DESC [[LESS_THAN promote(@c9 AS INT)]] REVERSE
         -> [AGE: KEY:[0], CITY: from_ordered_bytes(KEY:[1], DESC_NULLS_LAST), ID:
         KEY:[3]]) | MAP (_.AGE AS AGE, _.CITY AS CITY)'
-    task_count: 500
+    task_count: 502
     task_total_time_ms: 64
     transform_count: 141
     transform_time_ms: 35
@@ -194,10 +194,10 @@ nulls_first_last:
     ref: index-ddl.yamsql:186
     explain: 'COVERING(IDX_MV_NULLS_FIRST <,> -> [COUNTRY: KEY:[0], ID: KEY:[2]])
         | MAP (_.COUNTRY AS COUNTRY)'
-    task_count: 348
-    task_total_time_ms: 23
+    task_count: 349
+    task_total_time_ms: 35
     transform_count: 105
-    transform_time_ms: 15
+    transform_time_ms: 21
     transform_yield_count: 92
     insert_time_ms: 0
     insert_new_count: 20
@@ -207,10 +207,10 @@ nulls_first_last:
     ref: index-ddl.yamsql:190
     explain: 'COVERING(IDX_IOT_NULLS_FIRST <,> -> [COUNTRY: KEY:[0], ID: KEY:[2]])
         | MAP (_.COUNTRY AS COUNTRY)'
-    task_count: 348
-    task_total_time_ms: 40
+    task_count: 349
+    task_total_time_ms: 12
     transform_count: 105
-    transform_time_ms: 27
+    transform_time_ms: 7
     transform_yield_count: 92
     insert_time_ms: 0
     insert_new_count: 20
@@ -220,10 +220,10 @@ nulls_first_last:
     ref: index-ddl.yamsql:194
     explain: 'COVERING(IDX_MV_NULLS_LAST <,> -> [COUNTRY: from_ordered_bytes(KEY:[0],
         ASC_NULLS_LAST), ID: KEY:[2]]) | MAP (_.COUNTRY AS COUNTRY)'
-    task_count: 348
-    task_total_time_ms: 39
+    task_count: 349
+    task_total_time_ms: 6
     transform_count: 105
-    transform_time_ms: 25
+    transform_time_ms: 3
     transform_yield_count: 92
     insert_time_ms: 0
     insert_new_count: 20
@@ -233,10 +233,10 @@ nulls_first_last:
     ref: index-ddl.yamsql:198
     explain: 'COVERING(IDX_IOT_NULLS_LAST <,> -> [COUNTRY: from_ordered_bytes(KEY:[0],
         ASC_NULLS_LAST), ID: KEY:[2]]) | MAP (_.COUNTRY AS COUNTRY)'
-    task_count: 348
-    task_total_time_ms: 26
+    task_count: 349
+    task_total_time_ms: 35
     transform_count: 105
-    transform_time_ms: 16
+    transform_time_ms: 19
     transform_yield_count: 92
     insert_time_ms: 0
     insert_new_count: 20
@@ -246,10 +246,10 @@ nulls_first_last:
     ref: index-ddl.yamsql:202
     explain: 'COVERING(IDX_MV_DESC_NULLS_FIRST <,> -> [AGE: from_ordered_bytes(KEY:[0],
         DESC_NULLS_FIRST), ID: KEY:[2]]) | MAP (_.AGE AS AGE)'
-    task_count: 348
+    task_count: 349
     task_total_time_ms: 41
     transform_count: 105
-    transform_time_ms: 25
+    transform_time_ms: 19
     transform_yield_count: 92
     insert_time_ms: 0
     insert_new_count: 20
@@ -259,7 +259,7 @@ nulls_first_last:
     ref: index-ddl.yamsql:206
     explain: 'COVERING(IDX_IOT_DESC_NULLS_FIRST <,> -> [AGE: from_ordered_bytes(KEY:[0],
         DESC_NULLS_FIRST), ID: KEY:[2]]) | MAP (_.AGE AS AGE)'
-    task_count: 348
+    task_count: 349
     task_total_time_ms: 32
     transform_count: 105
     transform_time_ms: 19
@@ -272,10 +272,10 @@ nulls_first_last:
     ref: index-ddl.yamsql:210
     explain: 'COVERING(IDX_MV_DESC_NULLS_LAST <,> -> [AGE: from_ordered_bytes(KEY:[0],
         DESC_NULLS_LAST), ID: KEY:[2]]) | MAP (_.AGE AS AGE)'
-    task_count: 514
-    task_total_time_ms: 56
+    task_count: 515
+    task_total_time_ms: 44
     transform_count: 133
-    transform_time_ms: 31
+    transform_time_ms: 24
     transform_yield_count: 104
     insert_time_ms: 1
     insert_new_count: 46
@@ -285,10 +285,10 @@ nulls_first_last:
     ref: index-ddl.yamsql:214
     explain: 'COVERING(IDX_IOT_DESC_NULLS_LAST <,> -> [AGE: from_ordered_bytes(KEY:[0],
         DESC_NULLS_LAST), ID: KEY:[2]]) | MAP (_.AGE AS AGE)'
-    task_count: 514
+    task_count: 515
     task_total_time_ms: 54
     transform_count: 133
-    transform_time_ms: 29
+    transform_time_ms: 23
     transform_yield_count: 104
     insert_time_ms: 1
     insert_new_count: 46
@@ -299,10 +299,10 @@ extremum_ever_without_legacy_option:
     ref: index-ddl.yamsql:245
     explain: 'AISCAN(IDX_MV_AGE_MIN_NO_LEGACY [EQUALS promote(@c12 AS STRING)] BY_GROUP
         -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)'
-    task_count: 877
-    task_total_time_ms: 118
+    task_count: 880
+    task_total_time_ms: 76
     transform_count: 257
-    transform_time_ms: 67
+    transform_time_ms: 41
     transform_yield_count: 126
     insert_time_ms: 1
     insert_new_count: 75
@@ -312,7 +312,7 @@ extremum_ever_without_legacy_option:
     ref: index-ddl.yamsql:249
     explain: 'AISCAN(IDX_IOT_AGE_MIN_EXTREMUM [EQUALS promote(@c12 AS STRING)] BY_GROUP
         -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)'
-    task_count: 877
+    task_count: 880
     task_total_time_ms: 116
     transform_count: 257
     transform_time_ms: 69
@@ -325,10 +325,10 @@ extremum_ever_without_legacy_option:
     ref: index-ddl.yamsql:254
     explain: 'AISCAN(IDX_MV_AGE_MAX_NO_LEGACY [EQUALS promote(@c12 AS STRING)] BY_GROUP
         -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)'
-    task_count: 877
+    task_count: 880
     task_total_time_ms: 83
     transform_count: 257
-    transform_time_ms: 46
+    transform_time_ms: 55
     transform_yield_count: 126
     insert_time_ms: 1
     insert_new_count: 75
@@ -338,7 +338,7 @@ extremum_ever_without_legacy_option:
     ref: index-ddl.yamsql:258
     explain: 'AISCAN(IDX_IOT_AGE_MAX_EXTREMUM [EQUALS promote(@c12 AS STRING)] BY_GROUP
         -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)'
-    task_count: 877
+    task_count: 880
     task_total_time_ms: 115
     transform_count: 257
     transform_time_ms: 69
@@ -354,10 +354,10 @@ extremum_ever_without_legacy_option:
         promote(@c17 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) COMPARE
         BY () WITH q0, q1 RETURN (q0._0 AS _0, q0._1 AS _1, q1._1 AS _2) | MAP (_._0
         AS COUNTRY, _._1 AS _1, _._2 AS _2)'
-    task_count: 1283
-    task_total_time_ms: 85
+    task_count: 1286
+    task_total_time_ms: 143
     transform_count: 347
-    transform_time_ms: 60
+    transform_time_ms: 97
     transform_yield_count: 146
     insert_time_ms: 1
     insert_new_count: 121
@@ -370,10 +370,10 @@ extremum_ever_without_legacy_option:
         promote(@c17 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) COMPARE
         BY () WITH q0, q1 RETURN (q0._0 AS _0, q0._1 AS _1, q1._1 AS _2) | MAP (_._0
         AS COUNTRY, _._1 AS _1, _._2 AS _2)'
-    task_count: 1283
-    task_total_time_ms: 197
+    task_count: 1286
+    task_total_time_ms: 138
     transform_count: 347
-    transform_time_ms: 131
+    transform_time_ms: 92
     transform_yield_count: 146
     insert_time_ms: 3
     insert_new_count: 121
@@ -383,10 +383,10 @@ extremum_ever_without_legacy_option:
     ref: index-ddl.yamsql:272
     explain: 'AISCAN(IDX_MV_AGE_MIN_NO_LEGACY [EQUALS promote(@c12 AS STRING)] BY_GROUP
         -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)'
-    task_count: 877
-    task_total_time_ms: 118
+    task_count: 880
+    task_total_time_ms: 76
     transform_count: 257
-    transform_time_ms: 67
+    transform_time_ms: 41
     transform_yield_count: 126
     insert_time_ms: 1
     insert_new_count: 75
@@ -396,7 +396,7 @@ extremum_ever_without_legacy_option:
     ref: index-ddl.yamsql:276
     explain: 'AISCAN(IDX_IOT_AGE_MIN_EXTREMUM [EQUALS promote(@c12 AS STRING)] BY_GROUP
         -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)'
-    task_count: 877
+    task_count: 880
     task_total_time_ms: 116
     transform_count: 257
     transform_time_ms: 69
@@ -409,10 +409,10 @@ extremum_ever_without_legacy_option:
     ref: index-ddl.yamsql:281
     explain: 'AISCAN(IDX_MV_AGE_MAX_NO_LEGACY [EQUALS promote(@c12 AS STRING)] BY_GROUP
         -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)'
-    task_count: 877
+    task_count: 880
     task_total_time_ms: 83
     transform_count: 257
-    transform_time_ms: 46
+    transform_time_ms: 55
     transform_yield_count: 126
     insert_time_ms: 1
     insert_new_count: 75
@@ -422,7 +422,7 @@ extremum_ever_without_legacy_option:
     ref: index-ddl.yamsql:285
     explain: 'AISCAN(IDX_IOT_AGE_MAX_EXTREMUM [EQUALS promote(@c12 AS STRING)] BY_GROUP
         -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)'
-    task_count: 877
+    task_count: 880
     task_total_time_ms: 115
     transform_count: 257
     transform_time_ms: 69
@@ -436,10 +436,10 @@ extremum_ever_with_legacy_option:
     ref: index-ddl.yamsql:297
     explain: 'AISCAN(IDX_MV_AGE_MIN_NO_LEGACY [EQUALS promote(@c12 AS STRING)] BY_GROUP
         -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)'
-    task_count: 877
-    task_total_time_ms: 118
+    task_count: 880
+    task_total_time_ms: 76
     transform_count: 257
-    transform_time_ms: 67
+    transform_time_ms: 41
     transform_yield_count: 126
     insert_time_ms: 1
     insert_new_count: 75
@@ -449,7 +449,7 @@ extremum_ever_with_legacy_option:
     ref: index-ddl.yamsql:301
     explain: 'AISCAN(IDX_IOT_AGE_MIN_EXTREMUM [EQUALS promote(@c12 AS STRING)] BY_GROUP
         -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)'
-    task_count: 877
+    task_count: 880
     task_total_time_ms: 116
     transform_count: 257
     transform_time_ms: 69
@@ -462,10 +462,10 @@ extremum_ever_with_legacy_option:
     ref: index-ddl.yamsql:306
     explain: 'AISCAN(IDX_MV_AGE_MAX_NO_LEGACY [EQUALS promote(@c12 AS STRING)] BY_GROUP
         -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)'
-    task_count: 877
+    task_count: 880
     task_total_time_ms: 83
     transform_count: 257
-    transform_time_ms: 46
+    transform_time_ms: 55
     transform_yield_count: 126
     insert_time_ms: 1
     insert_new_count: 75
@@ -475,7 +475,7 @@ extremum_ever_with_legacy_option:
     ref: index-ddl.yamsql:310
     explain: 'AISCAN(IDX_IOT_AGE_MAX_EXTREMUM [EQUALS promote(@c12 AS STRING)] BY_GROUP
         -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)'
-    task_count: 877
+    task_count: 880
     task_total_time_ms: 115
     transform_count: 257
     transform_time_ms: 69
@@ -491,10 +491,10 @@ extremum_ever_with_legacy_option:
         promote(@c17 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) COMPARE
         BY () WITH q0, q1 RETURN (q0._0 AS _0, q0._1 AS _1, q1._1 AS _2) | MAP (_._0
         AS COUNTRY, _._1 AS _1, _._2 AS _2)'
-    task_count: 1283
-    task_total_time_ms: 85
+    task_count: 1286
+    task_total_time_ms: 143
     transform_count: 347
-    transform_time_ms: 60
+    transform_time_ms: 97
     transform_yield_count: 146
     insert_time_ms: 1
     insert_new_count: 121
@@ -507,10 +507,10 @@ extremum_ever_with_legacy_option:
         promote(@c17 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) COMPARE
         BY () WITH q0, q1 RETURN (q0._0 AS _0, q0._1 AS _1, q1._1 AS _2) | MAP (_._0
         AS COUNTRY, _._1 AS _1, _._2 AS _2)'
-    task_count: 1283
-    task_total_time_ms: 197
+    task_count: 1286
+    task_total_time_ms: 138
     transform_count: 347
-    transform_time_ms: 131
+    transform_time_ms: 92
     transform_yield_count: 146
     insert_time_ms: 3
     insert_new_count: 121
@@ -520,10 +520,10 @@ extremum_ever_with_legacy_option:
     ref: index-ddl.yamsql:324
     explain: 'AISCAN(IDX_MV_AGE_MIN_NO_LEGACY [EQUALS promote(@c12 AS STRING)] BY_GROUP
         -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)'
-    task_count: 877
-    task_total_time_ms: 118
+    task_count: 880
+    task_total_time_ms: 76
     transform_count: 257
-    transform_time_ms: 67
+    transform_time_ms: 41
     transform_yield_count: 126
     insert_time_ms: 1
     insert_new_count: 75
@@ -533,7 +533,7 @@ extremum_ever_with_legacy_option:
     ref: index-ddl.yamsql:328
     explain: 'AISCAN(IDX_IOT_AGE_MIN_EXTREMUM [EQUALS promote(@c12 AS STRING)] BY_GROUP
         -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)'
-    task_count: 877
+    task_count: 880
     task_total_time_ms: 116
     transform_count: 257
     transform_time_ms: 69
@@ -546,10 +546,10 @@ extremum_ever_with_legacy_option:
     ref: index-ddl.yamsql:333
     explain: 'AISCAN(IDX_MV_AGE_MAX_NO_LEGACY [EQUALS promote(@c12 AS STRING)] BY_GROUP
         -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)'
-    task_count: 877
+    task_count: 880
     task_total_time_ms: 83
     transform_count: 257
-    transform_time_ms: 46
+    transform_time_ms: 55
     transform_yield_count: 126
     insert_time_ms: 1
     insert_new_count: 75
@@ -559,7 +559,7 @@ extremum_ever_with_legacy_option:
     ref: index-ddl.yamsql:337
     explain: 'AISCAN(IDX_IOT_AGE_MAX_EXTREMUM [EQUALS promote(@c12 AS STRING)] BY_GROUP
         -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)'
-    task_count: 877
+    task_count: 880
     task_total_time_ms: 115
     transform_count: 257
     transform_time_ms: 69

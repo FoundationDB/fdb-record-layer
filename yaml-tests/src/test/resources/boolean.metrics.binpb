@@ -1,7 +1,7 @@
 „
 U
 #boolean-predicate-conjunction-tests.EXPLAIN select a from lb where a > 1 and true;â
-⁄Œã˜> ÕÄò(0™≤08@CSCAN([IS LB, [GREATER_THAN promote(@c7 AS LONG)]]) | MAP (_.A AS A)¶
+‹“õî> Ê‘≥(0™≤08@CSCAN([IS LB, [GREATER_THAN promote(@c7 AS LONG)]]) | MAP (_.A AS A)¶
 digraph G {
   fontname=courier;
   rankdir=BT;
@@ -14,7 +14,7 @@ digraph G {
 }„
 U
 #boolean-predicate-conjunction-tests.EXPLAIN select a from lb where true and a > 1;â
-⁄≈¯å> ¸‰ù(0Ê¥28@CSCAN([IS LB, [GREATER_THAN promote(@c9 AS LONG)]]) | MAP (_.A AS A)¶
+‹¯Ïù> õçª(0Ê¥28@CSCAN([IS LB, [GREATER_THAN promote(@c9 AS LONG)]]) | MAP (_.A AS A)¶
 digraph G {
   fontname=courier;
   rankdir=BT;
@@ -27,7 +27,7 @@ digraph G {
 }ä
 N
 #boolean-predicate-conjunction-tests'EXPLAIN select a from lb where b and b;∑
-ÃﬁÙí; æçÏ(0ï¬-8@7SCAN([IS LB]) | FILTER _.B EQUALS true | MAP (_.A AS A)‡digraph G {
+Õª≤û; €‰ì(0ï¬-8@7SCAN([IS LB]) | FILTER _.B EQUALS true | MAP (_.A AS A)‡digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -38,10 +38,10 @@ N
   3 -> 2 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   4 -> 3 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   2 -> 1 [ label=<&nbsp;q22> label="q22" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
-}‹
+}€
 Q
-#boolean-predicate-conjunction-tests*EXPLAIN select a from lb where a < 3 or b;Ü
-ùí·Ëö ‘⁄†("0øüﬂ88@]SCAN([IS LB]) | FILTER _.A LESS_THAN promote(@c7 AS LONG) OR _.B EQUALS true | MAP (_.A AS A)ádigraph G {
+#boolean-predicate-conjunction-tests*EXPLAIN select a from lb where a < 3 or b;Ö
+û⁄◊Œö ˘’ò("0ã«?88@]SCAN([IS LB]) | FILTER _.A LESS_THAN promote(@c7 AS LONG) OR _.B EQUALS true | MAP (_.A AS A)ádigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -55,7 +55,7 @@ Q
 }ê
 L
 #boolean-predicate-conjunction-tests%EXPLAIN select a from lb where not b;ø
-⁄˝˝Ñ@ Ò¨ì(0≥ë:8@;SCAN([IS LB]) | FILTER _.B NOT_EQUALS true | MAP (_.A AS A)‰digraph G {
+‹Ç”Ó@ °”∫(0≥ë:8@;SCAN([IS LB]) | FILTER _.B NOT_EQUALS true | MAP (_.A AS A)‰digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -66,12 +66,11 @@ L
   3 -> 2 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   4 -> 3 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   2 -> 1 [ label=<&nbsp;q23> label="q23" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
-}è
+}é
 K
-#boolean-predicate-conjunction-tests$EXPLAIN select a from lb where true;ø
+#boolean-predicate-conjunction-tests$EXPLAIN select a from lb where true;æ
 
-ÃÖñ™
-@ ¯ÂÍ(0πµn8@SCAN([IS LB]) | MAP (_.A AS A)Å
+Œˇ‡†@ ˆËi(0πµn8@SCAN([IS LB]) | MAP (_.A AS A)Å
 digraph G {
   fontname=courier;
   rankdir=BT;
@@ -84,8 +83,7 @@ digraph G {
 }Ñ
 H
 #boolean-predicate-conjunction-tests!EXPLAIN select a from lb where b;∑
-Ã„Ä·
-; ¬ü˛(0û˘?8@7SCAN([IS LB]) | FILTER _.B EQUALS true | MAP (_.A AS A)‡digraph G {
+Õ÷˛Ü; åØÚ(0û˘?8@7SCAN([IS LB]) | FILTER _.B EQUALS true | MAP (_.A AS A)‡digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -99,7 +97,7 @@ H
 }÷
 V
 #boolean-predicate-conjunction-tests/EXPLAIN select a from lb where a > 1 and 1 = 1;˚
-‡»Ö—= òµ≠(0é”(8@[SCAN([IS LB, [GREATER_THAN promote(@c7 AS LONG)]]) | FILTER @c7 EQUALS @c7 | MAP (_.A AS A)Ädigraph G {
+·˙Ôè= å”∏(0é”(8@[SCAN([IS LB, [GREATER_THAN promote(@c7 AS LONG)]]) | FILTER @c7 EQUALS @c7 | MAP (_.A AS A)Ädigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;

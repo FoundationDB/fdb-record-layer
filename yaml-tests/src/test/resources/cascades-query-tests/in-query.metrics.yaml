@@ -3,8 +3,8 @@ in-query:
     ref: in-query.yamsql:64
     explain: ISCAN(MY_SIMPLE_RECORD_STR_VALUE_INDEXED <,>) | FILTER _.NUM_VALUE_2
         IN @c7
-    task_count: 1074
-    task_total_time_ms: 16
+    task_count: 1075
+    task_total_time_ms: 20
     transform_count: 281
     transform_time_ms: 7
     transform_yield_count: 96
@@ -16,8 +16,8 @@ in-query:
     ref: in-query.yamsql:137
     explain: '[IN arrayDistinct(@c7) SORTED] | INJOIN q0 -> { COVERING(MY_SIMPLE_RECORD_NUM_VALUE_3_INDEXED
         [EQUALS q0._0] -> [NUM_VALUE_3_INDEXED: KEY:[0], REC_NO: KEY:[1]]) } | FETCH'
-    task_count: 769
-    task_total_time_ms: 11
+    task_count: 770
+    task_total_time_ms: 14
     transform_count: 204
     transform_time_ms: 5
     transform_yield_count: 70
@@ -29,8 +29,8 @@ in-query:
     ref: in-query.yamsql:205
     explain: '[IN arrayDistinct(@c7) SORTED DESC] | INJOIN q0 -> { COVERING(MY_SIMPLE_RECORD_NUM_VALUE_3_INDEXED
         [EQUALS q0._0] -> [NUM_VALUE_3_INDEXED: KEY:[0], REC_NO: KEY:[1]]) } | FETCH'
-    task_count: 770
-    task_total_time_ms: 11
+    task_count: 771
+    task_total_time_ms: 13
     transform_count: 206
     transform_time_ms: 4
     transform_yield_count: 72
@@ -42,8 +42,8 @@ in-query:
     ref: in-query.yamsql:272
     explain: '[IN arrayDistinct(@c7) SORTED] | INJOIN q0 -> { COVERING(MY_SIMPLE_RECORD_NUM_VALUE_3_INDEXED
         [EQUALS q0._0] -> [NUM_VALUE_3_INDEXED: KEY:[0], REC_NO: KEY:[1]]) } | FETCH'
-    task_count: 769
-    task_total_time_ms: 11
+    task_count: 770
+    task_total_time_ms: 14
     transform_count: 204
     transform_time_ms: 5
     transform_yield_count: 70
@@ -55,8 +55,8 @@ in-query:
     ref: in-query.yamsql:338
     explain: '[IN arrayDistinct(@c7) SORTED DESC] | INJOIN q0 -> { COVERING(MY_SIMPLE_RECORD_NUM_VALUE_3_INDEXED
         [EQUALS q0._0] -> [NUM_VALUE_3_INDEXED: KEY:[0], REC_NO: KEY:[1]]) } | FETCH'
-    task_count: 770
-    task_total_time_ms: 11
+    task_count: 771
+    task_total_time_ms: 13
     transform_count: 206
     transform_time_ms: 4
     transform_yield_count: 72
@@ -70,10 +70,10 @@ in-query:
         [EQUALS q0._0] -> [NUM_VALUE_3_INDEXED: KEY:[0], REC_NO: KEY:[1]]) | MAP (_.REC_NO
         AS REC_NO, _.NUM_VALUE_3_INDEXED AS NUM_VALUE_3_INDEXED) } | MAP (_.REC_NO
         AS REC_NO)'
-    task_count: 1020
-    task_total_time_ms: 15
+    task_count: 1022
+    task_total_time_ms: 22
     transform_count: 288
-    transform_time_ms: 7
+    transform_time_ms: 10
     transform_yield_count: 85
     insert_time_ms: 0
     insert_new_count: 110
@@ -85,7 +85,7 @@ in-query:
         [EQUALS q0._0] -> [NUM_VALUE_3_INDEXED: KEY:[0], REC_NO: KEY:[1]]) | MAP (_.REC_NO
         AS REC_NO, _.NUM_VALUE_3_INDEXED AS NUM_VALUE_3_INDEXED) } | MAP (_.REC_NO
         AS REC_NO)'
-    task_count: 1092
+    task_count: 1094
     task_total_time_ms: 16
     transform_count: 300
     transform_time_ms: 7
@@ -98,8 +98,8 @@ in-query:
     ref: in-query.yamsql:539
     explain: ISCAN(MY_SIMPLE_RECORD_STR_VALUE_INDEXED <,>) | FILTER _.NUM_VALUE_3_INDEXED
         IN @c7
-    task_count: 559
-    task_total_time_ms: 9
+    task_count: 560
+    task_total_time_ms: 12
     transform_count: 179
     transform_time_ms: 5
     transform_yield_count: 60
@@ -111,10 +111,10 @@ in-query:
     ref: in-query.yamsql:604
     explain: ISCAN(MY_SIMPLE_RECORD_STR_VALUE_INDEXED <,> REVERSE) | FILTER _.NUM_VALUE_3_INDEXED
         IN @c7
-    task_count: 559
-    task_total_time_ms: 8
+    task_count: 560
+    task_total_time_ms: 13
     transform_count: 179
-    transform_time_ms: 4
+    transform_time_ms: 7
     transform_yield_count: 60
     insert_time_ms: 1
     insert_new_count: 58
@@ -124,10 +124,10 @@ in-query-prepared:
     ref: in-query.yamsql:676
     explain: ISCAN(MY_SIMPLE_RECORD_STR_VALUE_INDEXED <,>) | FILTER _.NUM_VALUE_2
         IN @c7
-    task_count: 1074
-    task_total_time_ms: 15
+    task_count: 1075
+    task_total_time_ms: 19
     transform_count: 281
-    transform_time_ms: 6
+    transform_time_ms: 8
     transform_yield_count: 96
     insert_time_ms: 1
     insert_new_count: 158
@@ -136,7 +136,7 @@ in-query-prepared:
     ref: in-query.yamsql:713
     explain: '[IN arrayDistinct(@c7)] | INJOIN q0 -> { COVERING(MY_SIMPLE_RECORD_NUM_VALUE_3_INDEXED
         [EQUALS q0._0] -> [NUM_VALUE_3_INDEXED: KEY:[0], REC_NO: KEY:[1]]) } | FETCH'
-    task_count: 1212
+    task_count: 1213
     task_total_time_ms: 18
     transform_count: 298
     transform_time_ms: 7
@@ -149,8 +149,8 @@ in-query-prepared:
     ref: in-query.yamsql:779
     explain: '[IN arrayDistinct(@c7) SORTED] | INJOIN q0 -> { COVERING(MY_SIMPLE_RECORD_NUM_VALUE_3_INDEXED
         [EQUALS q0._0] -> [NUM_VALUE_3_INDEXED: KEY:[0], REC_NO: KEY:[1]]) } | FETCH'
-    task_count: 769
-    task_total_time_ms: 11
+    task_count: 770
+    task_total_time_ms: 15
     transform_count: 204
     transform_time_ms: 5
     transform_yield_count: 70
@@ -162,7 +162,7 @@ in-query-prepared:
     ref: in-query.yamsql:844
     explain: '[IN arrayDistinct(@c7) SORTED DESC] | INJOIN q0 -> { COVERING(MY_SIMPLE_RECORD_NUM_VALUE_3_INDEXED
         [EQUALS q0._0] -> [NUM_VALUE_3_INDEXED: KEY:[0], REC_NO: KEY:[1]]) } | FETCH'
-    task_count: 770
+    task_count: 771
     task_total_time_ms: 11
     transform_count: 206
     transform_time_ms: 5

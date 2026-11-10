@@ -2,7 +2,7 @@ unnamed-2:
 -   query: EXPLAIN SELECT id FROM t1
     ref: exact.yamsql:33
     explain: SCAN([IS T1])
-    task_count: 158
+    task_count: 159
     task_total_time_ms: 21
     transform_count: 45
     transform_time_ms: 8

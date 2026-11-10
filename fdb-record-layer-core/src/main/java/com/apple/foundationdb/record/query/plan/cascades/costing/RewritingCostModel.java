@@ -32,6 +32,7 @@ import javax.annotation.Nonnull;
 import java.util.Optional;
 import java.util.Set;
 
+import static com.apple.foundationdb.record.query.plan.cascades.properties.ExpressionCountProperty.nullOnEmptyCount;
 import static com.apple.foundationdb.record.query.plan.cascades.properties.ExpressionCountProperty.selectCount;
 import static com.apple.foundationdb.record.query.plan.cascades.properties.ExpressionCountProperty.tableFunctionCount;
 import static com.apple.foundationdb.record.query.plan.cascades.properties.NormalizedResidualPredicateProperty.countNormalizedConjuncts;
@@ -49,6 +50,7 @@ public class RewritingCostModel implements CascadesCostModel<RelationalExpressio
     private static final Tiebreaker<RelationalExpression> tiebreaker =
             Tiebreaker.combineTiebreakers(ImmutableList.of(
                     lowestNumSelectExpressionsTiebreaker(),
+                    lowestNumNullOnEmptyQuantifiersTiebreaker(),
                     lowestNumTableFunctionsTiebreaker(),
                     fewestNormalizedConjunctsTiebreaker(),
                     deepestPredicatesTiebreaker(),
@@ -86,6 +88,11 @@ public class RewritingCostModel implements CascadesCostModel<RelationalExpressio
     }
 
     @Nonnull
+    static LowestNumNullOnEmptyQuantifiersTiebreaker lowestNumNullOnEmptyQuantifiersTiebreaker() {
+        return LowestNumNullOnEmptyQuantifiersTiebreaker.INSTANCE;
+    }
+
+    @Nonnull
     static LowestNumTableFunctionsTiebreaker lowestNumTableFunctionsTiebreaker() {
         return LowestNumTableFunctionsTiebreaker.INSTANCE;
     }
@@ -119,6 +126,23 @@ public class RewritingCostModel implements CascadesCostModel<RelationalExpressio
             final int aSelects = selectCount().evaluate(a);
             final int bSelects = selectCount().evaluate(b);
             return Integer.compare(aSelects, bSelects);
+        }
+    }
+
+    static class LowestNumNullOnEmptyQuantifiersTiebreaker implements Tiebreaker<RelationalExpression> {
+        private static final LowestNumNullOnEmptyQuantifiersTiebreaker INSTANCE =
+                new LowestNumNullOnEmptyQuantifiersTiebreaker();
+
+        @Override
+        public int compare(@Nonnull final RecordQueryPlannerConfiguration configuration,
+                           @Nonnull final PlanOpsMap opsMapA,
+                           @Nonnull final PlanOpsMap opsMapB,
+                           @Nonnull final RelationalExpression a, @Nonnull final RelationalExpression b) {
+            // Choose the expression with the fewest null-on-empty quantifiers. Eliminating a null-on-empty quantifier
+            // yields an equivalent expression that is at least as cheap as the original.
+            final int aNullOnEmpty = nullOnEmptyCount().evaluate(a);
+            final int bNullOnEmpty = nullOnEmptyCount().evaluate(b);
+            return Integer.compare(aNullOnEmpty, bNullOnEmpty);
         }
     }
 

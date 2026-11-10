@@ -1,8 +1,8 @@
 showcasing-tests:
 -   query: EXPLAIN select * from t1 where id > 15;
-    ref: showcasing-tests.yamsql:151
+    ref: showcasing-tests.yamsql:174
     explain: SCAN([IS T1, [GREATER_THAN promote(@c7 AS LONG)]])
-    task_count: 158
+    task_count: 159
     task_total_time_ms: 2
     transform_count: 45
     transform_time_ms: 1
