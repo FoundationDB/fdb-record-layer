@@ -35,6 +35,7 @@ import java.util.Set;
 import static com.apple.foundationdb.record.query.plan.cascades.properties.ExpressionCountProperty.selectCount;
 import static com.apple.foundationdb.record.query.plan.cascades.properties.ExpressionCountProperty.tableFunctionCount;
 import static com.apple.foundationdb.record.query.plan.cascades.properties.NormalizedResidualPredicateProperty.countNormalizedConjuncts;
+import static com.apple.foundationdb.record.query.plan.cascades.properties.PredicateComplexityProperty.predicateComplexity;
 import static com.apple.foundationdb.record.query.plan.cascades.properties.PredicateCountByLevelProperty.predicateCountByLevel;
 
 /**
@@ -52,6 +53,7 @@ public class RewritingCostModel implements CascadesCostModel<RelationalExpressio
                     lowestNumTableFunctionsTiebreaker(),
                     fewestNormalizedConjunctsTiebreaker(),
                     deepestPredicatesTiebreaker(),
+                    lowestPredicateComplexityTiebreaker(),
                     semanticHashTiebreaker(),
                     PickRightTiebreaker.pickRightTiebreaker()));
 
@@ -98,6 +100,11 @@ public class RewritingCostModel implements CascadesCostModel<RelationalExpressio
     @Nonnull
     static PredicateCountByLevelTiebreaker deepestPredicatesTiebreaker() {
         return PredicateCountByLevelTiebreaker.INSTANCE;
+    }
+
+    @Nonnull
+    static LowestPredicateComplexityTiebreaker lowestPredicateComplexityTiebreaker() {
+        return LowestPredicateComplexityTiebreaker.INSTANCE;
     }
 
     @Nonnull
@@ -174,6 +181,26 @@ public class RewritingCostModel implements CascadesCostModel<RelationalExpressio
             final PredicateCountByLevelProperty.PredicateCountByLevelInfo aPredicateCountByLevel = predicateCountByLevel().evaluate(a);
             final PredicateCountByLevelProperty.PredicateCountByLevelInfo bPredicateCountByLevel = predicateCountByLevel().evaluate(b);
             return PredicateCountByLevelProperty.PredicateCountByLevelInfo.compare(bPredicateCountByLevel, aPredicateCountByLevel);
+        }
+    }
+
+    static class LowestPredicateComplexityTiebreaker implements Tiebreaker<RelationalExpression> {
+        private static final LowestPredicateComplexityTiebreaker INSTANCE = new LowestPredicateComplexityTiebreaker();
+
+        @Override
+        public int compare(@Nonnull final RecordQueryPlannerConfiguration configuration,
+                           @Nonnull final PlanOpsMap opsMapA,
+                           @Nonnull final PlanOpsMap opsMapB,
+                           @Nonnull final RelationalExpression a,
+                           @Nonnull final RelationalExpression b) {
+            //
+            // Pick the expression whose most complex query predicate has the smallest diameter. The number of
+            // normalized conjuncts does not capture this: a predicate and a simplified form of it can have the same
+            // number of conjuncts but a different depth.
+            //
+            final int aPredicateComplexity = predicateComplexity().evaluate(a);
+            final int bPredicateComplexity = predicateComplexity().evaluate(b);
+            return Integer.compare(aPredicateComplexity, bPredicateComplexity);
         }
     }
 

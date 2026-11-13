@@ -95,16 +95,16 @@ where-boolean-operand-non-boolean-value:
         and null)
     ref: where-boolean-operand.yamsql:122
     explain: 'COVERING(RESTAURANT_RECORD_NAME <,> -> [NAME: KEY:[0], REST_NO: KEY:[1]])
-        | FILTER _.REST_NO LESS_THAN_OR_EQUALS promote(@c9 AS LONG) OR NOT null |
-        MAP (_.REST_NO AS REST_NO)'
-    task_count: 1366
-    task_total_time_ms: 68
-    transform_count: 296
-    transform_time_ms: 29
-    transform_yield_count: 90
+        | FILTER NOT (_.REST_NO GREATER_THAN promote(@c9 AS LONG) AND null) | MAP
+        (_.REST_NO AS REST_NO)'
+    task_count: 1683
+    task_total_time_ms: 49
+    transform_count: 375
+    transform_time_ms: 21
+    transform_yield_count: 109
     insert_time_ms: 5
-    insert_new_count: 174
-    insert_reused_count: 20
+    insert_new_count: 213
+    insert_reused_count: 30
 -   query: EXPLAIN select rest_no from restaurant_record where rest_no > 1001 or null
     ref: where-boolean-operand.yamsql:127
     explain: 'COVERING(RESTAURANT_RECORD_NAME <,> -> [NAME: KEY:[0], REST_NO: KEY:[1]])
@@ -189,17 +189,16 @@ where-boolean-operand-non-boolean-value:
 -   query: EXPLAIN select rest_no from restaurant_record where not (rest_no > 1001
         and true)
     ref: where-boolean-operand.yamsql:156
-    explain: 'COVERING(RESTAURANT_RECORD_NAME <,> -> [NAME: KEY:[0], REST_NO: KEY:[1]])
-        | FILTER NOT _.REST_NO GREATER_THAN promote(@c9 AS LONG) OR NOT @c11 EQUALS
-        true | MAP (_.REST_NO AS REST_NO)'
-    task_count: 1683
-    task_total_time_ms: 73
-    transform_count: 374
-    transform_time_ms: 32
-    transform_yield_count: 109
-    insert_time_ms: 6
-    insert_new_count: 213
-    insert_reused_count: 30
+    explain: SCAN([[LESS_THAN_OR_EQUALS promote(@c9 AS LONG)]]) | TFILTER RESTAURANT_RECORD
+        | MAP (_.REST_NO AS REST_NO)
+    task_count: 502
+    task_total_time_ms: 10
+    transform_count: 125
+    transform_time_ms: 5
+    transform_yield_count: 44
+    insert_time_ms: 0
+    insert_new_count: 55
+    insert_reused_count: 4
 -   query: EXPLAIN select rest_no from restaurant_record where (rest_no > 1001 and
         true) or false
     ref: where-boolean-operand.yamsql:161
