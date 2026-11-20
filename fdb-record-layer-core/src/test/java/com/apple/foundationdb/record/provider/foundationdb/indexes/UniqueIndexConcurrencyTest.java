@@ -54,6 +54,7 @@ import com.google.auto.service.AutoService;
 import com.google.protobuf.Message;
 import org.assertj.core.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -215,7 +216,17 @@ class UniqueIndexConcurrencyTest extends FDBRecordStoreConcurrentTestBase {
     }
 
     static Stream<Arguments> uniquenessConcurrencyUpdateTest() {
-        return concurrencyArguments(ParameterizedTestUtils.booleans("concurrentInsert"));
+        return concurrencyArguments(ParameterizedTestUtils.booleans("concurrentInsert"))
+                // Without the concurrency manager, saves of different records can run at the same time, which is not
+                // supported. While the index is write-only, that includes the violations of the inserts being recorded
+                // while the violations of the moved record are removed, which can lose them.
+                .filter(arguments -> !(arguments.get()[3] == IndexState.WRITE_ONLY
+                                       && isTrue(arguments.get()[4])
+                                       && isTrue(arguments.get()[5])));
+    }
+
+    private static boolean isTrue(@Nonnull Object namedBoolean) {
+        return Boolean.TRUE.equals(((Named<?>)namedBoolean).getPayload());
     }
 
     /**
@@ -337,12 +348,6 @@ class UniqueIndexConcurrencyTest extends FDBRecordStoreConcurrentTestBase {
         }
         // While write-only, the two inserted records are duplicates of each other, which must be recorded. Without the
         // second insert there is no duplicate left.
-        // TODO: This occasionally fails (about 1 in 300 runs), even for the synchronized maintainer with the concurrency
-        //       manager enabled: neither inserted record has a violation recorded. Suspected cause: the violations are
-        //       recorded from an asynchronous callback that can outlive the save, and removing the moved record's old
-        //       entry (removeUniquenessViolationsAsync) clears every violation for the value once it counts one left,
-        //       which can wipe the ones that were recorded in the meantime.
-        //       This is reproduced deterministically by movingRecordClearsViolationsOfDuplicates.
         final List<Integer> recordsNeedingViolation = indexState == IndexState.WRITE_ONLY && concurrentInsert
                                                       ? List.of(newId1, newId2)
                                                       : List.of();
@@ -378,10 +383,6 @@ class UniqueIndexConcurrencyTest extends FDBRecordStoreConcurrentTestBase {
     @ParameterizedTest
     @BooleanSource("recordedDuringRemoval")
     void movingRecordClearsViolationsOfDuplicates(boolean recordedDuringRemoval) {
-        // TODO: This is a bug in removeUniquenessViolationsAsync, which this reproduces. Remove this once it is fixed.
-        Assumptions.assumeThat(recordedDuringRemoval)
-                .as("known bug: removing a record's violations clears ones that were recorded since it scanned them")
-                .isFalse();
         ControlledViolationsIndexMaintainer.reset();
         final int seedId = 10;
         final int newId1 = 12;
