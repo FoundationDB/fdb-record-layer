@@ -452,4 +452,28 @@ class GeospatialRTreeIndexTest extends FDBRecordStoreQueryTestBase {
                 TupleRange.betweenInclusive(Tuple.from(country), Tuple.from(country)), 0.0, 0.0, 100_000.0,
                 GROUPED_BY_PRIMARY_KEY_ID_COLUMN);
     }
+
+    @Test
+    void withinDistanceWithNullLocationRecordInMultiLevelTreeSkipsNullPoint() throws Exception {
+        final ImmutableList.Builder<TestRecordsGeoProto.City> cities = ImmutableList.builder();
+        cities.add(city(1, "X", 0.0, 0.0));
+        cities.add(TestRecordsGeoProto.City.newBuilder().setGeoNameId(2).setCountry("X").build());
+        // Exceeding the maximum fan-out splits the root, so the scan checks node MBRs.
+        for (int i = 10; i < 13; i++) {
+            cities.add(city(i, "X", i, i));
+        }
+        saveCities(UNGROUPED_HOOK, cities.build());
+
+        assertThat(scanIds(UNGROUPED_HOOK, UNGROUPED_INDEX, TupleRange.ALL, 0.0, 0.0, 100_000.0))
+                .containsExactlyInAnyOrder(1L);
+    }
+
+    @Test
+    void withinDistanceZeroRadiusMatchesPointInCenterCell() throws Exception {
+        final double latitude = 0.12345678; // finer than the default precision of 7 digits
+        saveCities(UNGROUPED_HOOK, ImmutableList.of(city(1, "X", latitude, 0.0), city(2, "X", 1.0, 1.0)));
+
+        assertThat(scanIds(UNGROUPED_HOOK, UNGROUPED_INDEX, TupleRange.ALL, latitude, 0.0, 0.0))
+                .containsExactlyInAnyOrder(1L);
+    }
 }

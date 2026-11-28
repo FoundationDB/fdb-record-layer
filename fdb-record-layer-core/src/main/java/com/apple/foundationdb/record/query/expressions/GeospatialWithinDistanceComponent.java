@@ -119,7 +119,7 @@ public class GeospatialWithinDistanceComponent implements ComponentWithNoChildre
         if (radiusValue == null || centerLatitudeValue == null || centerLongitudeValue == null) {
             return null;
         }
-        final Key.Evaluated evaluated = coordinatesExpression.evaluateSingleton(rec);
+        final Key.Evaluated evaluated = coordinatesExpression.evaluateMessageSingleton(rec, message);
         final Object latitudeObject = evaluated.getObject(0);
         final Object longitudeObject = evaluated.getObject(1);
         if (latitudeObject == null || longitudeObject == null) {

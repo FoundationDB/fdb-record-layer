@@ -36,8 +36,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Tests for {@link HaversineDistanceValue}.
- * <p>
- * Two contracts anchor the coverage: the fully-populated form must evaluate the great-circle distance by delegating to
+ *
+ * <p>Two contracts anchor the coverage: the fully-populated form must evaluate the great-circle distance by delegating to
  * {@link GeospatialRTreeScanBounds#haversineMeters}, and {@link HaversineDistanceValue#transformComparisonMaybe} must
  * rewrite {@code haversine(lat, lon, centerLat, centerLon) <= radius} into a query-independent placeholder over
  * {@code (lat, lon)} plus a {@link Comparisons.WithinDistanceComparison} — the shape the geospatial R-tree match

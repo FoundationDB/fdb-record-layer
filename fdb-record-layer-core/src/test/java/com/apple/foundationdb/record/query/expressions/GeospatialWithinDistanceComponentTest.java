@@ -20,10 +20,13 @@
 
 package com.apple.foundationdb.record.query.expressions;
 
+import com.apple.foundationdb.record.EvaluationContext;
 import com.apple.foundationdb.record.PlanHashable;
 import com.apple.foundationdb.record.RecordCoreException;
+import com.apple.foundationdb.record.RecordMetaData;
 import com.apple.foundationdb.record.TestRecordsGeoProto;
 import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
+import com.apple.foundationdb.record.provider.foundationdb.FDBStoredRecord;
 import com.apple.foundationdb.record.query.plan.cascades.AccessHints;
 import com.apple.foundationdb.record.query.plan.cascades.GraphExpansion;
 import com.apple.foundationdb.record.query.plan.cascades.Quantifier;
@@ -37,8 +40,10 @@ import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
 import com.apple.foundationdb.record.query.plan.cascades.values.HaversineDistanceValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.LiteralValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.ParameterObjectValue;
+import com.apple.foundationdb.tuple.Tuple;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
+import com.google.protobuf.Message;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -202,6 +207,24 @@ class GeospatialWithinDistanceComponentTest {
         // The two hash kinds are separate, as the for-continuation hash mixes in a fixed base hash.
         assertThat(original.planHash(PlanHashable.CURRENT_FOR_CONTINUATION))
                 .isNotEqualTo(original.planHash(PlanHashable.CURRENT_LEGACY));
+    }
+
+    @Test
+    void nestedComponentEvaluatesAgainstNestedMessage() {
+        // Nested under "location", the coordinates are relative to the Location message, not the City record.
+        final GeospatialWithinDistanceComponent inner = new GeospatialWithinDistanceComponent(
+                DoubleValueOrParameter.value(0.0), DoubleValueOrParameter.value(0.0),
+                DoubleValueOrParameter.value(1000.0), concat(field("latitude"), field("longitude")));
+        final QueryComponent filter = Query.field("location").matches(inner);
+        filter.validate(TestRecordsGeoProto.City.getDescriptor());
+
+        final TestRecordsGeoProto.City.Builder city = TestRecordsGeoProto.City.newBuilder().setGeoNameId(1);
+        city.getLocationBuilder().setLatitude(0.0).setLongitude(0.0);
+        final FDBStoredRecord<Message> rec = FDBStoredRecord.<Message>newBuilder(city.build())
+                .setPrimaryKey(Tuple.from(1L))
+                .setRecordType(RecordMetaData.build(TestRecordsGeoProto.getDescriptor()).getRecordType("City"))
+                .build();
+        assertThat(filter.eval(null, EvaluationContext.EMPTY, rec)).isTrue();
     }
 
     @Test
