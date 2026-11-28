@@ -118,6 +118,15 @@ class MultidimensionalIndexScanMatchCandidateTest {
     }
 
     @Test
+    void testGetColumnSizeCountsPrefixAndDimensionColumns() {
+        final KeyExpression key = DimensionsKeyExpression.of(field("prefix"), concat(field("d0"), field("d1")));
+        final MultidimensionalIndexScanMatchCandidate candidate = createCandidate(
+                "test_mdim_index", key, ImmutableList.of(), ImmutableList.of(), 1, 2);
+
+        Assertions.assertEquals(3, candidate.getColumnSize());
+    }
+
+    @Test
     void testSargableAliasesReflectConstructor() {
         final KeyExpression key = DimensionsKeyExpression.of(field("prefix"), concat(field("d0"), field("d1")));
         final List<CorrelationIdentifier> aliases = ImmutableList.of(P0, D0, D1);

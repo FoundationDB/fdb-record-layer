@@ -28,6 +28,8 @@ import com.apple.foundationdb.record.RecordCoreException;
 import com.apple.foundationdb.record.planprotos.PDoubleValueOrParameter;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
 import com.apple.foundationdb.record.query.plan.cascades.values.LiteralValue;
+import com.apple.foundationdb.record.query.plan.cascades.values.ParameterObjectValue;
+import com.apple.foundationdb.record.query.plan.cascades.values.Value;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -129,6 +131,32 @@ class DoubleValueOrParameterTest {
         assertThat(DoubleValueOrParameter.parameter("a")).isNotEqualTo(DoubleValueOrParameter.parameter("b"));
         assertThat(DoubleValueOrParameter.value(1.0)).isNotEqualTo(DoubleValueOrParameter.parameter("a"));
         assertThat(DoubleValueOrParameter.value(1.0)).isNotEqualTo(null);
+    }
+
+    @Test
+    void toValueProjectsEachSourceKindIntoValueTest() {
+        assertThat(DoubleValueOrParameter.value(37.77).toValue()).isEqualTo(LiteralValue.ofScalar(37.77));
+        assertThat(DoubleValueOrParameter.parameter("lat").toValue())
+                .isEqualTo(ParameterObjectValue.of("lat", Type.primitiveType(Type.TypeCode.DOUBLE)));
+
+        final Value expression = LiteralValue.ofScalar(1.5);
+        assertThat(DoubleValueOrParameter.valueExpression(expression).toValue()).isSameAs(expression);
+    }
+
+    @Test
+    void hashCodeIsConsistentWithEqualsTest() {
+        assertThat(DoubleValueOrParameter.value(1.0)).hasSameHashCodeAs(DoubleValueOrParameter.value(1.0));
+        assertThat(DoubleValueOrParameter.parameter("a")).hasSameHashCodeAs(DoubleValueOrParameter.parameter("a"));
+        assertThat(DoubleValueOrParameter.valueExpression(LiteralValue.ofScalar(1.5)))
+                .hasSameHashCodeAs(DoubleValueOrParameter.valueExpression(LiteralValue.ofScalar(1.5)));
+    }
+
+    @Test
+    void valueBackedSourceEqualityTest() {
+        final DoubleValueOrParameter source = DoubleValueOrParameter.valueExpression(LiteralValue.ofScalar(1.5));
+        assertThat(source).isEqualTo(DoubleValueOrParameter.valueExpression(LiteralValue.ofScalar(1.5)));
+        assertThat(source).isNotEqualTo(DoubleValueOrParameter.valueExpression(LiteralValue.ofScalar(2.5)));
+        assertThat(source).isNotEqualTo(DoubleValueOrParameter.value(1.5));
     }
 
     @Test

@@ -97,6 +97,63 @@ public class GeospatialRTreeIndexExpansionVisitor extends KeyExpressionExpansion
 
         allExpansionsBuilder.add(GraphExpansion.ofQuantifier(baseQuantifier));
 
+        final var keyColumns = expandKeyColumns(baseQuantifier);
+        final int prefixSize = keyColumns.prefixSize();
+        final var keyValues = keyColumns.keyValues();
+        final var keyValueExpansion = keyColumns.keyValueExpansion();
+        final var coordinatesPlaceholder = keyColumns.coordinatesPlaceholder();
+        allExpansionsBuilder.add(keyValueExpansion);
+
+        addIndexPredicateExpansion(baseQuantifier, keyValueExpansion, allExpansionsBuilder);
+        addPrimaryKeyExpansions(primaryKey, baseQuantifier, keyValues, allExpansionsBuilder);
+
+        final var completeExpansion = GraphExpansion.ofOthers(allExpansionsBuilder.build());
+        final var sealedExpansion = completeExpansion.seal();
+        final var parameters = sealedExpansion.getPlaceholders()
+                .stream()
+                .map(Placeholder::getParameterAlias)
+                .collect(ImmutableList.toImmutableList());
+        // The coordinates placeholder must always be bound: a geospatial R-tree scan without (lat, lon, radius) has
+        // no meaningful semantics. This mirrors what SargableAliasesRequiredForBinding is designed to enforce and,
+        // critically, prevents SelectExpression.adjustMatch from promoting a leaf-level partial match into a spurious
+        // "complete" match that would then trigger toEquivalentPlan with an empty parameter binding map.
+        final var parametersRequiredForBindingBuilder = ImmutableSet.<CorrelationIdentifier>builder();
+        sealedExpansion.getPlaceholders().stream()
+                .filter(placeholder -> placeholder.getValue().isIndexOnly())
+                .map(Placeholder::getParameterAlias)
+                .forEach(parametersRequiredForBindingBuilder::add);
+        parametersRequiredForBindingBuilder.add(coordinatesPlaceholder.getParameterAlias());
+        final var parametersRequiredForBinding = parametersRequiredForBindingBuilder.build();
+
+        // Restrict the ordering aliases to the grouping (prefix) segment. Placeholders in `keyValueExpansion` were
+        // added grouping-then-coordinates, so the first `prefixSize` are the grouping aliases and the trailing
+        // coordinates placeholder is intentionally excluded.
+        final var keyValueAliases = keyValueExpansion.getPlaceholderAliases();
+        final List<CorrelationIdentifier> orderingAliases = prefixSize == 0
+                ? ImmutableList.of()
+                : ImmutableList.copyOf(keyValueAliases.subList(0, prefixSize));
+
+        final var selectExpression = sealedExpansion.buildSelectWithResultValue(baseQuantifier.getFlowedObjectValue());
+        final var maybeWithSort = orderingAliases.isEmpty()
+                                  ? Reference.initialOf(selectExpression)
+                                  : Reference.initialOf(new MatchableSortExpression(orderingAliases, isReverse, selectExpression));
+
+        return new GeospatialRTreeScanMatchCandidate(index,
+                queriedRecordTypes,
+                Traversal.withRoot(maybeWithSort),
+                parameters,
+                orderingAliases,
+                parametersRequiredForBinding,
+                baseQuantifier.getFlowedObjectType().narrowRecordMaybe()
+                        .orElseThrow(() -> new RecordCoreException("cannot create match candidate with non-record type")),
+                baseQuantifier.getAlias(),
+                ValueIndexExpansionVisitor.fullKey(index, primaryKey),
+                primaryKey,
+                prefixSize);
+    }
+
+    @Nonnull
+    private KeyColumnsExpansion expandKeyColumns(@Nonnull final Quantifier.ForEach baseQuantifier) {
         final KeyExpression rootExpression = index.getRootExpression();
         final int prefixSize = GeospatialRTreeIndexHelper.getGroupingCount(rootExpression);
         final KeyExpression wholeKey = rootExpression instanceof GroupingKeyExpression
@@ -164,102 +221,75 @@ public class GeospatialRTreeIndexExpansionVisitor extends KeyExpressionExpansion
                 .toBuilder()
                 .removeAllResultColumns()
                 .build();
-        allExpansionsBuilder.add(keyValueExpansion);
+        return new KeyColumnsExpansion(prefixSize, keyValues, keyValueExpansion, coordinatesPlaceholder);
+    }
 
-        if (index.hasPredicate()) {
-            final var filteredIndexPredicate = Objects.requireNonNull(index.getPredicate()).toPredicate(baseQuantifier.getFlowedObjectValue());
-            if (!filteredIndexPredicate.isTautology()) {
-                final var valueRangesMaybe = IndexPredicateExpansion.dnfPredicateToRanges(filteredIndexPredicate);
-                final var predicateExpansionBuilder = GraphExpansion.builder();
-                if (valueRangesMaybe.isEmpty()) {
-                    allExpansionsBuilder.add(GraphExpansion.ofPredicate(filteredIndexPredicate));
+    private void addIndexPredicateExpansion(@Nonnull final Quantifier.ForEach baseQuantifier,
+                                            @Nonnull final GraphExpansion keyValueExpansion,
+                                            @Nonnull final ImmutableList.Builder<GraphExpansion> allExpansionsBuilder) {
+        if (!index.hasPredicate()) {
+            return;
+        }
+        final var filteredIndexPredicate = Objects.requireNonNull(index.getPredicate()).toPredicate(baseQuantifier.getFlowedObjectValue());
+        if (filteredIndexPredicate.isTautology()) {
+            return;
+        }
+        final var valueRangesMaybe = IndexPredicateExpansion.dnfPredicateToRanges(filteredIndexPredicate);
+        final var predicateExpansionBuilder = GraphExpansion.builder();
+        if (valueRangesMaybe.isEmpty()) {
+            allExpansionsBuilder.add(GraphExpansion.ofPredicate(filteredIndexPredicate));
+        } else {
+            final var valueRanges = valueRangesMaybe.get();
+            for (final var value : valueRanges.keySet()) {
+                final var maybePlaceholder = keyValueExpansion.getPlaceholders()
+                        .stream()
+                        .filter(existingPlaceholder -> existingPlaceholder.getValue().semanticEquals(value, AliasMap.emptyMap()))
+                        .findFirst();
+                if (maybePlaceholder.isEmpty()) {
+                    predicateExpansionBuilder.addPredicate(PredicateWithValueAndRanges.ofRanges(value, ImmutableSet.copyOf(valueRanges.get(value))));
                 } else {
-                    final var valueRanges = valueRangesMaybe.get();
-                    for (final var value : valueRanges.keySet()) {
-                        final var maybePlaceholder = keyValueExpansion.getPlaceholders()
-                                .stream()
-                                .filter(existingPlaceholder -> existingPlaceholder.getValue().semanticEquals(value, AliasMap.emptyMap()))
-                                .findFirst();
-                        if (maybePlaceholder.isEmpty()) {
-                            predicateExpansionBuilder.addPredicate(PredicateWithValueAndRanges.ofRanges(value, ImmutableSet.copyOf(valueRanges.get(value))));
-                        } else {
-                            predicateExpansionBuilder.addPlaceholder(maybePlaceholder.get().withExtraRanges(ImmutableSet.copyOf(valueRanges.get(value))));
-                        }
-                    }
+                    predicateExpansionBuilder.addPlaceholder(maybePlaceholder.get().withExtraRanges(ImmutableSet.copyOf(valueRanges.get(value))));
                 }
-                allExpansionsBuilder.add(predicateExpansionBuilder.build());
             }
         }
+        allExpansionsBuilder.add(predicateExpansionBuilder.build());
+    }
 
+    private void addPrimaryKeyExpansions(@Nullable final KeyExpression primaryKey,
+                                         @Nonnull final Quantifier.ForEach baseQuantifier,
+                                         @Nonnull final List<Value> keyValues,
+                                         @Nonnull final ImmutableList.Builder<GraphExpansion> allExpansionsBuilder) {
+        if (primaryKey == null) {
+            return;
+        }
         final var keySize = keyValues.size();
+        final var trimmedPrimaryKeys = Lists.newArrayList(primaryKey.normalizeKeyForPositions());
+        index.trimPrimaryKey(trimmedPrimaryKeys);
 
-        if (primaryKey != null) {
-            final var trimmedPrimaryKeys = Lists.newArrayList(primaryKey.normalizeKeyForPositions());
-            index.trimPrimaryKey(trimmedPrimaryKeys);
+        for (int i = 0; i < trimmedPrimaryKeys.size(); i++) {
+            final KeyExpression primaryKeyPart = trimmedPrimaryKeys.get(i);
 
-            for (int i = 0; i < trimmedPrimaryKeys.size(); i++) {
-                final KeyExpression primaryKeyPart = trimmedPrimaryKeys.get(i);
-
-                final var primaryKeyState =
-                        VisitorState.of(keyValues,
-                                Lists.newArrayList(),
-                                baseQuantifier,
-                                ImmutableList.of(),
-                                -1,
-                                keySize + i,
-                                false,
-                                true);
-                final var primaryKeyPartExpansion =
-                        pop(primaryKeyPart.expand(push(primaryKeyState)))
-                                .toBuilder()
-                                .removeAllResultColumns()
-                                .build();
-                allExpansionsBuilder.add(primaryKeyPartExpansion);
-            }
+            final var primaryKeyState =
+                    VisitorState.of(keyValues,
+                            Lists.newArrayList(),
+                            baseQuantifier,
+                            ImmutableList.of(),
+                            -1,
+                            keySize + i,
+                            false,
+                            true);
+            final var primaryKeyPartExpansion =
+                    pop(primaryKeyPart.expand(push(primaryKeyState)))
+                            .toBuilder()
+                            .removeAllResultColumns()
+                            .build();
+            allExpansionsBuilder.add(primaryKeyPartExpansion);
         }
+    }
 
-        final var completeExpansion = GraphExpansion.ofOthers(allExpansionsBuilder.build());
-        final var sealedExpansion = completeExpansion.seal();
-        final var parameters = sealedExpansion.getPlaceholders()
-                .stream()
-                .map(Placeholder::getParameterAlias)
-                .collect(ImmutableList.toImmutableList());
-        // The coordinates placeholder must always be bound: a geospatial R-tree scan without (lat, lon, radius) has
-        // no meaningful semantics. This mirrors what SargableAliasesRequiredForBinding is designed to enforce and,
-        // critically, prevents SelectExpression.adjustMatch from promoting a leaf-level partial match into a spurious
-        // "complete" match that would then trigger toEquivalentPlan with an empty parameter binding map.
-        final var parametersRequiredForBindingBuilder = ImmutableSet.<CorrelationIdentifier>builder();
-        sealedExpansion.getPlaceholders().stream()
-                .filter(placeholder -> placeholder.getValue().isIndexOnly())
-                .map(Placeholder::getParameterAlias)
-                .forEach(parametersRequiredForBindingBuilder::add);
-        parametersRequiredForBindingBuilder.add(coordinatesPlaceholder.getParameterAlias());
-        final var parametersRequiredForBinding = parametersRequiredForBindingBuilder.build();
-
-        // Restrict the ordering aliases to the grouping (prefix) segment. Placeholders in `keyValueExpansion` were
-        // added grouping-then-coordinates, so the first `prefixSize` are the grouping aliases and the trailing
-        // coordinates placeholder is intentionally excluded.
-        final var keyValueAliases = keyValueExpansion.getPlaceholderAliases();
-        final List<CorrelationIdentifier> orderingAliases = prefixSize == 0
-                ? ImmutableList.of()
-                : ImmutableList.copyOf(keyValueAliases.subList(0, prefixSize));
-
-        final var selectExpression = sealedExpansion.buildSelectWithResultValue(baseQuantifier.getFlowedObjectValue());
-        final var maybeWithSort = orderingAliases.isEmpty()
-                                  ? Reference.initialOf(selectExpression)
-                                  : Reference.initialOf(new MatchableSortExpression(orderingAliases, isReverse, selectExpression));
-
-        return new GeospatialRTreeScanMatchCandidate(index,
-                queriedRecordTypes,
-                Traversal.withRoot(maybeWithSort),
-                parameters,
-                orderingAliases,
-                parametersRequiredForBinding,
-                baseQuantifier.getFlowedObjectType().narrowRecordMaybe()
-                        .orElseThrow(() -> new RecordCoreException("cannot create match candidate with non-record type")),
-                baseQuantifier.getAlias(),
-                ValueIndexExpansionVisitor.fullKey(index, primaryKey),
-                primaryKey,
-                prefixSize);
+    private record KeyColumnsExpansion(int prefixSize,
+                                       @Nonnull List<Value> keyValues,
+                                       @Nonnull GraphExpansion keyValueExpansion,
+                                       @Nonnull Placeholder coordinatesPlaceholder) {
     }
 }

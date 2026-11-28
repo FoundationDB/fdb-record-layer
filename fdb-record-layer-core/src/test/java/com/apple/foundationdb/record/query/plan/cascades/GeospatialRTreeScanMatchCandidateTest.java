@@ -100,6 +100,17 @@ class GeospatialRTreeScanMatchCandidateTest {
     }
 
     @Test
+    void testGetColumnSizeCountsGroupingAndCoordinateColumns() {
+        final KeyExpression grouped = concat(field("lat"), field("lon")).groupBy(field("country"));
+        Assertions.assertEquals(3, createCandidate("grouped_geo_index", grouped,
+                ImmutableList.of(P0, COORDS), ImmutableList.of(P0), 1).getColumnSize());
+
+        final KeyExpression ungrouped = concat(field("lat"), field("lon"));
+        Assertions.assertEquals(2, createCandidate("ungrouped_geo_index", ungrouped,
+                ImmutableList.of(COORDS), ImmutableList.of(), 0).getColumnSize());
+    }
+
+    @Test
     void testSargableAliasesReflectConstructor() {
         // Sargables are grouping placeholders followed by a single trailing coordinates placeholder.
         final KeyExpression key = concat(field("lat"), field("lon")).groupBy(field("country"));
