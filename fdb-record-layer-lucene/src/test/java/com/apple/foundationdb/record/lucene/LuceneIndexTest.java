@@ -101,10 +101,12 @@ import org.apache.lucene.search.SortField;
 import org.apache.lucene.store.Lock;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.opentest4j.AssertionFailedError;
@@ -2328,9 +2330,9 @@ public class LuceneIndexTest extends FDBLuceneTestBase {
     private static final Sort RELEVANCE_THEN_PRIMARY_KEY = new Sort(SortField.FIELD_SCORE,
             new SortField(LuceneIndexMaintainer.PRIMARY_KEY_SEARCH_NAME, SortField.Type.STRING, false));
 
-    private LuceneScanQuery scoredSearch(@Nonnull Index index, @Nonnull String search, @Nullable Sort sort, boolean includeScoreValue) {
+    private LuceneScanQuery scoredSearch(@Nonnull Index index, @Nonnull String search, @Nullable Sort sort, boolean includeScoreValue, LuceneQueryType queryType) {
         return new LuceneScanQueryParameters(ScanComparisons.EMPTY,
-                new LuceneQueryMultiFieldSearchClause(LuceneQueryType.QUERY, search, false),
+                new LuceneQueryMultiFieldSearchClause(queryType, search, false),
                 sort, null, null, null, includeScoreValue)
                 .bind(recordStore, index, EvaluationContext.EMPTY);
     }
@@ -2363,12 +2365,15 @@ public class LuceneIndexTest extends FDBLuceneTestBase {
         }
     }
 
-    @Test
-    void scoreOfRelevanceSortedSearch() {
+    @ParameterizedTest
+    @EnumSource(LuceneQueryType.class)
+    void scoreOfRelevanceSortedSearch(LuceneQueryType queryType) {
+        // Include Score Value is not supported for SPELL_CHECK
+        Assumptions.assumeFalse(queryType == LuceneQueryType.SPELL_CHECK);
         final Index index = SIMPLE_TEXT_SUFFIXES;
         try (FDBRecordContext context = openContext()) {
             saveScoredDocuments(context, index);
-            final Map<Tuple, Float> scores = scoresByPrimaryKey(index, scoredSearch(index, "vision", RELEVANCE_THEN_PRIMARY_KEY, true), 100);
+            final Map<Tuple, Float> scores = scoresByPrimaryKey(index, scoredSearch(index, "vision", RELEVANCE_THEN_PRIMARY_KEY, true, queryType), 100);
             assertEquals(Set.of(Tuple.from(1L), Tuple.from(2L), Tuple.from(3L), Tuple.from(5L)), scores.keySet());
             scores.values().forEach(score -> assertTrue(Float.isFinite(score) && score > 0, "score " + score));
             final List<Float> inOrder = new ArrayList<>(scores.values()); // ScoresByPrimaryKey returns the items' score in their sort order
@@ -2391,8 +2396,8 @@ public class LuceneIndexTest extends FDBLuceneTestBase {
         final Index index = SIMPLE_TEXT_SUFFIXES;
         try (FDBRecordContext context = openContext()) {
             saveScoredDocuments(context, index);
-            final Map<Tuple, Float> unsorted = scoresByPrimaryKey(index, scoredSearch(index, "vision", null, true), 100);
-            final Map<Tuple, Float> sorted = scoresByPrimaryKey(index, scoredSearch(index, "vision", sort, true), 100);
+            final Map<Tuple, Float> unsorted = scoresByPrimaryKey(index, scoredSearch(index, "vision", null, true, LuceneQueryType.QUERY), 100);
+            final Map<Tuple, Float> sorted = scoresByPrimaryKey(index, scoredSearch(index, "vision", sort, true, LuceneQueryType.QUERY), 100);
             assertEquals(4, unsorted.size());
             unsorted.values().forEach(score -> assertTrue(Float.isFinite(score) && score > 0, "score " + score));
             assertEquals(unsorted, sorted);
@@ -2405,8 +2410,8 @@ public class LuceneIndexTest extends FDBLuceneTestBase {
         final Index index = SIMPLE_TEXT_SUFFIXES;
         try (FDBRecordContext context = openContext()) {
             saveScoredDocuments(context, index);
-            final Map<Tuple, Float> onePage = scoresByPrimaryKey(index, scoredSearch(index, "vision", sort, true), 100);
-            final Map<Tuple, Float> paged = scoresByPrimaryKey(index, scoredSearch(index, "vision", sort, true), 1);
+            final Map<Tuple, Float> onePage = scoresByPrimaryKey(index, scoredSearch(index, "vision", sort, true, LuceneQueryType.QUERY), 100);
+            final Map<Tuple, Float> paged = scoresByPrimaryKey(index, scoredSearch(index, "vision", sort, true, LuceneQueryType.QUERY), 1);
             assertEquals(onePage, paged);
             // assert the order of the entries (they should be in the same order)
             assertEquals(new ArrayList<>(onePage.keySet()), new ArrayList<>(paged.keySet()));
@@ -2419,7 +2424,7 @@ public class LuceneIndexTest extends FDBLuceneTestBase {
         final Index index = SIMPLE_TEXT_SUFFIXES;
         try (FDBRecordContext context = openContext()) {
             saveScoredDocuments(context, index);
-            final List<IndexEntry> entries = recordStore.scanIndex(index, scoredSearch(index, "vision", sort, false),
+            final List<IndexEntry> entries = recordStore.scanIndex(index, scoredSearch(index, "vision", sort, false, LuceneQueryType.QUERY),
                     null, ScanProperties.FORWARD_SCAN).asList().join();
             assertEquals(4, entries.size());
             for (IndexEntry entry : entries) {
