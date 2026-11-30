@@ -129,6 +129,22 @@ class LuceneIndexDefinition implements IndexDefinition {
         return entries.stream().map(IndexEntry::getPrimaryKey).collect(Collectors.toList());
     }
 
+    /**
+     * Sort on the indexed long value. Lucene prefixes the document field name with the path of the enclosing
+     * messages (e.g. {@code indexed_long_value}), which varies by scenario target, so look it up from the index.
+     */
+    @Nonnull
+    private static Sort sortByLongValue(@Nonnull final FDBRecordStore store, @Nonnull final Index index) {
+        final String sortField = LuceneIndexExpressions
+                .getDocumentFieldDerivations(index, store.getRecordMetaData())
+                .entrySet().stream()
+                .filter(entry -> entry.getValue().isSorted())
+                .map(Map.Entry::getKey)
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("index has no sorted field"));
+        return new Sort(new SortField(sortField, SortField.Type.LONG));
+    }
+
     private RecordCursor<IndexEntry> scanGroup(final FDBRecordStore store, final Index index,
                                                final Long group, final byte[] continuation,
                                                final ScanProperties scanProperties) {
@@ -137,7 +153,7 @@ class LuceneIndexDefinition implements IndexDefinition {
                 : ScanComparisons.from(new Comparisons.SimpleComparison(Comparisons.Type.EQUALS, group));
         final LuceneScanParameters parameters = new LuceneScanQueryParameters(groupComparisons,
                 LuceneQuerySearchClause.MATCH_ALL_DOCS_QUERY,
-                new Sort(new SortField(ScenarioRecords.LONG_VALUE, SortField.Type.LONG)),
+                sortByLongValue(store, index),
                 null, null, null);
         return store.scanIndex(index, parameters.bind(store, index, EvaluationContext.EMPTY),
                 continuation, scanProperties);
