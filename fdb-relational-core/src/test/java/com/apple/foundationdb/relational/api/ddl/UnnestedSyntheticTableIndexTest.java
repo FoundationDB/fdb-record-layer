@@ -468,17 +468,41 @@ public class UnnestedSyntheticTableIndexTest {
     }
 
     /**
-     * A predicate over a column of an unnesting is not supported.
+     * A predicate over a column of an unnested struct array is stored with the index, over the constituent of that
+     * array.
      */
     @Test
-    void createIndexWithPredicateOnUnnestingOverUnnestedSyntheticTableIsNotSupported() throws Exception {
+    void createIndexWithPredicateOnUnnestingOverUnnestedSyntheticTable() throws Exception {
         final String stmt = "CREATE SCHEMA TEMPLATE test_template " +
                 "CREATE TYPE AS STRUCT A(col2 string, col3 bigint, col4 bigint) " +
                 "CREATE TABLE T1(col1 bigint, a A Array, col5 bigint, primary key(col1)) " +
-                "CREATE INDEX mv1 AS SELECT X.col2, T1.col5, X.col3 FROM T1, (SELECT col2, col3 FROM T1.A) X " +
-                "WHERE X.col3 > 10 ORDER BY X.col2, T1.col5, X.col3";
-        shouldFailWith(stmt, "a predicate on an index over an unnested synthetic table can only reference columns of " +
-                "the parent table");
+                "CREATE INDEX mv1 AS SELECT X.col2, T1.col5, X.col3 FROM T1, (SELECT col2, col3, col4 FROM T1.A) X " +
+                "WHERE X.col4 > 10 ORDER BY X.col2, T1.col5, X.col3";
+        syntheticIndexIs(stmt, IndexTypes.VALUE, 1,
+                (parent, constituents) -> concat(
+                        field(constituents.get(0)).nest("COL2"),
+                        field(parent).nest("COL5"),
+                        field(constituents.get(0)).nest("COL3")),
+                (syntheticTable, metaData) -> {
+                    final var predicate = metaData.getIndex("MV1").getPredicate();
+                    Assertions.assertInstanceOf(IndexPredicate.ValuePredicate.class, predicate);
+                    Assertions.assertEquals(List.of(syntheticTable.getConstituents().get(0).getAlias(), "COL4"),
+                            ((IndexPredicate.ValuePredicate)predicate).getFieldPath());
+                });
+    }
+
+    /**
+     * A predicate over the element of a scalar array is not supported, as a scalar array is not a constituent.
+     */
+    @Test
+    void createIndexWithPredicateOnScalarElementOverUnnestedSyntheticTableIsNotSupported() throws Exception {
+        final String stmt = "CREATE SCHEMA TEMPLATE test_template " +
+                "CREATE TYPE AS STRUCT A(x bigint, tags string array, y bigint) " +
+                "CREATE TABLE T1(col1 bigint, a A array, primary key(col1)) " +
+                "CREATE INDEX mv1 AS SELECT M.x, t.col1, M.y, tg FROM T1 AS t, t.a AS M, M.tags AS tg " +
+                "WHERE tg = 'red' ORDER BY M.x, t.col1, M.y, tg";
+        shouldFailWith(stmt, "a predicate on an index over an unnested synthetic table cannot reference an element of " +
+                "a scalar array");
     }
 
     /**

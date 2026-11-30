@@ -96,9 +96,9 @@ final class RecordLayerUnnestedSyntheticTableGenerator implements SyntheticTable
      */
     private static final String POSITIONS_TYPE_NAME = "Positions";
 
-    private static final String PARENT_ONLY_PREDICATE_MESSAGE =
-            "Unsupported index definition, a predicate on an index over an unnested synthetic table can only reference " +
-                    "columns of the parent table";
+    private static final String SCALAR_ELEMENT_PREDICATE_MESSAGE =
+            "Unsupported index definition, a predicate on an index over an unnested synthetic table cannot reference " +
+                    "an element of a scalar array";
 
     /**
      * Every unnesting the plan performs, composed from what {@link QuantifierValues} recorded, keyed by marker.
@@ -341,8 +341,9 @@ final class RecordLayerUnnestedSyntheticTableGenerator implements SyntheticTable
     }
 
     /**
-     * The predicate, resolved against the synthetic table. It may only read columns of the stored record, which become
-     * columns of the parent constituent: {@code T.col5 > 10} becomes {@code parent.col5 > 10}.
+     * The predicate, resolved against the synthetic table. A column of the stored record becomes a column of the parent
+     * constituent, and a column of an unnested struct array a column of its constituent: {@code T.col5 > 10} becomes
+     * {@code parent.col5 > 10}, and {@code X.col3 > 10} becomes {@code unnesting_0.col3 > 10}.
      */
     @Nonnull
     private QueryPredicate rewrite(@Nonnull final QueryPredicate predicate) {
@@ -351,31 +352,23 @@ final class RecordLayerUnnestedSyntheticTableGenerator implements SyntheticTable
             if (!(leafValue instanceof FieldValue)) {
                 return leafValue;
             }
-            final var resolved = quantifierValues.resolve(leafValue);
-            Assert.thatUnchecked(readsParentOnly(resolved), ErrorCode.UNSUPPORTED_OPERATION,
-                    PARENT_ONLY_PREDICATE_MESSAGE);
-            return Objects.requireNonNull(resolved.acceptVisitor(rewriter));
+            return Objects.requireNonNull(quantifierValues.resolve(leafValue).acceptVisitor(rewriter));
         }))).orElseThrow();
     }
 
     /**
-     * Whether every column a predicate reads is a column of the stored record rather than one reached through an
-     * unnesting.
+     * Whether a predicate reads an element of a scalar array. A scalar array is not a constituent of the synthetic
+     * table, so its element is not a column of the synthetic record that the predicate could be evaluated against.
      */
-    private boolean readsParentOnly(@Nonnull final QueryPredicate predicate) {
+    private boolean readsScalarElement(@Nonnull final QueryPredicate predicate) {
         final var values = new ArrayList<Value>();
         predicate.replaceValuesMaybe(value -> {
             values.add(value);
             return Optional.of(value);
         });
-        return values.stream().allMatch(value -> readsParentOnly(quantifierValues.resolve(value)));
-    }
-
-    /**
-     * Whether a value, resolved down to the base record, reads no column through an unnesting.
-     */
-    private static boolean readsParentOnly(@Nonnull final Value resolved) {
-        return unnestingMarkers(resolved).isEmpty();
+        return values.stream()
+                .flatMap(value -> unnestingMarkers(quantifierValues.resolve(value)).stream())
+                .anyMatch(marker -> !Objects.requireNonNull(unnestings.get(marker)).structArray());
     }
 
     /**
@@ -552,12 +545,12 @@ final class RecordLayerUnnestedSyntheticTableGenerator implements SyntheticTable
         Assert.thatUnchecked(scalarUnnestingsReferencedOnce(spec.rootValues()),
                 ErrorCode.UNSUPPORTED_OPERATION,
                 "Unsupported index definition, a scalar array cannot be referenced at more than one index key position");
-        // A predicate is evaluated against the synthetic record. Over columns of the stored record it keeps or drops
-        // every entry of a record alike. Over a column of an unnesting it would keep only some of the entries of a
-        // record, which is not worked out yet.
+        // A predicate is evaluated against the synthetic record, which has the parent row and one element of each
+        // unnested struct array: over the parent row it keeps or drops every entry of a record alike, over an element
+        // only the entries of that element.
         final var predicate = spec.predicate();
-        Assert.thatUnchecked(predicate == null || readsParentOnly(predicate), ErrorCode.UNSUPPORTED_OPERATION,
-                PARENT_ONLY_PREDICATE_MESSAGE);
+        Assert.thatUnchecked(predicate == null || !readsScalarElement(predicate), ErrorCode.UNSUPPORTED_OPERATION,
+                SCALAR_ELEMENT_PREDICATE_MESSAGE);
     }
 
     /**
