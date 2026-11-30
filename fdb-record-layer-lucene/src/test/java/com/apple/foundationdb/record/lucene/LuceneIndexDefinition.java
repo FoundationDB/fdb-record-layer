@@ -38,10 +38,12 @@ import com.apple.foundationdb.record.query.expressions.Comparisons;
 import com.apple.foundationdb.record.query.plan.ScanComparisons;
 import com.apple.foundationdb.tuple.Tuple;
 
+import org.apache.lucene.search.Sort;
+import org.apache.lucene.search.SortField;
+
 import javax.annotation.Nonnull;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
@@ -58,16 +60,18 @@ class LuceneIndexDefinition implements IndexDefinition {
         return TestRecordsIndexScenariosProto.IndexedMessage.newBuilder()
                 // The tokenized text that the index is built over.
                 .setStringValue("term" + ordinal)
-                // Not indexed here, but a partitioned variant would partition on this.
+                // Unique per record, and indexed as a sort field so that scans have a stable total order.
                 .setLongValue(ordinal)
                 .build();
     }
 
     @Override
     public Index buildIndex(final IndexTarget target) {
-        final NestingKeyExpression text = target.indexed(
+        final NestingKeyExpression text = target.indexed(Key.Expressions.concat(
                 Key.Expressions.function(LuceneFunctionNames.LUCENE_TEXT,
-                        Key.Expressions.field(ScenarioRecords.STRING_VALUE)));
+                        Key.Expressions.field(ScenarioRecords.STRING_VALUE)),
+                Key.Expressions.function(LuceneFunctionNames.LUCENE_SORTED,
+                        Key.Expressions.field(ScenarioRecords.LONG_VALUE))));
         final KeyExpression groupingPrefix = target.groupingPrefix();
         final KeyExpression root = groupingPrefix.getColumnSize() == 0
                 ? text
@@ -115,14 +119,14 @@ class LuceneIndexDefinition implements IndexDefinition {
         // Lucene index entries cannot be compared with Tuple equality: their key tuple holds the index's
         // key expression, and Tuple comparison rejects it ("Unsupported data type: NestingKeyExpression").
         // Compare the matched records instead, which is what the Lucene tests themselves assert on. The
-        // set (rather than list) comparison also absorbs Lucene's score/doc ordering, which is not
-        // guaranteed to be stable between an incrementally maintained index and a bulk rebuild.
+        // scan sorts on a unique field, so the order is stable between an incrementally maintained index
+        // and a bulk rebuild (the default relevance ordering is not).
         return primaryKeys(expected).equals(primaryKeys(actual));
     }
 
     @Nonnull
-    private static Set<Tuple> primaryKeys(@Nonnull final List<IndexEntry> entries) {
-        return entries.stream().map(IndexEntry::getPrimaryKey).collect(Collectors.toSet());
+    private static List<Tuple> primaryKeys(@Nonnull final List<IndexEntry> entries) {
+        return entries.stream().map(IndexEntry::getPrimaryKey).collect(Collectors.toList());
     }
 
     private RecordCursor<IndexEntry> scanGroup(final FDBRecordStore store, final Index index,
@@ -132,7 +136,9 @@ class LuceneIndexDefinition implements IndexDefinition {
                 ? ScanComparisons.EMPTY
                 : ScanComparisons.from(new Comparisons.SimpleComparison(Comparisons.Type.EQUALS, group));
         final LuceneScanParameters parameters = new LuceneScanQueryParameters(groupComparisons,
-                LuceneQuerySearchClause.MATCH_ALL_DOCS_QUERY);
+                LuceneQuerySearchClause.MATCH_ALL_DOCS_QUERY,
+                new Sort(new SortField(ScenarioRecords.LONG_VALUE, SortField.Type.LONG)),
+                null, null, null);
         return store.scanIndex(index, parameters.bind(store, index, EvaluationContext.EMPTY),
                 continuation, scanProperties);
     }
