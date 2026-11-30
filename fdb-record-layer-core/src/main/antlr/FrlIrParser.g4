@@ -83,7 +83,7 @@ baseType
     | vectorType
     | enumType
     | functionType
-    | unitType
+    | voidType
     | parenthesizedType
     | namedType
     ;
@@ -99,7 +99,6 @@ primitiveType
     | BYTES      # bytesType
     | UUID       # uuidType
     | VERSION    # versionType
-    | VOID       # voidType
     ;
 
 // Records are generic over any number of field types. A field may be named, and a named field may state its number in
@@ -163,11 +162,12 @@ parenthesizedType
     : LPAREN NL* type NL* RPAREN
     ;
 
-// `()` is another spelling of `void`, as in Swift. `void` is the result type of a function or a closure that produces no
-// value, so it is a type only in that place: there is no parameter, field, element, or variable of type `void`, and no
-// `void?`.
-unitType
-    : LPAREN NL* RPAREN
+// `void` is the result type of a function or a closure that produces no value, so it is a type only in that place:
+// there is no parameter, field, element, or variable of type `void`, and no `void?`. `()` is another spelling of
+// `void`, as in Swift.
+voidType
+    : VOID
+    | LPAREN NL* RPAREN
     ;
 
 // A type that has a name: a type parameter of an enclosing generic function, `T` in `func id<T>(x: T) -> T`, an extern
@@ -503,22 +503,19 @@ defaultCase
 // `overloadedFunctionDeclaration`.
 //
 
+// The alternatives are in the order of their precedence, from the strongest to the weakest. ANTLR reads a rule that
+// refers to itself on the left in this way, and it applies the binary operators from left to right. So the parse tree
+// has a node only for each operator that the text has: `42` is one `postfixExpression`, and `40 + 2` is one
+// `additiveExpression` with two of them as its operands. ANTLR has no option for operators that do not chain, so it
+// reads `a < b < c` as `(a < b) < c`, and the visitor rejects a comparison whose operand is a comparison. The sign of
+// a literal belongs to the literal, so `-1` is the literal, not the prefix operator applied to `1`: when two
+// alternatives match, the first one wins.
 expression
-    : additiveExpression (comparisonOperator NL* additiveExpression)?
-    ;
-
-additiveExpression
-    : multiplicativeExpression (additiveOperator NL* multiplicativeExpression)*
-    ;
-
-multiplicativeExpression
-    : prefixExpression (multiplicativeOperator NL* prefixExpression)*
-    ;
-
-// The sign of a literal belongs to the literal, so `-1` is the literal, not the prefix operator applied to `1`.
-prefixExpression
-    : primaryExpression postfix*
-    | prefixOperator prefixExpression
+    : primaryExpression postfix*                          # postfixExpression
+    | prefixOperator expression                           # prefixExpression
+    | expression multiplicativeOperator NL* expression    # multiplicativeExpression
+    | expression additiveOperator NL* expression          # additiveExpression
+    | expression comparisonOperator NL* expression        # comparisonExpression
     ;
 
 comparisonOperator
@@ -661,23 +658,14 @@ argument
 // The expression in front of the block of an if, a for, or a consume, or in front of the cases of a switch: an
 // expression whose calls take no trailing closure, as in Swift, because a `{` after it starts the block or the cases. A
 // closure argument goes into the parentheses there, `if xs.contains({ x in x == 1 }) { }`. Field accesses and
-// operators are the same as in other expressions, `for t in r.reviews { }` and `if !t.isEmpty() { }`, so the rules
-// below repeat those of `expression`.
+// operators are the same as in other expressions, `for t in r.reviews { }` and `if !t.isEmpty() { }`, so the
+// alternatives repeat those of `expression`.
 conditionExpression
-    : conditionAdditiveExpression (comparisonOperator NL* conditionAdditiveExpression)?
-    ;
-
-conditionAdditiveExpression
-    : conditionMultiplicativeExpression (additiveOperator NL* conditionMultiplicativeExpression)*
-    ;
-
-conditionMultiplicativeExpression
-    : conditionPrefixExpression (multiplicativeOperator NL* conditionPrefixExpression)*
-    ;
-
-conditionPrefixExpression
-    : primaryExpression conditionPostfix*
-    | prefixOperator conditionPrefixExpression
+    : primaryExpression conditionPostfix*                                  # conditionPostfixExpression
+    | prefixOperator conditionExpression                                   # conditionPrefixExpression
+    | conditionExpression multiplicativeOperator NL* conditionExpression   # conditionMultiplicativeExpression
+    | conditionExpression additiveOperator NL* conditionExpression         # conditionAdditiveExpression
+    | conditionExpression comparisonOperator NL* conditionExpression       # conditionComparisonExpression
     ;
 
 conditionPostfix

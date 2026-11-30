@@ -384,6 +384,32 @@ class FrlIrOperatorParsingTest {
     }
 
     @Test
+    void parseProgramComparisonInParenthesesIsOperandOfComparison() {
+        // the comparisons do not chain, but a comparison in parentheses is a primary expression, so it can be an
+        // operand of a comparison, also in front of a block
+        final String text = """
+                @operator("<") extern func less(_ x: int, _ y: int) -> boolean
+                @operator("==") extern func same(_ x: boolean, _ y: boolean) -> boolean
+                let a: int = 1
+                let b: int = 2
+                let t: boolean = true
+                func f() {
+                    if (a < b) == t { }
+                }
+                let e = (a < b) == t""";
+        final IFunctionDeclarationFragment same = new IFunctionDeclarationFragment("same", ImmutableList.of(),
+                ImmutableList.of(unlabeled("x", BOOLEAN), unlabeled("y", BOOLEAN)), BOOLEAN,
+                ImmutableList.of(operatorAnnotation("==")), null);
+        final IFunctionCallFragment comparison =
+                call(same, ImmutableList.of(call(LESS, ImmutableList.of(VAR_A, VAR_B)), VAR_T));
+        final List<IStatementFragment> statements = parseProgram(text).statements();
+        final int count = statements.size();
+        assertThat(((IFunctionDefinitionFragment)statements.get(count - 2)).body().statements())
+                .containsExactly(new IIfFragment(comparison, new IBlockFragment(ImmutableList.of()), null));
+        assertThat(statements.get(count - 1)).isEqualTo(new IAssignmentFragment("e", comparison));
+    }
+
+    @Test
     void parseProgramTypeArgumentsBeforeParenthesisAreTypeArguments() {
         // as in C# and Swift, `<` after a name starts type arguments where the text after it can be type arguments:
         // here `a` and `b` are extern types and variables at the same time, since types and values have separate
@@ -449,6 +475,8 @@ class FrlIrOperatorParsingTest {
             // comparisons do not chain
             "let e = a < b < c",
             "let e = a < b == t",
+            "func f() {\n    if a < b < c { }\n}",
+            "func f() {\n    if a < b == t { }\n}",
             // there is no prefix +, and an operator attached to its operand does not continue the line before
             "let e = +a",
             "let e = a\n    +b",

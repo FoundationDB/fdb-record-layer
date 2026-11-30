@@ -206,6 +206,14 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             "an operator needs a function in scope that an @operator annotation gives to it";
 
     /**
+     * The message of the exception if a comparison is an operand of another comparison without parentheses, as in
+     * {@code a < b < c}. The comparisons do not chain, as in Swift.
+     */
+    @Nonnull
+    private static final String COMPARISON_CHAIN =
+            "the comparisons do not chain: a comparison is an operand of another comparison only in parentheses";
+
+    /**
      * The message of the exception if type arguments are given to something that takes none, or in another number.
      */
     @Nonnull
@@ -659,116 +667,23 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     //
 
     /**
-     * Infers the type of an expression: at most one comparison of operands that hold the other operators, see
-     * {@link #binary}.
+     * Infers the type of an expression: a primary expression with its postfixes, or an operation, see
+     * {@link ExpressionInferenceVisitor}.
      */
     @Nonnull
     private Inferred infer(@Nonnull final FrlIrParser.ExpressionContext ctx,
                            @Nullable final TypeInference.Term expected, @Nonnull final String mismatch) {
-        final List<FrlIrParser.AdditiveExpressionContext> operands = ctx.additiveExpression();
-        return binary(operands, comparisonOperators(ctx.comparisonOperator()), this::inferAdditive, operands.size() - 1,
-                expected, mismatch);
-    }
-
-    @Nonnull
-    private Inferred inferAdditive(@Nonnull final FrlIrParser.AdditiveExpressionContext ctx,
-                                   @Nullable final TypeInference.Term expected, @Nonnull final String mismatch) {
-        final List<FrlIrParser.MultiplicativeExpressionContext> operands = ctx.multiplicativeExpression();
-        return binary(operands, additiveOperators(ctx.additiveOperator()), this::inferMultiplicative,
-                operands.size() - 1, expected, mismatch);
-    }
-
-    @Nonnull
-    private Inferred inferMultiplicative(@Nonnull final FrlIrParser.MultiplicativeExpressionContext ctx,
-                                         @Nullable final TypeInference.Term expected, @Nonnull final String mismatch) {
-        final List<FrlIrParser.PrefixExpressionContext> operands = ctx.prefixExpression();
-        return binary(operands, multiplicativeOperators(ctx.multiplicativeOperator()), this::inferPrefix,
-                operands.size() - 1, expected, mismatch);
-    }
-
-    /**
-     * Infers a prefix operation, {@code -x} or {@code !b}, or a primary expression with its postfixes.
-     */
-    @Nonnull
-    private Inferred inferPrefix(@Nonnull final FrlIrParser.PrefixExpressionContext ctx,
-                                 @Nullable final TypeInference.Term expected, @Nonnull final String mismatch) {
-        final FrlIrParser.PrefixOperatorContext operator = ctx.prefixOperator();
-        if (operator == null) {
-            return infer(ctx.primaryExpression(), ctx.postfix(), expected, mismatch);
-        }
-        return operation(prefixOperator(operator), ImmutableList.of(parameterType ->
-                inferPrefix(ctx.prefixExpression(), parameterType, ARGUMENT_MISMATCH)), expected, mismatch);
+        return new ExpressionInferenceVisitor(expected, mismatch).visit(ctx);
     }
 
     /**
      * Infers the type of the expression in front of the block of an if, a for, or a consume, or in front of the cases
-     * of a switch, whose calls take no trailing closure. Its operators are those of an expression, see
-     * {@link #binary}.
+     * of a switch, whose calls take no trailing closure. Its operators are those of an expression.
      */
     @Nonnull
     private Inferred infer(@Nonnull final FrlIrParser.ConditionExpressionContext ctx,
                            @Nullable final TypeInference.Term expected, @Nonnull final String mismatch) {
-        final List<FrlIrParser.ConditionAdditiveExpressionContext> operands = ctx.conditionAdditiveExpression();
-        return binary(operands, comparisonOperators(ctx.comparisonOperator()), this::inferConditionAdditive,
-                operands.size() - 1, expected, mismatch);
-    }
-
-    @Nonnull
-    private Inferred inferConditionAdditive(@Nonnull final FrlIrParser.ConditionAdditiveExpressionContext ctx,
-                                            @Nullable final TypeInference.Term expected,
-                                            @Nonnull final String mismatch) {
-        final List<FrlIrParser.ConditionMultiplicativeExpressionContext> operands =
-                ctx.conditionMultiplicativeExpression();
-        return binary(operands, additiveOperators(ctx.additiveOperator()), this::inferConditionMultiplicative,
-                operands.size() - 1, expected, mismatch);
-    }
-
-    @Nonnull
-    private Inferred inferConditionMultiplicative(
-            @Nonnull final FrlIrParser.ConditionMultiplicativeExpressionContext ctx,
-            @Nullable final TypeInference.Term expected, @Nonnull final String mismatch) {
-        final List<FrlIrParser.ConditionPrefixExpressionContext> operands = ctx.conditionPrefixExpression();
-        return binary(operands, multiplicativeOperators(ctx.multiplicativeOperator()), this::inferConditionPrefix,
-                operands.size() - 1, expected, mismatch);
-    }
-
-    @Nonnull
-    private Inferred inferConditionPrefix(@Nonnull final FrlIrParser.ConditionPrefixExpressionContext ctx,
-                                          @Nullable final TypeInference.Term expected, @Nonnull final String mismatch) {
-        final FrlIrParser.PrefixOperatorContext operator = ctx.prefixOperator();
-        if (operator == null) {
-            return infer(ctx.primaryExpression(), ctx.conditionPostfix(), expected, mismatch);
-        }
-        return operation(prefixOperator(operator), ImmutableList.of(parameterType ->
-                inferConditionPrefix(ctx.conditionPrefixExpression(), parameterType, ARGUMENT_MISMATCH)), expected,
-                mismatch);
-    }
-
-    /**
-     * Infers operands with binary operators of one level between them. The operators apply from left to right, so
-     * {@code a - b - c} is {@code (a - b) - c}: the method infers the last operation as a call whose first argument is
-     * the operation before it. Each operand is inferred with the type of its parameter as its context, as an argument
-     * of a call is. The expected type is the context of the last operation, or of the only operand if there is no
-     * operator.
-     *
-     * @param operands the operands, in order
-     * @param operators the operators between the operands, in order, one fewer than the operands
-     * @param operand infers an operand, which can hold the operators of a stronger level
-     * @param last the index of the last operand that the operation includes
-     * @param expected the type that the context of the operation requires, or {@code null} if it requires none
-     * @param mismatch the message of the exception if the operation cannot have the expected type
-     */
-    @Nonnull
-    private <C> Inferred binary(@Nonnull final List<C> operands, @Nonnull final List<OperatorUse> operators,
-                                @Nonnull final OperandInference<C> operand, final int last,
-                                @Nullable final TypeInference.Term expected, @Nonnull final String mismatch) {
-        if (last == 0) {
-            return operand.infer(operands.get(0), expected, mismatch);
-        }
-        return operation(operators.get(last - 1), ImmutableList.of(
-                parameterType -> binary(operands, operators, operand, last - 1, parameterType, ARGUMENT_MISMATCH),
-                parameterType -> operand.infer(operands.get(last), parameterType, ARGUMENT_MISMATCH)),
-                expected, mismatch);
+        return new ExpressionInferenceVisitor(expected, mismatch).visit(ctx);
     }
 
     /**
@@ -789,29 +704,6 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         return inferCall(reference(function, optionalTypeArguments(operator.typeArguments())), operands.stream()
                 .map(operand -> new CallArgument(null, false, operand))
                 .collect(ImmutableList.toImmutableList()), expected, mismatch);
-    }
-
-    @Nonnull
-    private static ImmutableList<OperatorUse> comparisonOperators(
-            @Nullable final FrlIrParser.ComparisonOperatorContext ctx) {
-        return ctx == null ? ImmutableList.of() : ImmutableList.of(new OperatorUse(binaryOperator(ctx.symbol),
-                ctx.typeArguments()));
-    }
-
-    @Nonnull
-    private static ImmutableList<OperatorUse> additiveOperators(
-            @Nonnull final List<FrlIrParser.AdditiveOperatorContext> ctx) {
-        return ctx.stream()
-                .map(operator -> new OperatorUse(binaryOperator(operator.symbol), operator.typeArguments()))
-                .collect(ImmutableList.toImmutableList());
-    }
-
-    @Nonnull
-    private static ImmutableList<OperatorUse> multiplicativeOperators(
-            @Nonnull final List<FrlIrParser.MultiplicativeOperatorContext> ctx) {
-        return ctx.stream()
-                .map(operator -> new OperatorUse(binaryOperator(operator.symbol), operator.typeArguments()))
-                .collect(ImmutableList.toImmutableList());
     }
 
     @Nonnull
@@ -869,14 +761,15 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     }
 
     /**
-     * Infers the type of a call. The method makes a new variable for each argument and one for the result. It unifies
-     * the type of the callee with the function type of these variables, and the result variable with the expected
-     * type. Then it infers the arguments, each with its variable as the expected type. So a closure among the
-     * arguments, also a trailing closure, has the type of its parameter as its context before the visitor examines
-     * its body.
+     * Infers the type of a call. The method makes a new variable for the type of each parameter, one for each
+     * argument, and a new variable for the result. It unifies the type of the callee with the function type of these
+     * variables, and the result variable with the expected type. Then it infers the arguments, each with the variable
+     * of its parameter as the expected type. An argument gets a term of its own when the method infers it. The
+     * inference unifies that term with the variable of the parameter. So a closure among the arguments, also a
+     * trailing closure, has the type of its parameter as its context before the visitor examines its body.
      *
-     * <p>Example: in {@code apply({ x in h(x) }, 42)} with {@code apply<T, U>(f: (T) -> U, x: T) -> U}, the method
-     * makes {@code vP1}, {@code vP2}, and {@code vR}. It unifies {@code ((vT) -> vU, vT) -> vU} with
+     * <p>Example: in {@code apply(f: { x in h(x) }, x: 42)} with {@code apply<T, U>(f: (T) -> U, x: T) -> U}, the
+     * method makes {@code vP1}, {@code vP2}, and {@code vR}. It unifies {@code ((vT) -> vU, vT) -> vU} with
      * {@code (vP1, vP2) -> vR}. So the closure gets the expected type {@code vP1}, which stands for
      * {@code (vT) -> vU}, and {@code 42} gets {@code vP2}, which stands for the same type as {@code vT}.</p>
      *
@@ -1180,7 +1073,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
 
     @Nonnull
     @Override
-    public IPrimitiveType visitUnitType(@Nonnull final FrlIrParser.UnitTypeContext ctx) {
+    public IPrimitiveType visitVoidType(@Nonnull final FrlIrParser.VoidTypeContext ctx) {
         return voidType();
     }
 
@@ -1255,12 +1148,6 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     @Override
     public IPrimitiveType visitVersionType(@Nonnull final FrlIrParser.VersionTypeContext ctx) {
         return new IPrimitiveType(IPrimitiveType.Kind.VERSION, false);
-    }
-
-    @Nonnull
-    @Override
-    public IPrimitiveType visitVoidType(@Nonnull final FrlIrParser.VoidTypeContext ctx) {
-        return voidType();
     }
 
     @Nonnull
@@ -1817,9 +1704,11 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     }
 
     /**
-     * Infers a primary expression, with one method for each alternative of the {@code primaryExpression} and the
-     * {@code literal} rules. The result is an {@link Inferred}: the term of the expression, and a builder for its
-     * fragment. If the context requires a type, the visitor unifies the term with it, see {@link #fit}.
+     * Infers an expression, with one method for each alternative of the {@code expression}, the
+     * {@code conditionExpression}, the {@code primaryExpression}, and the {@code literal} rules. The result is an
+     * {@link Inferred}: the term of the expression, and a builder for its fragment. If the context requires a type, the
+     * visitor unifies the term with it, see {@link #fit}. An operation is a call of the function of its operator, and
+     * its operands are the arguments of that call, see {@link #operation}.
      *
      * <p>Example: the literal {@code 42} gets a new variable {@code vL} whose constraint permits only numeric types. In
      * {@code f(42)} with {@code f(x: bigint)}, the expected type of {@code 42} stands for {@code bigint}. So
@@ -1842,6 +1731,129 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                                            @Nonnull final String mismatch) {
             this.expected = expected;
             this.mismatch = mismatch;
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitPostfixExpression(@Nonnull final FrlIrParser.PostfixExpressionContext ctx) {
+            return infer(ctx.primaryExpression(), ctx.postfix(), expected, mismatch);
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitPrefixExpression(@Nonnull final FrlIrParser.PrefixExpressionContext ctx) {
+            return prefixOperation(ctx.prefixOperator(), ctx.expression());
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitMultiplicativeExpression(@Nonnull final FrlIrParser.MultiplicativeExpressionContext ctx) {
+            final FrlIrParser.MultiplicativeOperatorContext operator = ctx.multiplicativeOperator();
+            return binaryOperation(operator.symbol, operator.typeArguments(), ctx.expression(0), ctx.expression(1));
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitAdditiveExpression(@Nonnull final FrlIrParser.AdditiveExpressionContext ctx) {
+            final FrlIrParser.AdditiveOperatorContext operator = ctx.additiveOperator();
+            return binaryOperation(operator.symbol, operator.typeArguments(), ctx.expression(0), ctx.expression(1));
+        }
+
+        /**
+         * Infers a comparison. ANTLR applies the comparisons from left to right, as it applies the other binary
+         * operators, so {@code a < b < c} is a comparison whose left operand is a comparison. The comparisons do not
+         * chain, so the visitor rejects that. A comparison in parentheses is a primary expression, so
+         * {@code (a < b) == c} is a valid comparison.
+         */
+        @Nonnull
+        @Override
+        public Inferred visitComparisonExpression(@Nonnull final FrlIrParser.ComparisonExpressionContext ctx) {
+            Preconditions.checkArgument(!(ctx.expression(0) instanceof FrlIrParser.ComparisonExpressionContext),
+                    COMPARISON_CHAIN);
+            final FrlIrParser.ComparisonOperatorContext operator = ctx.comparisonOperator();
+            return binaryOperation(operator.symbol, operator.typeArguments(), ctx.expression(0), ctx.expression(1));
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitConditionPostfixExpression(
+                @Nonnull final FrlIrParser.ConditionPostfixExpressionContext ctx) {
+            return infer(ctx.primaryExpression(), ctx.conditionPostfix(), expected, mismatch);
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitConditionPrefixExpression(
+                @Nonnull final FrlIrParser.ConditionPrefixExpressionContext ctx) {
+            return prefixOperation(ctx.prefixOperator(), ctx.conditionExpression());
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitConditionMultiplicativeExpression(
+                @Nonnull final FrlIrParser.ConditionMultiplicativeExpressionContext ctx) {
+            final FrlIrParser.MultiplicativeOperatorContext operator = ctx.multiplicativeOperator();
+            return binaryOperation(operator.symbol, operator.typeArguments(), ctx.conditionExpression(0),
+                    ctx.conditionExpression(1));
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitConditionAdditiveExpression(
+                @Nonnull final FrlIrParser.ConditionAdditiveExpressionContext ctx) {
+            final FrlIrParser.AdditiveOperatorContext operator = ctx.additiveOperator();
+            return binaryOperation(operator.symbol, operator.typeArguments(), ctx.conditionExpression(0),
+                    ctx.conditionExpression(1));
+        }
+
+        /**
+         * Infers a comparison in front of a block, which does not chain either, see
+         * {@link #visitComparisonExpression}.
+         */
+        @Nonnull
+        @Override
+        public Inferred visitConditionComparisonExpression(
+                @Nonnull final FrlIrParser.ConditionComparisonExpressionContext ctx) {
+            Preconditions.checkArgument(
+                    !(ctx.conditionExpression(0) instanceof FrlIrParser.ConditionComparisonExpressionContext),
+                    COMPARISON_CHAIN);
+            final FrlIrParser.ComparisonOperatorContext operator = ctx.comparisonOperator();
+            return binaryOperation(operator.symbol, operator.typeArguments(), ctx.conditionExpression(0),
+                    ctx.conditionExpression(1));
+        }
+
+        /**
+         * Infers a prefix operation, {@code -x} or {@code !b}: a call of the function of the operator, with the operand
+         * as its argument.
+         */
+        @Nonnull
+        private Inferred prefixOperation(@Nonnull final FrlIrParser.PrefixOperatorContext operator,
+                                         @Nonnull final ParseTree operand) {
+            return operation(prefixOperator(operator),
+                    ImmutableList.of(parameterType -> inferOperand(operand, parameterType)), expected, mismatch);
+        }
+
+        /**
+         * Infers a binary operation, such as {@code a + b}: a call of the function of the operator, with the two
+         * operands as its arguments, in order.
+         */
+        @Nonnull
+        private Inferred binaryOperation(@Nonnull final Token symbol,
+                                         @Nullable final FrlIrParser.TypeArgumentsContext typeArguments,
+                                         @Nonnull final ParseTree left, @Nonnull final ParseTree right) {
+            return operation(new OperatorUse(binaryOperator(symbol), typeArguments), ImmutableList.of(
+                    parameterType -> inferOperand(left, parameterType),
+                    parameterType -> inferOperand(right, parameterType)), expected, mismatch);
+        }
+
+        /**
+         * Infers an operand of an operation, an expression or the expression in front of a block, with the type of
+         * its parameter as its context, as an argument of a call is inferred.
+         */
+        @Nonnull
+        private Inferred inferOperand(@Nonnull final ParseTree operand,
+                                      @Nonnull final TypeInference.Term parameterType) {
+            return new ExpressionInferenceVisitor(parameterType, ARGUMENT_MISMATCH).visit(operand);
         }
 
         @Nonnull
@@ -2423,25 +2435,6 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      *        it has none
      */
     private record OperatorUse(@Nonnull Operator operator, @Nullable FrlIrParser.TypeArgumentsContext typeArguments) {
-    }
-
-    /**
-     * Infers an operand of an operator, with the type of its parameter as its context.
-     *
-     * @param <C> the kind of operand in the grammar
-     */
-    @FunctionalInterface
-    private interface OperandInference<C> {
-        /**
-         * Infers an operand.
-         *
-         * @param operand the operand
-         * @param expected the type that the context of the operand requires, or {@code null} if it requires none
-         * @param mismatch the message of the exception if the operand cannot have the expected type
-         * @return the inferred operand
-         */
-        @Nonnull
-        Inferred infer(@Nonnull C operand, @Nullable TypeInference.Term expected, @Nonnull String mismatch);
     }
 
     /**
