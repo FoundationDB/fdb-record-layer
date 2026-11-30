@@ -76,7 +76,7 @@ basic_index:
     insert_new_count: 38
     insert_reused_count: 2
 -   query: EXPLAIN select id from customers_materialized_view where email = alternate_email
-    ref: index-ddl.yamsql:140
+    ref: index-ddl.yamsql:141
     explain: ISCAN(IDX_MV_EMAIL <,>) | FILTER _.EMAIL EQUALS _.ALTERNATE_EMAIL | MAP
         (_.ID AS ID)
     task_count: 1675
@@ -90,7 +90,7 @@ basic_index:
 include_clause:
 -   query: EXPLAIN select name, email, country from customers_materialized_view where
         name = 'Alice'
-    ref: index-ddl.yamsql:148
+    ref: index-ddl.yamsql:149
     explain: 'COVERING(IDX_MV_INCLUDE [EQUALS promote(@c11 AS STRING)] -> [COUNTRY:
         VALUE:[1], EMAIL: VALUE:[0], ID: KEY:[2], NAME: KEY:[0]]) | MAP (_.NAME AS
         NAME, _.EMAIL AS EMAIL, _.COUNTRY AS COUNTRY)'
@@ -104,7 +104,7 @@ include_clause:
     insert_reused_count: 21
 -   query: EXPLAIN select name, email, country from customers_index_on_table where
         name = 'Alice'
-    ref: index-ddl.yamsql:152
+    ref: index-ddl.yamsql:153
     explain: 'COVERING(IDX_IOT_INCLUDE [EQUALS promote(@c11 AS STRING)] -> [COUNTRY:
         VALUE:[1], EMAIL: VALUE:[0], ID: KEY:[2], NAME: KEY:[0]]) | MAP (_.NAME AS
         NAME, _.EMAIL AS EMAIL, _.COUNTRY AS COUNTRY)'
@@ -119,7 +119,7 @@ include_clause:
 mixed_asc_desc:
 -   query: EXPLAIN select age, city from customers_materialized_view where age > 30
         order by age asc, city desc
-    ref: index-ddl.yamsql:161
+    ref: index-ddl.yamsql:162
     explain: 'COVERING(IDX_MV_ASC_DESC [[GREATER_THAN promote(@c9 AS INT)]] -> [AGE:
         KEY:[0], CITY: from_ordered_bytes(KEY:[1], DESC_NULLS_LAST), ID: KEY:[3]])
         | MAP (_.AGE AS AGE, _.CITY AS CITY)'
@@ -133,7 +133,7 @@ mixed_asc_desc:
     insert_reused_count: 2
 -   query: EXPLAIN select age, city from customers_index_on_table where age > 30 order
         by age asc, city desc
-    ref: index-ddl.yamsql:165
+    ref: index-ddl.yamsql:166
     explain: 'COVERING(IDX_IOT_ASC_DESC [[GREATER_THAN promote(@c9 AS INT)]] -> [AGE:
         KEY:[0], CITY: from_ordered_bytes(KEY:[1], DESC_NULLS_LAST), ID: KEY:[3]])
         | MAP (_.AGE AS AGE, _.CITY AS CITY)'
@@ -147,7 +147,7 @@ mixed_asc_desc:
     insert_reused_count: 2
 -   query: EXPLAIN select age, city from customers_materialized_view where age < 40
         order by age desc, city desc
-    ref: index-ddl.yamsql:170
+    ref: index-ddl.yamsql:171
     explain: 'COVERING(IDX_MV_MULTI [[LESS_THAN promote(@c9 AS INT)]] REVERSE -> [AGE:
         KEY:[0], CITY: KEY:[1], ID: KEY:[3]]) | MAP (_.AGE AS AGE, _.CITY AS CITY)'
     task_count: 500
@@ -160,7 +160,7 @@ mixed_asc_desc:
     insert_reused_count: 2
 -   query: EXPLAIN select age, city from customers_index_on_table where age < 40 order
         by age desc, city desc
-    ref: index-ddl.yamsql:174
+    ref: index-ddl.yamsql:175
     explain: 'COVERING(IDX_IOT_MULTI [[LESS_THAN promote(@c9 AS INT)]] REVERSE ->
         [AGE: KEY:[0], CITY: KEY:[1], ID: KEY:[3]]) | MAP (_.AGE AS AGE, _.CITY AS
         CITY)'
@@ -174,7 +174,7 @@ mixed_asc_desc:
     insert_reused_count: 2
 -   query: EXPLAIN select age, city from customers_materialized_view where age < 50
         order by age desc, city asc
-    ref: index-ddl.yamsql:179
+    ref: index-ddl.yamsql:180
     explain: 'COVERING(IDX_MV_ASC_DESC [[LESS_THAN promote(@c9 AS INT)]] REVERSE ->
         [AGE: KEY:[0], CITY: from_ordered_bytes(KEY:[1], DESC_NULLS_LAST), ID: KEY:[3]])
         | MAP (_.AGE AS AGE, _.CITY AS CITY)'
@@ -188,7 +188,7 @@ mixed_asc_desc:
     insert_reused_count: 2
 -   query: EXPLAIN select age, city from customers_index_on_table where age < 50 order
         by age desc, city asc
-    ref: index-ddl.yamsql:183
+    ref: index-ddl.yamsql:184
     explain: 'COVERING(IDX_IOT_ASC_DESC [[LESS_THAN promote(@c9 AS INT)]] REVERSE
         -> [AGE: KEY:[0], CITY: from_ordered_bytes(KEY:[1], DESC_NULLS_LAST), ID:
         KEY:[3]]) | MAP (_.AGE AS AGE, _.CITY AS CITY)'
@@ -203,7 +203,7 @@ mixed_asc_desc:
 nulls_first_last:
 -   query: EXPLAIN SELECT country FROM customers_materialized_view ORDER BY country
         ASC NULLS FIRST
-    ref: index-ddl.yamsql:192
+    ref: index-ddl.yamsql:193
     explain: 'COVERING(IDX_MV_NULLS_FIRST <,> -> [COUNTRY: KEY:[0], ID: KEY:[2]])
         | MAP (_.COUNTRY AS COUNTRY)'
     task_count: 348
@@ -216,7 +216,7 @@ nulls_first_last:
     insert_reused_count: 2
 -   query: EXPLAIN SELECT country FROM customers_index_on_table ORDER BY country ASC
         NULLS FIRST
-    ref: index-ddl.yamsql:196
+    ref: index-ddl.yamsql:197
     explain: 'COVERING(IDX_IOT_NULLS_FIRST <,> -> [COUNTRY: KEY:[0], ID: KEY:[2]])
         | MAP (_.COUNTRY AS COUNTRY)'
     task_count: 348
@@ -229,7 +229,7 @@ nulls_first_last:
     insert_reused_count: 2
 -   query: EXPLAIN SELECT country FROM customers_materialized_view ORDER BY country
         ASC NULLS LAST
-    ref: index-ddl.yamsql:200
+    ref: index-ddl.yamsql:201
     explain: 'COVERING(IDX_MV_NULLS_LAST <,> -> [COUNTRY: from_ordered_bytes(KEY:[0],
         ASC_NULLS_LAST), ID: KEY:[2]]) | MAP (_.COUNTRY AS COUNTRY)'
     task_count: 348
@@ -242,7 +242,7 @@ nulls_first_last:
     insert_reused_count: 2
 -   query: EXPLAIN SELECT country FROM customers_index_on_table ORDER BY country ASC
         NULLS LAST
-    ref: index-ddl.yamsql:204
+    ref: index-ddl.yamsql:205
     explain: 'COVERING(IDX_IOT_NULLS_LAST <,> -> [COUNTRY: from_ordered_bytes(KEY:[0],
         ASC_NULLS_LAST), ID: KEY:[2]]) | MAP (_.COUNTRY AS COUNTRY)'
     task_count: 348
@@ -255,7 +255,7 @@ nulls_first_last:
     insert_reused_count: 2
 -   query: EXPLAIN SELECT age FROM customers_materialized_view ORDER BY age DESC NULLS
         FIRST
-    ref: index-ddl.yamsql:208
+    ref: index-ddl.yamsql:209
     explain: 'COVERING(IDX_MV_DESC_NULLS_FIRST <,> -> [AGE: from_ordered_bytes(KEY:[0],
         DESC_NULLS_FIRST), ID: KEY:[2]]) | MAP (_.AGE AS AGE)'
     task_count: 348
@@ -268,7 +268,7 @@ nulls_first_last:
     insert_reused_count: 2
 -   query: EXPLAIN SELECT age FROM customers_index_on_table ORDER BY age DESC NULLS
         FIRST
-    ref: index-ddl.yamsql:212
+    ref: index-ddl.yamsql:213
     explain: 'COVERING(IDX_IOT_DESC_NULLS_FIRST <,> -> [AGE: from_ordered_bytes(KEY:[0],
         DESC_NULLS_FIRST), ID: KEY:[2]]) | MAP (_.AGE AS AGE)'
     task_count: 348
@@ -281,7 +281,7 @@ nulls_first_last:
     insert_reused_count: 2
 -   query: EXPLAIN SELECT age FROM customers_materialized_view ORDER BY age DESC NULLS
         LAST
-    ref: index-ddl.yamsql:216
+    ref: index-ddl.yamsql:217
     explain: 'COVERING(IDX_MV_DESC_NULLS_LAST <,> -> [AGE: from_ordered_bytes(KEY:[0],
         DESC_NULLS_LAST), ID: KEY:[2]]) | MAP (_.AGE AS AGE)'
     task_count: 514
@@ -294,7 +294,7 @@ nulls_first_last:
     insert_reused_count: 6
 -   query: EXPLAIN SELECT age FROM customers_index_on_table ORDER BY age DESC NULLS
         LAST
-    ref: index-ddl.yamsql:220
+    ref: index-ddl.yamsql:221
     explain: 'COVERING(IDX_IOT_DESC_NULLS_LAST <,> -> [AGE: from_ordered_bytes(KEY:[0],
         DESC_NULLS_LAST), ID: KEY:[2]]) | MAP (_.AGE AS AGE)'
     task_count: 514
@@ -308,7 +308,7 @@ nulls_first_last:
 extremum_ever_without_legacy_option:
 -   query: EXPLAIN SELECT country, min_ever(age) FROM customers_materialized_view
         WHERE country = 'USA' GROUP BY country
-    ref: index-ddl.yamsql:251
+    ref: index-ddl.yamsql:252
     explain: 'AISCAN(IDX_MV_AGE_MIN_NO_LEGACY [EQUALS promote(@c12 AS STRING)] BY_GROUP
         -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)'
     task_count: 877
@@ -321,7 +321,7 @@ extremum_ever_without_legacy_option:
     insert_reused_count: 4
 -   query: EXPLAIN SELECT country, min_ever(age) FROM customers_index_on_table WHERE
         country = 'USA' GROUP BY country
-    ref: index-ddl.yamsql:255
+    ref: index-ddl.yamsql:256
     explain: 'AISCAN(IDX_IOT_AGE_MIN_EXTREMUM [EQUALS promote(@c12 AS STRING)] BY_GROUP
         -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)'
     task_count: 877
@@ -334,7 +334,7 @@ extremum_ever_without_legacy_option:
     insert_reused_count: 4
 -   query: EXPLAIN SELECT country, max_ever(age) FROM customers_materialized_view
         WHERE country = 'Canada' GROUP BY country
-    ref: index-ddl.yamsql:260
+    ref: index-ddl.yamsql:261
     explain: 'AISCAN(IDX_MV_AGE_MAX_NO_LEGACY [EQUALS promote(@c12 AS STRING)] BY_GROUP
         -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)'
     task_count: 877
@@ -347,7 +347,7 @@ extremum_ever_without_legacy_option:
     insert_reused_count: 4
 -   query: EXPLAIN SELECT country, max_ever(age) FROM customers_index_on_table WHERE
         country = 'Canada' GROUP BY country
-    ref: index-ddl.yamsql:264
+    ref: index-ddl.yamsql:265
     explain: 'AISCAN(IDX_IOT_AGE_MAX_EXTREMUM [EQUALS promote(@c12 AS STRING)] BY_GROUP
         -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)'
     task_count: 877
@@ -360,7 +360,7 @@ extremum_ever_without_legacy_option:
     insert_reused_count: 4
 -   query: EXPLAIN SELECT country, min_ever(age), max_ever(age) FROM customers_materialized_view
         WHERE country = 'USA' GROUP BY country
-    ref: index-ddl.yamsql:269
+    ref: index-ddl.yamsql:270
     explain: 'AISCAN(IDX_MV_AGE_MIN_NO_LEGACY [EQUALS promote(@c17 AS STRING)] BY_GROUP
         -> [_0: KEY:[0], _1: VALUE:[0]]) ∩ AISCAN(IDX_MV_AGE_MAX_NO_LEGACY [EQUALS
         promote(@c17 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) COMPARE
@@ -376,7 +376,7 @@ extremum_ever_without_legacy_option:
     insert_reused_count: 6
 -   query: EXPLAIN SELECT country, min_ever(age), max_ever(age) FROM customers_index_on_table
         WHERE country = 'USA' GROUP BY country
-    ref: index-ddl.yamsql:273
+    ref: index-ddl.yamsql:274
     explain: 'AISCAN(IDX_IOT_AGE_MIN_NO_LEGACY [EQUALS promote(@c17 AS STRING)] BY_GROUP
         -> [_0: KEY:[0], _1: VALUE:[0]]) ∩ AISCAN(IDX_IOT_AGE_MAX_NO_LEGACY [EQUALS
         promote(@c17 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) COMPARE
@@ -392,7 +392,7 @@ extremum_ever_without_legacy_option:
     insert_reused_count: 6
 -   query: EXPLAIN SELECT country, min_ever(age) FROM customers_materialized_view
         WHERE country = 'France' GROUP BY country
-    ref: index-ddl.yamsql:278
+    ref: index-ddl.yamsql:279
     explain: 'AISCAN(IDX_MV_AGE_MIN_NO_LEGACY [EQUALS promote(@c12 AS STRING)] BY_GROUP
         -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)'
     task_count: 877
@@ -405,7 +405,7 @@ extremum_ever_without_legacy_option:
     insert_reused_count: 4
 -   query: EXPLAIN SELECT country, min_ever(age) FROM customers_index_on_table WHERE
         country = 'France' GROUP BY country
-    ref: index-ddl.yamsql:282
+    ref: index-ddl.yamsql:283
     explain: 'AISCAN(IDX_IOT_AGE_MIN_EXTREMUM [EQUALS promote(@c12 AS STRING)] BY_GROUP
         -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)'
     task_count: 877
@@ -418,7 +418,7 @@ extremum_ever_without_legacy_option:
     insert_reused_count: 4
 -   query: EXPLAIN SELECT country, max_ever(age) FROM customers_materialized_view
         WHERE country = 'France' GROUP BY country
-    ref: index-ddl.yamsql:287
+    ref: index-ddl.yamsql:288
     explain: 'AISCAN(IDX_MV_AGE_MAX_NO_LEGACY [EQUALS promote(@c12 AS STRING)] BY_GROUP
         -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)'
     task_count: 877
@@ -431,7 +431,7 @@ extremum_ever_without_legacy_option:
     insert_reused_count: 4
 -   query: EXPLAIN SELECT country, max_ever(age) FROM customers_index_on_table WHERE
         country = 'France' GROUP BY country
-    ref: index-ddl.yamsql:291
+    ref: index-ddl.yamsql:292
     explain: 'AISCAN(IDX_IOT_AGE_MAX_EXTREMUM [EQUALS promote(@c12 AS STRING)] BY_GROUP
         -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)'
     task_count: 877
@@ -445,7 +445,7 @@ extremum_ever_without_legacy_option:
 extremum_ever_with_legacy_option:
 -   query: EXPLAIN SELECT country, min_ever(age) FROM customers_materialized_view
         WHERE country = 'USA' GROUP BY country
-    ref: index-ddl.yamsql:303
+    ref: index-ddl.yamsql:304
     explain: 'AISCAN(IDX_MV_AGE_MIN_NO_LEGACY [EQUALS promote(@c12 AS STRING)] BY_GROUP
         -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)'
     task_count: 877
@@ -458,7 +458,7 @@ extremum_ever_with_legacy_option:
     insert_reused_count: 4
 -   query: EXPLAIN SELECT country, min_ever(age) FROM customers_index_on_table WHERE
         country = 'USA' GROUP BY country
-    ref: index-ddl.yamsql:307
+    ref: index-ddl.yamsql:308
     explain: 'AISCAN(IDX_IOT_AGE_MIN_EXTREMUM [EQUALS promote(@c12 AS STRING)] BY_GROUP
         -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)'
     task_count: 877
@@ -471,7 +471,7 @@ extremum_ever_with_legacy_option:
     insert_reused_count: 4
 -   query: EXPLAIN SELECT country, max_ever(age) FROM customers_materialized_view
         WHERE country = 'Canada' GROUP BY country
-    ref: index-ddl.yamsql:312
+    ref: index-ddl.yamsql:313
     explain: 'AISCAN(IDX_MV_AGE_MAX_NO_LEGACY [EQUALS promote(@c12 AS STRING)] BY_GROUP
         -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)'
     task_count: 877
@@ -484,7 +484,7 @@ extremum_ever_with_legacy_option:
     insert_reused_count: 4
 -   query: EXPLAIN SELECT country, max_ever(age) FROM customers_index_on_table WHERE
         country = 'Canada' GROUP BY country
-    ref: index-ddl.yamsql:316
+    ref: index-ddl.yamsql:317
     explain: 'AISCAN(IDX_IOT_AGE_MAX_EXTREMUM [EQUALS promote(@c12 AS STRING)] BY_GROUP
         -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)'
     task_count: 877
@@ -497,7 +497,7 @@ extremum_ever_with_legacy_option:
     insert_reused_count: 4
 -   query: EXPLAIN SELECT country, min_ever(age), max_ever(age) FROM customers_materialized_view
         WHERE country = 'USA' GROUP BY country
-    ref: index-ddl.yamsql:321
+    ref: index-ddl.yamsql:322
     explain: 'AISCAN(IDX_MV_AGE_MIN_NO_LEGACY [EQUALS promote(@c17 AS STRING)] BY_GROUP
         -> [_0: KEY:[0], _1: VALUE:[0]]) ∩ AISCAN(IDX_MV_AGE_MAX_NO_LEGACY [EQUALS
         promote(@c17 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) COMPARE
@@ -513,7 +513,7 @@ extremum_ever_with_legacy_option:
     insert_reused_count: 6
 -   query: EXPLAIN SELECT country, min_ever(age), max_ever(age) FROM customers_index_on_table
         WHERE country = 'USA' GROUP BY country
-    ref: index-ddl.yamsql:325
+    ref: index-ddl.yamsql:326
     explain: 'AISCAN(IDX_IOT_AGE_MIN_NO_LEGACY [EQUALS promote(@c17 AS STRING)] BY_GROUP
         -> [_0: KEY:[0], _1: VALUE:[0]]) ∩ AISCAN(IDX_IOT_AGE_MAX_NO_LEGACY [EQUALS
         promote(@c17 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) COMPARE
@@ -529,7 +529,7 @@ extremum_ever_with_legacy_option:
     insert_reused_count: 6
 -   query: EXPLAIN SELECT country, min_ever(age) FROM customers_materialized_view
         WHERE country = 'France' GROUP BY country
-    ref: index-ddl.yamsql:330
+    ref: index-ddl.yamsql:331
     explain: 'AISCAN(IDX_MV_AGE_MIN_NO_LEGACY [EQUALS promote(@c12 AS STRING)] BY_GROUP
         -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)'
     task_count: 877
@@ -542,7 +542,7 @@ extremum_ever_with_legacy_option:
     insert_reused_count: 4
 -   query: EXPLAIN SELECT country, min_ever(age) FROM customers_index_on_table WHERE
         country = 'France' GROUP BY country
-    ref: index-ddl.yamsql:334
+    ref: index-ddl.yamsql:335
     explain: 'AISCAN(IDX_IOT_AGE_MIN_EXTREMUM [EQUALS promote(@c12 AS STRING)] BY_GROUP
         -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)'
     task_count: 877
@@ -555,7 +555,7 @@ extremum_ever_with_legacy_option:
     insert_reused_count: 4
 -   query: EXPLAIN SELECT country, max_ever(age) FROM customers_materialized_view
         WHERE country = 'France' GROUP BY country
-    ref: index-ddl.yamsql:339
+    ref: index-ddl.yamsql:340
     explain: 'AISCAN(IDX_MV_AGE_MAX_NO_LEGACY [EQUALS promote(@c12 AS STRING)] BY_GROUP
         -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)'
     task_count: 877
@@ -568,7 +568,7 @@ extremum_ever_with_legacy_option:
     insert_reused_count: 4
 -   query: EXPLAIN SELECT country, max_ever(age) FROM customers_index_on_table WHERE
         country = 'France' GROUP BY country
-    ref: index-ddl.yamsql:343
+    ref: index-ddl.yamsql:344
     explain: 'AISCAN(IDX_IOT_AGE_MAX_EXTREMUM [EQUALS promote(@c12 AS STRING)] BY_GROUP
         -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)'
     task_count: 877
