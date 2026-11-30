@@ -28,7 +28,7 @@ import java.util.Objects;
 import java.util.function.Supplier;
 
 /**
- * A meta constructor, {@code meta.of<record<id: bigint>>()}: an expression whose value is the type token of its type
+ * A meta constructor, {@code #meta<record<id: bigint>>()}: an expression whose value is the type token of its type
  * argument, and whose type is the meta type of that type argument, {@code meta<record<id: bigint>>}. It is the only
  * way to make a token, see {@link IMetaType}. The type argument can be a type parameter of an enclosing function,
  * since the runtime specializes a function before it runs it, so the type is known when the token is made.

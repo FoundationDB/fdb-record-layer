@@ -759,8 +759,6 @@ class FrlIrExpressionParsingTest {
         final IRecordConstructorFragment empty = record(false, ImmutableList.of());
         final IFunctionDeclarationFragment recordFunction = declaration("record", ImmutableList.of(),
                 ImmutableList.of(new IFunctionDefinitionFragment.Parameter(null, "x", INT)), INT);
-        final IFunctionDeclarationFragment ofFunction =
-                declaration("of", ImmutableList.of(), ImmutableList.of(parameter("x", INT)), INT);
         return Stream.of(
                 // the fields have the values in order; a label is the name of its field, and a field can have none
                 Arguments.of("let e = (1, 2)", oneAndTwo),
@@ -834,46 +832,43 @@ class FrlIrExpressionParsingTest {
                 Arguments.of("let e = stream { yield (1, 2) }", stream(intAndInt, ImmutableList.of(oneAndTwo))),
                 // the long form constructs the same records, and also a record of one field without a name and a
                 // record without fields
-                Arguments.of("let e = record.of(1, 2)", oneAndTwo),
-                Arguments.of("let e = record.of(id: 1, name: \"a\")", idAndName),
-                Arguments.of("let e = record.of(id: 1)", record(false, ImmutableList.of(named(one, "id")))),
-                Arguments.of("let e = record.of(1)", record(false, ImmutableList.of(unnamed(one)))),
-                Arguments.of("let e = record.of()", empty),
-                // the long form has the line breaks of the short form, and its . may start a line
-                Arguments.of("let e = record.of(\n    1,\n    2\n)", oneAndTwo),
-                Arguments.of("let e = record\n    .of(1)", record(false, ImmutableList.of(unnamed(one)))),
+                Arguments.of("let e = #record(1, 2)", oneAndTwo),
+                Arguments.of("let e = #record(id: 1, name: \"a\")", idAndName),
+                Arguments.of("let e = #record(id: 1)", record(false, ImmutableList.of(named(one, "id")))),
+                Arguments.of("let e = #record(1)", record(false, ImmutableList.of(unnamed(one)))),
+                Arguments.of("let e = #record()", empty),
+                // the long form has the line breaks of the short form
+                Arguments.of("let e = #record(\n    1,\n    2\n)", oneAndTwo),
                 // the context gives the values their types and can make the record nullable, also in the long form
-                Arguments.of("let e: record<bigint> = record.of(1)",
+                Arguments.of("let e: record<bigint> = #record(1)",
                         record(false, ImmutableList.of(unnamed(new ILiteralFragment(1L, BIGINT))))),
-                Arguments.of("let e: record<>? = record.of()", record(true, ImmutableList.of())),
-                Arguments.of(ID + "let e = id(x: record.of())", new IFunctionCallFragment(reference(ID_FUNCTION,
+                Arguments.of("let e: record<>? = #record()", record(true, ImmutableList.of())),
+                Arguments.of(ID + "let e = id(x: #record())", new IFunctionCallFragment(reference(ID_FUNCTION,
                         ImmutableList.of(noFields), function(ImmutableList.of(noFields), noFields)),
                         ImmutableList.of(empty))),
                 // the two forms nest in each other, and a postfix applies to a record of one field
-                Arguments.of("let e = record.of(record.of(), (1, 2))",
+                Arguments.of("let e = #record(#record(), (1, 2))",
                         record(false, ImmutableList.of(unnamed(empty), unnamed(oneAndTwo)))),
-                Arguments.of("let e = record.of(1).0",
+                Arguments.of("let e = #record(1).0",
                         new IFieldAccessFragment(record(false, ImmutableList.of(unnamed(one))), 0)),
                 // type arguments state the fields, also their numbers, and a value has the name of its field as its
                 // label
-                Arguments.of("let e = record.of<int>(1)", record(false, ImmutableList.of(unnamed(one)))),
-                Arguments.of("let e = record.of<id: int, name: string>(id: 1, name: \"a\")", idAndName),
-                Arguments.of("let e = record.of<id(1): bigint, string?>(id: 5, nil)", record(false, ImmutableList.of(
+                Arguments.of("let e = #record<int>(1)", record(false, ImmutableList.of(unnamed(one)))),
+                Arguments.of("let e = #record<id: int, name: string>(id: 1, name: \"a\")", idAndName),
+                Arguments.of("let e = #record<id(1): bigint, string?>(id: 5, nil)", record(false, ImmutableList.of(
                         IRecordConstructorFragment.Field.of(new ILiteralFragment(5L, BIGINT), "id", 1),
                         unnamed(new ILiteralFragment(null, nullableString))))),
-                Arguments.of("let e = record.of<>()", empty),
-                Arguments.of("typealias key = bigint\nlet e = record.of<id: key>(id: 5)",
+                Arguments.of("let e = #record<>()", empty),
+                Arguments.of("typealias key = bigint\nlet e = #record<id: key>(id: 5)",
                         record(false, ImmutableList.of(named(new ILiteralFragment(5L, BIGINT), "id")))),
                 // the type arguments state no nullability, so the context can still make the record nullable
-                Arguments.of("let e: record<int>? = record.of<int>(1)",
+                Arguments.of("let e: record<int>? = #record<int>(1)",
                         record(true, ImmutableList.of(unnamed(one)))),
                 // a field access reads a field that the type arguments state
-                Arguments.of("let e = record.of<id(1): bigint>(id: 5).id", new IFieldAccessFragment(record(false,
+                Arguments.of("let e = #record<id(1): bigint>(id: 5).id", new IFieldAccessFragment(record(false,
                         ImmutableList.of(IRecordConstructorFragment.Field.of(new ILiteralFragment(5L, BIGINT), "id",
                                 1))), 0)),
-                // of is not a keyword, so it can name a function, and record between backticks is a name too
-                Arguments.of("extern func of(x: int) -> int\nlet e = of(x: 1)",
-                        new IFunctionCallFragment(reference(ofFunction), ImmutableList.of(one))),
+                // record between backticks is a name, so it can name a function
                 Arguments.of("extern func `record`(_ x: int) -> int\nlet e = `record`(1)",
                         new IFunctionCallFragment(reference(recordFunction), ImmutableList.of(one))));
     }
@@ -912,9 +907,9 @@ class FrlIrExpressionParsingTest {
 
     @Test
     void parseProgramRecordConstructorTypeArgumentsNameTypeParameter() {
-        // the type arguments of record.of are types in the scope of the constructor, so they can name a type parameter
+        // the type arguments of #record are types in the scope of the constructor, so they can name a type parameter
         final List<IStatementFragment> statements =
-                parseProgram("func f<T>(x: T) -> record<T> { record.of<T>(x) }").statements();
+                parseProgram("func f<T>(x: T) -> record<T> { #record<T>(x) }").statements();
         assertThat(((IFunctionDefinitionFragment)statements.get(0)).body().statements()).containsExactly(
                 record(false, ImmutableList.of(unnamed(new IVariableReferenceFragment("x", T)))));
     }
@@ -928,22 +923,20 @@ class FrlIrExpressionParsingTest {
                         parameter("as", metaOfT)), new IStreamType(T));
         return Stream.of(
                 // a token stands for its type argument, and its type is the meta type of that type
-                Arguments.of("let e = meta.of<int>()", new IMetaConstructorFragment(INT)),
-                Arguments.of("let e = meta.of<record<id: int>>()", new IMetaConstructorFragment(idRecord)),
-                Arguments.of("typealias row = record<id: int>\nlet e = meta.of<row>()",
+                Arguments.of("let e = #meta<int>()", new IMetaConstructorFragment(INT)),
+                Arguments.of("let e = #meta<record<id: int>>()", new IMetaConstructorFragment(idRecord)),
+                Arguments.of("typealias row = record<id: int>\nlet e = #meta<row>()",
                         new IMetaConstructorFragment(idRecord)),
                 // as for a generic function, the context gives the type if there is no type argument
-                Arguments.of("let e: meta<bigint> = meta.of()", new IMetaConstructorFragment(BIGINT)),
-                // the . may start a line
-                Arguments.of("let e = meta\n    .of<int>()", new IMetaConstructorFragment(INT)),
+                Arguments.of("let e: meta<bigint> = #meta()", new IMetaConstructorFragment(BIGINT)),
                 // a token fixes the type parameter of the function that it is passed to, and so its result type
-                Arguments.of(SCAN + "let e = scan(\"restaurants\", as: meta.of<record<id: int>>())",
+                Arguments.of(SCAN + "let e = scan(\"restaurants\", as: #meta<record<id: int>>())",
                         new IFunctionCallFragment(reference(scan, ImmutableList.of(idRecord),
                                 function(ImmutableList.of(STRING, new IMetaType(idRecord)), new IStreamType(idRecord))),
                                 ImmutableList.of(new ILiteralFragment("restaurants", STRING),
                                         new IMetaConstructorFragment(idRecord)))),
                 // without a type argument, the result type of the call fixes the type of the token
-                Arguments.of(SCAN + "let e: stream<bigint> = scan(\"numbers\", as: meta.of())",
+                Arguments.of(SCAN + "let e: stream<bigint> = scan(\"numbers\", as: #meta())",
                         new IFunctionCallFragment(reference(scan, ImmutableList.of(BIGINT),
                                 function(ImmutableList.of(STRING, new IMetaType(BIGINT)), new IStreamType(BIGINT))),
                                 ImmutableList.of(new ILiteralFragment("numbers", STRING),
@@ -962,7 +955,7 @@ class FrlIrExpressionParsingTest {
         // the runtime specializes a function before it runs it, so a token can stand for a type parameter, and a
         // generic function can also pass a token that it receives on
         final List<IStatementFragment> statements = parseProgram(SCAN + """
-                func token<T>(_ x: T) -> meta<T> { meta.of<T>() }
+                func token<T>(_ x: T) -> meta<T> { #meta<T>() }
                 func scanAll<T>(_ name: string, as: meta<T>) -> stream<T> { scan(name, as: as) }""").statements();
         assertThat(((IFunctionDefinitionFragment)statements.get(1)).body().statements())
                 .containsExactly(new IMetaConstructorFragment(T));
@@ -980,8 +973,8 @@ class FrlIrExpressionParsingTest {
                 extern variant func parse<int>(_ s: string, as: meta<int>) -> int
                 extern variant func parse<bigint>(_ s: string, as: meta<bigint>) -> bigint
                 """;
-        assertThat(lastExpression(parse + "let e = parse(\"42\", as: meta.of<int>())").type()).isEqualTo(INT);
-        assertThat(lastExpression(parse + "let e = parse(\"42\", as: meta.of<bigint>())").type()).isEqualTo(BIGINT);
+        assertThat(lastExpression(parse + "let e = parse(\"42\", as: #meta<int>())").type()).isEqualTo(INT);
+        assertThat(lastExpression(parse + "let e = parse(\"42\", as: #meta<bigint>())").type()).isEqualTo(BIGINT);
     }
 
     @Nonnull
@@ -1195,52 +1188,59 @@ class FrlIrExpressionParsingTest {
             // the type of a record cannot contain itself
             PAIR + "let e = { x in pair(a: x, b: (a: x)) }",
             PAIR + "let e = { x in pair(a: (a: x), b: x) }",
-            // the long form is record.of; its ( stays on the line of record.of, and no comma follows its last field
+            // the long form is #record, one token, and no function: record.of and record(…) are not expressions; no
+            // line break comes before its < or its (, and no comma follows its last field
             "let e = record(1)",
             "let e = record",
-            "let e = record.of",
-            "let e = record.make(1)",
-            "let e = record.of\n(1)",
-            "let e = record.\nof(1)",
-            "let e = record.of(1,)",
+            "let e = record.of(1)",
+            "let e = #record",
+            "let e = # record(1)",
+            "let e = #records(1)",
+            "let e = #record\n(1)",
+            "let e = #record(1,)",
             // the long form has the rules of the short form for labels, names, types, and field accesses
-            "let e = record.of(_: 1)",
-            "let e = record.of(a: 1, a: 2)",
-            "let e: record<a: int> = record.of(1)",
-            "let e: record<> = record.of(1)",
-            "let e: record<int> = record.of()",
-            "let e = record.of().a",
-            "let e = record.of()()",
+            "let e = #record(_: 1)",
+            "let e = #record(a: 1, a: 2)",
+            "let e: record<a: int> = #record(1)",
+            "let e: record<> = #record(1)",
+            "let e: record<int> = #record()",
+            "let e = #record().a",
+            "let e = #record()()",
             // type arguments state one field for each value, and the labels follow the rule of a call
-            "let e = record.of<int>()",
-            "let e = record.of<int>(1, 2)",
-            "let e = record.of<id: int>(1)",
-            "let e = record.of<id: int>(name: 1)",
-            "let e = record.of<int>(x: 1)",
-            "let e = record.of<int>\n(1)",
+            "let e = #record<int>()",
+            "let e = #record<int>(1, 2)",
+            "let e = #record<id: int>(1)",
+            "let e = #record<id: int>(name: 1)",
+            "let e = #record<int>(x: 1)",
+            "let e = #record\n<int>(1)",
+            "let e = #record<int>\n(1)",
             // the values have the types that the type arguments state, which must be the type of the context
-            "let e = record.of<int>(\"a\")",
-            "let e: record<bigint> = record.of<int>(1)",
-            "let e: record<id: int> = record.of<id(1): int>(id: 1)",
+            "let e = #record<int>(\"a\")",
+            "let e: record<bigint> = #record<int>(1)",
+            "let e: record<id: int> = #record<id(1): int>(id: 1)",
             // the type arguments are a record type: their names are distinct, and no field is void
-            "let e = record.of<a: int, a: int>(a: 1, a: 2)",
-            "extern func g()\nlet e = record.of<void>(g())",
-            // meta.of makes a token of one type, which is not void and which must be known, and it takes no arguments
-            "let e = meta.of()",
-            "let e = meta.of<int, int>()",
-            "let e = meta.of<void>()",
-            "let e = meta.make<int>()",
-            "let e = meta.of<int>(1)",
-            "let e = meta.of<int>\n()",
-            "let e: meta<int> = meta.of<bigint>()",
+            "let e = #record<a: int, a: int>(a: 1, a: 2)",
+            "extern func g()\nlet e = #record<void>(g())",
+            // #meta makes a token of one type, which is not void and which must be known, and it takes no arguments;
+            // meta.of is not an expression, and no line break comes before the < or the ( of #meta
+            "let e = #meta()",
+            "let e = #meta<int, int>()",
+            "let e = #meta<void>()",
+            "let e = meta.of<int>()",
+            "let e = # meta<int>()",
+            "let e = #meta",
+            "let e = #meta<int>(1)",
+            "let e = #meta\n<int>()",
+            "let e = #meta<int>\n()",
+            "let e: meta<int> = #meta<bigint>()",
             // a type is not a value, so only a token stands for a type
             "let e = meta",
             "let e = meta<int>",
             SCAN + "let e = scan(\"restaurants\", as: record<id: int>)",
             SCAN + "let e = scan(\"restaurants\", as: 1)",
             // a program can do nothing with a token but pass it on
-            "let e = meta.of<record<a: int>>().a",
-            "let e = meta.of<int>()()",
+            "let e = #meta<record<a: int>>().a",
+            "let e = #meta<int>()()",
             // an enum value needs a known enum type as its context, and that type has a value of the name
             "let e = .RED",
             "let e: int = .RED",

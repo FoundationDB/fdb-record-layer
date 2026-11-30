@@ -221,13 +221,6 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             "only a generic or an overloaded function takes type arguments, one for each of its type parameters";
 
     /**
-     * The name after the keyword of a constructor: {@code record.of(1, 2)} and {@code meta.of<int>()}. It is not a
-     * keyword, so it can still name a function or a variable.
-     */
-    @Nonnull
-    private static final String CONSTRUCTOR_MEMBER = "of";
-
-    /**
      * The message of the exception if the type arguments of a record constructor do not state one field for each
      * value.
      */
@@ -1159,7 +1152,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     /**
      * Returns the record type, not nullable, of the fields between angle brackets: those of a record type,
      * {@code record<id: int>}, or the type arguments of the long form of a record constructor,
-     * {@code record.of<id: int>(id: 1)}.
+     * {@code #record<id: int>(id: 1)}.
      */
     @Nonnull
     private IRecordType recordType(@Nonnull final FrlIrParser.RecordTypeArgumentsContext ctx) {
@@ -1958,9 +1951,9 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
 
         /**
          * Infers the type of a record constructor: the short form, {@code (id: 1, name: "a")}, or the long form,
-         * {@code record.of(id: 1, name: "a")}. Both forms give the same fragment. Only the long form can have no fields
+         * {@code #record(id: 1, name: "a")}. Both forms give the same fragment. Only the long form can have no fields
          * or one field without a name, and only the long form takes type arguments, which state the fields:
-         * {@code record.of<id(1): bigint>(id: 5)}.
+         * {@code #record<id(1): bigint>(id: 5)}.
          * <ul>
          *     <li>Without type arguments, each field gets a new variable for its type, and the label of the field, if
          *     it has one, as its name.</li>
@@ -1983,8 +1976,6 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         public Inferred visitRecordExpression(@Nonnull final FrlIrParser.RecordExpressionContext ctx) {
             final TypeInference inference = inference();
             final FrlIrParser.RecordConstructorContext record = ctx.recordConstructor();
-            Preconditions.checkArgument(record.member == null || CONSTRUCTOR_MEMBER.equals(name(record.member)),
-                    "the long form of a record constructor is record.of");
             final List<Optional<String>> labels;
             final List<FrlIrParser.ExpressionContext> values;
             if (record.label != null) {
@@ -2051,23 +2042,21 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         }
 
         /**
-         * Infers the type of a meta constructor, {@code meta.of<int>()}: the meta type of its type argument. As for a
+         * Infers the type of a meta constructor, {@code #meta<int>()}: the meta type of its type argument. As for a
          * generic function, the type argument is optional, and without it the type comes from the context, as in
-         * {@code let m: meta<int> = meta.of()}. The type argument can be a type parameter of an enclosing function,
+         * {@code let m: meta<int> = #meta()}. The type argument can be a type parameter of an enclosing function,
          * since the runtime specializes a function before it runs it.
          */
         @Nonnull
         @Override
         public Inferred visitMetaExpression(@Nonnull final FrlIrParser.MetaExpressionContext ctx) {
             final FrlIrParser.MetaConstructorContext meta = ctx.metaConstructor();
-            Preconditions.checkArgument(CONSTRUCTOR_MEMBER.equals(name(meta.member)),
-                    "the constructor of a meta type is meta.of");
             final TypeInference.Term typeArgument;
             if (meta.typeArguments() == null) {
                 typeArgument = inference().unknown();
             } else {
                 final List<IType> typeArguments = typeArguments(meta.typeArguments());
-                Preconditions.checkArgument(typeArguments.size() == 1, "meta.of takes one type argument");
+                Preconditions.checkArgument(typeArguments.size() == 1, "#meta takes one type argument");
                 typeArgument = TypeInference.known(typeArguments.get(0));
             }
             return fit(new Inferred(inference().meta(typeArgument),

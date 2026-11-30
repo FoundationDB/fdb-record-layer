@@ -54,6 +54,11 @@ VECTOR   : 'vector';
 ENUM     : 'enum';
 FUNCTION : 'function';
 
+// The constructs that FRL-IR provides and that are not functions, marked with a `#` as in Swift: `#record(…)`
+// constructs a record, and `#meta<T>()` makes a type token. Each is one token, so `# record` is not valid.
+HASH_RECORD : '#record';
+HASH_META   : '#meta';
+
 // Definitions and statements. `extern` declares a function or a type that the runtime provides, `typealias` names
 // a type, `package` names the package that a program belongs to, and `yield` adds a value to the stream of a stream
 // block, `stream { … }`, which `yield break` ends or stops. `return` leaves a function or a closure. `if`, `for`,

@@ -36,10 +36,10 @@ import java.util.function.Supplier;
  * type of its fields, {@code record<id: int, name: string>}. Each field has a value. A field has a name if the text
  * writes a label before its value. The record type is nullable if the context of the constructor requires a nullable
  * record, as in {@code let r: record<int, int>? = (1, 2)}. A literal becomes nullable in the same way. The text writes
- * a record constructor in a short form, {@code (id: 1, "a")}, or in a long form, {@code record.of(id: 1, "a")}, which
- * gives the same fragment. Only the long form can write a record without fields, {@code record.of()}, and a record of
- * one field without a name, {@code record.of(1)}. Only its type arguments can give a field a number, as in
- * {@code record.of<id(1): int, string>(id: 1, "a")}. The Cascades planner builds records with
+ * a record constructor in a short form, {@code (id: 1, "a")}, or in a long form, {@code #record(id: 1, "a")}, which
+ * gives the same fragment. Only the long form can write a record without fields, {@code #record()}, and a record of
+ * one field without a name, {@code #record(1)}. Only its type arguments can give a field a number, as in
+ * {@code #record<id(1): int, string>(id: 1, "a")}. The Cascades planner builds records with
  * {@code RecordConstructorValue}.
  */
 @API(API.Status.EXPERIMENTAL)

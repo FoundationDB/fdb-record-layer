@@ -107,7 +107,7 @@ recordType
     : RECORD NL* recordTypeArguments
     ;
 
-// The fields of a record type, between angle brackets. They are also the type arguments of `record.of`, see
+// The fields of a record type, between angle brackets. They are also the type arguments of `#record`, see
 // `recordConstructor`.
 recordTypeArguments
     : LT NL* (recordField (NL* COMMA NL* recordField)* NL*)? GT
@@ -184,9 +184,9 @@ streamType
     : STREAM NL* LT NL* type NL* GT
     ;
 
-// `meta<T>` is the type of a type token, an opaque value that stands for the type `T`; `meta.of<T>()` makes one (see
+// `meta<T>` is the type of a type token, an opaque value that stands for the type `T`; `#meta<T>()` makes one (see
 // `metaConstructor`). A token fixes the type parameter of the function it is passed to: for
-// `scan<T>(_ name: string, as: meta<T>) -> stream<T>`, the call `scan("restaurants", as: meta.of<restaurantType>())`
+// `scan<T>(_ name: string, as: meta<T>) -> stream<T>`, the call `scan("restaurants", as: #meta<restaurantType>())`
 // returns a `stream<restaurantType>`. A token is never null, so a meta type takes no trailing `?`.
 metaType
     : META NL* LT NL* type NL* GT
@@ -574,14 +574,13 @@ streamBlock
 // because `(1)` is a parenthesized expression, and `(1,)` is not an expression. `()` is not a record either: as a
 // type, `()` is `void`, which has no values. The short form states no field numbers.
 //
-// The long form, `record.of(id: 1, name: "a")`, constructs the same record. It also writes the records that the short
-// form cannot write: `record.of(1)` has one field without a name, and `record.of()` has no fields, so its type is
-// `record<>`. The long form is a generic function of any number of parameters, as the constructor `Tuple2.apply` is
-// in Scala. So it can take type arguments, which are the fields, written as in a record type. They can state field
-// numbers: `record.of<id(1): bigint, string>(id: 5, "a")` is a `record<id(1): bigint, string>`. With type arguments,
-// the labels follow the rule of a call: a value has the name of its field as its label, and no label if its field
-// has none. `record` is a keyword, but `of` is not, so `of` can still name a function or a variable. As in a call,
-// the `(` stays on the line of `record.of`, while the `.` may start a line.
+// The long form, `#record(id: 1, name: "a")`, constructs the same record. The `#` marks a construct that FRL-IR
+// provides, as in Swift: `#record` is not a function. The long form also writes the records that the short form cannot
+// write: `#record(1)` has one field without a name, and `#record()` has no fields, so its type is `record<>`. It can
+// take type arguments, which are the fields, written as in a record type. They can state field numbers:
+// `#record<id(1): bigint, string>(id: 5, "a")` is a `record<id(1): bigint, string>`. With type arguments, the labels
+// follow the rule of a call: a value has the name of its field as its label, and no label if its field has none. As in
+// a call, no line break comes before the `<` or the `(`.
 //
 // The context of a record constructor comes first, as for a closure. It gives the values their types: in
 // `let k: record<bigint, string?> = (10, nil)`, `10` is a bigint and `nil` is a nullable string. It can also make the
@@ -592,7 +591,7 @@ streamBlock
 recordConstructor
     : LPAREN NL* recordConstructorField (NL* COMMA NL* recordConstructorField)+ NL* RPAREN
     | LPAREN NL* label=identifier NL* COLON NL* expression NL* RPAREN
-    | RECORD NL* DOT member=identifier recordTypeArguments? LPAREN NL*
+    | HASH_RECORD recordTypeArguments? LPAREN NL*
         (recordConstructorField (NL* COMMA NL* recordConstructorField)* NL*)? RPAREN
     ;
 
@@ -600,15 +599,14 @@ recordConstructorField
     : (label=identifier NL* COLON NL*)? expression
     ;
 
-// `meta.of<restaurantType>()` makes the type token of `restaurantType`, a value of type `meta<restaurantType>`. It is
+// `#meta<restaurantType>()` makes the type token of `restaurantType`, a value of type `meta<restaurantType>`. It is
 // the only way to make a token, and a program can do nothing with a token but pass it on: the runtime gives its type to
-// the external function that receives it. `meta.of` is a generic function of one type parameter and no parameters, so
-// without a type argument the type comes from the context, as in `let m: meta<int> = meta.of()`. The type argument
-// can be a type parameter of an enclosing function, since the runtime specializes a function before it runs it. As
-// for `record.of`, `meta` is a keyword but `of` is not, the `.` may start a line, and the `(` stays on the line of
-// `meta.of`.
+// the external function that receives it. Like `#record`, `#meta` is a construct that FRL-IR provides, not a function.
+// It takes one type argument, and without it the type comes from the context, as for a generic function:
+// `let m: meta<int> = #meta()`. The type argument can be a type parameter of an enclosing function, since the runtime
+// specializes a function before it runs it. As in a call, no line break comes before the `<` or the `(`.
 metaConstructor
-    : META NL* DOT member=identifier typeArguments? LPAREN NL* RPAREN
+    : HASH_META typeArguments? LPAREN NL* RPAREN
     ;
 
 // The postfixes of an expression apply from left to right, each to the expression before it.

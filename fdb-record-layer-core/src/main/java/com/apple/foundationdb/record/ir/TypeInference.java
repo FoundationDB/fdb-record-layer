@@ -256,7 +256,7 @@ final class TypeInference {
 
     /**
      * Returns a term for the type of a record constructor whose type arguments state its fields, as in
-     * {@code record.of<id(1): bigint>(id: 5)}: a new variable whose constraint has the stated record type as its
+     * {@code #record<id(1): bigint>(id: 5)}: a new variable whose constraint has the stated record type as its
      * structure. The type arguments state the types, the names, and the numbers of the fields, but not the
      * nullability, so the context can still make the record nullable, as for {@link #recordConstructor(List, List)}.
      *
