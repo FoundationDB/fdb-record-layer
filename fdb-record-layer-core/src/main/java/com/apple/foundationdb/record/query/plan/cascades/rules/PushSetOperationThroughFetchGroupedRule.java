@@ -42,13 +42,14 @@ import com.apple.foundationdb.record.query.plan.plans.RecordQueryPlan;
 import com.apple.foundationdb.record.query.plan.plans.RecordQueryPredicatesFilterPlan;
 import com.apple.foundationdb.record.query.plan.plans.RecordQuerySetPlan;
 import com.apple.foundationdb.record.query.plan.plans.TranslateValueFunction;
+import com.google.common.annotations.VisibleForTesting;
 import com.google.common.base.Verify;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Streams;
 
 import javax.annotation.Nonnull;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -287,25 +288,39 @@ public class PushSetOperationThroughFetchGroupedRule<P extends RecordQuerySetPla
      * Returns an empty list if the reference has no fetch members.
      */
     @Nonnull
-    private static List<List<RecordQueryFetchFromPartialRecordPlan>> groupFetches(@Nonnull final Reference reference) {
-        final Map<List<Object>, List<RecordQueryFetchFromPartialRecordPlan>> groups = new LinkedHashMap<>();
+    @VisibleForTesting
+    static List<List<RecordQueryFetchFromPartialRecordPlan>> groupFetches(@Nonnull final Reference reference) {
+        // groups in the order their first member is encountered, which keeps the yields deterministic
+        final List<List<RecordQueryFetchFromPartialRecordPlan>> groups = new ArrayList<>();
+        // only recognized fetches are looked up, by a key that holds no plans: a plan's equals/hashCode is structural
+        // and dereferences every reference below it, which throws for references with more than one member (such as
+        // the ones this rule creates)
+        final Map<List<Object>, List<RecordQueryFetchFromPartialRecordPlan>> recognizedGroups = new HashMap<>();
         for (final RelationalExpression member : reference.getFinalExpressions()) {
             if (!(member instanceof RecordQueryFetchFromPartialRecordPlan)) {
                 continue;
             }
             final RecordQueryFetchFromPartialRecordPlan fetchPlan = (RecordQueryFetchFromPartialRecordPlan)member;
             final RecordQueryCoveringIndexPlan coveringIndexPlan = coveringIndexPlanBelow(fetchPlan.getChild());
-            final List<Object> groupKey = coveringIndexPlan == null
-                    ? List.of(fetchPlan) // not recognized: a group of its own, as in the original rule
-                    : List.of(fetchPlan.getFetchIndexRecords(), coveringIndexPlan.getIndexName(), coveringIndexPlan.getToRecord());
-            groups.computeIfAbsent(groupKey, k -> new ArrayList<>()).add(fetchPlan);
+            if (coveringIndexPlan == null) {
+                // not recognized: a group of its own, as in the original rule
+                groups.add(new ArrayList<>(List.of(fetchPlan)));
+                continue;
+            }
+            final List<Object> groupKey =
+                    List.of(fetchPlan.getFetchIndexRecords(), coveringIndexPlan.getIndexName(), coveringIndexPlan.getToRecord());
+            recognizedGroups.computeIfAbsent(groupKey, k -> {
+                final List<RecordQueryFetchFromPartialRecordPlan> group = new ArrayList<>();
+                groups.add(group);
+                return group;
+            }).add(fetchPlan);
         }
-        for (final List<RecordQueryFetchFromPartialRecordPlan> group : groups.values()) {
+        for (final List<RecordQueryFetchFromPartialRecordPlan> group : groups) {
             // the inner plans go into one reference, so they must agree on their type
             final Type innerType = group.get(0).getChild().getResultType();
             Verify.verify(group.stream().allMatch(fetchPlan -> fetchPlan.getChild().getResultType().equals(innerType)));
         }
-        return ImmutableList.copyOf(groups.values());
+        return ImmutableList.copyOf(groups);
     }
 
     /**
