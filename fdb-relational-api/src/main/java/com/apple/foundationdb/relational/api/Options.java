@@ -152,6 +152,28 @@ public final class Options {
         DISABLED_PLANNER_RULES,
 
         /**
+         * A set of planner rules (by name) that the query planner should execute even though they are not enabled by
+         * default (opt-in rules). By default, no opt-in rule is enabled. A rule that is also listed in
+         * {@link #DISABLED_PLANNER_RULES} stays disabled.
+         *
+         * <p>This option is experimental, and is meant to be used for debugging purposes only.
+         *
+         * <p>Scope: Connection, Query
+         */
+        ENABLED_PLANNER_RULES,
+
+        /**
+         * The maximum number of bindings a single planner rule may produce for one expression before planning fails
+         * with {@link com.apple.foundationdb.relational.api.exceptions.ErrorCode#STATEMENT_TOO_COMPLEX}. {@code 0},
+         * the default, means no limit.
+         *
+         * <p>This option is experimental, and is meant to be used for debugging purposes only.
+         *
+         * <p>Scope: Connection, Query
+         */
+        MAX_PLANNER_MATCHES_PER_RULE_CALL,
+
+        /**
          * A boolean indicating if the query planner should disable planner rewrite rules.
          * If this is set to {@code true}, then the planner will skip all of the rules used
          * in the rewrite phase of the planner. This can result in sub-optimal plans, as
@@ -340,6 +362,8 @@ public final class Options {
         builder.put(Name.DISABLE_PLANNER_REWRITING, false);
         builder.put(Name.VECTOR_INDEX_ENGINE_PREFERENCE, VectorIndexEnginePreference.NO_PREFERENCE);
         builder.put(Name.DISABLED_PLANNER_RULES, ImmutableSet.of());
+        builder.put(Name.ENABLED_PLANNER_RULES, ImmutableSet.of());
+        builder.put(Name.MAX_PLANNER_MATCHES_PER_RULE_CALL, 0);
         builder.put(Name.PLAN_CACHE_PRIMARY_MAX_ENTRIES, 1024);
         builder.put(Name.PLAN_CACHE_PRIMARY_TIME_TO_LIVE_MILLIS, 10_000L);
         builder.put(Name.PLAN_CACHE_SECONDARY_MAX_ENTRIES, 256);
@@ -565,6 +589,7 @@ public final class Options {
                     prop = bytesToHex(((Continuation)entry.getValue()).serialize());
                     break;
                 case DISABLED_PLANNER_RULES:
+                case ENABLED_PLANNER_RULES:
                 case ENCRYPTION_KEY_ENTRY_LIST:
                     prop = String.join(",", (Collection<String>)entry.getValue());
                     break;
@@ -596,6 +621,8 @@ public final class Options {
         data.put(Name.DISABLE_PLANNER_REWRITING, List.of(TypeContract.booleanType()));
         data.put(Name.VECTOR_INDEX_ENGINE_PREFERENCE, List.of(TypeContract.of(VectorIndexEnginePreference.class, VectorIndexEnginePreference::valueOf)));
         data.put(Name.DISABLED_PLANNER_RULES, List.of(new CollectionContract<>(TypeContract.stringType())));
+        data.put(Name.ENABLED_PLANNER_RULES, List.of(new CollectionContract<>(TypeContract.stringType())));
+        data.put(Name.MAX_PLANNER_MATCHES_PER_RULE_CALL, List.of(TypeContract.intType(), RangeContract.of(0, Integer.MAX_VALUE)));
         data.put(Name.INDEX_HINT, List.of(TypeContract.stringType()));
         data.put(Name.PLAN_CACHE_PRIMARY_MAX_ENTRIES, List.of(TypeContract.intType(), RangeContract.of(0, Integer.MAX_VALUE)));
         data.put(Name.PLAN_CACHE_PRIMARY_TIME_TO_LIVE_MILLIS, List.of(TypeContract.longType(), RangeContract.of(10L, Long.MAX_VALUE)));

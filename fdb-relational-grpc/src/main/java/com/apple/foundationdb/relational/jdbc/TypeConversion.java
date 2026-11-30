@@ -675,6 +675,14 @@ public class TypeConversion {
                         builder.addDisabledPlannerRules(rule);
                     }
                     break;
+                case ENABLED_PLANNER_RULES:
+                    for (String rule : (Collection<String>)entry.getValue()) {
+                        builder.addEnabledPlannerRules(rule);
+                    }
+                    break;
+                case MAX_PLANNER_MATCHES_PER_RULE_CALL:
+                    builder.setMaxPlannerMatchesPerRuleCall((Integer)entry.getValue());
+                    break;
                 case DISABLE_PLANNER_REWRITING:
                     builder.setDisablePlannerRewriting((Boolean)entry.getValue());
                     break;
@@ -854,6 +862,12 @@ public class TypeConversion {
         }
         if (protoOptions.getDisabledPlannerRulesCount() > 0) {
             builder.withOption(Options.Name.DISABLED_PLANNER_RULES, protoOptions.getDisabledPlannerRulesList());
+        }
+        if (protoOptions.getEnabledPlannerRulesCount() > 0) {
+            builder.withOption(Options.Name.ENABLED_PLANNER_RULES, protoOptions.getEnabledPlannerRulesList());
+        }
+        if (protoOptions.hasMaxPlannerMatchesPerRuleCall()) {
+            builder.withOption(Options.Name.MAX_PLANNER_MATCHES_PER_RULE_CALL, protoOptions.getMaxPlannerMatchesPerRuleCall());
         }
         if (protoOptions.hasDisablePlannerRewriting()) {
             builder.withOption(Options.Name.DISABLE_PLANNER_REWRITING, protoOptions.getDisablePlannerRewriting());

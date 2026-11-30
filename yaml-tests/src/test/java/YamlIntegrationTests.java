@@ -284,6 +284,11 @@ public class YamlIntegrationTests {
     }
 
     @TestTemplate
+    void largeDisjunctions(YamlTest.Runner runner) throws Exception {
+        runner.runYamsql("large-disjunctions.yamsql");
+    }
+
+    @TestTemplate
     public void literalExtractionTests(YamlTest.Runner runner) throws Exception {
         runner.runYamsql("null-extraction-tests.yamsql");
     }
