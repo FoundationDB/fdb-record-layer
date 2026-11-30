@@ -78,7 +78,7 @@ class IFragmentTest {
                 pinned(() -> new IFunctionDeclarationFragment("scan", ImmutableList.of(),
                         ImmutableList.of(new IFunctionDefinitionFragment.Parameter("range",
                                 new IExternType(rangeDeclaration(), false))),
-                        intType(), ImmutableList.of(), abcPackage()), 1091272035),
+                        intType(), ImmutableList.of(), abcPackage()), -1460855135),
                 pinned(IFragmentTest::overloadedIdentity, -265424345),
                 pinned(IFragmentTest::intVariant, -2068075596),
                 pinned(() -> new IFunctionDeclarationFragment("id", ImmutableList.of(),
@@ -89,9 +89,11 @@ class IFragmentTest {
                 pinned(() -> new IAnnotationFragment.Argument("class", "com.apple.foundationdb.record.TupleRange"),
                         1319917643),
                 pinned(IFragmentTest::javaPackageAnnotation, 1583677570),
-                pinned(IFragmentTest::abcPackage, -1125828173),
-                pinned(IFragmentTest::rangeDeclaration, 1798781256),
-                pinned(() -> new IExternType(rangeDeclaration(), true), -1676417504),
+                pinned(IFragmentTest::abcPackage, -1125827212),
+                pinned(() -> new IPackageStatementFragment(ImmutableList.of("com", "apple", "abc"), ImmutableList.of()),
+                        -561780659),
+                pinned(IFragmentTest::rangeDeclaration, 1798782217),
+                pinned(() -> new IExternType(rangeDeclaration(), true), -1676387713),
                 pinned(() -> new IClosureFragment.Parameter("x", intType()), 1044350755),
                 pinned(() -> new IClosureFragment.Parameter("y", bigintType()), 926581826),
                 pinned(() -> new IClosureFragment(ImmutableList.of(new IClosureFragment.Parameter("x", intType()),
@@ -301,9 +303,10 @@ class IFragmentTest {
                 Arguments.of(annotation, new IAnnotationFragment("java", ImmutableList.of())),
                 Arguments.of(packageArgument, new IAnnotationFragment.Argument("package", packageArgument.value())),
                 Arguments.of(packageArgument, new IAnnotationFragment.Argument(null, "com.apple.foundationdb")),
-                // package statements: the name, the annotations
-                Arguments.of(abc, new IPackageStatementFragment("def", abc.annotations())),
-                Arguments.of(abc, new IPackageStatementFragment("abc", ImmutableList.of())),
+                // package statements: the parts of the name, also their number, the annotations
+                Arguments.of(abc, new IPackageStatementFragment(ImmutableList.of("def"), abc.annotations())),
+                Arguments.of(abc, new IPackageStatementFragment(ImmutableList.of("com", "abc"), abc.annotations())),
+                Arguments.of(abc, new IPackageStatementFragment(ImmutableList.of("abc"), ImmutableList.of())),
                 // type declarations: the name, the annotations, the package
                 Arguments.of(range,
                         new ITypeDeclarationFragment("interval", range.annotations(), range.packageStatement())),
@@ -424,7 +427,7 @@ class IFragmentTest {
                                 emptyBlock)),
                 Arguments.of(typeParameter("range"),
                         new IExternType(new ITypeDeclarationFragment("range", ImmutableList.of(), null), false)),
-                Arguments.of(new IPackageStatementFragment("range", ImmutableList.of()),
+                Arguments.of(new IPackageStatementFragment(ImmutableList.of("range"), ImmutableList.of()),
                         new ITypeDeclarationFragment("range", ImmutableList.of(), null)),
                 Arguments.of(new ITypeAliasFragment("x", intType), new IVariableReferenceFragment("x", intType)));
     }
@@ -835,6 +838,17 @@ class IFragmentTest {
     }
 
     @Test
+    void constructorIllFormedPackageStatementFails() {
+        // the name of a package has one part at least, and each part is a name
+        assertThatThrownBy(() -> new IPackageStatementFragment(ImmutableList.of(), ImmutableList.of()))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new IPackageStatementFragment(ImmutableList.of("com", ""), ImmutableList.of()))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new IPackageStatementFragment(ImmutableList.of("a`b"), ImmutableList.of()))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
     void argumentLabelFindsFirstArgumentWithLabel() {
         final IAnnotationFragment annotation = new IAnnotationFragment("java", ImmutableList.of(
                 new IAnnotationFragment.Argument(null, "a"), new IAnnotationFragment.Argument("class", "b"),
@@ -1211,7 +1225,7 @@ class IFragmentTest {
      */
     @Nonnull
     private static IPackageStatementFragment abcPackage() {
-        return new IPackageStatementFragment("abc", ImmutableList.of(javaPackageAnnotation()));
+        return new IPackageStatementFragment(ImmutableList.of("abc"), ImmutableList.of(javaPackageAnnotation()));
     }
 
     /**

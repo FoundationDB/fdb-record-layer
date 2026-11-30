@@ -54,6 +54,20 @@ class JavaCoordinatesTest {
     }
 
     @Test
+    void coordinatesPackageNameWithPartsNamesClassByLastPart() {
+        final List<IStatementFragment> statements = parseProgram("""
+                @java("com.apple.foundationdb.record.ir") package com.apple.abc
+                extern type range
+                extern func scan(range: range) -> bigint""").statements();
+        // the Java package comes from the annotation, so a type is located as in a package of one part
+        assertThat(JavaCoordinates.typeClass(typeDeclaration(statements, "range")))
+                .contains("com.apple.foundationdb.record.ir.range");
+        // the class of the functions is named after the last part of the name of the package
+        assertThat(JavaCoordinates.function(functionDeclaration(statements, "scan")))
+                .contains(new JavaCoordinates.Method("com.apple.foundationdb.record.ir.abc", "scan"));
+    }
+
+    @Test
     void coordinatesAnnotationOfDeclarationOverridesPackage() {
         final List<IStatementFragment> statements = parseProgram(PACKAGE + """
                 @java(class: "com.apple.foundationdb.record.TupleRange") extern type range

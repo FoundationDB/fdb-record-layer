@@ -561,9 +561,20 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         final ImmutableList<IAnnotationFragment> annotations = annotations(declaration.annotation());
         checkNoSymbolicOperator(annotations);
         final IPackageStatementFragment packageStatement =
-                new IPackageStatementFragment(name(declaration.identifier()), annotations);
+                new IPackageStatementFragment(qualifiedName(declaration.qualifiedName()), annotations);
         scope.declarePackage(packageStatement);
         return packageStatement;
+    }
+
+    /**
+     * Returns the parts of a qualified name, {@code com.apple.abc}, in order.
+     */
+    @Nonnull
+    private static ImmutableList<String> qualifiedName(@Nonnull final FrlIrParser.QualifiedNameContext ctx) {
+        return ctx.identifier()
+                .stream()
+                .map(FrlIrFragmentVisitor::name)
+                .collect(ImmutableList.toImmutableList());
     }
 
     @Nonnull

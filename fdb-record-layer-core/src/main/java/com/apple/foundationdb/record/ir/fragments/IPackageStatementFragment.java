@@ -21,6 +21,7 @@
 package com.apple.foundationdb.record.ir.fragments;
 
 import com.apple.foundationdb.annotation.API;
+import com.google.common.base.Preconditions;
 import com.google.common.base.Suppliers;
 import com.google.common.collect.ImmutableList;
 
@@ -30,15 +31,16 @@ import java.util.Objects;
 import java.util.function.Supplier;
 
 /**
- * The package statement of a program, {@code @java("com.apple.foundationdb.record.ir") package abc}: the name of the
- * package that the program and everything it declares belong to. It can only be the first statement of a program. Its
- * annotations say where the package lives outside FRL-IR, which locates the package's extern types and functions there
- * unless their own annotations say otherwise.
+ * The package statement of a program, {@code @java("com.apple.foundationdb.record.ir") package com.apple.abc}: the
+ * name of the package that the program and everything it declares belong to. The name has one or more parts, here
+ * {@code com}, {@code apple}, and {@code abc}. A package statement can only be the first statement of a program. Its
+ * annotations say where the package lives outside FRL-IR, which locates the package's extern types and functions
+ * there unless their own annotations say otherwise.
  */
 @API(API.Status.EXPERIMENTAL)
 public final class IPackageStatementFragment implements IStatementFragment {
     @Nonnull
-    private final String name;
+    private final ImmutableList<String> name;
     @Nonnull
     private final ImmutableList<IAnnotationFragment> annotations;
     @Nonnull
@@ -47,20 +49,22 @@ public final class IPackageStatementFragment implements IStatementFragment {
     /**
      * Creates a package statement.
      *
-     * @param name the name of the package
+     * @param name the parts of the name of the package, in order, at least one
      * @param annotations the annotations of the package, in order
      */
-    public IPackageStatementFragment(@Nonnull final String name, @Nonnull final List<IAnnotationFragment> annotations) {
-        this.name = Objects.requireNonNull(name);
+    public IPackageStatementFragment(@Nonnull final List<String> name,
+                                     @Nonnull final List<IAnnotationFragment> annotations) {
+        this.name = ImmutableList.copyOf(name);
         this.annotations = ImmutableList.copyOf(annotations);
-        ParserHelpers.checkWritableName(name);
+        Preconditions.checkArgument(!this.name.isEmpty(), "the name of a package has one part at least");
+        this.name.forEach(ParserHelpers::checkWritableName);
     }
 
     /**
-     * {@return the name of the package}
+     * {@return the parts of the name of the package, in order}
      */
     @Nonnull
-    public String name() {
+    public List<String> name() {
         return name;
     }
 

@@ -1275,7 +1275,7 @@ class FrlIrProgramParsingTest {
                 extern type range
                 @java(method: "scanRecords") extern func scan(range: range) -> bigint
                 @inline func id(x: int) -> int { x }""");
-        final IPackageStatementFragment abc = new IPackageStatementFragment("abc", ImmutableList.of(
+        final IPackageStatementFragment abc = new IPackageStatementFragment(ImmutableList.of("abc"), ImmutableList.of(
                 annotation("java", new IAnnotationFragment.Argument(null, "com.apple.foundationdb.record.ir")),
                 annotation("swift", new IAnnotationFragment.Argument("module", "RecordLayerIR"))));
         final ITypeDeclarationFragment range = new ITypeDeclarationFragment("range", ImmutableList.of(annotation("java",
@@ -1301,6 +1301,17 @@ class FrlIrProgramParsingTest {
                 .containsExactly(new ITypeDeclarationFragment("range", ImmutableList.of(), null));
     }
 
+    @Test
+    void parseProgramPackageNameHasParts() {
+        // a package name has one or more parts with a dot between two parts, and a part may be between backticks
+        assertThat(parseProgram("package com.apple.abc").packageStatement())
+                .contains(new IPackageStatementFragment(ImmutableList.of("com", "apple", "abc"), ImmutableList.of()));
+        assertThat(parseProgram("package com.`scan-operator`").packageStatement())
+                .contains(new IPackageStatementFragment(ImmutableList.of("com", "scan-operator"), ImmutableList.of()));
+        assertThat(parseProgram("package `record`.abc").packageStatement())
+                .contains(new IPackageStatementFragment(ImmutableList.of("record", "abc"), ImmutableList.of()));
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
             "extern type range\npackage abc",            // the package statement is the first statement
@@ -1309,6 +1320,13 @@ class FrlIrProgramParsingTest {
             "let e = { package abc }",                   // or in a closure
             "package",                                   // a package has a name
             "package abc def",
+            "package com.",                              // a part follows each dot
+            "package .com",
+            "package com..abc",
+            "package com.1",
+            "package com.record",                        // a keyword as a part needs backticks
+            "package com.\nabc",                         // a line break cannot be part of a package name
+            "package com\n.abc",
             "@java(42) package abc",                     // an annotation argument is a string
             "@java(class \"a.B\") extern type range",    // a label is followed by a colon
             "@java(\"a.B\")\nlet x = 1",                 // only declarations are annotated

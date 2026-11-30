@@ -285,7 +285,8 @@ class ScopeTest {
 
     @Test
     void declarePackageHoldsPackageInOutermostScope() {
-        final IPackageStatementFragment abc = new IPackageStatementFragment("abc", ImmutableList.of());
+        final IPackageStatementFragment abc =
+                new IPackageStatementFragment(ImmutableList.of("com", "apple", "abc"), ImmutableList.of());
         final Scope root = Scope.root();
         final Scope statement = root.enterStatement(new TypeInference());
         statement.declarePackage(abc);
@@ -294,7 +295,8 @@ class ScopeTest {
         assertThat(statement.enterBlock().enterFunction(ImmutableList.of(T)).packageStatement()).isSameAs(abc);
         assertThat(Scope.root().packageStatement()).isNull();
         // a program belongs to one package at most
-        assertThatThrownBy(() -> root.declarePackage(new IPackageStatementFragment("def", ImmutableList.of())))
+        assertThatThrownBy(() -> root.declarePackage(
+                new IPackageStatementFragment(ImmutableList.of("def"), ImmutableList.of())))
                 .isInstanceOf(IllegalStateException.class);
     }
 

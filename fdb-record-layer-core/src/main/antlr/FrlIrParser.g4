@@ -280,12 +280,18 @@ typeAlias
     : TYPEALIAS NL* identifier NL* EQUAL NL* type
     ;
 
-// `package abc` names the package that a program belongs to. It can only be the first statement of a program, so a
-// program belongs to one package at most, together with everything that the program declares. Annotations on the
+// `package com.apple.abc` names the package that a program belongs to. It can only be the first statement of a program,
+// so a program belongs to one package at most, together with everything that the program declares. Annotations on the
 // package say where the package lives outside FRL-IR, e.g. `@java("com.apple.foundationdb.record.ir") package abc`,
 // so that an extern type or function needs an annotation of its own only where it lives elsewhere.
 packageDeclaration
-    : (annotation NL*)* PACKAGE NL* identifier
+    : (annotation NL*)* PACKAGE NL* qualifiedName
+    ;
+
+// A name of one or more parts with a dot between two parts, `com.apple.abc`. A part is a name, so it may be any text
+// between backticks, as in ``com.`scan-operator` ``. A line break cannot be part of a qualified name.
+qualifiedName
+    : identifier (DOT identifier)*
     ;
 
 // `@java(class: "com.apple.foundationdb.record.TupleRange")` says how a declaration lives outside FRL-IR. FRL-IR keeps

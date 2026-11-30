@@ -28,6 +28,7 @@ import com.apple.foundationdb.record.ir.fragments.ITypeDeclarationFragment;
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
+import com.google.common.collect.Iterables;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
@@ -38,12 +39,13 @@ import java.util.Optional;
 /**
  * Where the extern declarations of an FRL-IR program live in Java: the class of an extern type, and the class and the
  * static method of an extern function. The {@code @java} annotation of a package says which Java package the FRL-IR
- * package corresponds to, {@code @java("com.apple.foundationdb.record.ir") package abc}, and that locates every extern
- * declaration of the program:
+ * package corresponds to, {@code @java("com.apple.foundationdb.record.ir") package com.apple.abc}, and that locates
+ * every extern declaration of the program:
  * <ul>
  *     <li>an extern type {@code range} is the class {@code com.apple.foundationdb.record.ir.range};</li>
  *     <li>an extern function {@code scan} is the static method {@code scan} of the class
- *     {@code com.apple.foundationdb.record.ir.abc}, the class named after the FRL-IR package.</li>
+ *     {@code com.apple.foundationdb.record.ir.abc}, the class named after the last part of the name of the FRL-IR
+ *     package.</li>
  * </ul>
  * A declaration needs an annotation of its own only where it lives elsewhere. Its {@code @java} annotation can state the
  * class, {@code @java(class: "com.apple.foundationdb.record.TupleRange")}, and for a function also the method,
@@ -100,12 +102,13 @@ public final class JavaCoordinates {
     }
 
     /**
-     * Returns the class that holds the extern functions of a package, which is named after the FRL-IR package.
+     * Returns the class that holds the extern functions of a package, which is named after the last part of the name
+     * of the FRL-IR package: the class {@code abc} for {@code package com.apple.abc}.
      */
     @Nonnull
     private static Optional<String> packageClass(@Nullable final IPackageStatementFragment packageStatement) {
-        return javaPackage(packageStatement)
-                .map(javaPackage -> javaPackage + "." + Objects.requireNonNull(packageStatement).name());
+        return javaPackage(packageStatement).map(javaPackage ->
+                javaPackage + "." + Iterables.getLast(Objects.requireNonNull(packageStatement).name()));
     }
 
     /**
