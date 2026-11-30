@@ -21,7 +21,9 @@
 package com.apple.foundationdb.record.query.plan.cascades.rules;
 
 import com.apple.foundationdb.annotation.API;
+import com.apple.foundationdb.record.logging.LogMessageKeys;
 import com.apple.foundationdb.record.query.combinatorics.CrossProduct;
+import com.apple.foundationdb.record.query.plan.RecordQueryPlanComplexityException;
 import com.apple.foundationdb.record.query.plan.cascades.AbstractCascadesRule;
 import com.apple.foundationdb.record.query.plan.cascades.CorrelationIdentifier;
 import com.apple.foundationdb.record.query.plan.cascades.ImplementationCascadesRule;
@@ -127,6 +129,20 @@ public class PushSetOperationThroughFetchGroupedRule<P extends RecordQuerySetPla
             if (quantifiersOverFetches.size() <= 1) {
                 // pulling up the fetch is meaningless in this case
                 return;
+            }
+        }
+
+        // DIFF: each combination of fetch groups stands in for (at least) one of the original rule's bindings, which the
+        //       planner counts against maxNumMatchesPerRuleCall. This rule has a single binding, so count the
+        //       combinations against the same budget here, before yielding anything.
+        final int maxNumMatchesPerRuleCall = call.getContext().getPlannerConfiguration().getMaxNumMatchesPerRuleCall();
+        if (maxNumMatchesPerRuleCall > 0) {
+            final long numCombinations = numCombinationsUpTo(fetchGroupsByQuantifier, maxNumMatchesPerRuleCall);
+            if (numCombinations > maxNumMatchesPerRuleCall) {
+                throw new RecordQueryPlanComplexityException("Maximum number of matches per rule call has been exceeded")
+                        .addLogInfo(LogMessageKeys.RULE, getClass().getSimpleName())
+                        .addLogInfo(LogMessageKeys.RULE_MATCHES_COUNT, numCombinations)
+                        .addLogInfo(LogMessageKeys.MAX_RULE_MATCHES_COUNT, maxNumMatchesPerRuleCall);
             }
         }
 
@@ -248,6 +264,23 @@ public class PushSetOperationThroughFetchGroupedRule<P extends RecordQuerySetPla
     }
 
     // DIFF: the methods below are new
+
+    /**
+     * The number of combinations of fetch groups across the legs, i.e. the product of the number of groups per leg.
+     * Stops multiplying once the product exceeds {@code limit}, so the result is exact up to {@code limit} and some
+     * value greater than {@code limit} otherwise.
+     */
+    private static long numCombinationsUpTo(@Nonnull final List<List<List<RecordQueryFetchFromPartialRecordPlan>>> fetchGroupsByQuantifier,
+                                            final long limit) {
+        long numCombinations = 1L;
+        for (final List<List<RecordQueryFetchFromPartialRecordPlan>> fetchGroups : fetchGroupsByQuantifier) {
+            numCombinations *= fetchGroups.size();
+            if (numCombinations > limit) {
+                return numCombinations;
+            }
+        }
+        return numCombinations;
+    }
 
     /**
      * Groups the fetch members of a leg's reference into lists of interchangeable fetches (see the class comment).
