@@ -60,9 +60,9 @@ import java.util.Optional;
  * parameters compare by name, so the two would be the same type. An extern type refers to its declaration, and a type
  * alias stands for its type, so either can hide another type without that ambiguity.</p>
  *
- * <p>Operators have a namespace of their own. An {@code @operator} annotation declares its operator in the scope of
- * the annotated function, a scope declares an operator once at most, and an inner declaration of an operator hides an
- * outer one, as for names.</p>
+ * <p>Symbolic operators have a namespace of their own. An {@code @infix} or a {@code @prefix} annotation declares its
+ * operator in the scope of the annotated function, a scope declares an operator once at most, and an inner declaration
+ * of an operator hides an outer one, as for names.</p>
  *
  * <p>The inference of a scope types the expressions in it, see {@code TypeInference}. A statement outside closures and
  * stream blocks has a scope of its own with a new inference. The scopes of the closures and stream blocks in the
@@ -135,11 +135,11 @@ final class Scope {
     private final Map<String, Binding> values = new LinkedHashMap<>();
 
     /**
-     * The operators declared in this scope, each with the function that it calls. Like {@link #values}, they are
-     * declared while the statements of the scope are inferred.
+     * The symbolic operators declared in this scope, each with the function that it calls. Like {@link #values}, they
+     * are declared while the statements of the scope are inferred.
      */
     @Nonnull
-    private final Map<Operator, CalleeBinding> operators = new EnumMap<>(Operator.class);
+    private final Map<SymbolicOperator, CalleeBinding> symbolicOperators = new EnumMap<>(SymbolicOperator.class);
 
     /**
      * The package that the program belongs to, held by the outermost scope, or {@code null} if the program has not
@@ -409,35 +409,36 @@ final class Scope {
     }
 
     /**
-     * Declares an operator in this scope, the operator of an {@code @operator} annotation of a function.
+     * Declares a symbolic operator in this scope, the operator of an {@code @infix} or a {@code @prefix} annotation of
+     * a function.
      *
-     * @param operator the operator, which this scope must not declare yet
+     * @param operator the symbolic operator, which this scope must not declare yet
      * @param function the function that the operator calls
      */
-    void declareOperator(@Nonnull final Operator operator, @Nonnull final CalleeBinding function) {
+    void declareSymbolicOperator(@Nonnull final SymbolicOperator operator, @Nonnull final CalleeBinding function) {
         if (isStatement) {
             // the scope of a statement always has an enclosing scope
-            Objects.requireNonNull(enclosing).declareOperator(operator, function);
+            Objects.requireNonNull(enclosing).declareSymbolicOperator(operator, function);
             return;
         }
-        Preconditions.checkArgument(operators.putIfAbsent(operator, function) == null,
-                "an operator can be declared only once in a scope");
+        Preconditions.checkArgument(symbolicOperators.putIfAbsent(operator, function) == null,
+                "a symbolic operator can be declared only once in a scope");
     }
 
     /**
-     * Returns the function that an operator calls: the function of the operator that this scope declares or, if there
-     * is none, the nearest enclosing scope that declares one.
+     * Returns the function that a symbolic operator calls: the function of the operator that this scope declares or,
+     * if there is none, the nearest enclosing scope that declares one.
      *
-     * @param operator the operator
+     * @param operator the symbolic operator
      * @return the function that the operator calls, or empty if no function of this operator is in scope
      */
     @Nonnull
-    Optional<CalleeBinding> lookupOperator(@Nonnull final Operator operator) {
-        final CalleeBinding function = operators.get(operator);
+    Optional<CalleeBinding> lookupSymbolicOperator(@Nonnull final SymbolicOperator operator) {
+        final CalleeBinding function = symbolicOperators.get(operator);
         if (function != null) {
             return Optional.of(function);
         }
-        return enclosing == null ? Optional.empty() : enclosing.lookupOperator(operator);
+        return enclosing == null ? Optional.empty() : enclosing.lookupSymbolicOperator(operator);
     }
 
     private void declare(@Nonnull final String name, @Nonnull final Binding binding) {

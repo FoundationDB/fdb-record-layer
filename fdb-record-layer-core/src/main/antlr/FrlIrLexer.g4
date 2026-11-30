@@ -108,9 +108,9 @@ MINUS    : '-';
 AT       : '@';
 DOT      : '.';
 
-// The operators besides `<`, `>`, and `-`. An operator is a call of the function that an `@operator` annotation gives
-// it, see `expression` in FrlIrParser. `>=` is one token, so a generic type right before `=` needs a space:
-// `let a: array<int> = b`.
+// The symbolic operators besides `<`, `>`, and `-`. A symbolic operator is a call of the function that an `@infix` or
+// a `@prefix` annotation gives it, see `expression` in FrlIrParser. `>=` is one token, so a generic type right before
+// `=` needs a space: `let a: array<int> = b`.
 PLUS        : '+';
 STAR        : '*';
 SLASH       : '/';

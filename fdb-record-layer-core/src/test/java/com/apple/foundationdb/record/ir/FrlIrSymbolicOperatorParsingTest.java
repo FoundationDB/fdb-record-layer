@@ -1,5 +1,5 @@
 /*
- * FrlIrOperatorParsingTest.java
+ * FrlIrSymbolicOperatorParsingTest.java
  *
  * This source file is part of the FoundationDB open source project
  *
@@ -60,11 +60,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Tests for parsing FRL-IR operators and overloaded functions: an operator calls the function that an
- * {@code @operator} annotation in scope gives it, and a call or a reference of an overloaded function calls the one
- * variant whose key and result type fit. The tests also cover explicit type arguments, the precedence of the
- * operators, and the line breaks around them.
+ * {@code @infix} or a {@code @prefix} annotation in scope gives it, and a call or a reference of an overloaded function
+ * calls the one variant whose key and result type fit. The tests also cover explicit type arguments, the precedence of
+ * the operators, and the line breaks around them.
  */
-class FrlIrOperatorParsingTest {
+class FrlIrSymbolicOperatorParsingTest {
     private static final IType INT = new IPrimitiveType(IPrimitiveType.Kind.INT, false);
     private static final IType BIGINT = new IPrimitiveType(IPrimitiveType.Kind.BIGINT, false);
     private static final IType FLOAT = new IPrimitiveType(IPrimitiveType.Kind.FLOAT, false);
@@ -80,7 +80,7 @@ class FrlIrOperatorParsingTest {
      * The overloaded function of {@code +} with the three variants of the agreed table.
      */
     private static final String ADD = """
-            @operator("+") overloaded func add<A, B>(a: A, b: B)
+            @infix("+") overloaded func add<A, B>(a: A, b: B)
             extern variant func add<int, int>(a: int, b: int) -> int
             extern variant func add<bigint, bigint>(a: bigint, b: bigint) -> bigint
             extern variant func add<bigint, int?>(a: bigint, b: int?) -> bigint?
@@ -91,7 +91,7 @@ class FrlIrOperatorParsingTest {
             """;
     private static final IOverloadedFunctionFragment ADD_FUNCTION = new IOverloadedFunctionFragment("add",
             ImmutableList.of(A, B), ImmutableList.of(parameter("a", A), parameter("b", B)),
-            ImmutableList.of(operatorAnnotation("+")));
+            ImmutableList.of(infixAnnotation("+")));
     private static final IFunctionDeclarationFragment ADD_INT_INT = addVariant(INT, INT, INT);
     private static final IFunctionDeclarationFragment ADD_BIGINT_BIGINT = addVariant(BIGINT, BIGINT, BIGINT);
     private static final IFunctionDeclarationFragment ADD_BIGINT_NULLABLE_INT =
@@ -101,13 +101,13 @@ class FrlIrOperatorParsingTest {
      * Operators of ints and booleans, each the operator of a plain function without labels.
      */
     private static final String OPERATORS = """
-            @operator("+") extern func plus(_ x: int, _ y: int) -> int
-            @operator("-") extern func minus(_ x: int, _ y: int) -> int
-            @operator("*") extern func times(_ x: int, _ y: int) -> int
-            @operator("-") extern func negate(_ x: int) -> int
-            @operator("<") extern func less(_ x: int, _ y: int) -> boolean
-            @operator("==") extern func equal(_ x: int, _ y: int) -> boolean
-            @operator("!") extern func not(_ x: boolean) -> boolean
+            @infix("+") extern func plus(_ x: int, _ y: int) -> int
+            @infix("-") extern func minus(_ x: int, _ y: int) -> int
+            @infix("*") extern func times(_ x: int, _ y: int) -> int
+            @prefix("-") extern func negate(_ x: int) -> int
+            @infix("<") extern func less(_ x: int, _ y: int) -> boolean
+            @infix("==") extern func equal(_ x: int, _ y: int) -> boolean
+            @prefix("!") extern func not(_ x: boolean) -> boolean
             extern func inc(_ x: int) -> int
             let a: int = 1
             let b: int = 2
@@ -120,11 +120,11 @@ class FrlIrOperatorParsingTest {
     private static final IFunctionDeclarationFragment LESS = binary("less", "<", BOOLEAN);
     private static final IFunctionDeclarationFragment EQUAL = binary("equal", "==", BOOLEAN);
     private static final IFunctionDeclarationFragment NEGATE = new IFunctionDeclarationFragment("negate",
-            ImmutableList.of(), ImmutableList.of(unlabeled("x", INT)), INT, ImmutableList.of(operatorAnnotation("-")),
+            ImmutableList.of(), ImmutableList.of(unlabeled("x", INT)), INT, ImmutableList.of(prefixAnnotation("-")),
             null);
     private static final IFunctionDeclarationFragment NOT = new IFunctionDeclarationFragment("not",
             ImmutableList.of(), ImmutableList.of(unlabeled("x", BOOLEAN)), BOOLEAN,
-            ImmutableList.of(operatorAnnotation("!")), null);
+            ImmutableList.of(prefixAnnotation("!")), null);
     private static final IFunctionDeclarationFragment INC = new IFunctionDeclarationFragment("inc",
             ImmutableList.of(), ImmutableList.of(unlabeled("x", INT)), INT);
     private static final IVariableReferenceFragment VAR_A = new IVariableReferenceFragment("a", INT);
@@ -136,16 +136,16 @@ class FrlIrOperatorParsingTest {
      * The overloaded function of {@code <} with two variants of the same type, which the other comparisons extend.
      */
     private static final String OVERLOADED_LESS = """
-            @operator("<") overloaded func less<A, B>(x: A, y: B)
+            @infix("<") overloaded func less<A, B>(x: A, y: B)
             extern variant func less<int, int>(x: int, y: int) -> boolean
             extern variant func less<bigint, bigint>(x: bigint, y: bigint) -> boolean
             """;
     private static final String OVERLOADED_COMPARISONS = OVERLOADED_LESS + """
-            @operator(">") overloaded func greater<A, B>(x: A, y: B)
+            @infix(">") overloaded func greater<A, B>(x: A, y: B)
             extern variant func greater<int, int>(x: int, y: int) -> boolean
-            @operator("<=") overloaded func atMost<A, B>(x: A, y: B)
+            @infix("<=") overloaded func atMost<A, B>(x: A, y: B)
             extern variant func atMost<int, int>(x: int, y: int) -> boolean
-            @operator(">=") overloaded func atLeast<A, B>(x: A, y: B)
+            @infix(">=") overloaded func atLeast<A, B>(x: A, y: B)
             extern variant func atLeast<int, int>(x: int, y: int) -> boolean
             """;
     private static final IOverloadedFunctionFragment LESS_FUNCTION = comparison("less", "<");
@@ -221,13 +221,13 @@ class FrlIrOperatorParsingTest {
     void parseProgramCallSeesVariantsDeclaredBeforeIt() {
         // a call sees only the variants that are declared before it, so the call fails before the first variant
         assertThatThrownBy(() -> parseProgram("""
-                @operator("+") overloaded func add<A, B>(a: A, b: B)
+                @infix("+") overloaded func add<A, B>(a: A, b: B)
                 let e = 1 + 2
                 extern variant func add<int, int>(a: int, b: int) -> int"""))
                 .isInstanceOf(IllegalArgumentException.class);
         // with one variant, a literal has only one variant to fit
         final List<IStatementFragment> statements = parseProgram("""
-                @operator("+") overloaded func add<A, B>(a: A, b: B)
+                @infix("+") overloaded func add<A, B>(a: A, b: B)
                 extern variant func add<int, int>(a: int, b: int) -> int
                 let e = 1 + 2
                 extern variant func add<bigint, bigint>(a: bigint, b: bigint) -> bigint""").statements();
@@ -264,9 +264,9 @@ class FrlIrOperatorParsingTest {
     @Test
     void parseProgramVariantDefinitionIsCalledByItsKey() {
         final List<IStatementFragment> statements = parseProgram("""
-                @operator("+") overloaded func add<A, B>(a: A, b: B)
+                @infix("+") overloaded func add<A, B>(a: A, b: B)
                 variant func add<int, int>(a: int, b: int) -> int { a }
-                @operator("<") func less(_ x: int, _ y: int) -> boolean { true }
+                @infix("<") func less(_ x: int, _ y: int) -> boolean { true }
                 let e = 1 +<int, int> 2 < 3""").statements();
         final IFunctionDefinitionFragment addIntInt = new IFunctionDefinitionFragment("add", ImmutableList.of(),
                 ImmutableList.of(parameter("a", INT), parameter("b", INT)), INT,
@@ -274,7 +274,7 @@ class FrlIrOperatorParsingTest {
                 new IOverloadedFunctionFragment.Variant(ADD_FUNCTION, ImmutableList.of(INT, INT)));
         assertThat(statements.get(0)).isEqualTo(ADD_FUNCTION);
         assertThat(statements.get(1)).isEqualTo(addIntInt);
-        // + binds more strongly than <, and an @operator can be on a function with a body
+        // + binds more strongly than <, and an @infix can be on a function with a body
         final IFunctionDefinitionFragment less = (IFunctionDefinitionFragment)statements.get(2);
         assertThat(statements.get(3)).isEqualTo(new IAssignmentFragment("e", call(less, ImmutableList.of(
                 call(addIntInt, ImmutableList.of(new ILiteralFragment(1, INT), new ILiteralFragment(2, INT))),
@@ -354,10 +354,10 @@ class FrlIrOperatorParsingTest {
         final List<IStatementFragment> withNot = parseProgram(OPERATORS + "let e = t\n    !t").statements();
         assertThat(withNot.get(withNot.size() - 1)).isEqualTo(call(NOT, ImmutableList.of(VAR_T)));
         // after an operator at the end of a line, !t is the operand
-        assertThat(lastExpression(OPERATORS + "@operator(\"!=\") extern func differ(_ x: boolean, _ y: boolean) -> "
+        assertThat(lastExpression(OPERATORS + "@infix(\"!=\") extern func differ(_ x: boolean, _ y: boolean) -> "
                 + "boolean\nlet e = t !=\n    !t")).isEqualTo(call(new IFunctionDeclarationFragment("differ",
                 ImmutableList.of(), ImmutableList.of(unlabeled("x", BOOLEAN), unlabeled("y", BOOLEAN)), BOOLEAN,
-                ImmutableList.of(operatorAnnotation("!=")), null), ImmutableList.of(VAR_T,
+                ImmutableList.of(infixAnnotation("!=")), null), ImmutableList.of(VAR_T,
                 call(NOT, ImmutableList.of(VAR_T)))));
     }
 
@@ -388,8 +388,8 @@ class FrlIrOperatorParsingTest {
         // the comparisons do not chain, but a comparison in parentheses is a primary expression, so it can be an
         // operand of a comparison, also in front of a block
         final String text = """
-                @operator("<") extern func less(_ x: int, _ y: int) -> boolean
-                @operator("==") extern func same(_ x: boolean, _ y: boolean) -> boolean
+                @infix("<") extern func less(_ x: int, _ y: int) -> boolean
+                @infix("==") extern func same(_ x: boolean, _ y: boolean) -> boolean
                 let a: int = 1
                 let b: int = 2
                 let t: boolean = true
@@ -399,7 +399,7 @@ class FrlIrOperatorParsingTest {
                 let e = (a < b) == t""";
         final IFunctionDeclarationFragment same = new IFunctionDeclarationFragment("same", ImmutableList.of(),
                 ImmutableList.of(unlabeled("x", BOOLEAN), unlabeled("y", BOOLEAN)), BOOLEAN,
-                ImmutableList.of(operatorAnnotation("==")), null);
+                ImmutableList.of(infixAnnotation("==")), null);
         final IFunctionCallFragment comparison =
                 call(same, ImmutableList.of(call(LESS, ImmutableList.of(VAR_A, VAR_B)), VAR_T));
         final List<IStatementFragment> statements = parseProgram(text).statements();
@@ -415,8 +415,8 @@ class FrlIrOperatorParsingTest {
         // here `a` and `b` are extern types and variables at the same time, since types and values have separate
         // namespaces
         final String text = """
-                @operator("<") extern func less(_ x: int, _ y: int) -> boolean
-                @operator(">") extern func greater(_ x: int, _ y: int) -> boolean
+                @infix("<") extern func less(_ x: int, _ y: int) -> boolean
+                @infix(">") extern func greater(_ x: int, _ y: int) -> boolean
                 extern type a
                 extern type b
                 extern func f<T, U>(_ x: int) -> int
@@ -459,9 +459,9 @@ class FrlIrOperatorParsingTest {
     @Test
     void parseProgramInnerOperatorHidesOuterOne() {
         final List<IStatementFragment> statements = parseProgram("""
-                @operator("+") extern func plus(_ x: int, _ y: int) -> int
+                @infix("+") extern func plus(_ x: int, _ y: int) -> int
                 func f(a: int) -> bigint {
-                    @operator("+") extern func join(_ x: int, _ y: int) -> bigint
+                    @infix("+") extern func join(_ x: int, _ y: int) -> bigint
                     return a + a
                 }""").statements();
         final List<IStatementFragment> body = ((IFunctionDefinitionFragment)statements.get(1)).body().statements();
@@ -495,7 +495,7 @@ class FrlIrOperatorParsingTest {
             "let e = inc<int>(a)",
             "let e = a<int>",
             // an operator with type arguments continues an expression only at the end of a line
-            "@operator(\"*\") overloaded func mul<A>(x: A, y: A)\n"
+            "@infix(\"*\") overloaded func mul<A>(x: A, y: A)\n"
                     + "extern variant func mul<int>(x: int, y: int) -> int\nlet e = a\n    *<int> b",
             // `>=` is one token, so a generic type right before `=` needs a space
             "extern func xs() -> [int]\nlet e: array<int>= xs()",
@@ -626,21 +626,28 @@ class FrlIrOperatorParsingTest {
                     + "extern variant func add<int, int>(a: int, b: int) -> bigint",
             // the body of a variant must have its result type
             "overloaded func add<A, B>(a: A, b: B)\nvariant func add<int, int>(a: int, b: int) -> bigint { a }",
-            // an @operator annotation is on a function that is not a variant, with one operator of its parameters
-            "@operator(\"+\") extern type range",
-            "@operator(\"+\") package p",
+            // an @infix or @prefix annotation is on a function that is not a variant, with one operator of its kind,
+            // and the function has one parameter for each operand
+            "@infix(\"+\") extern type range",
+            "@infix(\"+\") package p",
             "overloaded func add<A, B>(a: A, b: B)\n"
-                    + "@operator(\"+\") extern variant func add<int, int>(a: int, b: int) -> int",
-            "@operator(\"+\") extern func f(x: int) -> int",
-            "@operator(\"!\") extern func f(x: int, y: int) -> int",
-            "@operator(\"&&\") extern func f(x: boolean, y: boolean) -> boolean",
-            "@operator(\"**\") extern func f(x: int, y: int) -> int",
-            "@operator(\"+\", \"-\") extern func f(x: int, y: int) -> int",
-            "@operator(symbol: \"+\") extern func f(x: int, y: int) -> int",
-            "@operator extern func f(x: int, y: int) -> int",
+                    + "@infix(\"+\") extern variant func add<int, int>(a: int, b: int) -> int",
+            "@infix(\"+\") extern func f(x: int) -> int",
+            "@infix(\"-\") extern func f(x: int) -> int",
+            "@prefix(\"-\") extern func f(x: int, y: int) -> int",
+            "@prefix(\"!\") extern func f(x: int, y: int) -> int",
+            "@infix(\"!\") extern func f(x: boolean, y: boolean) -> boolean",
+            "@prefix(\"+\") extern func f(x: int) -> int",
+            "@infix(\"&&\") extern func f(x: boolean, y: boolean) -> boolean",
+            "@infix(\"**\") extern func f(x: int, y: int) -> int",
+            "@infix(\"+\", \"-\") extern func f(x: int, y: int) -> int",
+            "@infix(symbol: \"+\") extern func f(x: int, y: int) -> int",
+            "@infix extern func f(x: int, y: int) -> int",
+            // @operator is now an annotation that FRL-IR does not read, so it gives + no function
+            "@operator(\"+\") extern func plus(_ x: int, _ y: int) -> int\nlet e = 1 + 2",
             // a scope declares an operator once at most
-            "@operator(\"+\") extern func f(x: int, y: int) -> int\n"
-                    + "@operator(\"+\") extern func g(x: int, y: int) -> int",
+            "@infix(\"+\") extern func f(x: int, y: int) -> int\n"
+                    + "@infix(\"+\") extern func g(x: int, y: int) -> int",
     })
     void parseProgramInvalidOverloadedFunctionOrOperatorFails(@Nonnull final String text) {
         assertThatThrownBy(() -> parseProgram(text)).isInstanceOf(IllegalArgumentException.class);
@@ -699,7 +706,7 @@ class FrlIrOperatorParsingTest {
     }
 
     /**
-     * Returns the declaration of a binary operator of ints, {@code @operator(symbol) extern func name(_ x: int,
+     * Returns the declaration of a binary operator of ints, {@code @infix(symbol) extern func name(_ x: int,
      * _ y: int) -> resultType}.
      */
     @Nonnull
@@ -707,17 +714,17 @@ class FrlIrOperatorParsingTest {
                                                        @Nonnull final IType resultType) {
         return new IFunctionDeclarationFragment(name, ImmutableList.of(),
                 ImmutableList.of(unlabeled("x", INT), unlabeled("y", INT)), resultType,
-                ImmutableList.of(operatorAnnotation(symbol)), null);
+                ImmutableList.of(infixAnnotation(symbol)), null);
     }
 
     /**
      * Returns the overloaded function of a comparison,
-     * {@code @operator(symbol) overloaded func name<A, B>(x: A, y: B)}.
+     * {@code @infix(symbol) overloaded func name<A, B>(x: A, y: B)}.
      */
     @Nonnull
     private static IOverloadedFunctionFragment comparison(@Nonnull final String name, @Nonnull final String symbol) {
         return new IOverloadedFunctionFragment(name, ImmutableList.of(A, B),
-                ImmutableList.of(parameter("x", A), parameter("y", B)), ImmutableList.of(operatorAnnotation(symbol)));
+                ImmutableList.of(parameter("x", A), parameter("y", B)), ImmutableList.of(infixAnnotation(symbol)));
     }
 
     /**
@@ -733,8 +740,13 @@ class FrlIrOperatorParsingTest {
     }
 
     @Nonnull
-    private static IAnnotationFragment operatorAnnotation(@Nonnull final String symbol) {
-        return new IAnnotationFragment("operator", ImmutableList.of(new IAnnotationFragment.Argument(null, symbol)));
+    private static IAnnotationFragment infixAnnotation(@Nonnull final String symbol) {
+        return new IAnnotationFragment("infix", ImmutableList.of(new IAnnotationFragment.Argument(null, symbol)));
+    }
+
+    @Nonnull
+    private static IAnnotationFragment prefixAnnotation(@Nonnull final String symbol) {
+        return new IAnnotationFragment("prefix", ImmutableList.of(new IAnnotationFragment.Argument(null, symbol)));
     }
 
     @Nonnull

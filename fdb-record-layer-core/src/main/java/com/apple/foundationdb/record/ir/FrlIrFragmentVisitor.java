@@ -108,9 +108,10 @@ import java.util.regex.Pattern;
  * {@code StatementInferenceVisitor}, {@code ExpressionInferenceVisitor}, {@code PostfixInferenceVisitor}, and
  * {@code ClosureParameterInferenceVisitor}.
  *
- * <p>An operator is a call of the function that an {@code @operator} annotation in scope gives it, so the visitor
- * infers it as a call, without labels. A call or a reference of an overloaded function refers to one of its variants,
- * which the inference chooses from the types of the arguments and the context, see {@code TypeInference.choose}.</p>
+ * <p>A symbolic operator, such as {@code +}, is a call of the function that an {@code @infix} or a {@code @prefix}
+ * annotation in scope gives it, so the visitor infers it as a call, without labels. A call or a reference of an
+ * overloaded function refers to one of its variants, which the inference chooses from the types of the arguments and
+ * the context, see {@code TypeInference.choose}.</p>
  */
 @API(API.Status.EXPERIMENTAL)
 public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
@@ -178,32 +179,40 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             "a consume has one .value(x) case and one .stopped(reason) case, and at most one .end case besides";
 
     /**
-     * The name of the annotation that makes a function the function of an operator, {@code @operator("+")}.
+     * The name of the annotation that makes a function the function of a binary symbolic operator, {@code @infix("+")}.
      */
     @Nonnull
-    private static final String OPERATOR_ANNOTATION = "operator";
+    private static final String INFIX_ANNOTATION = "infix";
 
     /**
-     * The message of the exception if an {@code @operator} annotation names no operator of FRL-IR, or one with another
-     * number of operands than the function has parameters.
+     * The name of the annotation that makes a function the function of a prefix symbolic operator,
+     * {@code @prefix("-")}.
      */
     @Nonnull
-    private static final String OPERATOR_ANNOTATION_FORM = "an @operator annotation has one argument without a "
-            + "label: an operator whose number of operands is the number of parameters of the function";
+    private static final String PREFIX_ANNOTATION = "prefix";
 
     /**
-     * The message of the exception if an {@code @operator} annotation is not on a function that is not a variant.
+     * The message of the exception if an {@code @infix} or a {@code @prefix} annotation names no symbolic operator of
+     * its kind, or if its function does not have one parameter for each operand of the operator.
      */
     @Nonnull
-    private static final String OPERATOR_ANNOTATION_PLACE =
-            "an @operator annotation can only be on a function that is not a variant";
+    private static final String SYMBOLIC_OPERATOR_ANNOTATION_FORM = "an @infix or @prefix annotation has one argument "
+            + "without a label, a binary or a prefix operator, and its function has one parameter for each operand";
 
     /**
-     * The message of the exception if an operator has no function in scope.
+     * The message of the exception if an {@code @infix} or a {@code @prefix} annotation is not on a function that is
+     * not a variant.
      */
     @Nonnull
-    private static final String NO_OPERATOR_FUNCTION =
-            "an operator needs a function in scope that an @operator annotation gives to it";
+    private static final String SYMBOLIC_OPERATOR_ANNOTATION_PLACE =
+            "an @infix or @prefix annotation can only be on a function that is not a variant";
+
+    /**
+     * The message of the exception if a symbolic operator has no function in scope.
+     */
+    @Nonnull
+    private static final String NO_SYMBOLIC_OPERATOR_FUNCTION =
+            "a symbolic operator needs a function in scope that an @infix or @prefix annotation gives to it";
 
     /**
      * The message of the exception if a comparison is an operand of another comparison without parentheses, as in
@@ -347,8 +356,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      * Builds a function from its signature, what a definition and a declaration have in common. The type parameters
      * are declared in a scope of the function, in which the signature is read and the function is built. The function
      * is declared in the enclosing scope once it is built, so that a reference to it refers to the definition; a body
-     * therefore cannot call its own function, and FRL-IR has no recursion. An {@code @operator} annotation of the
-     * function declares its operator there too.
+     * therefore cannot call its own function, and FRL-IR has no recursion. An {@code @infix} or a {@code @prefix}
+     * annotation of the function declares its operator there too.
      *
      * @param resultType the result type of the function, or {@code null} if it returns {@code void}
      * @param builder builds the function, in the scope of the function, from the signature
@@ -362,7 +371,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         return inScope(scope.enterFunction(typeParameters), () -> {
             final F function = builder.apply(new Signature(name(ctx.identifier()), typeParameters,
                     parameters(ctx.parameter()), resultType == null ? voidType() : type(resultType)));
-            declareOperators(enclosingScope, function.annotations(), enclosingScope.declareFunction(function),
+            declareSymbolicOperators(enclosingScope, function.annotations(), enclosingScope.declareFunction(function),
                     function.parameters().size());
             return function;
         });
@@ -386,8 +395,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
 
     /**
      * Builds an overloaded function and declares it in the current scope, which its variants must then be declared in.
-     * Like a function, it reads its parameters in a scope of its type parameters. An {@code @operator} annotation of it
-     * declares its operator, which then calls one of its variants.
+     * Like a function, it reads its parameters in a scope of its type parameters. An {@code @infix} or a
+     * {@code @prefix} annotation of it declares its operator, which then calls one of its variants.
      */
     @Nonnull
     private IOverloadedFunctionFragment overloadedFunction(
@@ -399,7 +408,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         return inScope(scope.enterFunction(typeParameters), () -> {
             final IOverloadedFunctionFragment function = new IOverloadedFunctionFragment(name(signature.identifier()),
                     typeParameters, parameters(signature.parameter()), annotations);
-            declareOperators(enclosingScope, annotations, enclosingScope.declareOverloadedFunction(function),
+            declareSymbolicOperators(enclosingScope, annotations, enclosingScope.declareOverloadedFunction(function),
                     function.parameters().size());
             return function;
         });
@@ -444,7 +453,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             @Nonnull final FrlIrParser.VariantSignatureContext ctx, @Nullable final FrlIrParser.TypeContext resultType,
             @Nonnull final List<IAnnotationFragment> annotations,
             @Nonnull final BiFunction<Signature, IOverloadedFunctionFragment.Variant, F> builder) {
-        checkNoOperator(annotations);
+        checkNoSymbolicOperator(annotations);
         final String name = name(ctx.identifier());
         final Scope.OverloadedFunctionBinding overloadedFunction = scope.overloadedFunction(name)
                 .orElseThrow(() -> new IllegalArgumentException(
@@ -461,11 +470,12 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     }
 
     /**
-     * Declares the operators that the {@code @operator} annotations of a function name. Each operator then calls the
-     * function. The number of parameters of the function decides between the two operators with the symbol {@code -}:
-     * a function with one parameter is the prefix minus, and a function with two is the binary minus.
+     * Declares the symbolic operators that the {@code @infix} and {@code @prefix} annotations of a function name. Each
+     * operator then calls the function. The kind of the annotation gives the number of operands, so it decides between
+     * the two operators with the symbol {@code -}: {@code @infix("-")} is the binary minus, and {@code @prefix("-")} is
+     * the prefix minus. The function must have one parameter for each operand.
      *
-     * <p>Example: {@code @operator("+") overloaded func add<A, B>(a: A, b: B)} makes {@code x + y} a call
+     * <p>Example: {@code @infix("+") overloaded func add<A, B>(a: A, b: B)} makes {@code x + y} a call
      * {@code add(x, y)}, without labels.</p>
      *
      * @param declaringScope the scope that declares the function
@@ -473,28 +483,42 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      * @param function the function as the scope declares it
      * @param parameterCount the number of parameters of the function
      */
-    private static void declareOperators(@Nonnull final Scope declaringScope,
-                                         @Nonnull final List<IAnnotationFragment> annotations,
-                                         @Nonnull final Scope.CalleeBinding function, final int parameterCount) {
+    private static void declareSymbolicOperators(@Nonnull final Scope declaringScope,
+                                                 @Nonnull final List<IAnnotationFragment> annotations,
+                                                 @Nonnull final Scope.CalleeBinding function,
+                                                 final int parameterCount) {
         for (final IAnnotationFragment annotation : annotations) {
-            if (OPERATOR_ANNOTATION.equals(annotation.name())) {
+            final int operandCount = operandCount(annotation.name());
+            if (operandCount > 0) {
                 final List<IAnnotationFragment.Argument> arguments = annotation.arguments();
-                Preconditions.checkArgument(arguments.size() == 1 && arguments.get(0).label() == null,
-                        OPERATOR_ANNOTATION_FORM);
-                final Operator operator = Operator.of(arguments.get(0).value(), parameterCount)
-                        .orElseThrow(() -> new IllegalArgumentException(OPERATOR_ANNOTATION_FORM));
-                declaringScope.declareOperator(operator, function);
+                Preconditions.checkArgument(arguments.size() == 1 && arguments.get(0).label() == null
+                        && parameterCount == operandCount, SYMBOLIC_OPERATOR_ANNOTATION_FORM);
+                final SymbolicOperator operator = SymbolicOperator.of(arguments.get(0).value(), operandCount)
+                        .orElseThrow(() -> new IllegalArgumentException(SYMBOLIC_OPERATOR_ANNOTATION_FORM));
+                declaringScope.declareSymbolicOperator(operator, function);
             }
         }
     }
 
     /**
-     * Checks that annotations of something other than a function that is not a variant have no {@code @operator}
-     * annotation.
+     * Returns the number of operands of the symbolic operator that an annotation of the given name names: two for
+     * {@code @infix}, one for {@code @prefix}, and none for every other annotation.
      */
-    private static void checkNoOperator(@Nonnull final List<IAnnotationFragment> annotations) {
+    private static int operandCount(@Nonnull final String annotationName) {
+        return switch (annotationName) {
+            case INFIX_ANNOTATION -> 2;
+            case PREFIX_ANNOTATION -> 1;
+            default -> 0;
+        };
+    }
+
+    /**
+     * Checks that annotations of something other than a function that is not a variant have no {@code @infix} or
+     * {@code @prefix} annotation.
+     */
+    private static void checkNoSymbolicOperator(@Nonnull final List<IAnnotationFragment> annotations) {
         Preconditions.checkArgument(annotations.stream()
-                .noneMatch(annotation -> OPERATOR_ANNOTATION.equals(annotation.name())), OPERATOR_ANNOTATION_PLACE);
+                .noneMatch(annotation -> operandCount(annotation.name()) > 0), SYMBOLIC_OPERATOR_ANNOTATION_PLACE);
     }
 
     /**
@@ -504,7 +528,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     @Nonnull
     private ITypeDeclarationFragment typeDeclaration(@Nonnull final FrlIrParser.TypeDeclarationContext ctx) {
         final ImmutableList<IAnnotationFragment> annotations = annotations(ctx.annotation());
-        checkNoOperator(annotations);
+        checkNoSymbolicOperator(annotations);
         final ITypeDeclarationFragment declaration =
                 new ITypeDeclarationFragment(name(ctx.identifier()), annotations, scope.packageStatement());
         scope.declareExternType(declaration);
@@ -535,7 +559,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                 "a package statement can only be the first statement of a program");
         final FrlIrParser.PackageDeclarationContext declaration = ctx.packageDeclaration();
         final ImmutableList<IAnnotationFragment> annotations = annotations(declaration.annotation());
-        checkNoOperator(annotations);
+        checkNoSymbolicOperator(annotations);
         final IPackageStatementFragment packageStatement =
                 new IPackageStatementFragment(name(declaration.identifier()), annotations);
         scope.declarePackage(packageStatement);
@@ -671,7 +695,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
 
     /**
      * Infers the type of the expression in front of the block of an if, a for, or a consume, or in front of the cases
-     * of a switch, whose calls take no trailing closure. Its operators are those of an expression.
+     * of a switch, whose calls take no trailing closure. Its symbolic operators are those of an expression.
      */
     @Nonnull
     private Inferred infer(@Nonnull final FrlIrParser.ConditionExpressionContext ctx,
@@ -680,49 +704,51 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     }
 
     /**
-     * Infers an operation, a call of the function that the operator has in scope, with the operands as the arguments
-     * in order and without labels. Type arguments at the operator go to that function, as at a reference to it.
+     * Infers an operation, a call of the function that the symbolic operator has in scope, with the operands as the
+     * arguments in order and without labels. Type arguments at the operator go to that function, as at a reference to
+     * it.
      *
-     * @param operator the operator and its type arguments
+     * @param operator the symbolic operator and its type arguments
      * @param operands infer the operands, each given the type of its parameter
      * @param expected the type that the context of the operation requires, or {@code null} if it requires none
      * @param mismatch the message of the exception if the operation cannot have the expected type
      */
     @Nonnull
-    private Inferred operation(@Nonnull final OperatorUse operator,
+    private Inferred operation(@Nonnull final SymbolicOperatorUse operator,
                                @Nonnull final List<Function<TypeInference.Term, Inferred>> operands,
                                @Nullable final TypeInference.Term expected, @Nonnull final String mismatch) {
-        final Scope.CalleeBinding function = scope.lookupOperator(operator.operator())
-                .orElseThrow(() -> new IllegalArgumentException(NO_OPERATOR_FUNCTION));
+        final Scope.CalleeBinding function = scope.lookupSymbolicOperator(operator.operator())
+                .orElseThrow(() -> new IllegalArgumentException(NO_SYMBOLIC_OPERATOR_FUNCTION));
         return inferCall(reference(function, optionalTypeArguments(operator.typeArguments())), operands.stream()
                 .map(operand -> new CallArgument(null, false, operand))
                 .collect(ImmutableList.toImmutableList()), expected, mismatch);
     }
 
     @Nonnull
-    private static OperatorUse prefixOperator(@Nonnull final FrlIrParser.PrefixOperatorContext ctx) {
-        final Operator operator = ctx.symbol.getType() == FrlIrParser.MINUS ? Operator.NEGATE : Operator.NOT;
-        return new OperatorUse(operator, ctx.typeArguments());
+    private static SymbolicOperatorUse prefixSymbolicOperator(@Nonnull final FrlIrParser.PrefixOperatorContext ctx) {
+        final SymbolicOperator operator =
+                ctx.symbol.getType() == FrlIrParser.MINUS ? SymbolicOperator.NEGATE : SymbolicOperator.NOT;
+        return new SymbolicOperatorUse(operator, ctx.typeArguments());
     }
 
     /**
-     * Returns the binary operator of a token. The token type tells the operator, since a token that the lexer folds a
-     * line break into has the line break in its text.
+     * Returns the binary symbolic operator of a token. The token type tells the operator, since a token that the lexer
+     * folds a line break into has the line break in its text.
      */
     @Nonnull
-    private static Operator binaryOperator(@Nonnull final Token symbol) {
+    private static SymbolicOperator binarySymbolicOperator(@Nonnull final Token symbol) {
         return switch (symbol.getType()) {
-            case FrlIrParser.STAR -> Operator.MULTIPLY;
-            case FrlIrParser.SLASH -> Operator.DIVIDE;
-            case FrlIrParser.PERCENT -> Operator.REMAINDER;
-            case FrlIrParser.PLUS -> Operator.ADD;
-            case FrlIrParser.MINUS -> Operator.SUBTRACT;
-            case FrlIrParser.LT -> Operator.LESS;
-            case FrlIrParser.LE -> Operator.LESS_OR_EQUAL;
-            case FrlIrParser.GT -> Operator.GREATER;
-            case FrlIrParser.GE -> Operator.GREATER_OR_EQUAL;
-            case FrlIrParser.EQUAL_EQUAL -> Operator.EQUAL;
-            case FrlIrParser.BANG_EQUAL -> Operator.NOT_EQUAL;
+            case FrlIrParser.STAR -> SymbolicOperator.MULTIPLY;
+            case FrlIrParser.SLASH -> SymbolicOperator.DIVIDE;
+            case FrlIrParser.PERCENT -> SymbolicOperator.REMAINDER;
+            case FrlIrParser.PLUS -> SymbolicOperator.ADD;
+            case FrlIrParser.MINUS -> SymbolicOperator.SUBTRACT;
+            case FrlIrParser.LT -> SymbolicOperator.LESS;
+            case FrlIrParser.LE -> SymbolicOperator.LESS_OR_EQUAL;
+            case FrlIrParser.GT -> SymbolicOperator.GREATER;
+            case FrlIrParser.GE -> SymbolicOperator.GREATER_OR_EQUAL;
+            case FrlIrParser.EQUAL_EQUAL -> SymbolicOperator.EQUAL;
+            case FrlIrParser.BANG_EQUAL -> SymbolicOperator.NOT_EQUAL;
             default -> throw new IllegalStateException("the grammar allows only these binary operators");
         };
     }
@@ -1700,8 +1726,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      * Infers an expression, with one method for each alternative of the {@code expression}, the
      * {@code conditionExpression}, the {@code primaryExpression}, and the {@code literal} rules. The result is an
      * {@link Inferred}: the term of the expression, and a builder for its fragment. If the context requires a type, the
-     * visitor unifies the term with it, see {@link #fit}. An operation is a call of the function of its operator, and
-     * its operands are the arguments of that call, see {@link #operation}.
+     * visitor unifies the term with it, see {@link #fit}. An operation is a call of the function of its symbolic
+     * operator, and its operands are the arguments of that call, see {@link #operation}.
      *
      * <p>Example: the literal {@code 42} gets a new variable {@code vL} whose constraint permits only numeric types. In
      * {@code f(42)} with {@code f(x: bigint)}, the expected type of {@code 42} stands for {@code bigint}. So
@@ -1816,27 +1842,27 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         }
 
         /**
-         * Infers a prefix operation, {@code -x} or {@code !b}: a call of the function of the operator, with the operand
-         * as its argument.
+         * Infers a prefix operation, {@code -x} or {@code !b}: a call of the function of the symbolic operator, with
+         * the operand as its argument.
          */
         @Nonnull
         private Inferred prefixOperation(@Nonnull final FrlIrParser.PrefixOperatorContext operator,
                                          @Nonnull final ParseTree operand) {
-            return operation(prefixOperator(operator),
+            return operation(prefixSymbolicOperator(operator),
                     ImmutableList.of(parameterType -> inferOperand(operand, parameterType)), expected, mismatch);
         }
 
         /**
-         * Infers a binary operation, such as {@code a + b}: a call of the function of the operator, with the two
-         * operands as its arguments, in order.
+         * Infers a binary operation, such as {@code a + b}: a call of the function of the symbolic operator, with the
+         * two operands as its arguments, in order.
          */
         @Nonnull
         private Inferred binaryOperation(@Nonnull final Token symbol,
                                          @Nullable final FrlIrParser.TypeArgumentsContext typeArguments,
                                          @Nonnull final ParseTree left, @Nonnull final ParseTree right) {
-            return operation(new OperatorUse(binaryOperator(symbol), typeArguments), ImmutableList.of(
-                    parameterType -> inferOperand(left, parameterType),
-                    parameterType -> inferOperand(right, parameterType)), expected, mismatch);
+            return operation(new SymbolicOperatorUse(binarySymbolicOperator(symbol), typeArguments),
+                    ImmutableList.of(parameterType -> inferOperand(left, parameterType),
+                            parameterType -> inferOperand(right, parameterType)), expected, mismatch);
         }
 
         /**
@@ -2417,13 +2443,14 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     }
 
     /**
-     * An operator in an expression, with the type arguments that it gives to its function.
+     * A symbolic operator in an expression, with the type arguments that it gives to its function.
      *
-     * @param operator the operator
+     * @param operator the symbolic operator
      * @param typeArguments the type arguments after the operator, as in {@code a +<int, int> b}, or {@code null} if
      *        it has none
      */
-    private record OperatorUse(@Nonnull Operator operator, @Nullable FrlIrParser.TypeArgumentsContext typeArguments) {
+    private record SymbolicOperatorUse(@Nonnull SymbolicOperator operator,
+                                       @Nullable FrlIrParser.TypeArgumentsContext typeArguments) {
     }
 
     /**

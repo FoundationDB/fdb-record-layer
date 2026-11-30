@@ -1,5 +1,5 @@
 /*
- * Operator.java
+ * SymbolicOperator.java
  *
  * This source file is part of the FoundationDB open source project
  *
@@ -25,15 +25,16 @@ import java.util.Arrays;
 import java.util.Optional;
 
 /**
- * The operators of FRL-IR. An operator is a shorter way to write a call: {@code a + b} calls the function that an
- * {@code @operator("+")} annotation in scope gives to {@link #ADD}. An operator has a symbol and a number of operands.
- * The symbol {@code -} stands for two operators, {@link #SUBTRACT} with two operands and {@link #NEGATE} with one, so
- * the number of parameters of a function decides which of them its {@code @operator("-")} names.
+ * The symbolic operators of FRL-IR, the operators that are written as a symbol, such as {@code +} and {@code !}. A
+ * symbolic operator is a shorter way to write a call: {@code a + b} calls the function that an {@code @infix("+")}
+ * annotation in scope gives to {@link #ADD}. A symbolic operator has a symbol and a number of operands. The symbol
+ * {@code -} stands for two operators, {@link #SUBTRACT} with two operands and {@link #NEGATE} with one, so the kind of
+ * the annotation decides which of them it names: {@code @infix("-")} or {@code @prefix("-")}.
  *
  * <p>The tabled operators {@code &&}, {@code ||}, and {@code ??} are missing: whether their right operand becomes a
  * closure, as in Swift, is not decided yet.</p>
  */
-enum Operator {
+enum SymbolicOperator {
     NEGATE("-", 1),
     NOT("!", 1),
     MULTIPLY("*", 2),
@@ -52,20 +53,21 @@ enum Operator {
     private final String symbol;
     private final int operandCount;
 
-    Operator(@Nonnull final String symbol, final int operandCount) {
+    SymbolicOperator(@Nonnull final String symbol, final int operandCount) {
         this.symbol = symbol;
         this.operandCount = operandCount;
     }
 
     /**
-     * Returns the operator of a symbol and a number of operands, as an {@code @operator} annotation names it.
+     * Returns the symbolic operator of a symbol and a number of operands, as an {@code @infix} or a {@code @prefix}
+     * annotation names it.
      *
      * @param symbol the symbol of the operator, such as {@code +}
-     * @param operandCount the number of operands, which is the number of parameters of the annotated function
+     * @param operandCount the number of operands: two for {@code @infix}, and one for {@code @prefix}
      * @return the operator, or empty if FRL-IR has no such operator
      */
     @Nonnull
-    static Optional<Operator> of(@Nonnull final String symbol, final int operandCount) {
+    static Optional<SymbolicOperator> of(@Nonnull final String symbol, final int operandCount) {
         return Arrays.stream(values())
                 .filter(operator -> operator.symbol.equals(symbol) && operator.operandCount == operandCount)
                 .findFirst();

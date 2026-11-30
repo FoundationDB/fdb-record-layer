@@ -290,11 +290,12 @@ packageDeclaration
 
 // `@java(class: "com.apple.foundationdb.record.TupleRange")` says how a declaration lives outside FRL-IR. FRL-IR keeps
 // an annotation as written, a name and string arguments that may be labeled: what an annotation means is up to the
-// target that binds the declaration, so a new target needs no new syntax. The one annotation that FRL-IR reads itself
-// is `@operator("+")`, which makes a function the function of an operator, see `expression`. It can be on a function
-// that is not a variant, also on an overloaded or a generic one, and the function must have the parameters of the
-// operator: two for a binary operator, and one for a prefix operator. An annotation can stand on a line of its own
-// before what it annotates, and the `(` stays on the line of the name, as for a call.
+// target that binds the declaration, so a new target needs no new syntax. The only annotations that FRL-IR reads itself
+// are `@infix("+")` and `@prefix("-")`, which make a function the function of a symbolic operator, see `expression`:
+// `@infix` names a binary operator, and `@prefix` a prefix operator. They can be on a function that is not a variant,
+// also on an overloaded or a generic one, and the function must have one parameter for each operand: two for
+// `@infix`, and one for `@prefix`. An annotation can stand on a line of its own before what it annotates, and the `(`
+// stays on the line of the name, as for a call.
 annotation
     : AT identifier (LPAREN NL* (annotationArgument (NL* COMMA NL* annotationArgument)* NL*)? RPAREN)?
     ;
@@ -490,9 +491,9 @@ defaultCase
 // in the same way. There is no promotion: the type of an argument is the type of its parameter, and a value of type int
 // is not one of type int?.
 //
-// An operator is a shorter way to write a call: `a + b` calls the function that an `@operator("+")` annotation in
-// scope gives to `+`, with the arguments `a` and `b` in this order and without labels. The operators bind as in Swift,
-// from the strongest to the weakest:
+// A symbolic operator is a shorter way to write a call: `a + b` calls the function that an `@infix("+")` annotation
+// in scope gives to `+`, with the arguments `a` and `b` in this order and without labels. The operators bind as in
+// Swift, from the strongest to the weakest:
 // 1. the prefix operators `-` and `!`;
 // 2. `*`, `/`, and `%`;
 // 3. `+` and `-`;

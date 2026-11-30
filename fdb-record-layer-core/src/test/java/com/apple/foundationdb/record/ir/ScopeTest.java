@@ -44,7 +44,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * Tests for {@link Scope}: what a scope declares is visible there and in the scopes it encloses, leaving a scope drops
  * what it declared, and a scope carries the inference that types its expressions, the package of the program, and the
  * element type of the stream that a yield adds to. An overloaded function collects the variants that its scope
- * declares after it, and operators are scoped as names are.
+ * declares after it, and symbolic operators are scoped as names are.
  */
 class ScopeTest {
     private static final IGenericType T = new IGenericType("T", false);
@@ -354,40 +354,40 @@ class ScopeTest {
     }
 
     @Test
-    void lookupOperatorInnerDeclarationHidesOuterOne() {
+    void lookupSymbolicOperatorInnerDeclarationHidesOuterOne() {
         final Scope outer = Scope.root();
         final Scope.FunctionBinding outerFunction = outer.declareFunction(function("plus", INT));
-        outer.declareOperator(Operator.ADD, outerFunction);
+        outer.declareSymbolicOperator(SymbolicOperator.ADD, outerFunction);
         final Scope inner = outer.enterBlock();
         final Scope.OverloadedFunctionBinding innerFunction = inner.declareOverloadedFunction(OVERLOADED_ID);
-        inner.declareOperator(Operator.ADD, innerFunction);
-        assertThat(inner.lookupOperator(Operator.ADD)).containsSame(innerFunction);
-        assertThat(inner.exit().lookupOperator(Operator.ADD)).containsSame(outerFunction);
-        // operators have a namespace of their own, and the two operators with the symbol - are different
-        assertThat(inner.lookupOperator(Operator.SUBTRACT)).isEmpty();
-        outer.declareOperator(Operator.NEGATE, outerFunction);
-        assertThat(inner.lookupOperator(Operator.SUBTRACT)).isEmpty();
-        assertThat(inner.lookupOperator(Operator.NEGATE)).containsSame(outerFunction);
-        // a scope declares an operator once at most
-        assertThatThrownBy(() -> outer.declareOperator(Operator.ADD, outerFunction))
+        inner.declareSymbolicOperator(SymbolicOperator.ADD, innerFunction);
+        assertThat(inner.lookupSymbolicOperator(SymbolicOperator.ADD)).containsSame(innerFunction);
+        assertThat(inner.exit().lookupSymbolicOperator(SymbolicOperator.ADD)).containsSame(outerFunction);
+        // symbolic operators have a namespace of their own, and the two operators with the symbol - are different
+        assertThat(inner.lookupSymbolicOperator(SymbolicOperator.SUBTRACT)).isEmpty();
+        outer.declareSymbolicOperator(SymbolicOperator.NEGATE, outerFunction);
+        assertThat(inner.lookupSymbolicOperator(SymbolicOperator.SUBTRACT)).isEmpty();
+        assertThat(inner.lookupSymbolicOperator(SymbolicOperator.NEGATE)).containsSame(outerFunction);
+        // a scope declares a symbolic operator once at most
+        assertThatThrownBy(() -> outer.declareSymbolicOperator(SymbolicOperator.ADD, outerFunction))
                 .isInstanceOf(IllegalArgumentException.class);
         // the scope of a statement declares into the scope that encloses it
         final Scope statement = Scope.root().enterStatement(new TypeInference());
-        statement.declareOperator(Operator.LESS, outerFunction);
-        assertThat(statement.exit().lookupOperator(Operator.LESS)).containsSame(outerFunction);
+        statement.declareSymbolicOperator(SymbolicOperator.LESS, outerFunction);
+        assertThat(statement.exit().lookupSymbolicOperator(SymbolicOperator.LESS)).containsSame(outerFunction);
     }
 
     @Test
     void ofOperatorSymbolAndOperandCountFindsOperator() {
-        assertThat(Operator.of("-", 1)).contains(Operator.NEGATE);
-        assertThat(Operator.of("-", 2)).contains(Operator.SUBTRACT);
-        assertThat(Operator.of("!", 1)).contains(Operator.NOT);
-        assertThat(Operator.of(">=", 2)).contains(Operator.GREATER_OR_EQUAL);
+        assertThat(SymbolicOperator.of("-", 1)).contains(SymbolicOperator.NEGATE);
+        assertThat(SymbolicOperator.of("-", 2)).contains(SymbolicOperator.SUBTRACT);
+        assertThat(SymbolicOperator.of("!", 1)).contains(SymbolicOperator.NOT);
+        assertThat(SymbolicOperator.of(">=", 2)).contains(SymbolicOperator.GREATER_OR_EQUAL);
         // there is no prefix +, no binary !, and no operator && yet
-        assertThat(Operator.of("+", 1)).isEmpty();
-        assertThat(Operator.of("!", 2)).isEmpty();
-        assertThat(Operator.of("&&", 2)).isEmpty();
-        assertThat(Operator.of("-", 3)).isEmpty();
+        assertThat(SymbolicOperator.of("+", 1)).isEmpty();
+        assertThat(SymbolicOperator.of("!", 2)).isEmpty();
+        assertThat(SymbolicOperator.of("&&", 2)).isEmpty();
+        assertThat(SymbolicOperator.of("-", 3)).isEmpty();
     }
 
     /**
