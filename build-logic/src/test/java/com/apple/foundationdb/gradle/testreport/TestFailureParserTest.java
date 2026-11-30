@@ -24,6 +24,7 @@ import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.StringWriter;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
@@ -52,7 +53,9 @@ class TestFailureParserTest {
             "yaml-plan-contains-mismatch",
             "yaml-result-mismatch",
             "yaml-included-plan-mismatch",
-            "yaml-integration-plan-mismatch");
+            "yaml-integration-plan-mismatch",
+            "yaml-include-not-found",
+            "yaml-planner-metrics-changed");
 
     private static TestFailure parse(String testName, String trace) {
         return TestFailureParser.parse(testName, ":a-module:test", 42L, trace);
@@ -196,6 +199,26 @@ class TestFailureParserTest {
 
         assertThat(failure.location()).isNull();
         assertThat(failure.origin()).isEqualTo("MyTest.m(MyTest.java:7)");
+    }
+
+    @Test
+    void yamlIncludeThatCannotBeFoundIsLocatedAtTheIncludeLine() {
+        // The framework's synthetic frame for a broken `include:` line is itself named `include`, and is the
+        // only location there is. Treating every `include` frame as "where it was included from" finds none.
+        TestFailure failure = parseFixture("yaml-include-not-found");
+
+        assertThat(failure.location()).isEqualTo("include-non-existent.yamsql:25");
+        assertThat(failure.causedBy()).contains("could not find 'this_does_not_exist.yamsql'");
+    }
+
+    @Test
+    void yamlLocationIsFoundInMessagesThatSayForRatherThanAt() {
+        // "Planner metrics have changed for a.yamsql:26 > b.yamsql:35": not "plan mismatch at ...". The trace
+        // is the bare assertion, so there are no synthetic frames and the message is all there is.
+        TestFailure failure = parseFixture("yaml-planner-metrics-changed");
+
+        assertThat(failure.location())
+                .isEqualTo("include-with-explain.yamsql:35 (included from simple-include-with-wrong-metric.yamsql:26)");
     }
 
     @Test
@@ -461,7 +484,7 @@ class TestFailureParserTest {
     }
 
     private static String stackTraceOf(Throwable thrown) {
-        java.io.StringWriter writer = new java.io.StringWriter();
+        StringWriter writer = new StringWriter();
         thrown.printStackTrace(new java.io.PrintWriter(writer));
         return writer.toString();
     }

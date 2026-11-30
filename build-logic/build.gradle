@@ -88,6 +88,18 @@ pmd {
     ruleSetFiles = files(new File(mainRepo, 'gradle/codequality/pmd-rules.xml'))
 }
 
+// Not `configureEach`, unlike the other task configuration here: `afterEvaluate` can only be called while the project
+// is still being evaluated, which a lazily-configured task action may not be. This mirrors gradle/check.gradle.
+tasks.withType(Pmd) { task ->
+    // As in gradle/check.gradle: PMD needs the JDK's own classes on its auxiliary classpath, which it finds through
+    // jrt-fs.jar. Without one it falls back to whichever JVM it happens to run in, and warns that this may be wrong.
+    // Pass the jrt-fs.jar of the toolchain the task runs with. The plugin only sets the task's classpath after the
+    // tasks are created, so this has to wait until afterEvaluate.
+    project.afterEvaluate {
+        task.classpath = task.classpath + project.files(task.javaLauncher.map { it.metadata.installationPath.file('lib/jrt-fs.jar') })
+    }
+}
+
 spotbugs {
     toolVersion = libs.versions.spotbugs.get()
     ignoreFailures = false

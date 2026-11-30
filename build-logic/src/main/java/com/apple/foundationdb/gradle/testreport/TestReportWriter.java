@@ -39,7 +39,7 @@ import java.util.Locale;
  *
  * <ul>
  *     <li>{@code test-summary.md} and {@code test-failures.md} are for people. CI publishes them
- *         into the job summary, and they are what you open locally after a failing run.</li>
+ *         into the job summary, and they are human-readable.</li>
  *     <li>{@code test-results.jsonl} is for tools. It exists so that nothing downstream has to
  *         parse the markdown.</li>
  * </ul>
@@ -112,7 +112,8 @@ public final class TestReportWriter {
      */
     static String toMarkdown(TestFailure failure) {
         StringBuilder markdown = new StringBuilder();
-        markdown.append("### ❌ ").append(failure.testName()).append("\n\n");
+        markdown.append("### ❌ ").append(failure.testName());
+        markdown.append(" (").append(thousands(failure.durationMillis())).append("ms)").append("\n\n");
         // For a yaml test the file and line is the single most useful fact, so it comes first.
         if (failure.location() != null) {
             markdown.append("**Location:** ").append(inlineCode(failure.location())).append('\n');
@@ -124,7 +125,6 @@ public final class TestReportWriter {
         if (failure.origin() != null) {
             markdown.append("**Origin:** ").append(inlineCode(failure.origin())).append('\n');
         }
-        markdown.append("**Duration:** ").append(thousands(failure.durationMillis())).append("ms\n");
 
         List<String> message = failure.messageLines();
         if (!message.isEmpty()) {
@@ -166,11 +166,24 @@ public final class TestReportWriter {
     }
 
     /**
-     * Wraps text as markdown inline code, unless it already contains a backtick, in which case no
-     * amount of fencing is worth the risk of mangling it.
+     * Wraps text as markdown inline code, which is what stops characters such as {@code <b>} or {@code &}
+     * in an exception message from being rendered as HTML.
+     *
+     * <p>Markdown lets a code span be delimited by a run of backticks longer than any run inside it, so
+     * text containing backticks (which this repository's messages sometimes do) gets a longer delimiter
+     * rather than being left raw. When the text itself starts or ends with a backtick, it is padded with a
+     * space, which markdown strips, so that the delimiter and the text are not read as one run.
      */
     static String inlineCode(String text) {
-        return text.contains("`") ? text : "`" + text + "`";
+        int longestRun = 0;
+        int currentRun = 0;
+        for (int i = 0; i < text.length(); i++) {
+            currentRun = text.charAt(i) == '`' ? currentRun + 1 : 0;
+            longestRun = Math.max(longestRun, currentRun);
+        }
+        String delimiter = "`".repeat(longestRun + 1);
+        boolean needsPadding = text.startsWith("`") || text.endsWith("`");
+        return needsPadding ? delimiter + " " + text + " " + delimiter : delimiter + text + delimiter;
     }
 
     static String thousands(long value) {

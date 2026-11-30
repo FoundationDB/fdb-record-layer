@@ -73,12 +73,14 @@ public final class TestFailureParser {
 
     /**
      * The location as the yaml framework writes it into its own messages, e.g.
-     * {@code ‼️ plan mismatch at parent.yamsql:29 > child.yamsql:26:}. This is the usual source: a
-     * YamlIntegrationTests failure reaches the Gradle test listener as the bare assertion, without the
-     * wrappers that carry the synthetic frames.
+     * {@code ‼️ plan mismatch at parent.yamsql:29 > child.yamsql:26:}, or {@code ‼️ Planner metrics have
+     * changed for parent.yamsql:29 > child.yamsql:26}. This is the usual source: a YamlIntegrationTests
+     * failure reaches the Gradle test listener as the bare assertion, without the wrappers that carry the
+     * synthetic frames. A {@code file.yamsql:line} after "at" or "for" is unmistakable, so nothing else about the
+     * message is relied on.
      */
     private static final Pattern MESSAGE_LOCATION = Pattern.compile(
-            "‼️?\\s*.+? at (?:line )?((?:[^\\s>]+\\.yamsql:\\d+ > )*[^\\s>]+\\.yamsql:\\d+)");
+            "\\b(?:at|for)\\s+(?:line\\s+)?((?:[^\\s>]+\\.yamsql:\\d+\\s+>\\s+)*[^\\s>]+\\.yamsql:\\d+)");
 
     /** Frames that exist only to re-wrap or re-throw somebody else's failure. */
     private static final List<String> RETHROWING_FRAMES = List.of(
@@ -250,13 +252,13 @@ public final class TestFailureParser {
      *
      * <p>There are two shapes. Most often, as a YamlIntegrationTests failure reaches the Gradle
      * listener, the trace is the bare assertion and the location is only in its message, which the
-     * framework always writes as {@code ... at file.yamsql:line}. When the {@code YamlExecutionError}
-     * wrappers survive (as they do when YamlRunner is called directly), their stack is replaced with
-     * synthetic {@code YAML_FILE} frames naming the file and line. Those usually come in several: the
-     * outer error points at the {@code query:} line, a more deeply nested one at the {@code explain:}
-     * or {@code result:} line that actually disagreed. The deepest is the line a reader has to edit,
-     * and frames named {@code include} give the chain of files that pulled it in. Frames win when
-     * present, being structured; otherwise the message is used.
+     * framework writes as {@code ... at file.yamsql:line} (or {@code for}). When the
+     * {@code YamlExecutionError} wrappers survive (as they do when YamlRunner is called directly), their
+     * stack is replaced with synthetic {@code YAML_FILE} frames naming the file and line. Those usually come
+     * in several: the outer error points at the {@code query:} line, a more deeply nested one at the
+     * {@code explain:} or {@code result:} line that actually disagreed. The innermost frame of the deepest is
+     * the line a reader has to edit, and later frames named {@code include} give the chain of files that
+     * pulled it in. Frames win when present, being structured; otherwise the message is used.
      */
     static String yamlLocation(List<Section> sections, String headline, String causedBy,
                                List<String> message) {
@@ -269,12 +271,13 @@ public final class TestFailureParser {
                     continue;
                 }
                 String where = match.group(2) + ":" + match.group(3);
-                if (INCLUDE_FRAME.equals(match.group(1).strip())) {
-                    if (!includedFrom.contains(where)) {
-                        includedFrom.add(where);
-                    }
-                } else if (primary == null) {
+                if (primary == null) {
+                    // The innermost frame is the location, whatever it is called: for a broken `include:` line
+                    // it is itself named `include`.
                     primary = where;
+                } else if (INCLUDE_FRAME.equals(match.group(1).strip())
+                        && !where.equals(primary) && !includedFrom.contains(where)) {
+                    includedFrom.add(where);
                 }
             }
             if (primary != null) {

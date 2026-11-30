@@ -87,9 +87,31 @@ class TestReportWriterTest {
     }
 
     @Test
-    void causeContainingABacktickIsNotWrappedInInlineCode() {
-        assertThat(TestReportWriter.inlineCode("a `quoted` thing")).isEqualTo("a `quoted` thing");
+    void plainTextIsWrappedInInlineCode() {
         assertThat(TestReportWriter.inlineCode("plain")).isEqualTo("`plain`");
+    }
+
+    @Test
+    void textContainingBackticksGetsALongerDelimiterSoThatItStaysInlineCode() {
+        // Left raw, a message like this renders its `<b>` as HTML and its backticks as formatting. Markdown
+        // allows a code span to be delimited by a run of backticks longer than any run inside it.
+        assertThat(TestReportWriter.inlineCode("a `quoted` thing")).isEqualTo("``a `quoted` thing``");
+        assertThat(TestReportWriter.inlineCode("a ``double`` thing")).isEqualTo("```a ``double`` thing```");
+    }
+
+    @Test
+    void textStartingOrEndingWithABacktickIsPaddedSoTheDelimiterIsNotMerged() {
+        assertThat(TestReportWriter.inlineCode("`both`")).isEqualTo("`` `both` ``");
+        assertThat(TestReportWriter.inlineCode("ends with `")).isEqualTo("`` ends with ` ``");
+    }
+
+    @Test
+    void causeContainingBackticksAndHtmlIsRenderedAsCodeInTheMarkdown() {
+        String markdown = TestReportWriter.toMarkdown(new TestFailure("MyTest > m()", ":a:test", 1L,
+                "java.lang.AssertionError: with <b>html</b> and `ticks`", null, null, null, List.of(), ""));
+
+        assertThat(markdown)
+                .contains("**Cause:** `` java.lang.AssertionError: with <b>html</b> and `ticks` ``");
     }
 
     @Test
@@ -236,7 +258,11 @@ class TestReportWriterTest {
                 new TestFailure("MyTest > m()", ":a:test", 1L, "boom", null, null, null, List.of(), ""));
 
         assertThat(markdown).doesNotContain("```").doesNotContain("<details>");
-        assertThat(markdown).contains("**Cause:** `boom`").contains("**Duration:** 1ms");
+        // The duration is part of the heading, not a field of its own.
+        assertThat(markdown)
+                .contains("### ❌ MyTest > m() (1ms)")
+                .contains("**Cause:** `boom`")
+                .doesNotContain("**Duration:**");
     }
 
     @Test

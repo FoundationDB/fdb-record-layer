@@ -1,0 +1,14 @@
+com.apple.foundationdb.relational.yamltests.YamlExecutionContext$YamlExecutionError: Error parsing block at line include-non-existent.yamsql:25
+	at YAML_FILE.include(include-non-existent.yamsql:25)
+	at YAML_FILE.include(include-non-existent.yamsql:25)
+Caused by: com.apple.foundationdb.relational.api.exceptions.RelationalException: could not find 'this_does_not_exist.yamsql' in resources bundle
+	at app//com.apple.foundationdb.relational.util.Assert.notNull(Assert.java:81)
+	at app//com.apple.foundationdb.relational.util.Assert.notNull(Assert.java:76)
+	at app//com.apple.foundationdb.relational.yamltests.block.IncludeBlock.getInputStream(IncludeBlock.java:112)
+	at app//com.apple.foundationdb.relational.yamltests.block.IncludeBlock.parse(IncludeBlock.java:89)
+	at app//com.apple.foundationdb.relational.yamltests.block.IncludeBlock.parse(IncludeBlock.java:75)
+	at app//com.apple.foundationdb.relational.yamltests.block.Block.parse(Block.java:98)
+	at app//com.apple.foundationdb.relational.yamltests.block.IncludeBlock.parse(IncludeBlock.java:92)
+	at app//com.apple.foundationdb.relational.yamltests.YamlRunner.run(YamlRunner.java:59)
+	at app//com.apple.foundationdb.relational.yamltests.YamlTestExtension$ClassParameterResolver$1.runYamsql(YamlTestExtension.java:360)
+	at app//DemoYamlFailureTests.includeOfAFileThatDoesNotExistFails(DemoYamlFailureTests.java:52)
