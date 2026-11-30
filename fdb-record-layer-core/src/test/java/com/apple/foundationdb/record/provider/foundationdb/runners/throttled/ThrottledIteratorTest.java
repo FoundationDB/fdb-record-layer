@@ -458,6 +458,31 @@ class ThrottledIteratorTest extends FDBRecordStoreTestBase {
         assertThat(success.get()).isFalse();
     }
 
+    @ParameterizedTest
+    @BooleanSource
+    void testShouldAbortOnFailure(boolean shouldAbort) throws Exception {
+        // A failure matching the abort predicate is not retried, others are
+        final int numRetries = 3;
+        AtomicInteger transactionStart = new AtomicInteger(0);
+        final ItemHandler<Integer> itemHandler = (store, item, quotaManager) -> futureFailure();
+        final Consumer<ThrottledRetryingIterator.QuotaManager> initNotification = quotaManager -> transactionStart.incrementAndGet();
+
+        final FDBRecordStore.Builder storeBuilder;
+        try (FDBRecordContext context = openContext()) {
+            openSimpleRecordStore(context);
+            storeBuilder = recordStore.asBuilder();
+            commit(context);
+        }
+        try (ThrottledRetryingIterator<Integer> throttledIterator =
+                     iteratorBuilder(500, itemHandler, initNotification, null, -1, -1, numRetries, -1, null)
+                             .withShouldAbortOnFailure(ex -> shouldAbort)
+                             .build()) {
+            Throwable ex = Assertions.catchThrowableOfType(RuntimeException.class, () -> throttledIterator.iterateAll(storeBuilder).join());
+            assertThat(ex.getMessage()).contains("intentionally failed while testing");
+        }
+        assertThat(transactionStart.get()).isEqualTo(shouldAbort ? 1 : numRetries + 1);
+    }
+
     @Test
     void testLimitHandlingOnFailure() throws Exception {
         // Actually compare set limit when transactions fail
