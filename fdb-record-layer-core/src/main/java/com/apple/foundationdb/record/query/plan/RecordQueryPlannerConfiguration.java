@@ -296,27 +296,16 @@ public class RecordQueryPlannerConfiguration {
     }
 
     /**
-     * Method to return if a particular rule is enabled per this configuration. A disabled rule is never enabled. A
-     * rule that is not disabled is enabled if it is {@linkplain PlannerRule#isEnabledByDefault() enabled by default}
-     * or if it has been explicitly enabled.
+     * Method to return if a particular rule is enabled per this configuration: it is not disabled, and it is either
+     * {@linkplain PlannerRule#isEnabledByDefault() enabled by default} or explicitly enabled.
      *
      * @param rule in question
      * @return {@code true} is enabled, {@code false} otherwise
      */
     public boolean isRuleEnabled(@Nonnull PlannerRule<?, ?> rule) {
         final String ruleName = rule.getClass().getSimpleName();
-        if (disabledTransformationRules.contains(ruleName)) {
-            return false;
-        }
-        return rule.isEnabledByDefault() || enabledTransformationRules.contains(ruleName);
-    }
-
-    /**
-     * {@return the set of explicitly enabled transformation rules}
-     */
-    @Nonnull
-    public Set<String> getEnabledTransformationRules() {
-        return enabledTransformationRules;
+        return !disabledTransformationRules.contains(ruleName)
+                && (rule.isEnabledByDefault() || enabledTransformationRules.contains(ruleName));
     }
 
     /**
@@ -731,12 +720,10 @@ public class RecordQueryPlannerConfiguration {
         }
 
         /**
-         * Set a set of rules names that identify planner transformation rules that should be considered enabled
-         * for any planning effort, even if they are not {@linkplain PlannerRule#isEnabledByDefault() enabled by
-         * default}. A rule that is also disabled stays disabled.
+         * Set the rules (by simple class name) to enable even if they are not
+         * {@linkplain PlannerRule#isEnabledByDefault() enabled by default}. Disabling a rule takes precedence.
          *
-         * @param enabledTransformationRuleNames a set of rule names identifying (via simple class name)
-         *        transformation rules
+         * @param enabledTransformationRuleNames the names of the rules to enable
          * @return this builder
          */
         @CanIgnoreReturnValue
@@ -748,10 +735,10 @@ public class RecordQueryPlannerConfiguration {
         }
 
         /**
-         * Helper method to enable the planner transformation rule class passed in, even if it is not
-         * {@linkplain PlannerRule#isEnabledByDefault() enabled by default}.
+         * Enable a rule even if it is not {@linkplain PlannerRule#isEnabledByDefault() enabled by default}.
+         * Disabling a rule takes precedence.
          *
-         * @param ruleClass a rule class that should be enabled
+         * @param ruleClass the rule class to enable
          * @return this builder
          */
         @CanIgnoreReturnValue

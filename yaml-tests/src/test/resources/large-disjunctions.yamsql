@@ -17,11 +17,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 
-# A flat OR whose arms are each served by an index. Every union leg has several fetch plans to choose from: an
-# equality-bound covering scan, a full scan of the same index plus a filter, and, for the B-arms, a full scan of the
-# composite index ICB plus a filter. PushSetOperationThroughFetchRule binds once per combination of these fetch plans
-# across the legs (2·3·2·3… bindings for one union), so it cannot plan 16 arms within the match budget below.
-# PushSetOperationThroughFetchGroupedRule (opt-in) binds once per union and groups interchangeable fetch plans.
+# A flat OR of indexed arms. Each union leg has several fetch plans (IA/IB scans, full scans plus filters, ICB for the
+# B-arms). PushSetOperationThroughFetchRule binds once per combination of them across the legs; the opt-in
+# PushSetOperationThroughFetchGroupedRule binds once per union and groups interchangeable fetches.
 ---
 options:
     supported_version: !current_version
@@ -43,7 +41,7 @@ setup:
         (6, 14, 100, 'z'),
         (7, 100, 15, 'x')
 ---
-# 8 arms: both rules plan this, and pick the same plan
+# 8 arms: both rules pick the same plan
 test_block:
   name: flat-or-8-arms-original-rule
   tests:
@@ -64,7 +62,7 @@ test_block:
       - explain: "COVERING(IA [EQUALS promote(@c7 AS LONG)] -> [A: KEY:[0], ID: KEY:[2]]) ∪ COVERING(IB [EQUALS promote(@c11 AS LONG)] -> [B: KEY:[0], ID: KEY:[2]]) ∪ COVERING(IA [EQUALS promote(@c15 AS LONG)] -> [A: KEY:[0], ID: KEY:[2]]) ∪ COVERING(IB [EQUALS promote(@c19 AS LONG)] -> [B: KEY:[0], ID: KEY:[2]]) ∪ COVERING(IA [EQUALS promote(@c23 AS LONG)] -> [A: KEY:[0], ID: KEY:[2]]) ∪ COVERING(IB [EQUALS promote(@c27 AS LONG)] -> [B: KEY:[0], ID: KEY:[2]]) ∪ COVERING(IA [EQUALS promote(@c31 AS LONG)] -> [A: KEY:[0], ID: KEY:[2]]) ∪ COVERING(IB [EQUALS promote(@c35 AS LONG)] -> [B: KEY:[0], ID: KEY:[2]]) COMPARE BY (_.ID) | FETCH"
       - unorderedResult: [{1, 0, 100, 'x'}, {2, 100, 1, 'x'}, {3, 2, 100, 'y'}, {4, 100, 7, 'y'}]
 ---
-# 16 arms: the grouped rule plans it within the match budget ...
+# 16 arms: the grouped rule plans within the match budget; the original rule (the default) exceeds it
 test_block:
   name: flat-or-16-arms-grouped-rule
   options:
@@ -79,11 +77,10 @@ test_block:
       - explain: "COVERING(IA [EQUALS promote(@c7 AS LONG)] -> [A: KEY:[0], ID: KEY:[2]]) ∪ COVERING(IB [EQUALS promote(@c11 AS LONG)] -> [B: KEY:[0], ID: KEY:[2]]) ∪ COVERING(IA [EQUALS promote(@c15 AS LONG)] -> [A: KEY:[0], ID: KEY:[2]]) ∪ COVERING(IB [EQUALS promote(@c19 AS LONG)] -> [B: KEY:[0], ID: KEY:[2]]) ∪ COVERING(IA [EQUALS promote(@c23 AS LONG)] -> [A: KEY:[0], ID: KEY:[2]]) ∪ COVERING(IB [EQUALS promote(@c27 AS LONG)] -> [B: KEY:[0], ID: KEY:[2]]) ∪ COVERING(IA [EQUALS promote(@c31 AS LONG)] -> [A: KEY:[0], ID: KEY:[2]]) ∪ COVERING(IB [EQUALS promote(@c35 AS LONG)] -> [B: KEY:[0], ID: KEY:[2]]) ∪ COVERING(IA [EQUALS promote(@c39 AS LONG)] -> [A: KEY:[0], ID: KEY:[2]]) ∪ COVERING(IB [EQUALS promote(@c43 AS LONG)] -> [B: KEY:[0], ID: KEY:[2]]) ∪ COVERING(IA [EQUALS promote(@c47 AS LONG)] -> [A: KEY:[0], ID: KEY:[2]]) ∪ COVERING(IB [EQUALS promote(@c51 AS LONG)] -> [B: KEY:[0], ID: KEY:[2]]) ∪ COVERING(IA [EQUALS promote(@c55 AS LONG)] -> [A: KEY:[0], ID: KEY:[2]]) ∪ COVERING(IB [EQUALS promote(@c59 AS LONG)] -> [B: KEY:[0], ID: KEY:[2]]) ∪ COVERING(IA [EQUALS promote(@c63 AS LONG)] -> [A: KEY:[0], ID: KEY:[2]]) ∪ COVERING(IB [EQUALS promote(@c67 AS LONG)] -> [B: KEY:[0], ID: KEY:[2]]) COMPARE BY (_.ID) | FETCH"
       - unorderedResult: [{1, 0, 100, 'x'}, {2, 100, 1, 'x'}, {3, 2, 100, 'y'}, {4, 100, 7, 'y'}, {6, 14, 100, 'z'}, {7, 100, 15, 'x'}]
 ---
-# ... the original rule (the default) does not: one union alone needs 2^8 * 3^8 bindings
 test_block:
   name: flat-or-16-arms-original-rule
   options:
-    # one planning at a time: every binding the original rule produces before hitting the budget fills the memo
+    # one planning at a time: the original rule fills the memo before it reaches the budget
     mode: ordered
     repetition: 1
     connection_options:

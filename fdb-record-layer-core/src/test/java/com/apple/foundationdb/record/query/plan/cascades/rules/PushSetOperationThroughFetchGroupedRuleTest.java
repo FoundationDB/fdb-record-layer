@@ -36,44 +36,97 @@ import com.apple.foundationdb.record.query.plan.cascades.events.PlannerEventList
 import com.apple.foundationdb.record.query.plan.cascades.events.TransformRuleCallPlannerEvent;
 import com.apple.foundationdb.record.query.plan.cascades.expressions.RelationalExpression;
 import com.apple.foundationdb.record.query.plan.plans.RecordQueryFetchFromPartialRecordPlan;
+import com.apple.foundationdb.record.query.plan.plans.RecordQueryUnorderedUnionPlan;
 import com.apple.test.Tags;
 import com.google.common.collect.Iterables;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import javax.annotation.Nonnull;
-import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.Consumer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Tests for {@link PushSetOperationThroughFetchGroupedRule}.
+ * Tests for {@link PushSetOperationThroughFetchGroupedRule}, checked while planning
+ * {@code num_value_unique = 0 OR num_value_3_indexed = 1} (references are pruned to one member once planning is done).
  */
 @Tag(Tags.RequiresFDB)
 class PushSetOperationThroughFetchGroupedRuleTest extends FDBRecordStoreQueryTestBase {
 
     /**
-     * The rule's own yields are fetches over set operations whose legs are references with several members. Such a
-     * fetch can show up as a leg member of an outer set operation. Grouping it must not hash it: a plan's hash code is
-     * structural and dereferences every reference below it, which throws for references with more than one member.
-     * The references are only pruned to a single member once planning is done, so the checks run while planning, right
-     * after the rule yields.
+     * The rule's yields have multi-member references below them, which a plan's structural {@code hashCode} cannot
+     * handle. Grouping such a yield (as a leg member of an outer set operation) must not hash it.
      */
     @Test
     void groupingDoesNotHashUnrecognizedFetches() throws Exception {
+        final List<RecordQueryFetchFromPartialRecordPlan> checked = new ArrayList<>();
+        planTwoArmOr(event -> {
+            if (event.getLocation() != PlannerEvent.Location.END) {
+                return;
+            }
+            for (final RelationalExpression yield : event.getRuleCall().getNewFinalExpressions()) {
+                if (yield instanceof RecordQueryFetchFromPartialRecordPlan && hasMultiMemberReferenceBelow(yield)) {
+                    assertThrows(Reference.UngettableReferenceException.class, yield::hashCode);
+                    final var groups = PushSetOperationThroughFetchGroupedRule.groupFetches(
+                            Reference.ofFinalExpressions(PlannerStage.PLANNED, List.of(yield)));
+                    assertSame(yield, Iterables.getOnlyElement(Iterables.getOnlyElement(groups)));
+                    checked.add((RecordQueryFetchFromPartialRecordPlan)yield);
+                }
+            }
+        });
+        assertFalse(checked.isEmpty());
+    }
+
+    /**
+     * Fetches are grouped by match candidate: the {@code num_value_unique} leg has one group (its equality-bound and
+     * full scans), the {@code num_value_3_indexed} leg two (its own index's candidate, and {@code multi_index}'s).
+     */
+    @Test
+    void fetchesAreGroupedByMatchCandidate() throws Exception {
+        final List<List<List<Integer>>> groupSizesPerCall = new ArrayList<>();
+        planTwoArmOr(event -> {
+            if (event.getLocation() != PlannerEvent.Location.BEGIN || !(event.getBindable() instanceof RecordQueryUnorderedUnionPlan)) {
+                return;
+            }
+            final List<List<Integer>> groupSizes = new ArrayList<>();
+            for (final Quantifier quantifier : ((RecordQueryUnorderedUnionPlan)event.getBindable()).getQuantifiers()) {
+                final var groups = PushSetOperationThroughFetchGroupedRule.groupFetches(quantifier.getRangesOver());
+                final List<Optional<PushSetOperationThroughFetchGroupedRule.FetchGroupKey>> keys = new ArrayList<>();
+                final List<Integer> sizes = new ArrayList<>();
+                for (final var group : groups) {
+                    final var key = PushSetOperationThroughFetchGroupedRule.FetchGroupKey.of(group.get(0));
+                    group.forEach(fetchPlan -> assertEquals(key, PushSetOperationThroughFetchGroupedRule.FetchGroupKey.of(fetchPlan)));
+                    keys.add(key);
+                    sizes.add(group.size());
+                }
+                assertEquals(keys.size(), Set.copyOf(keys).size(), "groups of a leg must have different keys");
+                groupSizes.add(sizes);
+            }
+            groupSizesPerCall.add(groupSizes);
+        });
+        assertTrue(groupSizesPerCall.contains(List.of(List.of(2), List.of(2, 1))), () -> "groupings: " + groupSizesPerCall);
+    }
+
+    /** Plans the two-arm OR with the grouped rule, passing each of its rule call events to {@code onRuleCall}. */
+    @SuppressWarnings("unchecked")
+    private void planTwoArmOr(@Nonnull final Consumer<TransformRuleCallPlannerEvent> onRuleCall) throws Exception {
         setUseCascadesPlanner(true);
         complexQuerySetup(complexQuerySetupHook());
         final CascadesPlanner cascadesPlanner = (CascadesPlanner)planner;
-        cascadesPlanner.setConfiguration(groupedPushRuleConfiguration().build());
-
-        final YieldCollector collector = new YieldCollector();
-        PlannerEventListeners.addListener(YieldCollector.class, collector);
+        cascadesPlanner.setConfiguration(RecordQueryPlannerConfiguration.builder()
+                .enableTransformationRule((Class<? extends AbstractCascadesRule<?>>)(Class<?>)PushSetOperationThroughFetchGroupedRule.class)
+                .disableTransformationRule((Class<? extends AbstractCascadesRule<?>>)(Class<?>)PushSetOperationThroughFetchRule.class)
+                .build());
+        PlannerEventListeners.addListener(RuleCallListener.class, new RuleCallListener(onRuleCall));
         try {
             cascadesPlanner.planQuery(RecordQuery.newBuilder()
                             .setRecordType("MySimpleRecord")
@@ -82,80 +135,26 @@ class PushSetOperationThroughFetchGroupedRuleTest extends FDBRecordStoreQueryTes
                             .build(),
                     ParameterRelationshipGraph.empty());
         } finally {
-            PlannerEventListeners.removeListener(YieldCollector.class);
+            PlannerEventListeners.removeListener(RuleCallListener.class);
         }
-
-        assertFalse(collector.checks.isEmpty());
-        for (final Check check : collector.checks) {
-            // the hazard this test guards against
-            assertTrue(check.hashCodeThrew);
-            assertNull(check.groupingFailure);
-            assertEquals(1, check.groups.size());
-            assertSame(check.yield, Iterables.getOnlyElement(Iterables.getOnlyElement(check.groups)));
-        }
-    }
-
-    /**
-     * What was observed for one of the rule's yields, while planning.
-     */
-    private static final class Check {
-        @Nonnull
-        private final RecordQueryFetchFromPartialRecordPlan yield;
-        private final boolean hashCodeThrew;
-        @Nonnull
-        private final List<List<RecordQueryFetchFromPartialRecordPlan>> groups;
-        @Nullable
-        private final RuntimeException groupingFailure;
-
-        private Check(@Nonnull final RecordQueryFetchFromPartialRecordPlan yield) {
-            this.yield = yield;
-            boolean threw = false;
-            try {
-                yield.hashCode();
-            } catch (Reference.UngettableReferenceException e) {
-                threw = true;
-            }
-            this.hashCodeThrew = threw;
-            List<List<RecordQueryFetchFromPartialRecordPlan>> grouped = List.of();
-            RuntimeException failure = null;
-            try {
-                grouped = PushSetOperationThroughFetchGroupedRule.groupFetches(Reference.ofFinalExpressions(PlannerStage.PLANNED, List.of(yield)));
-            } catch (RuntimeException e) {
-                failure = e;
-            }
-            this.groups = grouped;
-            this.groupingFailure = failure;
-        }
-    }
-
-    @Nonnull
-    @SuppressWarnings("unchecked")
-    private static RecordQueryPlannerConfiguration.Builder groupedPushRuleConfiguration() {
-        return RecordQueryPlannerConfiguration.builder()
-                .enableTransformationRule((Class<? extends AbstractCascadesRule<?>>)(Class<?>)PushSetOperationThroughFetchGroupedRule.class)
-                .disableTransformationRule((Class<? extends AbstractCascadesRule<?>>)(Class<?>)PushSetOperationThroughFetchRule.class);
     }
 
     private static boolean hasMultiMemberReferenceBelow(@Nonnull final RelationalExpression expression) {
-        for (final Quantifier quantifier : expression.getQuantifiers()) {
-            final Reference reference = quantifier.getRangesOver();
-            if (reference.getAllMemberExpressions().size() != 1) {
-                return true;
-            }
-            for (final RelationalExpression member : reference.getAllMemberExpressions()) {
-                if (hasMultiMemberReferenceBelow(member)) {
-                    return true;
-                }
-            }
-        }
-        return false;
+        return expression.getQuantifiers().stream()
+                .map(Quantifier::getRangesOver)
+                .anyMatch(reference -> reference.getAllMemberExpressions().size() != 1 ||
+                        reference.getAllMemberExpressions().stream()
+                                .anyMatch(PushSetOperationThroughFetchGroupedRuleTest::hasMultiMemberReferenceBelow));
     }
 
-    /**
-     * Checks each of the rule's yields that is a fetch with a multi-member reference somewhere below it.
-     */
-    private static final class YieldCollector implements PlannerEventListeners.EventListener {
-        private final List<Check> checks = new ArrayList<>();
+    /** Passes the grouped rule's rule call events on. */
+    private static final class RuleCallListener implements PlannerEventListeners.EventListener {
+        @Nonnull
+        private final Consumer<TransformRuleCallPlannerEvent> onRuleCall;
+
+        private RuleCallListener(@Nonnull final Consumer<TransformRuleCallPlannerEvent> onRuleCall) {
+            this.onRuleCall = onRuleCall;
+        }
 
         @Override
         public void onQuery(final String queryAsString, final PlanContext planContext) {
@@ -164,17 +163,9 @@ class PushSetOperationThroughFetchGroupedRuleTest extends FDBRecordStoreQueryTes
 
         @Override
         public void onEvent(final PlannerEvent event) {
-            if (!(event instanceof TransformRuleCallPlannerEvent) || event.getLocation() != PlannerEvent.Location.END) {
-                return;
-            }
-            final TransformRuleCallPlannerEvent ruleCallEvent = (TransformRuleCallPlannerEvent)event;
-            if (!(ruleCallEvent.getRule() instanceof PushSetOperationThroughFetchGroupedRule)) {
-                return;
-            }
-            for (final RelationalExpression yield : ruleCallEvent.getRuleCall().getNewFinalExpressions()) {
-                if (yield instanceof RecordQueryFetchFromPartialRecordPlan && hasMultiMemberReferenceBelow(yield)) {
-                    checks.add(new Check((RecordQueryFetchFromPartialRecordPlan)yield));
-                }
+            if (event instanceof TransformRuleCallPlannerEvent &&
+                    ((TransformRuleCallPlannerEvent)event).getRule() instanceof PushSetOperationThroughFetchGroupedRule) {
+                onRuleCall.accept((TransformRuleCallPlannerEvent)event);
             }
         }
 

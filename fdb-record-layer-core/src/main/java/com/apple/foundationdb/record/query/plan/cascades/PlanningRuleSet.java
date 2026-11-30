@@ -136,19 +136,7 @@ public class PlanningRuleSet extends CascadesRuleSet {
             new PushRequestedOrderingThroughUniqueRule()
     );
 
-    // The grouped variant is registered next to the original one but is opt-in (see
-    // PushSetOperationThroughFetchGroupedRule#isEnabledByDefault()).
-    private static final Set<ImplementationCascadesRule<? extends RelationalExpression>> PUSH_SET_OPERATION_RULES =
-            ImmutableSet.of(
-                    new PushSetOperationThroughFetchRule<>(RecordQueryIntersectionOnValuesPlan.class),
-                    new PushSetOperationThroughFetchRule<>(RecordQueryUnionOnValuesPlan.class),
-                    new PushSetOperationThroughFetchRule<>(RecordQueryUnorderedUnionPlan.class),
-                    new PushSetOperationThroughFetchRule<>(RecordQueryInUnionOnValuesPlan.class),
-                    new PushSetOperationThroughFetchGroupedRule<>(RecordQueryIntersectionOnValuesPlan.class),
-                    new PushSetOperationThroughFetchGroupedRule<>(RecordQueryUnionOnValuesPlan.class),
-                    new PushSetOperationThroughFetchGroupedRule<>(RecordQueryUnorderedUnionPlan.class),
-                    new PushSetOperationThroughFetchGroupedRule<>(RecordQueryInUnionOnValuesPlan.class));
-    private static final Set<ImplementationCascadesRule<? extends RelationalExpression>> IMPLEMENTATION_RULES_BASE = ImmutableSet.of(
+    private static final Set<ImplementationCascadesRule<? extends RelationalExpression>> IMPLEMENTATION_RULES = ImmutableSet.of(
             new ImplementTempTableScanRule(),
             new ImplementTypeFilterRule(),
             new ImplementFilterRule(),
@@ -167,6 +155,14 @@ public class PlanningRuleSet extends CascadesRuleSet {
             new PushMapThroughFetchRule(),
             new PushFilterThroughFetchRule(),
             new PushDistinctThroughFetchRule(),
+            new PushSetOperationThroughFetchRule<>(RecordQueryIntersectionOnValuesPlan.class),
+            new PushSetOperationThroughFetchRule<>(RecordQueryUnionOnValuesPlan.class),
+            new PushSetOperationThroughFetchRule<>(RecordQueryUnorderedUnionPlan.class),
+            new PushSetOperationThroughFetchRule<>(RecordQueryInUnionOnValuesPlan.class),
+            new PushSetOperationThroughFetchGroupedRule<>(RecordQueryIntersectionOnValuesPlan.class),
+            new PushSetOperationThroughFetchGroupedRule<>(RecordQueryUnionOnValuesPlan.class),
+            new PushSetOperationThroughFetchGroupedRule<>(RecordQueryUnorderedUnionPlan.class),
+            new PushSetOperationThroughFetchGroupedRule<>(RecordQueryInUnionOnValuesPlan.class),
             new RemoveProjectionRule(),
             new MergeProjectionAndFetchRule(),
             new ImplementInJoinRule(),
@@ -182,11 +178,6 @@ public class PlanningRuleSet extends CascadesRuleSet {
             new ImplementRecursiveDfsJoinRule(),
             new ImplementTableFunctionRule()
     );
-    private static final Set<ImplementationCascadesRule<? extends RelationalExpression>> IMPLEMENTATION_RULES =
-            ImmutableSet.<ImplementationCascadesRule<? extends RelationalExpression>>builder()
-                    .addAll(IMPLEMENTATION_RULES_BASE)
-                    .addAll(PUSH_SET_OPERATION_RULES)
-                    .build();
 
     private static final Set<CascadesRule<? extends RelationalExpression>> ALL_EXPRESSION_RULES =
             ImmutableSet.<CascadesRule<? extends RelationalExpression>>builder()

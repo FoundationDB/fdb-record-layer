@@ -96,16 +96,12 @@ public class PlanComplexityExceededTest extends FDBRecordStoreQueryTestBase {
     }
 
     /**
-     * The grouped push rule binds a set operation once and then yields one plan per combination of fetch groups, so
-     * those combinations have to count against the match budget just like the original rule's bindings do. A flat
-     * OR of 16 arms alternating {@code num_value_unique} and {@code num_value_3_indexed} needs 2^8 = 256 combinations
-     * for its widest union: one group per {@code num_value_unique} leg, two (two covering indexes) per
-     * {@code num_value_3_indexed} leg.
+     * The grouped push rule counts its group combinations against the match budget. A 16-arm OR alternating
+     * {@code num_value_unique} (one group per leg) and {@code num_value_3_indexed} (two groups per leg) needs 2^8.
      */
     @Test
     void testGroupedPushRuleCountsGroupCombinationsAgainstMatchBudget() {
         final QueryComponent filter = flatOr(16);
-
         cascadesPlanner.setConfiguration(groupedPushRuleConfiguration().setMaxNumMatchesPerRuleCall(255).build());
         RecordQueryPlanComplexityException err = Assertions.assertThrows(RecordQueryPlanComplexityException.class,
                 () -> createPlan("MySimpleRecord", filter));

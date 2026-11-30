@@ -152,8 +152,7 @@ public final class Options {
         DISABLED_PLANNER_RULES,
 
         /**
-         * A set of planner rules (by name) that the query planner should execute even though they are not enabled by
-         * default (opt-in rules). By default, no opt-in rule is enabled. A rule that is also listed in
+         * A set of opt-in planner rules (by name) that the query planner should execute. A rule that is also listed in
          * {@link #DISABLED_PLANNER_RULES} stays disabled.
          *
          * <p>This option is experimental, and is meant to be used for debugging purposes only.
@@ -163,9 +162,9 @@ public final class Options {
         ENABLED_PLANNER_RULES,
 
         /**
-         * The maximum number of bindings a single planner rule may produce for one expression before planning fails
-         * with {@link com.apple.foundationdb.relational.api.exceptions.ErrorCode#STATEMENT_TOO_COMPLEX}. {@code 0},
-         * the default, means no limit.
+         * The maximum number of matches a planner rule may produce for one expression before planning fails with
+         * {@link com.apple.foundationdb.relational.api.exceptions.ErrorCode#STATEMENT_TOO_COMPLEX}; {@code 0} (the
+         * default) means no limit.
          *
          * <p>This option is experimental, and is meant to be used for debugging purposes only.
          *
