@@ -1592,7 +1592,12 @@ public class OnlineIndexer implements AutoCloseable {
              * @return this builder
              */
             public Builder allowTakeoverContinue(@Nullable Collection<TakeoverTypes> allowedSet) {
-                this.allowedTakeoverSet = allowedSet == null ? null : EnumSet.copyOf(allowedSet);
+                // EnumSet.copyOf(Collection) rejects an empty collection unless it is an EnumSet
+                if (allowedSet == null || allowedSet.isEmpty()) {
+                    this.allowedTakeoverSet = null;
+                } else {
+                    this.allowedTakeoverSet = EnumSet.copyOf(allowedSet);
+                }
                 return this;
             }
 
