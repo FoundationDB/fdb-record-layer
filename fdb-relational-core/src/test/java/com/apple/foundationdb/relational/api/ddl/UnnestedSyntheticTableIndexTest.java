@@ -21,6 +21,7 @@
 package com.apple.foundationdb.relational.api.ddl;
 
 import com.apple.foundationdb.record.RecordMetaData;
+import com.apple.foundationdb.record.metadata.IndexPredicate;
 import com.apple.foundationdb.record.metadata.IndexTypes;
 import com.apple.foundationdb.record.metadata.Key;
 import com.apple.foundationdb.record.metadata.UnnestedRecordType;
@@ -443,16 +444,41 @@ public class UnnestedSyntheticTableIndexTest {
     }
 
     /**
-     * Predicates are not supported.
+     * A predicate over columns of the parent table is stored with the index, over the parent constituent of the
+     * synthetic table.
      */
     @Test
-    void createIndexWithPredicateOverUnnestedSyntheticTableIsNotSupported() throws Exception {
+    void createIndexWithPredicateOnParentOverUnnestedSyntheticTable() throws Exception {
         final String stmt = "CREATE SCHEMA TEMPLATE test_template " +
                 "CREATE TYPE AS STRUCT A(col2 string, col3 bigint, col4 bigint) " +
                 "CREATE TABLE T1(col1 bigint, a A Array, col5 bigint, primary key(col1)) " +
                 "CREATE INDEX mv1 AS SELECT X.col2, T1.col5, X.col3 FROM T1, (SELECT col2, col3 FROM T1.A) X " +
                 "WHERE T1.col5 > 10 ORDER BY X.col2, T1.col5, X.col3";
-        shouldFailWith(stmt, "a predicate is not supported on an index over an unnested synthetic table");
+        syntheticIndexIs(stmt, IndexTypes.VALUE, 1,
+                (parent, constituents) -> concat(
+                        field(constituents.get(0)).nest("COL2"),
+                        field(parent).nest("COL5"),
+                        field(constituents.get(0)).nest("COL3")),
+                (syntheticTable, metaData) -> {
+                    final var predicate = metaData.getIndex("MV1").getPredicate();
+                    Assertions.assertInstanceOf(IndexPredicate.ValuePredicate.class, predicate);
+                    Assertions.assertEquals(List.of(syntheticTable.getAlias(), "COL5"),
+                            ((IndexPredicate.ValuePredicate)predicate).getFieldPath());
+                });
+    }
+
+    /**
+     * A predicate over a column of an unnesting is not supported.
+     */
+    @Test
+    void createIndexWithPredicateOnUnnestingOverUnnestedSyntheticTableIsNotSupported() throws Exception {
+        final String stmt = "CREATE SCHEMA TEMPLATE test_template " +
+                "CREATE TYPE AS STRUCT A(col2 string, col3 bigint, col4 bigint) " +
+                "CREATE TABLE T1(col1 bigint, a A Array, col5 bigint, primary key(col1)) " +
+                "CREATE INDEX mv1 AS SELECT X.col2, T1.col5, X.col3 FROM T1, (SELECT col2, col3 FROM T1.A) X " +
+                "WHERE X.col3 > 10 ORDER BY X.col2, T1.col5, X.col3";
+        shouldFailWith(stmt, "a predicate on an index over an unnested synthetic table can only reference columns of " +
+                "the parent table");
     }
 
     /**

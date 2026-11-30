@@ -514,6 +514,11 @@ public class YamlIntegrationTests {
     }
 
     @TestTemplate
+    public void unnestedRecordTypeIndexPredicates(YamlTest.Runner runner) throws Exception {
+        runner.runYamsql("unnested-record-type-index-predicates.yamsql");
+    }
+
+    @TestTemplate
     public void updateDeleteReturning(YamlTest.Runner runner) throws Exception {
         runner.runYamsql("update-delete-returning.yamsql");
     }
