@@ -2,7 +2,7 @@ unnamed-3:
 -   query: EXPLAIN SELECT SQ."reviewer", "restaurant"."region", SQ."rating" FROM "restaurant",
         (SELECT "reviewer", "rating" FROM "restaurant"."reviews") AS SQ ORDER BY SQ."reviewer",
         "restaurant"."region", SQ."rating"
-    ref: unnested-record-type-indexes.yamsql:148
+    ref: unnested-record-type-indexes.yamsql:152
     explain: 'COVERING(mv_split <,> -> [__positions: [unnesting_0: KEY:[5, 0]], parent:
         [region: KEY:[1], rest_no: KEY:[4, 1]], unnesting_0: [rating: KEY:[2], reviewer:
         KEY:[0]]]) | MAP (_.unnesting_0.reviewer AS reviewer, _.parent.region AS region,
@@ -17,7 +17,7 @@ unnamed-3:
     insert_reused_count: 0
 -   query: EXPLAIN SELECT SQ."reviewer", "restaurant"."region", SQ."rating" FROM "restaurant",
         (SELECT "reviewer", "rating" FROM "restaurant"."reviews") AS SQ
-    ref: unnested-record-type-indexes.yamsql:159
+    ref: unnested-record-type-indexes.yamsql:163
     explain: 'COVERING(mv_split <,> -> [__positions: [unnesting_0: KEY:[5, 0]], parent:
         [region: KEY:[1], rest_no: KEY:[4, 1]], unnesting_0: [rating: KEY:[2], reviewer:
         KEY:[0]]]) | MAP (_.unnesting_0.reviewer AS reviewer, _.parent.region AS region,
@@ -32,7 +32,7 @@ unnamed-3:
     insert_reused_count: 0
 -   query: EXPLAIN SELECT SQ."reviewer" FROM "restaurant", (SELECT "reviewer", "rating"
         FROM "restaurant"."reviews") AS SQ ORDER BY SQ."reviewer"
-    ref: unnested-record-type-indexes.yamsql:171
+    ref: unnested-record-type-indexes.yamsql:175
     explain: 'COVERING(mv_split <,> -> [__positions: [unnesting_0: KEY:[5, 0]], parent:
         [region: KEY:[1], rest_no: KEY:[4, 1]], unnesting_0: [rating: KEY:[2], reviewer:
         KEY:[0]]]) | MAP (_.unnesting_0.reviewer AS reviewer)'
@@ -47,7 +47,7 @@ unnamed-3:
 -   query: EXPLAIN SELECT "r"."reviewer", "restaurant"."region", "r"."rating" FROM
         "restaurant", "restaurant"."reviews" AS "r" ORDER BY "r"."reviewer", "restaurant"."region",
         "r"."rating"
-    ref: unnested-record-type-indexes.yamsql:184
+    ref: unnested-record-type-indexes.yamsql:188
     explain: 'COVERING(mv_split <,> -> [__positions: [unnesting_0: KEY:[5, 0]], parent:
         [region: KEY:[1], rest_no: KEY:[4, 1]], unnesting_0: [rating: KEY:[2], reviewer:
         KEY:[0]]]) | MAP (_.unnesting_0.reviewer AS reviewer, _.parent.region AS region,
@@ -63,7 +63,7 @@ unnamed-3:
 -   query: EXPLAIN SELECT SQ."reviewer", "restaurant"."region", SQ."rating" FROM "restaurant",
         (SELECT "reviewer", "rating" FROM "restaurant"."reviews") AS SQ WHERE SQ."reviewer"
         = 'Alice'
-    ref: unnested-record-type-indexes.yamsql:197
+    ref: unnested-record-type-indexes.yamsql:201
     explain: 'COVERING(mv_split [EQUALS promote(@c32 AS STRING)] -> [__positions:
         [unnesting_0: KEY:[5, 0]], parent: [region: KEY:[1], rest_no: KEY:[4, 1]],
         unnesting_0: [rating: KEY:[2], reviewer: KEY:[0]]]) | MAP (_.unnesting_0.reviewer
@@ -79,7 +79,7 @@ unnamed-3:
 -   query: EXPLAIN SELECT SQ."reviewer", "restaurant"."region", SQ."rating" FROM "restaurant",
         (SELECT "reviewer", "rating" FROM "restaurant"."reviews") AS SQ WHERE SQ."reviewer"
         = 'Alice' AND "restaurant"."region" = 'north'
-    ref: unnested-record-type-indexes.yamsql:206
+    ref: unnested-record-type-indexes.yamsql:210
     explain: 'COVERING(mv_split [EQUALS promote(@c32 AS STRING), EQUALS promote(@c38
         AS STRING)] -> [__positions: [unnesting_0: KEY:[5, 0]], parent: [region: KEY:[1],
         rest_no: KEY:[4, 1]], unnesting_0: [rating: KEY:[2], reviewer: KEY:[0]]])
@@ -95,7 +95,7 @@ unnamed-3:
     insert_reused_count: 3
 -   query: EXPLAIN SELECT "r"."reviewer", "restaurant"."region", "r"."rating" FROM
         "restaurant", "restaurant"."reviews" AS "r" WHERE "r"."reviewer" = 'Alice'
-    ref: unnested-record-type-indexes.yamsql:215
+    ref: unnested-record-type-indexes.yamsql:219
     explain: 'COVERING(mv_split [EQUALS promote(@c25 AS STRING)] -> [__positions:
         [unnesting_0: KEY:[5, 0]], parent: [region: KEY:[1], rest_no: KEY:[4, 1]],
         unnesting_0: [rating: KEY:[2], reviewer: KEY:[0]]]) | MAP (_.unnesting_0.reviewer
@@ -111,7 +111,7 @@ unnamed-3:
 -   query: EXPLAIN SELECT SQ."reviewer", "restaurant"."region", SQ."rating" FROM "restaurant",
         (SELECT "reviewer", "rating" FROM "restaurant"."reviews") AS SQ WHERE SQ."reviewer"
         > 'Bob'
-    ref: unnested-record-type-indexes.yamsql:225
+    ref: unnested-record-type-indexes.yamsql:229
     explain: 'COVERING(mv_split [[GREATER_THAN promote(@c32 AS STRING)]] -> [__positions:
         [unnesting_0: KEY:[5, 0]], parent: [region: KEY:[1], rest_no: KEY:[4, 1]],
         unnesting_0: [rating: KEY:[2], reviewer: KEY:[0]]]) | MAP (_.unnesting_0.reviewer
@@ -127,7 +127,7 @@ unnamed-3:
 -   query: EXPLAIN SELECT SQ."reviewer", "restaurant"."region", SQ."rating" FROM "restaurant",
         (SELECT "reviewer", "rating" FROM "restaurant"."reviews") AS SQ WHERE SQ."reviewer"
         < 'Carol'
-    ref: unnested-record-type-indexes.yamsql:233
+    ref: unnested-record-type-indexes.yamsql:237
     explain: 'COVERING(mv_split [[LESS_THAN promote(@c32 AS STRING)]] -> [__positions:
         [unnesting_0: KEY:[5, 0]], parent: [region: KEY:[1], rest_no: KEY:[4, 1]],
         unnesting_0: [rating: KEY:[2], reviewer: KEY:[0]]]) | MAP (_.unnesting_0.reviewer
@@ -143,7 +143,7 @@ unnamed-3:
 -   query: EXPLAIN SELECT SQ."reviewer", "restaurant"."region", SQ."rating" FROM "restaurant",
         (SELECT "reviewer", "rating" FROM "restaurant"."reviews") AS SQ WHERE SQ."reviewer"
         > 'Alice' AND SQ."reviewer" < 'Dave'
-    ref: unnested-record-type-indexes.yamsql:243
+    ref: unnested-record-type-indexes.yamsql:247
     explain: 'COVERING(mv_split [[GREATER_THAN promote(@c32 AS STRING) && LESS_THAN
         promote(@c38 AS STRING)]] -> [__positions: [unnesting_0: KEY:[5, 0]], parent:
         [region: KEY:[1], rest_no: KEY:[4, 1]], unnesting_0: [rating: KEY:[2], reviewer:
@@ -160,7 +160,7 @@ unnamed-3:
 -   query: EXPLAIN SELECT SQ."reviewer", "restaurant"."region", SQ."rating" FROM "restaurant",
         (SELECT "reviewer", "rating" FROM "restaurant"."reviews") AS SQ WHERE SQ."reviewer"
         = 'Alice' AND "restaurant"."region" < 'south'
-    ref: unnested-record-type-indexes.yamsql:253
+    ref: unnested-record-type-indexes.yamsql:257
     explain: 'COVERING(mv_split [EQUALS promote(@c32 AS STRING), [LESS_THAN promote(@c38
         AS STRING)]] -> [__positions: [unnesting_0: KEY:[5, 0]], parent: [region:
         KEY:[1], rest_no: KEY:[4, 1]], unnesting_0: [rating: KEY:[2], reviewer: KEY:[0]]])
@@ -177,7 +177,7 @@ unnamed-3:
 -   query: EXPLAIN SELECT SQ."reviewer", "restaurant"."region", SQ."rating" FROM "restaurant",
         (SELECT "reviewer", "rating" FROM "restaurant"."reviews") AS SQ WHERE SQ."reviewer"
         = 'Alice' AND "restaurant"."region" = 'north' AND SQ."rating" > 4
-    ref: unnested-record-type-indexes.yamsql:263
+    ref: unnested-record-type-indexes.yamsql:267
     explain: 'COVERING(mv_split [EQUALS promote(@c32 AS STRING), EQUALS promote(@c38
         AS STRING), [GREATER_THAN promote(@c44 AS LONG)]] -> [__positions: [unnesting_0:
         KEY:[5, 0]], parent: [region: KEY:[1], rest_no: KEY:[4, 1]], unnesting_0:
@@ -194,7 +194,7 @@ unnamed-3:
 -   query: EXPLAIN SELECT SQ."reviewer", "restaurant"."region", SQ."rating" FROM "restaurant",
         (SELECT "reviewer", "rating" FROM "restaurant"."reviews") AS SQ WHERE SQ."reviewer"
         = 'Alice' AND "restaurant"."region" = 'north' AND SQ."rating" < 5
-    ref: unnested-record-type-indexes.yamsql:269
+    ref: unnested-record-type-indexes.yamsql:273
     explain: 'COVERING(mv_split [EQUALS promote(@c32 AS STRING), EQUALS promote(@c38
         AS STRING), [LESS_THAN promote(@c44 AS LONG)]] -> [__positions: [unnesting_0:
         KEY:[5, 0]], parent: [region: KEY:[1], rest_no: KEY:[4, 1]], unnesting_0:
@@ -212,7 +212,7 @@ escaped-identifiers:
 -   query: EXPLAIN SELECT SQ."re.viewer", "resta.urant$t"."re.gion", SQ."ra$ting"
         FROM "resta.urant$t", (SELECT "re.viewer", "ra$ting" FROM "resta.urant$t"."re.views")
         AS SQ ORDER BY SQ."re.viewer", "resta.urant$t"."re.gion", SQ."ra$ting"
-    ref: unnested-record-type-indexes.yamsql:282
+    ref: unnested-record-type-indexes.yamsql:286
     explain: 'COVERING(mv.split$esc <,> -> [__positions: [unnesting_0: KEY:[5, 0]],
         parent: [re__2gion: KEY:[1], rest__2no: KEY:[4, 1]], unnesting_0: [ra__1ting:
         KEY:[2], re__2viewer: KEY:[0]]]) | MAP (_.unnesting_0.re.viewer AS re.viewer,
@@ -228,7 +228,7 @@ escaped-identifiers:
 -   query: EXPLAIN SELECT "r"."re.viewer", "resta.urant$t"."re.gion", "r"."ra$ting"
         FROM "resta.urant$t", "resta.urant$t"."re.views" AS "r" ORDER BY "r"."re.viewer",
         "resta.urant$t"."re.gion", "r"."ra$ting"
-    ref: unnested-record-type-indexes.yamsql:292
+    ref: unnested-record-type-indexes.yamsql:296
     explain: 'COVERING(mv.split$esc <,> -> [__positions: [unnesting_0: KEY:[5, 0]],
         parent: [re__2gion: KEY:[1], rest__2no: KEY:[4, 1]], unnesting_0: [ra__1ting:
         KEY:[2], re__2viewer: KEY:[0]]]) | MAP (_.unnesting_0.re.viewer AS re.viewer,
@@ -244,7 +244,7 @@ escaped-identifiers:
 -   query: EXPLAIN SELECT SQ."re.viewer", "resta.urant$t"."re.gion", SQ."ra$ting"
         FROM "resta.urant$t", (SELECT "re.viewer", "ra$ting" FROM "resta.urant$t"."re.views")
         AS SQ WHERE SQ."re.viewer" = 'Alice'
-    ref: unnested-record-type-indexes.yamsql:303
+    ref: unnested-record-type-indexes.yamsql:307
     explain: 'COVERING(mv.split$esc [EQUALS promote(@c32 AS STRING)] -> [__positions:
         [unnesting_0: KEY:[5, 0]], parent: [re__2gion: KEY:[1], rest__2no: KEY:[4,
         1]], unnesting_0: [ra__1ting: KEY:[2], re__2viewer: KEY:[0]]]) | MAP (_.unnesting_0.re.viewer
@@ -261,7 +261,7 @@ deeply-nested-array:
 -   query: EXPLAIN SELECT SQ."label", "item"."kind", SQ."weight" FROM "item", (SELECT
         "label", "weight" FROM "item"."meta"."tag_set"."tags") AS SQ ORDER BY SQ."label",
         "item"."kind", SQ."weight"
-    ref: unnested-record-type-indexes.yamsql:315
+    ref: unnested-record-type-indexes.yamsql:319
     explain: 'COVERING(mv_deep_array <,> -> [__positions: [unnesting_0: KEY:[5, 0]],
         parent: [item_no: KEY:[4, 1], kind: KEY:[1]], unnesting_0: [label: KEY:[0],
         weight: KEY:[2]]]) | MAP (_.unnesting_0.label AS label, _.parent.kind AS kind,
@@ -276,7 +276,7 @@ deeply-nested-array:
     insert_reused_count: 0
 -   query: EXPLAIN SELECT "t"."label", "item"."kind", "t"."weight" FROM "item", "item"."meta"."tag_set"."tags"
         AS "t" ORDER BY "t"."label", "item"."kind", "t"."weight"
-    ref: unnested-record-type-indexes.yamsql:324
+    ref: unnested-record-type-indexes.yamsql:328
     explain: 'COVERING(mv_deep_array <,> -> [__positions: [unnesting_0: KEY:[5, 0]],
         parent: [item_no: KEY:[4, 1], kind: KEY:[1]], unnesting_0: [label: KEY:[0],
         weight: KEY:[2]]]) | MAP (_.unnesting_0.label AS label, _.parent.kind AS kind,
@@ -292,7 +292,7 @@ deeply-nested-array:
 -   query: EXPLAIN SELECT SQ."label", "item"."kind", SQ."weight" FROM "item", (SELECT
         "label", "weight" FROM "item"."meta"."tag_set"."tags") AS SQ WHERE SQ."label"
         = 'hammer'
-    ref: unnested-record-type-indexes.yamsql:333
+    ref: unnested-record-type-indexes.yamsql:337
     explain: 'COVERING(mv_deep_array [EQUALS promote(@c36 AS STRING)] -> [__positions:
         [unnesting_0: KEY:[5, 0]], parent: [item_no: KEY:[4, 1], kind: KEY:[1]], unnesting_0:
         [label: KEY:[0], weight: KEY:[2]]]) | MAP (_.unnesting_0.label AS label, _.parent.kind
@@ -309,7 +309,7 @@ deeply-nested-element:
 -   query: EXPLAIN SELECT "a"."name"."last" AS "last", "book"."title", "a"."score"
         FROM "book", "book"."authors" AS "a" ORDER BY "a"."name"."last", "book"."title",
         "a"."score"
-    ref: unnested-record-type-indexes.yamsql:345
+    ref: unnested-record-type-indexes.yamsql:349
     explain: 'COVERING(mv_deep_element <,> -> [__positions: [unnesting_0: KEY:[5,
         0]], parent: [book_no: KEY:[4, 1], title: KEY:[1]], unnesting_0: [score: KEY:[2],
         name: [last: KEY:[0]]]]) | MAP (_.unnesting_0.name.last AS last, _.parent.title
@@ -325,7 +325,7 @@ deeply-nested-element:
 -   query: EXPLAIN SELECT SQ."name"."last" AS "last", "book"."title", SQ."score" FROM
         "book", (SELECT "name", "score" FROM "book"."authors") AS SQ ORDER BY SQ."name"."last",
         "book"."title", SQ."score"
-    ref: unnested-record-type-indexes.yamsql:355
+    ref: unnested-record-type-indexes.yamsql:359
     explain: 'COVERING(mv_deep_element <,> -> [__positions: [unnesting_0: KEY:[5,
         0]], parent: [book_no: KEY:[4, 1], title: KEY:[1]], unnesting_0: [score: KEY:[2],
         name: [last: KEY:[0]]]]) | MAP (_.unnesting_0.name.last AS last, _.parent.title
@@ -341,7 +341,7 @@ deeply-nested-element:
 -   query: EXPLAIN SELECT "a"."name"."last" AS "last", "book"."title", "a"."score"
         FROM "book", "book"."authors" AS "a" WHERE "a"."name"."last" = 'Herbert' ORDER
         BY "a"."name"."last", "book"."title", "a"."score"
-    ref: unnested-record-type-indexes.yamsql:365
+    ref: unnested-record-type-indexes.yamsql:369
     explain: 'COVERING(mv_deep_element [EQUALS promote(@c31 AS STRING)] -> [__positions:
         [unnesting_0: KEY:[5, 0]], parent: [book_no: KEY:[4, 1], title: KEY:[1]],
         unnesting_0: [score: KEY:[2], name: [last: KEY:[0]]]]) | MAP (_.unnesting_0.name.last
@@ -358,7 +358,7 @@ primary-key-in-index-key:
 -   query: EXPLAIN SELECT SQ."day", "venue"."venue_no", SQ."seats" FROM "venue", (SELECT
         "day", "seats" FROM "venue"."slots") AS SQ ORDER BY SQ."day", "venue"."venue_no",
         SQ."seats"
-    ref: unnested-record-type-indexes.yamsql:382
+    ref: unnested-record-type-indexes.yamsql:386
     explain: 'COVERING(mv_pk_in_key <,> -> [__positions: [unnesting_0: KEY:[5, 0]],
         parent: [venue_no: KEY:[1]], unnesting_0: [day: KEY:[0], seats: KEY:[2]]])
         | MAP (_.unnesting_0.day AS day, _.parent.venue_no AS venue_no, _.unnesting_0.seats
@@ -374,7 +374,7 @@ primary-key-in-index-key:
 -   query: EXPLAIN SELECT SQ."day", "venue"."venue_no", SQ."seats" FROM "venue", (SELECT
         "day", "seats" FROM "venue"."slots") AS SQ WHERE SQ."day" = 'mon' AND "venue"."venue_no"
         = 1
-    ref: unnested-record-type-indexes.yamsql:393
+    ref: unnested-record-type-indexes.yamsql:397
     explain: 'COVERING(mv_pk_in_key [EQUALS promote(@c32 AS STRING), EQUALS promote(@c38
         AS LONG)] -> [__positions: [unnesting_0: KEY:[5, 0]], parent: [venue_no: KEY:[1]],
         unnesting_0: [day: KEY:[0], seats: KEY:[2]]]) | MAP (_.unnesting_0.day AS
@@ -389,7 +389,7 @@ primary-key-in-index-key:
     insert_reused_count: 2
 -   query: EXPLAIN SELECT SQ."seats" FROM "venue", (SELECT "day", "seats" FROM "venue"."slots")
         AS SQ ORDER BY SQ."day", "venue"."venue_no", SQ."seats"
-    ref: unnested-record-type-indexes.yamsql:401
+    ref: unnested-record-type-indexes.yamsql:405
     explain: 'COVERING(mv_pk_in_key <,> -> [__positions: [unnesting_0: KEY:[5, 0]],
         parent: [venue_no: KEY:[1]], unnesting_0: [day: KEY:[0], seats: KEY:[2]]])
         | MAP (_.unnesting_0.seats AS seats, _.unnesting_0.day AS day, _.parent.venue_no
@@ -405,7 +405,7 @@ primary-key-in-index-key:
 index-scan-with-fetch:
 -   query: EXPLAIN SELECT "venue"."city", SQ."day", SQ."seats" FROM "venue", (SELECT
         "day", "seats" FROM "venue"."slots") AS SQ WHERE SQ."day" = 'mon'
-    ref: unnested-record-type-indexes.yamsql:412
+    ref: unnested-record-type-indexes.yamsql:416
     explain: ISCAN(mv_pk_in_key [EQUALS promote(@c32 AS STRING)]) | MAP (_.parent.city
         AS city, _.unnesting_0.day AS day, _.unnesting_0.seats AS seats)
     task_count: 369
@@ -418,7 +418,7 @@ index-scan-with-fetch:
     insert_reused_count: 1
 -   query: EXPLAIN SELECT "venue"."city", SQ."day" FROM "venue", (SELECT "day", "seats"
         FROM "venue"."slots") AS SQ ORDER BY SQ."day"
-    ref: unnested-record-type-indexes.yamsql:418
+    ref: unnested-record-type-indexes.yamsql:422
     explain: ISCAN(mv_pk_in_key <,>) | MAP (_.parent.city AS city, _.unnesting_0.day
         AS day)
     task_count: 240
@@ -432,7 +432,7 @@ index-scan-with-fetch:
 -   query: EXPLAIN SELECT "a"."name"."first" AS "first", "a"."name"."last" AS "last",
         "book"."title" FROM "book", "book"."authors" AS "a" WHERE "a"."name"."last"
         = 'Herbert' ORDER BY "a"."name"."last", "book"."title", "a"."score"
-    ref: unnested-record-type-indexes.yamsql:425
+    ref: unnested-record-type-indexes.yamsql:429
     explain: ISCAN(mv_deep_element [EQUALS promote(@c35 AS STRING)]) | MAP (_.unnesting_0.name.first
         AS first, _.unnesting_0.name.last AS last, _.parent.title AS title, _.unnesting_0.score
         AS score) | MAP (_.first AS first, _.last AS last, _.title AS title)
@@ -447,7 +447,7 @@ index-scan-with-fetch:
 -   query: EXPLAIN SELECT "item"."meta"."owner" AS "owner", SQ."label", SQ."weight"
         FROM "item", (SELECT "label", "weight" FROM "item"."meta"."tag_set"."tags")
         AS SQ WHERE SQ."label" = 'hammer'
-    ref: unnested-record-type-indexes.yamsql:433
+    ref: unnested-record-type-indexes.yamsql:437
     explain: ISCAN(mv_deep_array [EQUALS promote(@c40 AS STRING)]) | MAP (_.parent.meta.owner
         AS owner, _.unnesting_0.label AS label, _.unnesting_0.weight AS weight)
     task_count: 369
@@ -458,10 +458,94 @@ index-scan-with-fetch:
     insert_time_ms: 2
     insert_new_count: 44
     insert_reused_count: 1
+-   query: EXPLAIN SELECT * FROM "venue", (SELECT "day", "seats" FROM "venue"."slots")
+        AS SQ WHERE SQ."day" = 'mon'
+    ref: unnested-record-type-indexes.yamsql:442
+    explain: ISCAN(mv_pk_in_key [EQUALS promote(@c22 AS STRING)]) | MAP (_.parent.venue_no
+        AS venue_no, _.parent.city AS city, _.parent.slots AS slots, _.unnesting_0.day
+        AS day, _.unnesting_0.seats AS seats)
+    task_count: 369
+    task_total_time_ms: 64
+    transform_count: 125
+    transform_time_ms: 30
+    transform_yield_count: 33
+    insert_time_ms: 1
+    insert_new_count: 44
+    insert_reused_count: 1
+-   query: EXPLAIN SELECT "venue"."venue_no", "venue"."__ROW_VERSION", SQ."seats"
+        FROM "venue", (SELECT "day", "seats" FROM "venue"."slots") AS SQ WHERE SQ."day"
+        = 'mon'
+    ref: unnested-record-type-indexes.yamsql:449
+    explain: ISCAN(mv_pk_in_key [EQUALS promote(@c32 AS STRING)]) | MAP (_.parent.venue_no
+        AS venue_no, _.parent.__ROW_VERSION AS __ROW_VERSION, _.unnesting_0.seats
+        AS seats)
+    task_count: 369
+    task_total_time_ms: 54
+    transform_count: 125
+    transform_time_ms: 25
+    transform_yield_count: 33
+    insert_time_ms: 1
+    insert_new_count: 44
+    insert_reused_count: 1
+-   query: EXPLAIN SELECT "venue"."__ROW_VERSION", * FROM "venue", (SELECT "day",
+        "seats" FROM "venue"."slots") AS SQ WHERE SQ."day" = 'mon'
+    ref: unnested-record-type-indexes.yamsql:456
+    explain: ISCAN(mv_pk_in_key [EQUALS promote(@c26 AS STRING)]) | MAP (_.parent.__ROW_VERSION
+        AS __ROW_VERSION, _.parent.venue_no AS venue_no, _.parent.city AS city, _.parent.slots
+        AS slots, _.unnesting_0.day AS day, _.unnesting_0.seats AS seats)
+    task_count: 369
+    task_total_time_ms: 77
+    transform_count: 125
+    transform_time_ms: 34
+    transform_yield_count: 33
+    insert_time_ms: 2
+    insert_new_count: 44
+    insert_reused_count: 1
+-   query: EXPLAIN SELECT ("venue".*), SQ."seats" FROM "venue", (SELECT "day", "seats"
+        FROM "venue"."slots") AS SQ WHERE SQ."day" = 'mon'
+    ref: unnested-record-type-indexes.yamsql:463
+    explain: ISCAN(mv_pk_in_key [EQUALS promote(@c30 AS STRING)]) | MAP ((_.parent.venue_no
+        AS venue_no, _.parent.city AS city, _.parent.slots AS slots) AS venue, _.unnesting_0.seats
+        AS seats)
+    task_count: 369
+    task_total_time_ms: 73
+    transform_count: 125
+    transform_time_ms: 32
+    transform_yield_count: 33
+    insert_time_ms: 2
+    insert_new_count: 44
+    insert_reused_count: 1
+-   query: EXPLAIN SELECT "venue"."__ROW_VERSION", ("venue".*), SQ."seats" FROM "venue",
+        (SELECT "day", "seats" FROM "venue"."slots") AS SQ WHERE SQ."day" = 'mon'
+    ref: unnested-record-type-indexes.yamsql:470
+    explain: ISCAN(mv_pk_in_key [EQUALS promote(@c34 AS STRING)]) | MAP (_.parent.__ROW_VERSION
+        AS __ROW_VERSION, (_.parent.venue_no AS venue_no, _.parent.city AS city, _.parent.slots
+        AS slots) AS venue, _.unnesting_0.seats AS seats)
+    task_count: 369
+    task_total_time_ms: 60
+    transform_count: 125
+    transform_time_ms: 28
+    transform_yield_count: 33
+    insert_time_ms: 1
+    insert_new_count: 44
+    insert_reused_count: 1
+-   query: EXPLAIN SELECT SQ."day", "venue"."__ROW_VERSION" FROM "venue", (SELECT
+        "day", "seats" FROM "venue"."slots") AS SQ ORDER BY SQ."day"
+    ref: unnested-record-type-indexes.yamsql:478
+    explain: ISCAN(mv_pk_in_key <,>) | MAP (_.unnesting_0.day AS day, _.parent.__ROW_VERSION
+        AS __ROW_VERSION)
+    task_count: 240
+    task_total_time_ms: 36
+    transform_count: 78
+    transform_time_ms: 15
+    transform_yield_count: 23
+    insert_time_ms: 0
+    insert_new_count: 24
+    insert_reused_count: 0
 aggregations:
 -   query: EXPLAIN SELECT COUNT(*) AS "n" FROM "restaurant", (SELECT "reviewer", "rating"
         FROM "restaurant"."reviews") AS SQ
-    ref: unnested-record-type-indexes.yamsql:445
+    ref: unnested-record-type-indexes.yamsql:491
     explain: ISCAN(mv_split <,>) | MAP (_.parent AS _0, _.unnesting_0 AS _1) | AGG
         (count_star(*) AS _0) GROUP BY () | ON EMPTY NULL | MAP (coalesce_long(_._0._0,
         0l) AS n)
@@ -475,7 +559,7 @@ aggregations:
     insert_reused_count: 0
 -   query: EXPLAIN SELECT SUM(SQ."rating") AS "total" FROM "restaurant", (SELECT "reviewer",
         "rating" FROM "restaurant"."reviews") AS SQ
-    ref: unnested-record-type-indexes.yamsql:452
+    ref: unnested-record-type-indexes.yamsql:498
     explain: ISCAN(mv_split <,>) | MAP (_.parent AS _0, _.unnesting_0 AS _1) | AGG
         (sum_l(_._1.rating) AS _0) GROUP BY () | ON EMPTY NULL | MAP (_._0._0 AS total)
     task_count: 365
@@ -488,7 +572,7 @@ aggregations:
     insert_reused_count: 0
 -   query: EXPLAIN SELECT SQ."reviewer" AS "reviewer", COUNT(*) AS "n" FROM "restaurant",
         (SELECT "reviewer", "rating" FROM "restaurant"."reviews") AS SQ GROUP BY SQ."reviewer"
-    ref: unnested-record-type-indexes.yamsql:460
+    ref: unnested-record-type-indexes.yamsql:506
     explain: ISCAN(mv_split <,>) | MAP (_.parent AS _0, _.unnesting_0 AS _1) | AGG
         (count_star(*) AS _0) GROUP BY (_._1.reviewer AS _0) | MAP (_._0._0 AS reviewer,
         _._1._0 AS n)
@@ -503,7 +587,7 @@ aggregations:
 -   query: EXPLAIN SELECT SQ."reviewer" AS "reviewer", SUM(SQ."rating") AS "total",
         MAX(SQ."rating") AS "best" FROM "restaurant", (SELECT "reviewer", "rating"
         FROM "restaurant"."reviews") AS SQ GROUP BY SQ."reviewer"
-    ref: unnested-record-type-indexes.yamsql:471
+    ref: unnested-record-type-indexes.yamsql:517
     explain: ISCAN(mv_split <,>) | MAP (_.parent AS _0, _.unnesting_0 AS _1) | AGG
         (sum_l(_._1.rating) AS _0, max_l(_._1.rating) AS _1) GROUP BY (_._1.reviewer
         AS _0) | MAP (_._0._0 AS reviewer, _._1._0 AS total, _._1._1 AS best)
@@ -517,7 +601,7 @@ aggregations:
     insert_reused_count: 0
 -   query: EXPLAIN SELECT SUM(SQ."rating") AS "total" FROM "restaurant", (SELECT "reviewer",
         "rating" FROM "restaurant"."reviews") AS SQ WHERE SQ."reviewer" = 'Alice'
-    ref: unnested-record-type-indexes.yamsql:487
+    ref: unnested-record-type-indexes.yamsql:533
     explain: ISCAN(mv_split [EQUALS promote(@c29 AS STRING)]) | MAP (_.parent AS _0,
         _.unnesting_0 AS _1) | AGG (sum_l(_._1.rating) AS _0) GROUP BY () | ON EMPTY
         NULL | MAP (_._0._0 AS total)
@@ -532,7 +616,7 @@ aggregations:
 -   query: EXPLAIN SELECT "venue"."venue_no" AS "venue_no", SUM(SQ."seats") AS "total"
         FROM "venue", (SELECT "day", "seats" FROM "venue"."slots") AS SQ GROUP BY
         "venue"."venue_no"
-    ref: unnested-record-type-indexes.yamsql:500
+    ref: unnested-record-type-indexes.yamsql:546
     explain: SCAN([IS venue]) | FLATMAP q0 -> { TF explode(q0.slots) AS q1 RETURN
         (q0 AS _0, q1._0 AS _1) } | AGG (sum_l(_._1.seats) AS _0) GROUP BY (_._0.venue_no
         AS _0) | MAP (_._0._0 AS venue_no, _._1._0 AS total)
@@ -547,7 +631,7 @@ aggregations:
 stored-table-index-vs-synthetic-type-index:
 -   query: EXPLAIN SELECT "kiosk"."kiosk_no", SQ."sku", SQ."qty" FROM "kiosk", (SELECT
         "sku", "qty" FROM "kiosk"."lines") AS SQ WHERE "kiosk"."city" = 'SF'
-    ref: unnested-record-type-indexes.yamsql:521
+    ref: unnested-record-type-indexes.yamsql:567
     explain: ISCAN(kiosk_city [EQUALS promote(@c32 AS STRING)]) | FLATMAP q0 -> {
         TF explode(q0.lines) AS q1 RETURN (q0.kiosk_no AS kiosk_no, q1._0.sku AS sku,
         q1._0.qty AS qty) }
@@ -562,7 +646,7 @@ stored-table-index-vs-synthetic-type-index:
 -   query: EXPLAIN SELECT "kiosk"."kiosk_no", SQ."qty" FROM "kiosk", (SELECT "sku",
         "qty" FROM "kiosk"."lines") AS SQ WHERE "kiosk"."city" = 'SF' AND SQ."sku"
         = 'apple'
-    ref: unnested-record-type-indexes.yamsql:533
+    ref: unnested-record-type-indexes.yamsql:579
     explain: ISCAN(kiosk_city [EQUALS promote(@c28 AS STRING)]) | FLATMAP q0 -> {
         TF explode(q0.lines) | FILTER _._0.sku EQUALS promote(@c34 AS STRING) AS q1
         RETURN (q0.kiosk_no AS kiosk_no, q1._0.qty AS qty) }
@@ -576,7 +660,7 @@ stored-table-index-vs-synthetic-type-index:
     insert_reused_count: 3
 -   query: EXPLAIN SELECT "shop"."shop_no", SQ."sku", SQ."qty" FROM "shop", (SELECT
         "sku", "qty" FROM "shop"."lines") AS SQ WHERE "shop"."city" = 'SF'
-    ref: unnested-record-type-indexes.yamsql:541
+    ref: unnested-record-type-indexes.yamsql:587
     explain: ISCAN(shop_city [EQUALS promote(@c32 AS STRING)]) | FLATMAP q0 -> { TF
         explode(q0.lines) AS q1 RETURN (q0.shop_no AS shop_no, q1._0.sku AS sku, q1._0.qty
         AS qty) }
@@ -590,7 +674,7 @@ stored-table-index-vs-synthetic-type-index:
     insert_reused_count: 3
 -   query: EXPLAIN SELECT "shop"."city", SQ."qty" FROM "shop", (SELECT "sku", "qty"
         FROM "shop"."lines") AS SQ WHERE SQ."sku" = 'apple'
-    ref: unnested-record-type-indexes.yamsql:552
+    ref: unnested-record-type-indexes.yamsql:598
     explain: 'COVERING(shop_sku_city_qty [EQUALS promote(@c28 AS STRING)] -> [__positions:
         [unnesting_0: KEY:[5, 0]], parent: [city: KEY:[1], shop_no: KEY:[4, 1]], unnesting_0:
         [qty: KEY:[2], sku: KEY:[0]]]) | MAP (_.parent.city AS city, _.unnesting_0.qty
@@ -605,7 +689,7 @@ stored-table-index-vs-synthetic-type-index:
     insert_reused_count: 0
 -   query: EXPLAIN SELECT SQ."qty" FROM "shop", (SELECT "sku", "qty" FROM "shop"."lines")
         AS SQ WHERE SQ."sku" = 'apple' AND "shop"."city" = 'SF'
-    ref: unnested-record-type-indexes.yamsql:559
+    ref: unnested-record-type-indexes.yamsql:605
     explain: 'COVERING(shop_sku_city_qty [EQUALS promote(@c24 AS STRING), EQUALS promote(@c30
         AS STRING)] -> [__positions: [unnesting_0: KEY:[5, 0]], parent: [city: KEY:[1],
         shop_no: KEY:[4, 1]], unnesting_0: [qty: KEY:[2], sku: KEY:[0]]]) | MAP (_.unnesting_0.qty
@@ -620,7 +704,7 @@ stored-table-index-vs-synthetic-type-index:
     insert_reused_count: 3
 -   query: EXPLAIN SELECT "shop"."owner", SQ."sku" FROM "shop", (SELECT "sku", "qty"
         FROM "shop"."lines") AS SQ WHERE "shop"."city" = 'SF'
-    ref: unnested-record-type-indexes.yamsql:566
+    ref: unnested-record-type-indexes.yamsql:612
     explain: ISCAN(shop_city [EQUALS promote(@c28 AS STRING)]) | FLATMAP q0 -> { TF
         explode(q0.lines) AS q1 RETURN (q0.owner AS owner, q1._0.sku AS sku) }
     task_count: 480
@@ -633,7 +717,7 @@ stored-table-index-vs-synthetic-type-index:
     insert_reused_count: 3
 -   query: EXPLAIN SELECT "shop"."owner", SQ."qty" FROM "shop", (SELECT "sku", "qty"
         FROM "shop"."lines") AS SQ WHERE SQ."sku" = 'apple'
-    ref: unnested-record-type-indexes.yamsql:576
+    ref: unnested-record-type-indexes.yamsql:622
     explain: ISCAN(shop_sku_city_qty [EQUALS promote(@c28 AS STRING)]) | MAP (_.parent.owner
         AS owner, _.unnesting_0.qty AS qty)
     task_count: 413
@@ -646,7 +730,7 @@ stored-table-index-vs-synthetic-type-index:
     insert_reused_count: 0
 -   query: EXPLAIN SELECT "shop"."owner", SQ."qty" FROM "shop", (SELECT "sku", "qty"
         FROM "shop"."lines") AS SQ WHERE "shop"."city" = 'SF' AND SQ."sku" = 'apple'
-    ref: unnested-record-type-indexes.yamsql:582
+    ref: unnested-record-type-indexes.yamsql:628
     explain: ISCAN(shop_sku_city_qty [EQUALS promote(@c34 AS STRING), EQUALS promote(@c28
         AS STRING)]) | MAP (_.parent.owner AS owner, _.unnesting_0.qty AS qty)
     task_count: 601
@@ -660,7 +744,7 @@ stored-table-index-vs-synthetic-type-index:
 -   query: EXPLAIN SELECT "stall"."stall_no", "stall"."owner", SQ."sku", SQ."qty"
         FROM "stall", (SELECT "sku", "qty" FROM "stall"."lines") AS SQ WHERE "stall"."city"
         = 'SF'
-    ref: unnested-record-type-indexes.yamsql:589
+    ref: unnested-record-type-indexes.yamsql:635
     explain: 'COVERING(stall_city_sku_owner_qty [EQUALS promote(@c36 AS STRING)] ->
         [__positions: [unnesting_0: KEY:[6, 0]], parent: [city: KEY:[0], owner: KEY:[2],
         stall_no: KEY:[5, 1]], unnesting_0: [qty: KEY:[3], sku: KEY:[1]]]) | MAP (_.parent.stall_no
@@ -675,7 +759,7 @@ stored-table-index-vs-synthetic-type-index:
     insert_new_count: 73
     insert_reused_count: 3
 -   query: EXPLAIN SELECT "stall_no", "owner" FROM "stall" WHERE "city" = 'SF'
-    ref: unnested-record-type-indexes.yamsql:598
+    ref: unnested-record-type-indexes.yamsql:644
     explain: ISCAN(stall_city [EQUALS promote(@c9 AS STRING)]) | MAP (_.stall_no AS
         stall_no, _.owner AS owner)
     task_count: 396
@@ -687,7 +771,7 @@ stored-table-index-vs-synthetic-type-index:
     insert_new_count: 42
     insert_reused_count: 3
 -   query: EXPLAIN SELECT "booth_no", "owner" FROM "booth" WHERE "city" = 'SF'
-    ref: unnested-record-type-indexes.yamsql:603
+    ref: unnested-record-type-indexes.yamsql:649
     explain: SCAN([IS booth]) | FILTER _.city EQUALS promote(@c9 AS STRING) | MAP
         (_.booth_no AS booth_no, _.owner AS owner)
     task_count: 222
@@ -702,7 +786,7 @@ index-predicates:
 -   query: EXPLAIN SELECT SQ."sku", "outlet"."city", SQ."qty" FROM "outlet", (SELECT
         "sku", "qty" FROM "outlet"."lines") AS SQ WHERE "outlet"."region" = 'west'
         AND SQ."sku" = 'apple'
-    ref: unnested-record-type-indexes.yamsql:694
+    ref: unnested-record-type-indexes.yamsql:736
     explain: 'COVERING(outlet_west_sku_city_qty [EQUALS promote(@c38 AS STRING)] ->
         [__positions: [unnesting_0: KEY:[5, 0]], parent: [city: KEY:[1], outlet_no:
         KEY:[4, 1]], unnesting_0: [qty: KEY:[2], sku: KEY:[0]]]) | MAP (_.unnesting_0.sku
@@ -718,7 +802,7 @@ index-predicates:
 -   query: EXPLAIN SELECT SQ."sku", "outlet"."city", SQ."qty" FROM "outlet", (SELECT
         "sku", "qty" FROM "outlet"."lines") AS SQ WHERE "outlet"."region" = 'west'
         ORDER BY SQ."sku", "outlet"."city", SQ."qty"
-    ref: unnested-record-type-indexes.yamsql:702
+    ref: unnested-record-type-indexes.yamsql:744
     explain: 'COVERING(outlet_west_sku_city_qty <,> -> [__positions: [unnesting_0:
         KEY:[5, 0]], parent: [city: KEY:[1], outlet_no: KEY:[4, 1]], unnesting_0:
         [qty: KEY:[2], sku: KEY:[0]]]) | MAP (_.unnesting_0.sku AS sku, _.parent.city
@@ -733,7 +817,7 @@ index-predicates:
     insert_reused_count: 0
 -   query: EXPLAIN SELECT SQ."sku", "outlet"."city", SQ."qty" FROM "outlet", (SELECT
         "sku", "qty" FROM "outlet"."lines") AS SQ WHERE SQ."sku" = 'apple'
-    ref: unnested-record-type-indexes.yamsql:710
+    ref: unnested-record-type-indexes.yamsql:752
     explain: SCAN([IS outlet]) | FLATMAP q0 -> { TF explode(q0.lines) | FILTER _._0.sku
         EQUALS promote(@c32 AS STRING) AS q1 RETURN (q1._0.sku AS sku, q0.city AS
         city, q1._0.qty AS qty) }
@@ -748,7 +832,7 @@ index-predicates:
 -   query: EXPLAIN SELECT SQ."sku", "outlet"."city", SQ."qty" FROM "outlet", (SELECT
         "sku", "qty" FROM "outlet"."lines") AS SQ WHERE "outlet"."region" > 'a' AND
         SQ."sku" = 'apple'
-    ref: unnested-record-type-indexes.yamsql:718
+    ref: unnested-record-type-indexes.yamsql:760
     explain: SCAN([IS outlet]) | FILTER _.region GREATER_THAN promote(@c32 AS STRING)
         | FLATMAP q0 -> { TF explode(q0.lines) | FILTER _._0.sku EQUALS promote(@c38
         AS STRING) AS q1 RETURN (q1._0.sku AS sku, q0.city AS city, q1._0.qty AS qty)
@@ -764,7 +848,7 @@ index-predicates:
 -   query: EXPLAIN SELECT SQ."sku", "outlet"."city", SQ."qty" FROM "outlet", (SELECT
         "sku", "qty" FROM "outlet"."lines") AS SQ WHERE "outlet"."region" = 'west'
         AND SQ."qty" > 2
-    ref: unnested-record-type-indexes.yamsql:728
+    ref: unnested-record-type-indexes.yamsql:770
     explain: SCAN([IS outlet]) | FILTER _.region EQUALS promote(@c32 AS STRING) |
         FLATMAP q0 -> { TF explode(q0.lines) | FILTER _._0.qty GREATER_THAN promote(@c38
         AS LONG) AS q1 RETURN (q1._0.sku AS sku, q0.city AS city, q1._0.qty AS qty)
@@ -780,7 +864,7 @@ index-predicates:
 -   query: EXPLAIN SELECT SQ."sku", "mart"."city", SQ."qty" FROM "mart", (SELECT "sku",
         "qty" FROM "mart"."lines") AS SQ WHERE "mart"."city" = 'SF' AND SQ."sku" =
         'apple'
-    ref: unnested-record-type-indexes.yamsql:736
+    ref: unnested-record-type-indexes.yamsql:778
     explain: 'COVERING(mart_sku_sf_qty [EQUALS promote(@c38 AS STRING), EQUALS promote(@c32
         AS STRING)] -> [__positions: [unnesting_0: KEY:[5, 0]], parent: [city: KEY:[1],
         mart_no: KEY:[4, 1]], unnesting_0: [qty: KEY:[2], sku: KEY:[0]]]) | MAP (_.unnesting_0.sku
@@ -795,7 +879,7 @@ index-predicates:
     insert_reused_count: 3
 -   query: EXPLAIN SELECT SQ."sku", "mart"."city", SQ."qty" FROM "mart", (SELECT "sku",
         "qty" FROM "mart"."lines") AS SQ WHERE SQ."sku" = 'apple'
-    ref: unnested-record-type-indexes.yamsql:743
+    ref: unnested-record-type-indexes.yamsql:785
     explain: SCAN([IS mart]) | FLATMAP q0 -> { TF explode(q0.lines) | FILTER _._0.sku
         EQUALS promote(@c32 AS STRING) AS q1 RETURN (q1._0.sku AS sku, q0.city AS
         city, q1._0.qty AS qty) }
@@ -810,7 +894,7 @@ index-predicates:
 -   query: EXPLAIN SELECT SQ."sku", "depot"."city", SQ."qty" FROM "depot", (SELECT
         "sku", "qty", "state" FROM "depot"."stocks") AS SQ WHERE SQ."state" = 'open'
         AND SQ."sku" = 'apple'
-    ref: unnested-record-type-indexes.yamsql:751
+    ref: unnested-record-type-indexes.yamsql:793
     explain: 'COVERING(depot_sku_city_qty_open [EQUALS promote(@c40 AS STRING)] ->
         [__positions: [unnesting_0: KEY:[5, 0]], parent: [city: KEY:[1], depot_no:
         KEY:[4, 1]], unnesting_0: [qty: KEY:[2], sku: KEY:[0]]]) | MAP (_.unnesting_0.sku
@@ -826,7 +910,7 @@ index-predicates:
 -   query: EXPLAIN SELECT SQ."sku", "depot"."city", SQ."qty" FROM "depot", (SELECT
         "sku", "qty" FROM "depot"."stocks" WHERE "state" = 'open') AS SQ WHERE SQ."sku"
         = 'apple'
-    ref: unnested-record-type-indexes.yamsql:758
+    ref: unnested-record-type-indexes.yamsql:800
     explain: 'COVERING(depot_sku_city_qty_open [EQUALS promote(@c36 AS STRING)] ->
         [__positions: [unnesting_0: KEY:[5, 0]], parent: [city: KEY:[1], depot_no:
         KEY:[4, 1]], unnesting_0: [qty: KEY:[2], sku: KEY:[0]]]) | MAP (_.unnesting_0.sku
@@ -841,7 +925,7 @@ index-predicates:
     insert_reused_count: 1
 -   query: EXPLAIN SELECT "s"."sku", "depot"."city", "s"."qty" FROM "depot", "depot"."stocks"
         AS "s" WHERE "s"."state" = 'open' AND "s"."sku" = 'apple'
-    ref: unnested-record-type-indexes.yamsql:765
+    ref: unnested-record-type-indexes.yamsql:807
     explain: 'COVERING(depot_sku_city_qty_open [EQUALS promote(@c31 AS STRING)] ->
         [__positions: [unnesting_0: KEY:[5, 0]], parent: [city: KEY:[1], depot_no:
         KEY:[4, 1]], unnesting_0: [qty: KEY:[2], sku: KEY:[0]]]) | MAP (_.unnesting_0.sku
@@ -856,7 +940,7 @@ index-predicates:
     insert_reused_count: 1
 -   query: EXPLAIN SELECT SQ."sku", "depot"."city", SQ."qty" FROM "depot", (SELECT
         "sku", "qty" FROM "depot"."stocks") AS SQ WHERE SQ."sku" = 'apple'
-    ref: unnested-record-type-indexes.yamsql:772
+    ref: unnested-record-type-indexes.yamsql:814
     explain: SCAN([IS depot]) | FLATMAP q0 -> { TF explode(q0.stocks) | FILTER _._0.sku
         EQUALS promote(@c32 AS STRING) AS q1 RETURN (q1._0.sku AS sku, q0.city AS
         city, q1._0.qty AS qty) }
@@ -870,7 +954,7 @@ index-predicates:
     insert_reused_count: 1
 -   query: EXPLAIN SELECT SQ."sku", "yard"."city", SQ."qty" FROM "yard", (SELECT "sku",
         "qty" FROM "yard"."lines") AS SQ WHERE SQ."sku" = 'apple'
-    ref: unnested-record-type-indexes.yamsql:780
+    ref: unnested-record-type-indexes.yamsql:822
     explain: 'COVERING(yard_apple_city_qty [EQUALS promote(@c32 AS STRING)] -> [__positions:
         [unnesting_0: KEY:[5, 0]], parent: [city: KEY:[1], yard_no: KEY:[4, 1]], unnesting_0:
         [qty: KEY:[2], sku: KEY:[0]]]) | MAP (_.unnesting_0.sku AS sku, _.parent.city
@@ -885,7 +969,7 @@ index-predicates:
     insert_reused_count: 1
 -   query: EXPLAIN SELECT SQ."sku", "yard"."city", SQ."qty" FROM "yard", (SELECT "sku",
         "qty" FROM "yard"."lines") AS SQ WHERE SQ."sku" = 'apple' AND SQ."qty" > 2
-    ref: unnested-record-type-indexes.yamsql:790
+    ref: unnested-record-type-indexes.yamsql:832
     explain: SCAN([IS yard]) | FLATMAP q0 -> { TF explode(q0.lines) | FILTER _._0.sku
         EQUALS promote(@c32 AS STRING) AND _._0.qty GREATER_THAN promote(@c38 AS LONG)
         AS q1 RETURN (q1._0.sku AS sku, q0.city AS city, q1._0.qty AS qty) }
@@ -901,7 +985,7 @@ index-predicate-maintenance:
 -   query: EXPLAIN SELECT SQ."sku", "outlet"."city", SQ."qty" FROM "outlet", (SELECT
         "sku", "qty" FROM "outlet"."lines") AS SQ WHERE "outlet"."region" = 'west'
         AND SQ."sku" = 'apple'
-    ref: unnested-record-type-indexes.yamsql:811
+    ref: unnested-record-type-indexes.yamsql:853
     explain: 'COVERING(outlet_west_sku_city_qty [EQUALS promote(@c38 AS STRING)] ->
         [__positions: [unnesting_0: KEY:[5, 0]], parent: [city: KEY:[1], outlet_no:
         KEY:[4, 1]], unnesting_0: [qty: KEY:[2], sku: KEY:[0]]]) | MAP (_.unnesting_0.sku
@@ -917,7 +1001,7 @@ index-predicate-maintenance:
 -   query: EXPLAIN SELECT SQ."sku", "depot"."city", SQ."qty" FROM "depot", (SELECT
         "sku", "qty", "state" FROM "depot"."stocks") AS SQ WHERE SQ."state" = 'open'
         AND SQ."sku" = 'apple'
-    ref: unnested-record-type-indexes.yamsql:824
+    ref: unnested-record-type-indexes.yamsql:866
     explain: 'COVERING(depot_sku_city_qty_open [EQUALS promote(@c40 AS STRING)] ->
         [__positions: [unnesting_0: KEY:[5, 0]], parent: [city: KEY:[1], depot_no:
         KEY:[4, 1]], unnesting_0: [qty: KEY:[2], sku: KEY:[0]]]) | MAP (_.unnesting_0.sku
