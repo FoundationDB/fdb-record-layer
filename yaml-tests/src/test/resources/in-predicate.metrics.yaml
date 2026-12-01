@@ -291,14 +291,16 @@ unnamed-2:
 -   query: EXPLAIN select id from array_table where exists (select 1 from array_table.fruits
         f where f = 'apple')
     ref: in-predicate.yamsql:261
-    explain: 'COVERING(FRUITS [EQUALS @c17] -> [ID: KEY:[2]]) | MAP (_.ID AS ID)'
-    task_count: 457
+    explain: SCAN([IS ARRAY_TABLE]) | FLATMAP q0 -> { TF explode(q0.FRUITS) | FILTER
+        _._0 EQUALS @c17 | MAP (@c8 AS _0) | DEFAULT NULL | FILTER _ NOT_NULL AS q1
+        RETURN (q0.ID AS ID) }
+    task_count: 358
     task_total_time_ms: 25
-    transform_count: 136
+    transform_count: 111
     transform_time_ms: 7
-    transform_yield_count: 34
+    transform_yield_count: 26
     insert_time_ms: 0
-    insert_new_count: 44
+    insert_new_count: 32
     insert_reused_count: 0
 -   query: EXPLAIN select id from array_table where 'apple' in fruits
     ref: in-predicate.yamsql:269
@@ -540,11 +542,11 @@ unnamed-2:
     explain: TF explode(arrayDistinct(@c23)) | FLATMAP q0 -> { SCAN([IS ARRAY_TABLE])
         | FLATMAP q1 -> { TF explode(q1.FRUITS) | FILTER _._0 EQUALS q0._0 AS q2 RETURN
         (q1.ID AS ID, q2._0 AS F, q2._1 + 1 AS IDX) } AS q3 RETURN q3 }
-    task_count: 1063
+    task_count: 1085
     task_total_time_ms: 75
-    transform_count: 423
-    transform_time_ms: 13
-    transform_yield_count: 54
+    transform_count: 456
+    transform_time_ms: 28
+    transform_yield_count: 65
     insert_time_ms: 1
     insert_new_count: 116
     insert_reused_count: 5

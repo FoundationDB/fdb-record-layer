@@ -48,6 +48,7 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -160,7 +161,7 @@ class UnnestStoredRecordPlan implements SyntheticRecordFromStoredRecordPlan {
             List<Key.Evaluated> evaluatedList = nesting.getNestingExpression().evaluate(storedRecord);
             for (int i = 0; i < evaluatedList.size(); i++) {
                 Key.Evaluated evaluated = evaluatedList.get(i);
-                Message childMessage = evaluated.getObject(0, Message.class);
+                Message childMessage = nesting.toElementMessage(Objects.requireNonNull(evaluated.getObject(0)));
                 FDBStoredRecord<?> childRecord = FDBStoredRecord.newBuilder(childMessage)
                         .setRecordType(nesting.getRecordType())
                         .setPrimaryKey(Tuple.from(i))

@@ -529,20 +529,6 @@ aggregations:
     insert_time_ms: 2
     insert_new_count: 55
     insert_reused_count: 1
--   query: EXPLAIN SELECT "a"."name"."last" AS "last", MAX("a"."score") AS "best"
-        FROM "book", "book"."authors" AS "a" GROUP BY "a"."name"."last"
-    ref: unnested-record-type-indexes.yamsql:492
-    explain: ISCAN(mv_deep_element <,>) | MAP (_.parent AS _0, (_.unnesting_0 AS _0)
-        AS _1) | AGG (max_l(_._1._0.score) AS _0) GROUP BY (_._1._0.name.last AS _0)
-        | MAP (_._0._0 AS last, _._1._0 AS best)
-    task_count: 304
-    task_total_time_ms: 36
-    transform_count: 94
-    transform_time_ms: 13
-    transform_yield_count: 25
-    insert_time_ms: 0
-    insert_new_count: 27
-    insert_reused_count: 0
 -   query: EXPLAIN SELECT "venue"."venue_no" AS "venue_no", SUM(SQ."seats") AS "total"
         FROM "venue", (SELECT "day", "seats" FROM "venue"."slots") AS SQ GROUP BY
         "venue"."venue_no"
@@ -712,3 +698,129 @@ stored-table-index-vs-synthetic-type-index:
     insert_time_ms: 2
     insert_new_count: 22
     insert_reused_count: 2
+scalar-arrays:
+-   query: EXPLAIN SELECT SQ."f" FROM "vendor", (SELECT "f" FROM "vendor"."fruits"
+        AS "f") AS SQ ORDER BY SQ."f"
+    ref: unnested-record-type-indexes.yamsql:632
+    explain: 'COVERING(vendor_fruit <,> -> [__positions: [unnesting_0: KEY:[3, 0]],
+        parent: [vendor_no: KEY:[2, 1]], unnesting_0: [value: KEY:[0]]]) | MAP (_.unnesting_0.value
+        AS f)'
+    task_count: 268
+    task_total_time_ms: 33
+    transform_count: 82
+    transform_time_ms: 11
+    transform_yield_count: 25
+    insert_time_ms: 0
+    insert_new_count: 27
+    insert_reused_count: 0
+-   query: EXPLAIN SELECT "f" FROM "vendor", "vendor"."fruits" AS "f" ORDER BY "f"
+    ref: unnested-record-type-indexes.yamsql:637
+    explain: 'COVERING(vendor_fruit <,> -> [__positions: [unnesting_0: KEY:[3, 0]],
+        parent: [vendor_no: KEY:[2, 1]], unnesting_0: [value: KEY:[0]]]) | MAP (_.unnesting_0.value
+        AS f)'
+    task_count: 243
+    task_total_time_ms: 23
+    transform_count: 77
+    transform_time_ms: 12
+    transform_yield_count: 23
+    insert_time_ms: 0
+    insert_new_count: 22
+    insert_reused_count: 0
+-   query: EXPLAIN SELECT "f" FROM "vendor", "vendor"."fruits" AS "f" WHERE "f" =
+        'apple'
+    ref: unnested-record-type-indexes.yamsql:641
+    explain: 'COVERING(vendor_fruit [EQUALS @c13] -> [__positions: [unnesting_0: KEY:[3,
+        0]], parent: [vendor_no: KEY:[2, 1]], unnesting_0: [value: KEY:[0]]]) | MAP
+        (_.unnesting_0.value AS f)'
+    task_count: 345
+    task_total_time_ms: 44
+    transform_count: 118
+    transform_time_ms: 18
+    transform_yield_count: 30
+    insert_time_ms: 0
+    insert_new_count: 34
+    insert_reused_count: 1
+-   query: EXPLAIN SELECT "f" FROM "vendor", "vendor"."fruits" AS "f" WHERE "f" >
+        'b' ORDER BY "f"
+    ref: unnested-record-type-indexes.yamsql:645
+    explain: 'COVERING(vendor_fruit [[GREATER_THAN @c13]] -> [__positions: [unnesting_0:
+        KEY:[3, 0]], parent: [vendor_no: KEY:[2, 1]], unnesting_0: [value: KEY:[0]]])
+        | MAP (_.unnesting_0.value AS f)'
+    task_count: 312
+    task_total_time_ms: 45
+    transform_count: 114
+    transform_time_ms: 20
+    transform_yield_count: 28
+    insert_time_ms: 0
+    insert_new_count: 27
+    insert_reused_count: 0
+-   query: EXPLAIN SELECT "vendor"."city", "f" FROM "vendor", "vendor"."fruits" AS
+        "f" WHERE "f" = 'fig'
+    ref: unnested-record-type-indexes.yamsql:650
+    explain: ISCAN(vendor_fruit [EQUALS @c17]) | MAP (_.parent.city AS city, _.unnesting_0.value
+        AS f)
+    task_count: 317
+    task_total_time_ms: 25
+    transform_count: 114
+    transform_time_ms: 12
+    transform_yield_count: 28
+    insert_time_ms: 0
+    insert_new_count: 31
+    insert_reused_count: 1
+-   query: EXPLAIN SELECT "crate"."label", SQ."tag" FROM "crate", (SELECT "tag" FROM
+        "crate"."tags" AS "tag") AS SQ ORDER BY "crate"."label", SQ."tag"
+    ref: unnested-record-type-indexes.yamsql:655
+    explain: 'COVERING(crate_label_tag <,> -> [__positions: [unnesting_0: KEY:[4,
+        0]], parent: [crate_no: KEY:[3, 1], label: KEY:[0]], unnesting_0: [value:
+        KEY:[1]]]) | MAP (_.parent.label AS label, _.unnesting_0.value AS tag)'
+    task_count: 261
+    task_total_time_ms: 32
+    transform_count: 78
+    transform_time_ms: 10
+    transform_yield_count: 24
+    insert_time_ms: 0
+    insert_new_count: 26
+    insert_reused_count: 0
+-   query: EXPLAIN SELECT SQ."tag" FROM "crate", (SELECT "tag" FROM "crate"."tags"
+        AS "tag") AS SQ WHERE "crate"."label" = 'a' ORDER BY SQ."tag"
+    ref: unnested-record-type-indexes.yamsql:660
+    explain: 'COVERING(crate_label_tag [EQUALS promote(@c24 AS STRING)] -> [__positions:
+        [unnesting_0: KEY:[4, 0]], parent: [crate_no: KEY:[3, 1], label: KEY:[0]],
+        unnesting_0: [value: KEY:[1]]]) | MAP (_.unnesting_0.value AS tag)'
+    task_count: 380
+    task_total_time_ms: 49
+    transform_count: 127
+    transform_time_ms: 19
+    transform_yield_count: 33
+    insert_time_ms: 1
+    insert_new_count: 42
+    insert_reused_count: 2
+exists-over-synthetic-type-index:
+-   query: EXPLAIN SELECT "vendor_no" FROM "vendor" WHERE EXISTS (SELECT 1 FROM "vendor"."fruits"
+        AS "f" WHERE "f" = 'apple')
+    ref: unnested-record-type-indexes.yamsql:671
+    explain: SCAN([IS vendor]) | FLATMAP q0 -> { TF explode(q0.fruits) | FILTER _._0
+        EQUALS @c18 | MAP (@c8 AS _0) | DEFAULT NULL | FILTER _ NOT_NULL AS q1 RETURN
+        (q0.vendor_no AS vendor_no) }
+    task_count: 358
+    task_total_time_ms: 36
+    transform_count: 111
+    transform_time_ms: 12
+    transform_yield_count: 26
+    insert_time_ms: 0
+    insert_new_count: 32
+    insert_reused_count: 0
+-   query: EXPLAIN SELECT "rest_no" FROM "restaurant" WHERE EXISTS (SELECT 1 FROM
+        "restaurant"."reviews" AS "r" WHERE "r"."reviewer" = 'Alice')
+    ref: unnested-record-type-indexes.yamsql:676
+    explain: SCAN([IS restaurant]) | FLATMAP q0 -> { TF explode(q0.reviews) | FILTER
+        _._0.reviewer EQUALS promote(@c20 AS STRING) | MAP (@c8 AS _0) | DEFAULT NULL
+        | FILTER _ NOT_NULL AS q1 RETURN (q0.rest_no AS rest_no) }
+    task_count: 372
+    task_total_time_ms: 35
+    transform_count: 116
+    transform_time_ms: 10
+    transform_yield_count: 28
+    insert_time_ms: 0
+    insert_new_count: 36
+    insert_reused_count: 0

@@ -20,6 +20,7 @@
 
 package com.apple.foundationdb.relational.recordlayer.query.ddl;
 
+import com.apple.foundationdb.record.metadata.ScalarElementDescriptors;
 import com.apple.foundationdb.record.metadata.UnnestedRecordType;
 import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
@@ -63,6 +64,12 @@ import java.util.Optional;
  * non-adjacent positions cannot be: a fan-out would have to be emitted twice and would range over the array twice.
  * Those indexes are defined on a synthetic table instead, whose constituents are navigated with
  * {@link KeyExpression.FanType#None} and so may be referenced at any number of key positions.
+ *
+ * <p>An index that unnests an array needs the synthetic table wherever the array sits in the key. A fan-out over it
+ * does not hold one entry per element, as a query that unnests the array sees them, so a query could not be answered
+ * from it. Each element of an array of scalars is wrapped in a message with a single field, which a constituent can then
+ * hold. An array of anything that cannot be wrapped stays a fan-out, as does an index that the synthetic table cannot
+ * express, such as an aggregate index.
  *
  * <p>{@link #initIfNeeded} answers whether an index needs one at all, and yields a generator only when it does. Nothing is
  * built until {@link #generate} is called, so an index on a stored table costs no more than the decision. What cannot be
@@ -138,8 +145,8 @@ final class RecordLayerUnnestedSyntheticTableGenerator implements SyntheticTable
      * A generator for the index's synthetic table, if it needs one at all.
      *
      * <p>Every unnesting a column is read through counts, not only the innermost, so chained unnesting can require a
-     * synthetic table even when no innermost unnesting is itself split. Only struct arrays are considered, since a
-     * scalar array cannot be a constituent.
+     * synthetic table even when no innermost unnesting is itself split. Only arrays that a constituent can hold are
+     * considered.
      *
      * @param spec what the index is made of
      * @param indexName the name the definition gives the index
@@ -205,12 +212,12 @@ final class RecordLayerUnnestedSyntheticTableGenerator implements SyntheticTable
      */
     @Nonnull
     private static Map<Integer, UnnestingInfo> composeUnnestings(@Nonnull final QuantifierValues quantifierValues) {
-        // Only a struct array becomes a constituent, so only those are named, and they are numbered by their order among
-        // the constituents rather than by marker: markers count scalar unnestings too, which would leave gaps.
+        // Only an array a constituent can hold is named, and they are numbered by their order among the constituents
+        // rather than by marker: markers count the other unnestings too, which would leave gaps.
         final var explodes = quantifierValues.getExplodes();
         final Map<Integer, String> aliasByMarker = new LinkedHashMap<>();
         for (int marker = 0; marker < explodes.size(); marker++) {
-            if (arrayTypeOf(explodes.get(marker)).getElementType() instanceof Type.Record) {
+            if (isConstituent(arrayTypeOf(explodes.get(marker)))) {
                 aliasByMarker.put(marker, NESTED_CONSTITUENT_ALIAS_PREFIX + aliasByMarker.size());
             }
         }
@@ -224,8 +231,8 @@ final class RecordLayerUnnestedSyntheticTableGenerator implements SyntheticTable
 
     /**
      * The unnesting an explode performs, owned by the constituent that owns the array: the innermost struct-array
-     * unnesting enclosing it, or the parent constituent when the array hangs off the stored record. Only a struct array
-     * is named, so an unnamed enclosing unnesting is a scalar one and cannot be the owner.
+     * unnesting enclosing it, or the parent constituent when the array hangs off the stored record. An array of scalars
+     * has no fields to hold another array, so only a struct array can be the owner.
      */
     @Nonnull
     private static UnnestingInfo unnestingOf(final int marker, @Nonnull final Value resolvedCollectionValue,
@@ -254,6 +261,21 @@ final class RecordLayerUnnestedSyntheticTableGenerator implements SyntheticTable
                 : -1;
     }
 
+    private static boolean isConstituent(@Nonnull final Type.Array arrayType) {
+        final Type elementType = arrayType.getElementType();
+        return elementType instanceof Type.Record || isWrappableScalar(elementType);
+    }
+
+    /**
+     * Whether a constituent can hold the elements of an array of this type, in a message of one field.
+     */
+    private static boolean isWrappableScalar(@Nullable final Type elementType) {
+        return elementType != null && switch (elementType.getTypeCode()) {
+            case BOOLEAN, BYTES, DOUBLE, FLOAT, INT, LONG, STRING -> true;
+            default -> false;
+        };
+    }
+
     @Nonnull
     private static Type.Array arrayTypeOf(@Nonnull final FieldValue collectionValue) {
         return (Type.Array)collectionValue.getFieldPath().getLastFieldType();
@@ -262,11 +284,11 @@ final class RecordLayerUnnestedSyntheticTableGenerator implements SyntheticTable
     /**
      * One unnesting the plan performs.
      *
-     * <p>A struct array becomes a constituent of the synthetic table, navigated by {@link #arrayElements()} from
-     * {@code owningAlias}. A scalar array cannot be a constituent, since its elements have no fields to reference, so
-     * the same expression is instead emitted as a fan-out inside the owning constituent.
+     * <p>A struct array or an array of scalars that can be wrapped becomes a constituent of the synthetic table,
+     * navigated by {@link #arrayElements()} from {@code owningAlias}. An array of any other scalar, which cannot be
+     * wrapped, is instead emitted as a fan-out inside the owning constituent.
      *
-     * @param alias the constituent's alias, or {@code null} for a scalar array, which is not a constituent
+     * @param alias the constituent's alias, or {@code null} for an array that is not a constituent
      * @param owningAlias the constituent the unnested array lives on
      * @param arrayPath the path to the array being unnested, relative to the record that owns it -- the owning
      * constituent, which is not necessarily the stored record. An array reached through non-repeated fields makes this
@@ -300,6 +322,37 @@ final class RecordLayerUnnestedSyntheticTableGenerator implements SyntheticTable
 
         public boolean structArray() {
             return arrayType().getElementType() instanceof Type.Record;
+        }
+
+        /**
+         * Whether the array holds scalars that a constituent can hold, in a wrapper message of one field.
+         */
+        public boolean wrappableScalarArray() {
+            return isWrappableScalar(arrayType().getElementType());
+        }
+
+        /**
+         * Whether the unnesting is a constituent of the synthetic table, which either kind of array that a constituent
+         * can hold is.
+         */
+        public boolean constituent() {
+            return structArray() || wrappableScalarArray();
+        }
+
+        /**
+         * The type of the constituent: the struct of an element, or else the wrapper of the scalar an element is.
+         */
+        @Nonnull
+        public DataType.StructType constituentType() {
+            if (structArray()) {
+                return structElementType();
+            }
+            final var protoType = Objects.requireNonNull(Objects.requireNonNull(arrayType().getElementType())
+                    .getTypeCode().getProtoType());
+            return DataType.StructType.from(ScalarElementDescriptors.forType(protoType).getName(),
+                    List.of(DataType.StructType.Field.from(ScalarElementDescriptors.VALUE_FIELD,
+                            DataTypeUtils.toRelationalType(Objects.requireNonNull(arrayType().getElementType()))
+                                    .withNullable(true), 1)), true);
         }
 
         @Nonnull
@@ -403,23 +456,27 @@ final class RecordLayerUnnestedSyntheticTableGenerator implements SyntheticTable
             } else {
                 final var marker = ((QuantifierValues.AnnotatedAccessor)accessors.get(innermostIdx)).getMarker();
                 innermost = Assert.notNullUnchecked(unnestings.get(marker), "unknown unnesting in index definition");
-                if (innermost.structArray()) {
-                    // the unnesting is a constituent: name it, and continue from its element type
+                if (innermost.constituent()) {
+                    // the unnesting is a constituent: name it, and continue from its element type. A scalar element is
+                    // reached through the one field of its wrapper.
                     names.add(innermost.alias());
                     remaining = accessors.subList(innermostIdx + 1, accessors.size());
                 } else {
-                    // A scalar array is not a constituent: it stays a field of whichever constituent owns it, reached by
-                    // the path the unnesting itself walks from that constituent. That path is the array's own field only
-                    // when the array hangs directly off the owning record -- a non-repeated struct in between
-                    // contributes hops that taking the array's accessor alone would drop. Nothing follows the array,
-                    // since a scalar element has no fields to reference.
+                    // An array of scalars that cannot be wrapped is not a constituent: it stays a field of whichever
+                    // constituent owns it, reached by the path the unnesting itself walks from that constituent. That
+                    // path is the array's own field only when the array hangs directly off the owning record -- a
+                    // non-repeated struct in between contributes hops that taking the array's accessor alone would
+                    // drop. Nothing follows the array, since a scalar element has no fields to reference.
                     names.add(innermost.owningAlias());
                     remaining = innermost.arrayPath().getFieldAccessors();
                 }
             }
             remaining.forEach(accessor -> names.add(accessor.getField().getFieldName()));
+            if (innermost != null && innermost.wrappableScalarArray()) {
+                names.add(ScalarElementDescriptors.VALUE_FIELD);
+            }
             final var rewritten = FieldValue.ofFieldNames(root, names.build());
-            if (innermost == null || innermost.structArray()) {
+            if (innermost == null || innermost.constituent()) {
                 return rewritten;
             }
             // Re-tag the scalar array's accessor: the marker is what says this array is reached through an unnest, which is
@@ -446,15 +503,13 @@ final class RecordLayerUnnestedSyntheticTableGenerator implements SyntheticTable
         fields.add(DataType.StructType.Field.from(parentAlias, parentType, fieldNumber++));
         final var positions = ImmutableList.<DataType.StructType.Field>builder();
         int positionNumber = 1;
-        for (final var info : unnestings.values()) {
-            if (info.structArray()) {
-                // Nullable, because the descriptor declares every constituent field optional. The composed type has to
-                // agree with it, or a reloaded template's synthetic table is unequal to the one the DDL built.
-                fields.add(DataType.StructType.Field.from(info.alias(),
-                        info.structElementType().withNullable(true), fieldNumber++));
-                positions.add(DataType.StructType.Field.from(info.alias(),
-                        DataType.Primitives.NULLABLE_LONG.type(), positionNumber++));
-            }
+        for (final var info : constituentsOwnersFirst()) {
+            // Nullable, because the descriptor declares every constituent field optional. The composed type has to
+            // agree with it, or a reloaded template's synthetic table is unequal to the one the DDL built.
+            fields.add(DataType.StructType.Field.from(info.alias(),
+                    info.constituentType().withNullable(true), fieldNumber++));
+            positions.add(DataType.StructType.Field.from(info.alias(),
+                    DataType.Primitives.NULLABLE_LONG.type(), positionNumber++));
         }
         fields.add(DataType.StructType.Field.from(UnnestedRecordType.POSITIONS_FIELD,
                 DataType.StructType.from(POSITIONS_TYPE_NAME, positions.build(), true), fieldNumber));
@@ -474,11 +529,39 @@ final class RecordLayerUnnestedSyntheticTableGenerator implements SyntheticTable
         final var builder = RecordLayerUnnestedSyntheticTable.newBuilder(syntheticType.get())
                 .setAlias(parentAlias)
                 .setParentTableType(parentTable.getType());
-        unnestings.values().stream()
-                .filter(UnnestingInfo::structArray)
-                .forEach(info -> builder.addConstituent(new RecordLayerUnnestedSyntheticTable.NestedConstituent(
+        constituentsOwnersFirst().forEach(info -> builder.addConstituent(
+                new RecordLayerUnnestedSyntheticTable.NestedConstituent(
                         info.alias(), info.owningAlias(), info.arrayElements())));
         return builder;
+    }
+
+    /**
+     * The unnestings that are constituents, in the order they are registered and numbered in the synthetic type: the
+     * order of their markers, except that a constituent comes after the one that owns its array, because it can only
+     * hang off a constituent that is already registered. The markers number the unnestings in the order the plan creates
+     * them, which puts the unnesting inside a nested subquery before the one the subquery ranges over.
+     */
+    @Nonnull
+    private List<UnnestingInfo> constituentsOwnersFirst() {
+        final Map<String, UnnestingInfo> infoByAlias = new LinkedHashMap<>();
+        unnestings.values().stream()
+                .filter(UnnestingInfo::constituent)
+                .forEach(info -> infoByAlias.put(info.alias(), info));
+        final Map<String, UnnestingInfo> ordered = new LinkedHashMap<>();
+        infoByAlias.values().forEach(info -> addOwnersFirst(info, infoByAlias, ordered));
+        return ImmutableList.copyOf(ordered.values());
+    }
+
+    private void addOwnersFirst(@Nonnull final UnnestingInfo info, @Nonnull final Map<String, UnnestingInfo> infoByAlias,
+                                @Nonnull final Map<String, UnnestingInfo> ordered) {
+        if (ordered.containsKey(info.alias())) {
+            return;
+        }
+        if (!info.owningAlias().equals(parentAlias)) {
+            addOwnersFirst(Assert.notNullUnchecked(infoByAlias.get(info.owningAlias()), "unknown owner of an unnesting"),
+                    infoByAlias, ordered);
+        }
+        ordered.put(info.alias(), info);
     }
 
     /**
@@ -501,7 +584,7 @@ final class RecordLayerUnnestedSyntheticTableGenerator implements SyntheticTable
                 "Unsupported index definition, a version column cannot be part of an index over an unnested synthetic table");
         Assert.thatUnchecked(scalarUnnestingsReferencedOnce(spec.rootValues()),
                 ErrorCode.UNSUPPORTED_OPERATION,
-                "Unsupported index definition, a scalar array cannot be referenced at more than one index key position");
+                "Unsupported index definition, an array of this element type cannot be referenced at more than one index key position");
         // A predicate would have to be evaluated against the synthetic record rather than the stored one, which is
         // not worked out yet. Rejected rather than falling back to a fan-out, which cannot express these shapes and
         // so would fail later with a less clear error.
@@ -510,14 +593,14 @@ final class RecordLayerUnnestedSyntheticTableGenerator implements SyntheticTable
     }
 
     /**
-     * Whether every scalar unnesting the key reads through is referenced at no more than one key position. A scalar
-     * array cannot be a constituent, so each reference is emitted as its own fan-out over the array; two of them would
-     * range over it independently and yield a cross-product of one view column against itself, which nothing else on
-     * this path would catch. An index on the stored table is left to the trie's disconnected-reference guard, which
-     * rejects the same shape there.
+     * Whether every unnesting the key reads through that is not a constituent is referenced at no more than one key
+     * position. Such an array of scalars cannot be wrapped, so each reference is emitted as its own fan-out over the
+     * array; two of them would range over it independently and yield a cross-product of one view column against itself,
+     * which nothing else on this path would catch. An index on the stored table is left to the trie’s
+     * disconnected-reference guard, which rejects the same shape there.
      *
      * @param values the index key columns
-     * @return whether no scalar unnesting is referenced twice
+     * @return whether no such unnesting is referenced twice
      */
     private boolean scalarUnnestingsReferencedOnce(@Nonnull final List<Value> values) {
         // Distinct per position, since one value can read through the same unnesting more than once (e.g. `M.x + M.y`);
@@ -526,15 +609,26 @@ final class RecordLayerUnnestedSyntheticTableGenerator implements SyntheticTable
                 .flatMap(value -> unnestingMarkers(value).stream().distinct())
                 .filter(marker -> {
                     final var info = unnestings.get(marker);
-                    return info == null || !info.structArray();
+                    return info == null || !info.constituent();
                 })
                 .collect(ImmutableList.toImmutableList());
         return scalarMarkers.size() == ImmutableSet.copyOf(scalarMarkers).size();
     }
 
     /**
-     * Whether the index key reads two or more columns through one unnesting at non-adjacent positions, and so has to be
-     * defined on a synthetic table.
+     * Whether the synthetic table can express the index, which {@link #checkSupported} otherwise rejects. An index that
+     * it cannot express stays on the stored table when that can express it, as an aggregate index, an index with a
+     * version column, or an index with a predicate over an unnested array can.
+     */
+    private static boolean canBeDefinedOnSyntheticTable(@Nonnull final IndexSpec spec) {
+        final var projection = spec.projection();
+        return projection.aggregate() == null && projection.versionValues().isEmpty() && spec.predicate() == null;
+    }
+
+    /**
+     * Whether the index has to be defined on a synthetic table: when it unnests an array that a constituent can hold,
+     * which is every array of structs and every array of scalars that can be wrapped, and the synthetic table can
+     * express the index.
      */
     private static boolean isNeededFor(@Nonnull final IndexSpec spec,
                                        @Nonnull final Map<Integer, UnnestingInfo> unnestings) {
@@ -547,9 +641,16 @@ final class RecordLayerUnnestedSyntheticTableGenerator implements SyntheticTable
             // read through the same unnesting more than once (e.g. `M.x + M.y`).
             for (final var marker : ImmutableSet.copyOf(unnestingMarkers(keyValues.get(i)))) {
                 final var info = unnestings.get(marker);
-                // skip scalar arrays, which cannot be constituents
-                if (info == null || !info.structArray()) {
+                // skip what cannot be a constituent
+                if (info == null || !info.constituent()) {
                     continue;
+                }
+                // A fan-out holds an entry for every distinct element of an array, where a query that unnests it sees
+                // every element, duplicates included. Only the synthetic table holds one entry per element, so an
+                // index that unnests an array is defined on it however its columns are laid out, as long as the
+                // synthetic table can express the index at all.
+                if (canBeDefinedOnSyntheticTable(spec)) {
+                    return true;
                 }
                 firstPositions.putIfAbsent(marker, i);
                 lastPositions.put(marker, i);

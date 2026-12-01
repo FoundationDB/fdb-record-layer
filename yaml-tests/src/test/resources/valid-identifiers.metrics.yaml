@@ -2,44 +2,51 @@ all-tests:
 -   query: EXPLAIN select t.id from "foo.table$nested.repeated" as t where exists
         (select * from t."level0.field1" as x where x."level1$field.3" = 20)
     ref: valid-identifiers.yamsql:156
-    explain: 'COVERING(foo.table$nested.repeated.idx.field.1.3 [EQUALS promote(@c24
-        AS LONG)] -> [ID: KEY:[2]]) | MAP (_.ID AS ID)'
-    task_count: 652
-    task_total_time_ms: 133
-    transform_count: 204
-    transform_time_ms: 58
-    transform_yield_count: 53
-    insert_time_ms: 7
-    insert_new_count: 67
-    insert_reused_count: 1
+    explain: SCAN([IS foo.table$nested.repeated]) | FLATMAP q0 -> { TF explode(q0.level0.field1)
+        | FILTER _._0.level1$field.3 EQUALS promote(@c24 AS LONG) | MAP _._0 | DEFAULT
+        NULL | FILTER _ NOT_NULL AS q1 RETURN (q0.ID AS ID) }
+    task_count: 378
+    task_total_time_ms: 37
+    transform_count: 121
+    transform_time_ms: 25
+    transform_yield_count: 36
+    insert_time_ms: 0
+    insert_new_count: 32
+    insert_reused_count: 0
 -   query: EXPLAIN select t.id from "foo.table$nested.repeated" as t where exists
         (select * from t."level0.field1" as x where x."level1$field.2"."level2$field.1"
         = 91)
     ref: valid-identifiers.yamsql:161
-    explain: 'COVERING(foo.table$nested.repeated.idx.field.1.2.1 [EQUALS promote(@c26
-        AS LONG)] -> [ID: KEY:[2]]) | MAP (_.ID AS ID)'
-    task_count: 652
-    task_total_time_ms: 91
-    transform_count: 204
-    transform_time_ms: 44
-    transform_yield_count: 53
-    insert_time_ms: 3
-    insert_new_count: 67
-    insert_reused_count: 1
+    explain: SCAN([IS foo.table$nested.repeated]) | FLATMAP q0 -> { TF explode(q0.level0.field1)
+        | FILTER _._0.level1$field.2.level2$field.1 EQUALS promote(@c26 AS LONG) |
+        MAP _._0 | DEFAULT NULL | FILTER _ NOT_NULL AS q1 RETURN (q0.ID AS ID) }
+    task_count: 378
+    task_total_time_ms: 27
+    transform_count: 121
+    transform_time_ms: 14
+    transform_yield_count: 36
+    insert_time_ms: 0
+    insert_new_count: 32
+    insert_reused_count: 0
 -   query: EXPLAIN select t.id from "foo.table$nested.repeated" as t where exists
         (select * from t."level0.field1" as b, b."level1$field.1" where "level2$array.field.1"
         = 10)
     ref: valid-identifiers.yamsql:166
-    explain: 'COVERING(foo.table$nested.repeated.idx.field.1.1.1 [EQUALS promote(@c26
-        AS LONG)] -> [ID: KEY:[2]]) | MAP (_.ID AS ID)'
-    task_count: 724
-    task_total_time_ms: 197
-    transform_count: 263
-    transform_time_ms: 121
-    transform_yield_count: 60
-    insert_time_ms: 5
-    insert_new_count: 73
-    insert_reused_count: 3
+    explain: SCAN([IS foo.table$nested.repeated]) | FLATMAP q0 -> { TF explode(q0.level0.field1)
+        | FLATMAP q1 -> { TF explode(q1._0.level1$field.1) | FILTER _._0.level2$array.field.1
+        EQUALS promote(@c26 AS LONG) AS q2 RETURN (q1._0.level1$field.1 AS level1$field.1,
+        q1._0.level1$field.2 AS level1$field.2, q1._0.level1$field.3 AS level1$field.3,
+        q2._0.level2$array.field.1 AS level2$array.field.1, q2._0.level2$field.2 AS
+        level2$field.2) } | DEFAULT NULL | FILTER _ NOT_NULL AS q3 RETURN (q0.ID AS
+        ID) }
+    task_count: 605
+    task_total_time_ms: 52
+    transform_count: 212
+    transform_time_ms: 21
+    transform_yield_count: 42
+    insert_time_ms: 2
+    insert_new_count: 58
+    insert_reused_count: 2
 -   query: EXPLAIN select "level0.field1"."level1$field.1"."level2$field.1" from "foo.table$nested"
         where id = 1
     ref: valid-identifiers.yamsql:171
@@ -69,15 +76,16 @@ all-tests:
 -   query: EXPLAIN select "foo.table$repeated".id from "foo.table$repeated" where
         exists (select 1 from "foo.table$repeated"."field.1$array" r where r = 'foo')
     ref: valid-identifiers.yamsql:183
-    explain: 'COVERING(foo.table$repeated.2 [EQUALS @c19] -> [ID: KEY:[2]]) | MAP
-        (_.ID AS ID)'
-    task_count: 461
-    task_total_time_ms: 31
-    transform_count: 138
-    transform_time_ms: 9
-    transform_yield_count: 36
+    explain: SCAN([IS foo.table$repeated]) | FLATMAP q0 -> { TF explode(q0.field.1$array)
+        | FILTER _._0 EQUALS @c19 | MAP (@c10 AS _0) | DEFAULT NULL | FILTER _ NOT_NULL
+        AS q1 RETURN (q0.ID AS ID) }
+    task_count: 362
+    task_total_time_ms: 14
+    transform_count: 113
+    transform_time_ms: 6
+    transform_yield_count: 28
     insert_time_ms: 0
-    insert_new_count: 44
+    insert_new_count: 32
     insert_reused_count: 0
 -   query: EXPLAIN select t."field.1$array" from "foo.table$repeated" as t where 3
         IN t."field.0$array"
@@ -96,15 +104,16 @@ all-tests:
 -   query: EXPLAIN select t."field.1$array" from "foo.table$repeated" as t where exists
         (select 1 from t."field.0$array" r where r = 3)
     ref: valid-identifiers.yamsql:195
-    explain: ISCAN(foo.table$repeated.1 [EQUALS promote(@c21 AS LONG)]) | MAP (_.field.1$array
-        AS field.1$array)
-    task_count: 433
-    task_total_time_ms: 22
-    transform_count: 134
-    transform_time_ms: 8
-    transform_yield_count: 34
+    explain: SCAN([IS foo.table$repeated]) | FLATMAP q0 -> { TF explode(q0.field.0$array)
+        | FILTER _._0 EQUALS promote(@c21 AS LONG) | MAP (@c12 AS _0) | DEFAULT NULL
+        | FILTER _ NOT_NULL AS q1 RETURN (q0.field.1$array AS field.1$array) }
+    task_count: 362
+    task_total_time_ms: 86
+    transform_count: 113
+    transform_time_ms: 62
+    transform_yield_count: 28
     insert_time_ms: 0
-    insert_new_count: 41
+    insert_new_count: 32
     insert_reused_count: 0
 -   query: EXPLAIN select "foo.tableA".* from "foo.tableA";
     ref: valid-identifiers.yamsql:200

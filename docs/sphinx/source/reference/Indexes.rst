@@ -221,7 +221,59 @@ As a (less terse) alternative, the same index can also be written with an explic
     CREATE INDEX idx_review_rating AS
         SELECT SQ.rating FROM restaurant AS RR, (SELECT rating FROM RR.reviews) SQ;
 
-Both forms produce the same underlying key expression, ``field("reviews", FAN_OUT).nest(field("rating"))``. For each row of ``restaurant``, the index emits one entry per element of ``reviews``, keyed on the ``rating`` of the element. The general translation rule is described under :ref:`Implementation details <implementation_details>` below.
+Both forms define the same index. It is defined on a **synthetic record type** that is derived from ``restaurant`` by unnesting ``reviews``. Each record of that type pairs a ``restaurant`` row with one element of its ``reviews`` array, so the index contains one entry for every element, including duplicates: a restaurant with two reviews rated ``5`` has two entries for the rating ``5``. That is what a query that unnests the array observes, so the planner can answer such a query from the index, in the order of the index and without sorting:
+
+.. code-block:: sql
+
+    SELECT review.rating FROM restaurant AS RR, RR.reviews AS review ORDER BY review.rating
+
+The planner considers indexes on synthetic record types only if the connection option ``CONSIDER_SYNTHETIC_RECORD_TYPE_INDEXES`` is set to ``true``. It is ``false`` by default, in which case the planner ignores such an index and plans such a query without it. The translation of the index into a key expression is described under :ref:`Implementation details <implementation_details>` below.
+
+A query that asks only whether the array has a matching element, such as ``WHERE EXISTS (SELECT 1 FROM RR.reviews AS review WHERE review.rating = 5)``, cannot be answered from this index, because the index holds one entry for every element, and the query would see a restaurant once for each of them. The planner reads the table instead.
+
+.. note::
+
+    An index over an unnested array that was defined in an earlier version is a *fan-out* index. It holds each distinct element once per row, which is enough to answer an ``EXISTS`` subquery over the array, but not a query that returns or sorts the unnested elements. Such an index is not changed. To benefit from the form described here, drop the index and define it again.
+
+    An index that cannot be defined on a synthetic record type remains a fan-out. That is the case for an aggregate index, an index with a version column, an index with a predicate, and an index over an array of ``VECTOR`` values or of any other type of scalar that cannot be wrapped as described below.
+
+.. _indexes_unnested_scalar_arrays:
+
+Indexes on unnested arrays of scalars
+#####################################
+
+An array of scalars, such as a ``STRING ARRAY``, is indexed in the same way. Suppose we have a table ``vendor`` whose ``fruits`` column holds the names of the fruits that a vendor sells:
+
+.. code-block:: sql
+
+    CREATE TABLE vendor (
+        id BIGINT,
+        city STRING,
+        fruits STRING ARRAY,
+        PRIMARY KEY(id));
+
+The following index holds one entry for every element of ``fruits``:
+
+.. code-block:: sql
+
+    CREATE INDEX idx_fruit AS
+        SELECT f FROM vendor AS v, v.fruits AS f ORDER BY f;
+
+The spelling with an explicit subquery, ``SELECT SQ.f FROM vendor AS v, (SELECT f FROM v.fruits AS f) AS SQ ORDER BY SQ.f``, defines the same index.
+
+Each record of the synthetic record type of this index pairs a ``vendor`` row with one element of ``fruits``, which the type holds in a message with the single field ``value``. The index contains an entry for every element, including duplicates: a vendor that lists ``apple`` twice has two entries for ``apple``. The planner can answer a query that unnests the array from the index, in the order of the index and without sorting:
+
+.. code-block:: sql
+
+    SELECT f FROM vendor AS v, v.fruits AS f ORDER BY f
+
+.. code-block:: sql
+
+    SELECT f FROM vendor AS v, v.fruits AS f WHERE f = 'apple'
+
+A query that asks only whether the array has a matching element, such as ``WHERE EXISTS (SELECT 1 FROM v.fruits AS f WHERE f = 'apple')``, cannot be answered from this index, for the reason given in the previous section. The planner reads the table instead.
+
+The elements of an array of ``VECTOR`` values, or of any other type of scalar that cannot be wrapped in this way, are not held by a synthetic record type. An index over such an array remains a fan-out, and cannot reference the array at more than one position of the index key.
 
 Partitioning for vector indexes
 ###############################
@@ -286,6 +338,8 @@ that resembles the structure of the SQL statement:
 * Projected fields :sql:`f1`, :sql:`f2`, ... :sql:`fn` in (sub)queries maps to a :sql:`concat(field(f1), field(f2), ... field(fn))`.
 * Projected nested fields (:sql:`f1`, :sql:`f2`, ... :sql:`fn`) from a repeated field :sql:`rf`, i.e. :sql:`select f1, f2, ... fn, ... from FOO.rf`
   maps to :sql:`field(rf, FAN_OUT).nest(field(f1), (field(f2), ..., field(fn)))`.
+
+That translation applies only to the indexes that stay on the stored table, listed in the note above. An index that unnests an array is instead defined on a synthetic record type. The type has one constituent for the stored record and one for each unnesting, and the key expression of the index navigates the constituents without fanning out: a projected field :sql:`f` of an unnesting becomes :sql:`field(c).nest(field(f))` for the constituent :sql:`c` of that unnesting, so it can be referenced at any number of positions of the key. For an array of scalars, each element is held in a message with the single field ``value``, as described under :ref:`Indexes on unnested arrays of scalars <indexes_unnested_scalar_arrays>`, and the index key reaches it as :sql:`field(c).nest(field("value"))`.
 
 See also
 ########

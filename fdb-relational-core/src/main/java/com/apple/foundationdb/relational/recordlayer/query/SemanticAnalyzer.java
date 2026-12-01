@@ -54,7 +54,6 @@ import com.apple.foundationdb.record.util.pair.NonnullPair;
 import com.apple.foundationdb.relational.api.exceptions.ErrorCode;
 import com.apple.foundationdb.relational.api.exceptions.RelationalException;
 import com.apple.foundationdb.relational.api.metadata.DataType;
-import com.apple.foundationdb.relational.api.metadata.Metadata;
 import com.apple.foundationdb.relational.api.metadata.SchemaTemplate;
 import com.apple.foundationdb.relational.api.metadata.Table;
 import com.apple.foundationdb.relational.api.metadata.View;
@@ -374,8 +373,20 @@ public class SemanticAnalyzer {
         final var nonIndexAccessHints = requestedIndexes.stream().filter(accessHint -> !(accessHint instanceof IndexAccessHint))
                 .map(Object::getClass).map(Class::toString).collect(ImmutableSet.toImmutableSet());
         Assert.thatUnchecked(nonIndexAccessHints.isEmpty(), ErrorCode.UNDEFINED_INDEX, () -> String.format(Locale.ROOT, "Unknown index hint(s) %s", String.join(",", nonIndexAccessHints)));
-        final var tableIndexes = table.getIndexes().stream().map(Metadata::getName).collect(ImmutableSet.toImmutableSet());
-        final var unrecognizedIndexes = Sets.difference(requestedIndexes.stream().map(IndexAccessHint.class::cast).map(IndexAccessHint::getIndexName).collect(ImmutableSet.toImmutableSet()), tableIndexes);
+        // An index that unnests an array of the table is defined on a synthetic table that is derived from it. It is a
+        // candidate when the query reads the table, so it can be hinted as well.
+        final var tableIndexes = ImmutableSet.<String>builder();
+        table.getIndexes().forEach(index -> tableIndexes.add(index.getName()));
+        try {
+            for (final var syntheticTable : metadataCatalog.getSyntheticTables()) {
+                if (syntheticTable.getUnderlyingTableNames().contains(table.getName())) {
+                    syntheticTable.getIndexes().forEach(index -> tableIndexes.add(index.getName()));
+                }
+            }
+        } catch (RelationalException e) {
+            throw e.toUncheckedWrappedException();
+        }
+        final var unrecognizedIndexes = Sets.difference(requestedIndexes.stream().map(IndexAccessHint.class::cast).map(IndexAccessHint::getIndexName).collect(ImmutableSet.toImmutableSet()), tableIndexes.build());
         Assert.thatUnchecked(unrecognizedIndexes.isEmpty(), ErrorCode.UNDEFINED_INDEX, () -> String.format(Locale.ROOT, "Unknown index(es) %s", String.join(",", unrecognizedIndexes)));
     }
 

@@ -235,6 +235,32 @@ public class UnnestedRecordType extends SyntheticRecordType<UnnestedRecordType.N
         public boolean isParent() {
             return parent == null;
         }
+
+        /**
+         * Whether the elements of this constituent are scalars. Such an element is not a message, so it is held in a
+         * one-field wrapper message, which is the record of the constituent. The field is named
+         * {@link ScalarElementDescriptors#VALUE_FIELD}.
+         *
+         * @return whether this constituent unnests an array of scalars
+         */
+        public boolean isScalarElement() {
+            return !isParent() && ScalarElementDescriptors.isWrapper(getRecordType().getDescriptor());
+        }
+
+        /**
+         * Get the message that stands for one element of this constituent: the element itself if it is a message, or
+         * else the wrapper of the scalar.
+         *
+         * @param element an element, as evaluating the {@linkplain #getNestingExpression() nesting expression} returns it
+         * @return the message of the constituent holding the element
+         */
+        @Nonnull
+        public Message toElementMessage(@Nonnull final Object element) {
+            if (element instanceof Message message) {
+                return message;
+            }
+            return ScalarElementDescriptors.wrap(getRecordType().getDescriptor(), element);
+        }
     }
 
     @SuppressWarnings("squid:S107") // allow more constructor parameters as builder for type exists
@@ -319,7 +345,7 @@ public class UnnestedRecordType extends SyntheticRecordType<UnnestedRecordType.N
                             }
                         }
                         Key.Evaluated childElem = childElems.get(childElemIndex);
-                        Message childMessage = childElem.getObject(0, Message.class);
+                        Message childMessage = constituent.toElementMessage(Objects.requireNonNull(childElem.getObject(0)));
                         FDBStoredRecord<?> childRecord = FDBStoredRecord.newBuilder()
                                 .setRecordType(constituent.getRecordType())
                                 .setRecord(childMessage)
@@ -387,7 +413,12 @@ public class UnnestedRecordType extends SyntheticRecordType<UnnestedRecordType.N
                         constituentQuantifier(ownerElementValue, constituent.getNestingExpression());
                 builder.addQuantifier(constituentQuantifier);
                 final Value flowedValue = constituentQuantifier.getFlowedObjectValue();
-                elementValue = ExplodeValue.elementValue(flowedValue);
+                final Value explodedElementValue = ExplodeValue.elementValue(flowedValue);
+                // a scalar element is seen through its wrapper message, as the index key reaches it by field
+                elementValue = constituent.isScalarElement()
+                               ? RecordConstructorValue.ofColumns(ImmutableList.of(Column.of(
+                                       Optional.of(ScalarElementDescriptors.VALUE_FIELD), explodedElementValue)))
+                               : explodedElementValue;
                 final Value positionValue = PromoteValue.inject(ExplodeValue.ordinalValue(flowedValue),
                         Type.primitiveType(Type.TypeCode.LONG, false));
                 positionColumns.add(Column.of(Optional.of(constituent.getName()), positionValue));

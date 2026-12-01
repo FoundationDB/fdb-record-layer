@@ -274,10 +274,10 @@ public class StandardQueryTests {
     void explainUnhintedIndexScan() throws Exception {
         try (var ddl = Ddl.builder().database(URI.create("/TEST/QT")).relationalExtension(relationalExtension).schemaTemplate(schemaTemplate).build()) {
             try (var statement = ddl.setSchemaAndGetConnection().createStatement()) {
-                try (final RelationalResultSet resultSet = statement.executeQuery("EXPLAIN SELECT * FROM RestaurantComplexRecord AS R WHERE EXISTS (SELECT * FROM R.reviews AS RE WHERE RE.rating >= 9)")) {
+                try (final RelationalResultSet resultSet = statement.executeQuery("EXPLAIN SELECT RE.rating FROM RestaurantComplexRecord AS R, R.reviews AS RE WHERE RE.rating >= 9")) {
                     resultSet.next();
                     String plan = resultSet.getString(1);
-                    assertThat(plan).matches(".*ISCAN.*MV1.*\\[\\[GREATER_THAN_OR_EQUALS promote\\(@c23 AS LONG\\)\\]\\].*");
+                    assertThat(plan).matches(".*COVERING.*MV1.*\\[\\[GREATER_THAN_OR_EQUALS promote\\(@c20 AS LONG\\)\\]\\].*");
                 }
             }
         }

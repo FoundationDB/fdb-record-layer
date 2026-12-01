@@ -115,6 +115,11 @@ class DocumentationQueriesTests {
     }
 
     @TestTemplate
+    void unnestedArrayIndexDocumentationQueriesTests(YamlTest.Runner runner) throws Exception {
+        runner.runYamsql(PREFIX + "/unnested-array-index-documentation-queries.yamsql");
+    }
+
+    @TestTemplate
     void vectorDocumentationQueriesTests(YamlTest.Runner runner) throws Exception {
         runner.runYamsql(PREFIX + "/vector-documentation-queries.yamsql");
     }

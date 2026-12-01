@@ -39,16 +39,16 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * A synthetic record type that unnests one or more struct array fields of a stored record type. Each
- * combination of a stored record and one element from each unnested array forms a single synthetic record,
- * so an index key can reference several fields of the same element without fanning out over the array once
- * per reference.
+ * A synthetic record type that unnests one or more array fields of a stored record type. Each combination of a stored
+ * record and one element from each unnested array forms a single synthetic record, so an index key can reference
+ * several fields of the same element without fanning out over the array once per reference.
  *
- * <p>Only struct arrays become constituents; a scalar array contributes at most one key column, so it stays
- * a fan-out in the index key expression. A constituent's array lives either on the stored record or, for
- * chained unnesting, on another constituent's element type. The nesting expression that reaches the elements
- * carries the {@code FanOut}, and its shape follows how the array is stored: a nullable array is wrapped as
- * {@code { repeated T values; }}, while a non-nullable one is a plain repeated field.
+ * <p>A struct array becomes a constituent, and so does an array of scalars that can be wrapped, each element in a
+ * message with the single field {@code value}. An array of any other scalar stays a fan-out in the index key
+ * expression. A constituent's array lives either on the stored record or, for chained unnesting, on the element type of
+ * another constituent. The nesting expression that reaches the elements carries the {@code FanOut}, and its shape
+ * follows how the array is stored: a nullable array is wrapped as {@code { repeated T values; }}, while a non-nullable
+ * one is a plain repeated field.
  */
 @API(API.Status.EXPERIMENTAL)
 public final class RecordLayerUnnestedSyntheticTable extends RecordLayerSyntheticTable {

@@ -101,6 +101,15 @@ schema_template:
     SELECT "booth"."city", SQ."sku", "booth"."owner", SQ."qty"
       FROM "booth", (SELECT "sku", "qty" FROM "booth"."lines") AS SQ
      ORDER BY "booth"."city", SQ."sku", "booth"."owner", SQ."qty"
+
+  CREATE TABLE "vendor" ("vendor_no" BIGINT, "city" STRING, "fruits" STRING ARRAY, PRIMARY KEY ("vendor_no"))
+  CREATE INDEX "vendor_fruit" AS
+    SELECT SQ."f" FROM "vendor", (SELECT "f" FROM "vendor"."fruits" AS "f") AS SQ ORDER BY SQ."f"
+
+  CREATE TABLE "crate" ("crate_no" BIGINT, "label" STRING, "tags" STRING ARRAY, PRIMARY KEY ("crate_no"))
+  CREATE INDEX "crate_label_tag" AS
+    SELECT "crate"."label", SQ."tag" FROM "crate", (SELECT "tag" FROM "crate"."tags" AS "tag") AS SQ
+     ORDER BY "crate"."label", SQ."tag"
 ---
 setup:
   steps:
@@ -136,6 +145,15 @@ setup:
              VALUES (1, 'SF', 'ann', [('apple', 2), ('pear', 1), ('apple', 2)]),
                     (2, 'LA', 'bob', [('apple', 5)]),
                     (3, 'SF', 'cat', [('fig', 7)])
+    - query: INSERT INTO "vendor"
+             VALUES (1, 'SF', ['pear', 'apple', 'apple']),
+                    (2, 'LA', ['fig']),
+                    (3, 'SF', []),
+                    (4, 'NY', NULL)
+    - query: INSERT INTO "crate"
+             VALUES (1, 'a', ['x', 'y', 'x']),
+                    (2, 'b', ['y']),
+                    (3, 'a', [])
 ---
 test_block:
   tests:
@@ -602,4 +620,59 @@ test_block:
       - query: SELECT "booth_no", "owner" FROM "booth" WHERE "city" = 'SF'
       - explain: "SCAN([IS booth]) | FILTER _.city EQUALS promote(@c9 AS STRING) | MAP (_.booth_no AS booth_no, _.owner AS owner)"
       - unorderedResult: [{booth_no: 1, owner: 'ann'}, {booth_no: 3, owner: 'cat'}]
+---
+# An index that unnests an array of scalars is defined on a synthetic record type too, whatever the layout of its key.
+# Each element is held in a one-field message, so the index has an entry for every element, duplicates included.
+test_block:
+  name: scalar-arrays
+  tests:
+    -
+      # The query the index was defined for. The index supplies the ordering, so there is no sort.
+      - query: SELECT SQ."f" FROM "vendor", (SELECT "f" FROM "vendor"."fruits" AS "f") AS SQ ORDER BY SQ."f"
+      - explain: "COVERING(vendor_fruit <,> -> [__positions: [unnesting_0: KEY:[3, 0]], parent: [vendor_no: KEY:[2, 1]], unnesting_0: [value: KEY:[0]]]) | MAP (_.unnesting_0.value AS f)"
+      - result: [{f: 'apple'}, {f: 'apple'}, {f: 'fig'}, {f: 'pear'}]
+    -
+      # The same unnesting spelled as PartiQL.
+      - query: SELECT "f" FROM "vendor", "vendor"."fruits" AS "f" ORDER BY "f"
+      - explain: "COVERING(vendor_fruit <,> -> [__positions: [unnesting_0: KEY:[3, 0]], parent: [vendor_no: KEY:[2, 1]], unnesting_0: [value: KEY:[0]]]) | MAP (_.unnesting_0.value AS f)"
+      - result: [{f: 'apple'}, {f: 'apple'}, {f: 'fig'}, {f: 'pear'}]
+    -
+      - query: SELECT "f" FROM "vendor", "vendor"."fruits" AS "f" WHERE "f" = 'apple'
+      - explain: "COVERING(vendor_fruit [EQUALS @c13] -> [__positions: [unnesting_0: KEY:[3, 0]], parent: [vendor_no: KEY:[2, 1]], unnesting_0: [value: KEY:[0]]]) | MAP (_.unnesting_0.value AS f)"
+      - result: [{f: 'apple'}, {f: 'apple'}]
+    -
+      - query: SELECT "f" FROM "vendor", "vendor"."fruits" AS "f" WHERE "f" > 'b' ORDER BY "f"
+      - explain: "COVERING(vendor_fruit [[GREATER_THAN @c13]] -> [__positions: [unnesting_0: KEY:[3, 0]], parent: [vendor_no: KEY:[2, 1]], unnesting_0: [value: KEY:[0]]]) | MAP (_.unnesting_0.value AS f)"
+      - result: [{f: 'fig'}, {f: 'pear'}]
+    -
+      # A column of the stored table that the index does not hold.
+      - query: SELECT "vendor"."city", "f" FROM "vendor", "vendor"."fruits" AS "f" WHERE "f" = 'fig'
+      - explain: "ISCAN(vendor_fruit [EQUALS @c17]) | MAP (_.parent.city AS city, _.unnesting_0.value AS f)"
+      - result: [{city: 'LA', f: 'fig'}]
+    -
+      - query: SELECT "crate"."label", SQ."tag" FROM "crate", (SELECT "tag" FROM "crate"."tags" AS "tag") AS SQ
+                ORDER BY "crate"."label", SQ."tag"
+      - explain: "COVERING(crate_label_tag <,> -> [__positions: [unnesting_0: KEY:[4, 0]], parent: [crate_no: KEY:[3, 1], label: KEY:[0]], unnesting_0: [value: KEY:[1]]]) | MAP (_.parent.label AS label, _.unnesting_0.value AS tag)"
+      - result: [{label: 'a', tag: 'x'}, {label: 'a', tag: 'x'}, {label: 'a', tag: 'y'}, {label: 'b', tag: 'y'}]
+    -
+      - query: SELECT SQ."tag" FROM "crate", (SELECT "tag" FROM "crate"."tags" AS "tag") AS SQ
+                WHERE "crate"."label" = 'a' ORDER BY SQ."tag"
+      - explain: "COVERING(crate_label_tag [EQUALS promote(@c24 AS STRING)] -> [__positions: [unnesting_0: KEY:[4, 0]], parent: [crate_no: KEY:[3, 1], label: KEY:[0]], unnesting_0: [value: KEY:[1]]]) | MAP (_.unnesting_0.value AS tag)"
+      - result: [{tag: 'x'}, {tag: 'x'}, {tag: 'y'}]
+---
+# A query that only asks if some element qualifies finds each row once. An index on a synthetic record type has an entry
+# for every element, so it would give a row once for each element that qualifies. The planner does not use it for such a
+# query, and reads the table.
+test_block:
+  name: exists-over-synthetic-type-index
+  tests:
+    -
+      - query: SELECT "vendor_no" FROM "vendor" WHERE EXISTS (SELECT 1 FROM "vendor"."fruits" AS "f" WHERE "f" = 'apple')
+      - explain: "SCAN([IS vendor]) | FLATMAP q0 -> { TF explode(q0.fruits) | FILTER _._0 EQUALS @c18 | MAP (@c8 AS _0) | DEFAULT NULL | FILTER _ NOT_NULL AS q1 RETURN (q0.vendor_no AS vendor_no) }"
+      - result: [{vendor_no: 1}]
+    -
+      - query: SELECT "rest_no" FROM "restaurant"
+                WHERE EXISTS (SELECT 1 FROM "restaurant"."reviews" AS "r" WHERE "r"."reviewer" = 'Alice')
+      - explain: "SCAN([IS restaurant]) | FLATMAP q0 -> { TF explode(q0.reviews) | FILTER _._0.reviewer EQUALS promote(@c20 AS STRING) | MAP (@c8 AS _0) | DEFAULT NULL | FILTER _ NOT_NULL AS q1 RETURN (q0.rest_no AS rest_no) }"
+      - unorderedResult: [{rest_no: 1}, {rest_no: 3}]
 ...
