@@ -1,0 +1,112 @@
+/*
+ * build.gradle
+ *
+ * This source file is part of the FoundationDB open source project
+ *
+ * Copyright 2015-2026 Apple Inc. and the FoundationDB project authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+// Build logic for the main build: the code that turns test failures into the reports under
+// .out/reports. It is an included build rather than buildSrc; that was considered, and would not
+// have simplified anything that matters. buildSrc is a separate build too, so the root build's
+// subprojects {} configuration and gradle/check.gradle would not reach it either, and since Gradle 8
+// its tests do not run automatically either. What it would have saved is the classpath plumbing
+// (includeBuild in settings.gradle, the buildscript block in gradle/testing.gradle).
+
+plugins {
+    id 'java-library'
+    id 'checkstyle'
+    id 'pmd'
+    alias(libs.plugins.spotbugs)
+}
+
+group = 'com.apple.foundationdb.build'
+version = 'unspecified'
+
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(21)
+    }
+
+    // Java 17, matching the rest of the repository, which targets Java 17 language compatibility.
+    sourceCompatibility = JavaVersion.VERSION_17
+    targetCompatibility = JavaVersion.VERSION_17
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'utf-8'
+    options.release = 17
+}
+
+dependencies {
+    implementation libs.gson
+    testImplementation libs.bundles.test.impl
+    testRuntimeOnly libs.bundles.test.runtime
+}
+
+tasks.named('test') {
+    useJUnitPlatform()
+}
+
+// This is a separate build, so it inherits nothing from the main one. The quality tooling is wired
+// up here by hand, against the same configuration files and the same tool versions (from the shared
+// version catalog), so that build logic is held to the same standard as the code it builds.
+def mainRepo = rootDir.parentFile
+
+checkstyle {
+    ignoreFailures = false
+    configFile = new File(mainRepo, 'gradle/codequality/checkstyle.xml')
+    toolVersion = libs.versions.checkstyle.get()
+}
+
+tasks.withType(Checkstyle).configureEach { task ->
+    // `projectDir` locates the copyright header file; `bannedImports` is required by the config,
+    // though nothing here is likely to reach for AWT.
+    task.configProperties = ['projectDir': mainRepo, 'bannedImports': 'awt,com.sun,sun']
+    task.maxHeapSize.set('1g')
+}
+
+pmd {
+    consoleOutput = true
+    ignoreFailures = false
+    sourceSets = [sourceSets.main]
+    toolVersion = libs.versions.pmd.get()
+    // An annoying hack to get around Gradle defaults, copied from gradle/check.gradle.
+    ruleSets = []
+    ruleSetFiles = files(new File(mainRepo, 'gradle/codequality/pmd-rules.xml'))
+}
+
+spotbugs {
+    toolVersion = libs.versions.spotbugs.get()
+    ignoreFailures = false
+    excludeFilter = new File(mainRepo, 'gradle/codequality/spotbugs_exclude.xml')
+}
+
+// As in the main build: the point is to find bugs in shipped code, and test code trips the
+// detectors constantly with deliberately odd fixtures.
+tasks.named('spotbugsTest') {
+    enabled = false
+}
+
+// The javadoc on these classes explains the heuristics, so it is worth keeping valid. `-missing` is
+// on because this is internal build tooling, not a published API.
+tasks.withType(Javadoc).configureEach {
+    options.encoding = 'utf-8'
+    options.addStringOption('Xdoclint:all,-missing', '-quiet')
+}
+
+tasks.named('check') {
+    dependsOn tasks.named('javadoc')
+}
