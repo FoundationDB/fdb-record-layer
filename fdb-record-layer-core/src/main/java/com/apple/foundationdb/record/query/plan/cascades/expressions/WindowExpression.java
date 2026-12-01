@@ -359,6 +359,11 @@ public class WindowExpression extends AbstractRelationalExpressionWithChildren i
             return ImmutableList.of();
         }
 
+        final var orderingMatches = orderingSubsumedBy(candidateWindowExpression, translationMap, valueEquivalence);
+        if (orderingMatches.isFalse()) {
+            return ImmutableList.of();
+        }
+
         final var translatedResultValue = getResultValue().translateCorrelations(translationMap, true);
         final var maxMatchMap =
                 MaxMatchMap.compute(translatedResultValue, candidateExpression.getResultValue(),
@@ -366,6 +371,7 @@ public class WindowExpression extends AbstractRelationalExpressionWithChildren i
         final var queryPlanConstraint =
                 windowValuesMatch.getConstraint()
                         .compose(partitioningMatches.getConstraint())
+                        .compose(orderingMatches.getConstraint())
                         .compose(maxMatchMap.getQueryPlanConstraint());
 
         return MatchInfo.RegularMatchInfo.tryMerge(bindingAliasMap, partialMatchMap, ImmutableMap.of(),
@@ -406,6 +412,36 @@ public class WindowExpression extends AbstractRelationalExpressionWithChildren i
             }
         }
         return unmatchedCandidateValues.isEmpty() ? result : ConstrainedBoolean.falseValue();
+    }
+
+    /**
+     * Whether this expression orders its partitions exactly as the given candidate does: the same values, in the same
+     * order and direction. The ordering is what the window function ranks by, so no difference can be compensated.
+     */
+    @Nonnull
+    private ConstrainedBoolean orderingSubsumedBy(@Nonnull final WindowExpression candidateWindowExpression,
+                                                  @Nonnull final TranslationMap translationMap,
+                                                  @Nonnull final ValueEquivalence valueEquivalence) {
+        final var candidateOrderingParts = candidateWindowExpression.getWindowOrderingParts();
+        if (windowOrderingParts.size() != candidateOrderingParts.size()) {
+            return ConstrainedBoolean.falseValue();
+        }
+        var result = ConstrainedBoolean.alwaysTrue();
+        for (int i = 0; i < windowOrderingParts.size(); i++) {
+            final var orderingPart = windowOrderingParts.get(i);
+            final var candidateOrderingPart = candidateOrderingParts.get(i);
+            if (orderingPart.getDirectionalSortOrderOrDefault(OrderingPart.RequestedSortOrder.ASCENDING)
+                    != candidateOrderingPart.getDirectionalSortOrderOrDefault(OrderingPart.RequestedSortOrder.ASCENDING)) {
+                return ConstrainedBoolean.falseValue();
+            }
+            final var semanticEquals = orderingPart.getValue().translateCorrelations(translationMap, true)
+                    .semanticEquals(candidateOrderingPart.getValue(), valueEquivalence);
+            if (!semanticEquals.isTrue()) {
+                return ConstrainedBoolean.falseValue();
+            }
+            result = result.composeWithOther(semanticEquals);
+        }
+        return result;
     }
 
     /**
