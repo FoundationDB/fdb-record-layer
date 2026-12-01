@@ -22,6 +22,7 @@ package com.apple.foundationdb.relational.recordlayer.query.ddl;
 
 import com.apple.foundationdb.record.metadata.UnnestedRecordType;
 import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
+import com.apple.foundationdb.record.query.plan.cascades.predicates.QueryPredicate;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
 import com.apple.foundationdb.record.query.plan.cascades.values.FieldValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.QueriedValue;
@@ -114,6 +115,12 @@ final class RecordLayerUnnestedSyntheticTableGenerator implements SyntheticTable
     private final String syntheticTableName;
 
     /**
+     * What the plan's quantifiers stand for, which resolves the columns a predicate reads down to the base record.
+     */
+    @Nonnull
+    private final QuantifierValues quantifierValues;
+
+    /**
      * Computed once: the key is resolved against this type and it also names the table the index is on, so it is asked
      * for more than once per index.
      */
@@ -123,7 +130,8 @@ final class RecordLayerUnnestedSyntheticTableGenerator implements SyntheticTable
     private RecordLayerUnnestedSyntheticTableGenerator(@Nonnull final Map<Integer, UnnestingInfo> unnestings,
                                                        @Nonnull final String parentAlias,
                                                        @Nonnull final RecordLayerTable parentTable,
-                                                       @Nonnull final String syntheticTableName) {
+                                                       @Nonnull final String syntheticTableName,
+                                                       @Nonnull final QuantifierValues quantifierValues) {
         // ImmutableMap, not Map.copyOf: the constituents are registered and the synthetic type's fields are
         // numbered by iterating this map, so its insertion (marker) order is load-bearing, and Map.copyOf makes
         // no order guarantee.
@@ -131,6 +139,7 @@ final class RecordLayerUnnestedSyntheticTableGenerator implements SyntheticTable
         this.parentAlias = parentAlias;
         this.parentTable = parentTable;
         this.syntheticTableName = syntheticTableName;
+        this.quantifierValues = quantifierValues;
         this.syntheticType = Suppliers.memoize(this::computeSyntheticType);
     }
 
@@ -159,7 +168,7 @@ final class RecordLayerUnnestedSyntheticTableGenerator implements SyntheticTable
         // future.
         final var syntheticTableName = UNNESTED_TABLE_NAME_PREFIX + parentTable.getType().getName() + "_" + indexName;
         return Optional.of(new RecordLayerUnnestedSyntheticTableGenerator(unnestings, PARENT_CONSTITUENT_ALIAS,
-                parentTable, syntheticTableName));
+                parentTable, syntheticTableName, quantifierValues));
     }
 
     /**
@@ -319,13 +328,52 @@ final class RecordLayerUnnestedSyntheticTableGenerator implements SyntheticTable
     @Nonnull
     @Override
     public IndexSpec rewrite(@Nonnull final IndexSpec spec) {
-        Assert.isNullUnchecked(spec.predicate(), ErrorCode.UNSUPPORTED_OPERATION,
-                "predicate on an index over an unnested synthetic table");
         Assert.isNullUnchecked(spec.groupBy(), ErrorCode.UNSUPPORTED_OPERATION,
                 "group by on an index over an unnested synthetic table");
-        return new IndexSpec(1, IndexSpec.Source.of(generate()), null, null,
+        final var predicate = spec.predicate();
+        return new IndexSpec(1, IndexSpec.Source.of(generate()), predicate == null ? null : rewrite(predicate), null,
                 spec.orderBy() == null ? null : rewrite(spec.orderBy()),
                 new IndexSpec.Projection(rewrite(spec.projection().values())));
+    }
+
+    /**
+     * The predicate, resolved against the synthetic table. A column of the stored record becomes a column of the parent
+     * constituent, and a column of an unnested struct array a column of its constituent: {@code T.col5 > 10} becomes
+     * {@code parent.col5 > 10}, and {@code X.col3 > 10} becomes {@code unnesting_0.col3 > 10}.
+     */
+    @Nonnull
+    private QueryPredicate rewrite(@Nonnull final QueryPredicate predicate) {
+        final var rewriter = new Rewriter(new QueriedValue(getType()));
+        return predicate.replaceValuesMaybe(value -> Optional.ofNullable(value.replace(leafValue -> {
+            if (!(leafValue instanceof FieldValue)) {
+                return leafValue;
+            }
+            return Objects.requireNonNull(quantifierValues.resolve(leafValue).acceptVisitor(rewriter));
+        }))).orElseThrow();
+    }
+
+    /**
+     * Whether a predicate reads an element of a scalar array. Such a predicate is rejected for now.
+     *
+     * <p>A scalar array is not a constituent of the synthetic table but a fan-out of the key, read from the synthetic
+     * record: one synthetic record gives one index entry per element. An index predicate, though, can only name
+     * columns of the synthetic record, and it keeps or drops all of a record's entries alike. The predicate is
+     * therefore not rewritten onto the synthetic record at all.
+     *
+     * <p>Ideally it would be rewritten onto the leg that fans out from the synthetic record instead, so that it is
+     * evaluated for each entry against the element that entry was made from. For {@code tg = 'red'} over
+     * {@code M.tags AS tg}, the entries of the other tags would be dropped and only the {@code 'red'} one kept.
+     * This needs an index predicate that is evaluated per entry rather than per record.
+     */
+    private boolean readsScalarElement(@Nonnull final QueryPredicate predicate) {
+        final var values = new ArrayList<Value>();
+        predicate.replaceValuesMaybe(value -> {
+            values.add(value);
+            return Optional.of(value);
+        });
+        return values.stream()
+                .flatMap(value -> unnestingMarkers(quantifierValues.resolve(value)).stream())
+                .anyMatch(marker -> !Objects.requireNonNull(unnestings.get(marker)).structArray());
     }
 
     /**
@@ -502,11 +550,13 @@ final class RecordLayerUnnestedSyntheticTableGenerator implements SyntheticTable
         Assert.thatUnchecked(scalarUnnestingsReferencedOnce(spec.rootValues()),
                 ErrorCode.UNSUPPORTED_OPERATION,
                 "Unsupported index definition, a scalar array cannot be referenced at more than one index key position");
-        // A predicate would have to be evaluated against the synthetic record rather than the stored one, which is
-        // not worked out yet. Rejected rather than falling back to a fan-out, which cannot express these shapes and
-        // so would fail later with a less clear error.
-        Assert.thatUnchecked(spec.predicate() == null, ErrorCode.UNSUPPORTED_OPERATION,
-                "Unsupported index definition, a predicate is not supported on an index over an unnested synthetic table");
+        // A predicate is evaluated against the synthetic record, which has the parent row and one element of each
+        // unnested struct array: over the parent row it keeps or drops every entry of a record alike, over an element
+        // only the entries of that element.
+        final var predicate = spec.predicate();
+        Assert.thatUnchecked(predicate == null || !readsScalarElement(predicate), ErrorCode.UNSUPPORTED_OPERATION,
+                "Unsupported index definition, a predicate on an index over an unnested synthetic table cannot " +
+                        "reference an element of a scalar array");
     }
 
     /**
