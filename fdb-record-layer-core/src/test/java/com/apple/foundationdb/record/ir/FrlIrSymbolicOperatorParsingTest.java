@@ -362,6 +362,20 @@ class FrlIrSymbolicOperatorParsingTest {
     }
 
     @Test
+    void parseProgramOperatorInCommentDoesNotContinueLine() {
+        // a line comment ends at its line break, so an operator in its text does not continue the line before, and the
+        // statement after the comments is a statement of its own
+        final List<IStatementFragment> statements = parseProgram(OPERATORS
+                + "let e = a\n// a - b is a comment\n    // - b and + c too\nlet f = b").statements();
+        final int count = statements.size();
+        assertThat(statements.get(count - 2)).isEqualTo(new IAssignmentFragment("e", VAR_A));
+        assertThat(statements.get(count - 1)).isEqualTo(new IAssignmentFragment("f", VAR_B));
+        // after the comments, an operator at the start of a line still continues the line before
+        assertThat(lastExpression(OPERATORS + "let e = a\n    // a - b\n    - b"))
+                .isEqualTo(call(MINUS, ImmutableList.of(VAR_A, VAR_B)));
+    }
+
+    @Test
     void parseProgramGreaterThanAtStartOfLineKeepsStatementsApart() {
         // a > at the start of a line that a line break follows does not continue the line before: the line break
         // after it ends the declaration
@@ -643,7 +657,7 @@ class FrlIrSymbolicOperatorParsingTest {
             "@infix(\"+\", \"-\") extern func f(x: int, y: int) -> int",
             "@infix(symbol: \"+\") extern func f(x: int, y: int) -> int",
             "@infix extern func f(x: int, y: int) -> int",
-            // @operator is now an annotation that FRL-IR does not read, so it gives + no function
+            // operator is a keyword since the operator blocks, so the old spelling of @infix is a syntax error
             "@operator(\"+\") extern func plus(_ x: int, _ y: int) -> int\nlet e = 1 + 2",
             // a scope declares an operator once at most
             "@infix(\"+\") extern func f(x: int, y: int) -> int\n"

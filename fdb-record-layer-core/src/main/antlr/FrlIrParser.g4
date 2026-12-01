@@ -39,7 +39,7 @@ options { tokenVocab=FrlIrLexer; }
 // - the `else` of an if may stand on the line after the `}` (see `conditional`).
 // The opposite holds for the `(` of a call and for a trailing closure: both stay on the line of what they call, since
 // after `let x = f` a line break ends the statement. On the next line, a parenthesized expression, a record
-// constructor, or a closure is a statement of its own.
+// constructor, an array constructor, or a closure is a statement of its own.
 //
 // A line break can follow a binary operator. A binary operator can also start a line, as in Swift: if a space or a tab
 // follows it, the line continues the expression of the line before, as in `x` followed by a line `    - y`. The lexer
@@ -172,10 +172,14 @@ voidType
 
 // A type that has a name: a type parameter of an enclosing generic function, `T` in `func id<T>(x: T) -> T`, an extern
 // type, `range` after `extern type range`, or a type alias, `row` after `typealias row = record<id: bigint>`, which
-// stands for its type. FRL-IR declares the alias `stopReason` itself (see `yieldBreak`). What a name stands for is
-// decided after parsing: a name that is none of these in scope is not a type.
+// stands for its type. FRL-IR declares the alias `stopReason` itself (see `yieldBreak`). A type that is a member of an
+// operator also has a qualified name: `scan.range` for the member `range` of the operator `scan`, and
+// `com.apple.scan.range` with the name of the package, see `operatorDeclaration`. Outside the operator, only a
+// qualified name names the member. The first part of a qualified name is an operator or the first part of the name of
+// the package, never a type: a type has no members, so a type of the same name does not hide the operator. What a name
+// stands for is decided after parsing: a name that is none of these in scope is not a type.
 namedType
-    : identifier
+    : qualifiedName
     ;
 
 // A stream of values, `stream<record<id: bigint>>`, is a relation. A relation is never null, so a stream type takes no
@@ -186,7 +190,7 @@ streamType
 
 // `meta<T>` is the type of a type token, an opaque value that stands for the type `T`; `#meta<T>()` makes one (see
 // `metaConstructor`). A token fixes the type parameter of the function it is passed to: for
-// `scan<T>(_ name: string, as: meta<T>) -> stream<T>`, the call `scan("restaurants", as: #meta<restaurantType>())`
+// `scan<T>(_ name: string, shape: meta<T>) -> stream<T>`, the call `scan("restaurants", shape: #meta<restaurantType>())`
 // returns a `stream<restaurantType>`. A token is never null, so a meta type takes no trailing `?`.
 metaType
     : META NL* LT NL* type NL* GT
@@ -225,13 +229,15 @@ functionDeclaration
 // parameters. The result type is not part of it, so that the error for a definition such as `func f(): int { 1 }`
 // still lists `->` among the expected tokens.
 functionSignature
-    : FUNC NL* identifier NL* (typeParameters NL*)? LPAREN NL* (parameter (NL* COMMA NL* parameter)* NL*)? RPAREN
+    : FUNC NL* declarationName NL* (typeParameters NL*)? LPAREN NL*
+        (parameter (NL* COMMA NL* parameter)* NL*)? RPAREN
     ;
 
 // `overloaded func add<A, B>(a: A, b: B)` declares an overloaded function: a name with variants, each of which is a
 // function of its own for concrete type arguments, see `variantDefinition`. The declaration states the type parameters
 // and the parameters of all variants, with their labels. It has no body and no result type, because each variant has
-// its own. It must come before its variants, which must be in the same scope.
+// its own. It must come before its variants, which must be in the same scope. So the variants of a member of an
+// operator are members of the same operator: `variant func scan.add<int, int>(…)` is a variant of `scan.add`.
 //
 // A call of the function, `add(a: x, b: y)`, calls the variant whose type arguments fit the types of the arguments and
 // the type that the context requires. The variants that the call sees are those declared before it. Exactly one of them
@@ -261,13 +267,13 @@ variantDeclaration
     ;
 
 variantSignature
-    : FUNC NL* identifier NL* typeArguments NL* LPAREN NL* (parameter (NL* COMMA NL* parameter)* NL*)? RPAREN
+    : FUNC NL* declarationName NL* typeArguments NL* LPAREN NL* (parameter (NL* COMMA NL* parameter)* NL*)? RPAREN
     ;
 
 // `extern type range` declares a type that the runtime provides, for the values that extern functions take and return.
 // An extern type is a plain name without type parameters, and it can be used wherever a type can, also as `range?`.
 typeDeclaration
-    : (annotation NL*)* EXTERN NL* TYPE NL* identifier
+    : (annotation NL*)* EXTERN NL* TYPE NL* declarationName
     ;
 
 // `typealias row = record<id: bigint, name: string?>` names a type, as in Swift. The alias is not a type of its own: it
@@ -277,7 +283,7 @@ typeDeclaration
 // its type cannot refer to it, and it has no type parameters. Extern types and type aliases share their names in a
 // scope.
 typeAlias
-    : TYPEALIAS NL* identifier NL* EQUAL NL* type
+    : TYPEALIAS NL* declarationName NL* EQUAL NL* type
     ;
 
 // `package com.apple.abc` names the package that a program belongs to. It can only be the first statement of a program,
@@ -292,6 +298,58 @@ packageDeclaration
 // between backticks, as in ``com.`scan-operator` ``. A line break cannot be part of a qualified name.
 qualifiedName
     : identifier (DOT identifier)*
+    ;
+
+// `operator scan { extern type range; extern func scan(…) -> stream<int> }` declares the operator `scan` of the
+// runtime: a name for a group of declarations and definitions of types and functions, its members, as a class is in
+// Java. The name of a member has the name of the operator as a part. In `package com.apple`, the member `range` of
+// `scan` is `com.apple.scan.range`, and in that package also `scan.range`. In the block, a member has its simple name:
+// it is in scope by that name from the next statement on, as at the top level, so a member cannot refer to a member
+// that comes after it. Outside of the block, a member has its qualified name, in a type (see `namedType`) and in an
+// expression (see `postfix`). The block also sees the declarations of the program before it. A block contains only
+// declarations and definitions of types and functions: no assignment, no expression, and no other statement.
+//
+// An operator is a statement of a program, so it cannot be in an operator, a function, or a block. A program declares
+// an operator once. At the top level, an operator and a type, a function, or a variable cannot have the same name, so
+// that a name there has one meaning. In a function, and in an operator, a declaration can have the name of an operator.
+// Without a block, `operator scan` declares an operator without members, which can then have annotations:
+// `@java(class: "com.apple.foundationdb.record.ir.Scans") operator scan`. A declaration with a qualified name adds a
+// member to an operator, see `declarationName`, so the members need not be in the block. The `{` stays on the line of
+// the name, because `operator scan` alone is a complete statement.
+operatorDeclaration
+    : (annotation NL*)* OPERATOR NL* identifier (LBRACE statements RBRACE)?
+    ;
+
+// The name of a declaration or a definition of a type or a function. As a statement of a program, a declaration can
+// have a name of two parts, `extern func scan.foo()`, which declares the member `foo` of the operator `scan`, as
+// `operator scan { extern func foo() }` does. The declaration is then in the scope of the operator, as in its block:
+// it sees the members before it by their simple names. If no statement before it declares the operator, the
+// declaration declares it, without annotations. The package of a member is the package of the program, so the name
+// does not state it. In a block, and in a function, a declaration has a name of one part. The rule accepts a name of
+// any number of parts, so that the error for a name of more than two parts can say why the name is wrong.
+declarationName
+    : qualifiedName
+    ;
+
+// `import com.apple.scan.range` makes the members of the operator `scan` that have the name `range` available by their
+// simple name: the type `range` and the function `range`, where the operator has them, and the symbolic operators of
+// the function. `import com.apple.scan.*` does so for every member that the operator has at the import; a member that
+// a declaration with a qualified name adds later is not imported. `import com.apple.scan` names the operator itself,
+// which changes nothing, because the program declares the operator. As in Kotlin, the keyword `as` gives what an
+// import names another name: `import com.apple.scan.range as interval`, or `import com.apple.scan as s`, after which
+// `s.range` names a member of `scan`. The symbolic operators keep their symbols, and an import of every member cannot
+// rename.
+//
+// The name of an import is fully qualified: the name of the package, if the program has one, and then the name of an
+// operator that the program declares before the import. An import is a statement of a program, so it cannot be in an
+// operator, a function, or a block. It is in effect from the next statement on, so the blocks of operators after it
+// see what it imports. An imported name is a name of the top level: it cannot be the name of a declaration of the top
+// level, of another import, or of an operator. Only a fully qualified name names an operator by its own name, so
+// `com.apple.s.range` does not name the member, and only the own name of an operator can name it in a declaration with
+// a qualified name. `as` gives another name to resolve a clash, but two imports of the same symbolic operator always
+// clash. The name of an import cannot contain a line break, and `as` stays on the line of the name.
+importDeclaration
+    : IMPORT NL* qualifiedName (DOT STAR)? (AS NL* alias=identifier)?
     ;
 
 // `@java(class: "com.apple.foundationdb.record.TupleRange")` says how a declaration lives outside FRL-IR. FRL-IR keeps
@@ -385,6 +443,8 @@ statement
     | typeDeclaration                  # typeDeclarationStatement
     | typeAlias                        # typeAliasStatement
     | packageDeclaration               # packageStatement
+    | operatorDeclaration              # operatorStatement
+    | importDeclaration                # importStatement
     | assignment                       # assignmentStatement
     | yieldValue                       # yieldStatement
     | yieldBreak                       # yieldBreakStatement
@@ -543,7 +603,9 @@ prefixOperator
 
 // A name is a variable, a parameter, or a function. The name of a generic or an overloaded function can take type
 // arguments, `id<bigint>`. As in C# and Swift, `<` after a name starts type arguments if the text that follows can be
-// type arguments, so `f(a < b, c > (d))` passes one argument, `a<b, c>(d)`, not two comparisons.
+// type arguments, so `f(a < b, c > (d))` passes one argument, `a<b, c>(d)`, not two comparisons. A name followed by a
+// field access or a dot call can also start a qualified name of a function of an operator, `scan.f(1)`, see
+// `postfix`. An operator alone is not a value.
 //
 // Parentheses group an expression, `(a + b) * c`, and nothing else: `(e)` has the type of `e`, and the context of
 // `(e)` is the context of `e`. So the postfixes and the operators around it apply to the value of `e`, as in
@@ -552,7 +614,7 @@ prefixOperator
 // breaks follow the rules of other expressions, so `(a` followed by a line `    - b)` is a subtraction, and a
 // condition in parentheses can take a trailing closure, `if (xs.contains { x in x == 1 }) { }`. Parentheses around
 // more than one expression, or around one expression with a label, construct a record, see `recordConstructor`. `()`
-// is not an expression.
+// is not an expression. Brackets construct an array, see `arrayConstructor`.
 primaryExpression
     : literal                                # literalExpression
     | identifier typeArguments?              # nameExpression
@@ -560,6 +622,7 @@ primaryExpression
     | streamBlock                            # streamExpression
     | LPAREN NL* expression NL* RPAREN       # parenthesizedExpression
     | recordConstructor                      # recordExpression
+    | arrayConstructor                       # arrayExpression
     | metaConstructor                        # metaExpression
     ;
 
@@ -606,6 +669,19 @@ recordConstructorField
     : (label=identifier NL* COLON NL*)? expression
     ;
 
+// `[1, 2, 3]` constructs an array, as in Swift: an array of the values of its elements, in order. The elements have
+// one type, the element type of the array, so `[1, 2]` is an `[int]`, and `[1, "a"]` is an error, because there is no
+// promotion. As for a record constructor, the context comes first: it gives the elements their type, so in
+// `let xs: [bigint] = [1, 2]` the elements are bigints, and a closure among the elements has the element type as its
+// context. The context can also make the array nullable, as in `let xs: [int]? = [1, 2]`, and without such a context
+// an array is not nullable. `[]` is the empty array, which needs a context for its element type:
+// `let xs: [int] = []`. The line breaks are those of the arguments of a call, and the elements take no labels. A
+// `[` cannot continue the line before, since an array has no postfix that starts with `[`: on the next line, an array
+// constructor is a statement of its own.
+arrayConstructor
+    : LBRACKET NL* (expression (NL* COMMA NL* expression)* NL*)? RBRACKET
+    ;
+
 // `#meta<restaurantType>()` makes the type token of `restaurantType`, a value of type `meta<restaurantType>`. It is
 // the only way to make a token, and a program can do nothing with a token but pass it on: the runtime gives its type to
 // the external function that receives it. Like `#record`, `#meta` is a construct that FRL-IR provides, not a function.
@@ -629,6 +705,16 @@ metaConstructor
 // A dot call and a field access may start a line, which continues the expression of the line before. The `(` of a
 // call and a trailing closure stay on the line of what they call. The sign of a literal belongs to the literal, so
 // `-1.f()` is `f(-1)`, unlike in Swift. A dot call can take type arguments, `x.f<int>(1)`.
+//
+// After the name of an operator, the postfixes spell out a qualified name instead: `scan.f(1)` calls the function `f`
+// of the operator `scan` with the argument `1`, so it is not a dot call, and `scan.f` refers to that function. After
+// the first part of the name of the package, the postfixes spell out the rest of that name first:
+// `com.apple.scan.f(1)`. The first name decides, as in Java: a variable hides an operator, an operator hides a
+// package, and a function hides neither. The postfixes after the function apply as usual, so in `scan.first().f()`,
+// `.f()` is a dot call. A dot call names its function by a simple name only, so in `y.scan.f()` with a variable `y`,
+// `.scan` is a field access. A field access takes no type arguments, so a reference to a function of an operator
+// takes its types from the context, `let g: (int) -> int = scan.id`, while a call can take type arguments,
+// `scan.id<int>(1)`.
 postfix
     : callArguments                                         # callPostfix
     | NL* DOT identifier typeArguments? callArguments       # dotCallPostfix

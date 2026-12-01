@@ -102,10 +102,12 @@ import java.util.Optional;
  * {@code T?} stands for its type, made nullable. The equation {@code T? = int?} makes {@code T} an {@code int}, unless
  * {@code T} must be nullable itself.</p>
  *
- * <p>A literal and a record constructor are nullable only if an equation requires it. So {@code let x = 42} makes
- * {@code 42} an {@code int}, and {@code let x: int? = 42} makes it an {@code int?}. The variable of a record
- * constructor has the record of its fields as its structure, see {@link #recordConstructor}: {@code (1, 2)} is a
- * {@code record<int, int>}, and in {@code let r: record<int, int>? = (1, 2)} it is a {@code record<int, int>?}.</p>
+ * <p>A literal, a record constructor, and an array constructor are nullable only if an equation requires it. So
+ * {@code let x = 42} makes {@code 42} an {@code int}, and {@code let x: int? = 42} makes it an {@code int?}. The
+ * variable of a record constructor has the record of its fields as its structure, see {@link #recordConstructor}:
+ * {@code (1, 2)} is a {@code record<int, int>}, and in {@code let r: record<int, int>? = (1, 2)} it is a
+ * {@code record<int, int>?}. The variable of an array constructor has the array of its elements as its structure, see
+ * {@link #arrayConstructor}.</p>
  *
  * <p>A call or a reference of an overloaded function needs one more step: the choice of its variant, see
  * {@link #choose}. The reference gets the types of the overloaded function, with a new variable for each type
@@ -268,6 +270,21 @@ final class TypeInference {
         // a known record type decomposes to a record term
         final RecordTerm structure = (RecordTerm)decompose(new Known(type.withNullability(false)));
         return new VariableTerm(newVariable(new Constraint(null, structure, false)), false);
+    }
+
+    /**
+     * Returns a term for the type of an array constructor: a new variable whose constraint has the array of the
+     * elements as its structure. As for a record constructor, the variable can become that array, or that array made
+     * nullable, so an equation can make the array nullable, and without one, {@link #solve()} makes it the array that is
+     * not nullable. Example: {@code [1, 2]} gets a variable that can become {@code [vE]} or {@code [vE]?}, where
+     * {@code vE} is the variable of the elements, which each element is unified with.
+     *
+     * @param elementType the term of the type of the elements
+     * @return a term for the type of the array constructor
+     */
+    @Nonnull
+    Term arrayConstructor(@Nonnull final Term elementType) {
+        return new VariableTerm(newVariable(new Constraint(null, new ArrayTerm(false, elementType), false)), false);
     }
 
     /**
@@ -635,7 +652,8 @@ final class TypeInference {
     private List<FieldTerm> recordFields(@Nonnull final Term record) {
         final Term decomposed = decompose(prune(record));
         if (decomposed instanceof VariableTerm variableTerm && canBeRecord(variableTerm)) {
-            final RecordTerm structure = variableTerm.variable().constraint.structure();
+            // a variable that can be a record has no structure, or the structure of a record constructor
+            final RecordTerm structure = (RecordTerm)variableTerm.variable().constraint.structure();
             if (structure == null) {
                 throw new IllegalArgumentException("the type of a record must be known where a field of it is "
                         + "accessed");
@@ -653,14 +671,15 @@ final class TypeInference {
 
     /**
      * Returns whether an open variable can still get a record type that is not nullable. It cannot if it occurs as
-     * {@code T?}, or if its constraint permits only primitive types or only nullable types. Examples: the literal
-     * {@code 1} gets a variable whose constraint permits only numeric types, and {@code nil} gets a variable whose
-     * constraint permits only nullable types. So {@code 1.f} and {@code nil.f} fail because the value is not a record
-     * that is not nullable, not because its type is not known.
+     * {@code T?}, if its constraint permits only primitive types or only nullable types, or if it is the variable of
+     * an array constructor. Examples: the literal {@code 1} gets a variable whose constraint permits only numeric
+     * types, and {@code nil} gets a variable whose constraint permits only nullable types. So {@code 1.f} and
+     * {@code nil.f} fail because the value is not a record that is not nullable, not because its type is not known.
      */
     private static boolean canBeRecord(@Nonnull final VariableTerm variableTerm) {
         final Constraint constraint = variableTerm.variable().constraint;
-        return !variableTerm.isNullable() && constraint.kinds() == null && !constraint.isNullable();
+        return !variableTerm.isNullable() && constraint.kinds() == null && !constraint.isNullable()
+                && !(constraint.structure() instanceof ArrayTerm);
     }
 
     @Nonnull
@@ -754,8 +773,8 @@ final class TypeInference {
         if (!allows(variable.constraint, value)) {
             return false;
         }
-        // the variable of a record constructor stands for its structure, made nullable or not
-        final RecordTerm structure = variable.constraint.structure();
+        // the variable of a record or an array constructor stands for its structure, made nullable or not
+        final Term structure = variable.constraint.structure();
         final Term nonNullableValue = withoutNullability(value);
         if (structure != null && !tryUnify(structure, nonNullableValue == null ? value : nonNullableValue)) {
             return false;
@@ -800,20 +819,20 @@ final class TypeInference {
 
     /**
      * Adds a constraint to a variable, if a type can meet both the new and the existing one. If both constraints have
-     * a structure, the two structures must stand for the same record. The variable must not occur in its structure,
-     * which would be an infinite type.
+     * a structure, the two structures must stand for the same record or array. The variable must not occur in its
+     * structure, which would be an infinite type.
      */
     private boolean constrain(@Nonnull final Variable variable, @Nonnull final Constraint constraint) {
         final Optional<Constraint> combined = variable.constraint.and(constraint);
         if (combined.isEmpty()) {
             return false;
         }
-        final RecordTerm structure = variable.constraint.structure();
-        final RecordTerm otherStructure = constraint.structure();
+        final Term structure = variable.constraint.structure();
+        final Term otherStructure = constraint.structure();
         if (structure != null && otherStructure != null && !tryUnify(structure, otherStructure)) {
             return false;
         }
-        final RecordTerm combinedStructure = combined.get().structure();
+        final Term combinedStructure = combined.get().structure();
         if (combinedStructure != null && occurs(variable, combinedStructure)) {
             return false;
         }
@@ -897,7 +916,7 @@ final class TypeInference {
     private static boolean occurs(@Nonnull final Variable variable, @Nonnull final Term term) {
         final Term pruned = prune(term);
         if (pruned instanceof VariableTerm variableTerm) {
-            final RecordTerm structure = variableTerm.variable().constraint.structure();
+            final Term structure = variableTerm.variable().constraint.structure();
             return variableTerm.variable() == variable || (structure != null && occurs(variable, structure));
         }
         if (pruned instanceof ArrayTerm arrayTerm) {
@@ -1197,16 +1216,17 @@ final class TypeInference {
 
     /**
      * What an inference variable requires of its type: a primitive type of one of the given kinds, or any type if there
-     * are no kinds; if there is a structure, the record of that structure, nullable or not; and a nullable type if
-     * {@code isNullable}. The variable of a record constructor has its record as its structure, so that the context
-     * can make the record nullable, as it can make a literal nullable.
+     * are no kinds; if there is a structure, the record or the array of that structure, nullable or not; and a
+     * nullable type if {@code isNullable}. The variable of a record constructor has its record as its structure, and
+     * the variable of an array constructor its array, so that the context can make the record or the array nullable,
+     * as it can make a literal nullable.
      *
      * @param kinds the kinds of primitive types allowed, or {@code null} for any type
-     * @param structure the record, not nullable, that the type must be, made nullable or not, or {@code null} for any
-     *        type; a constraint has kinds or a structure, never both
+     * @param structure the record term or the array term, not nullable, that the type must be, made nullable or not,
+     *        or {@code null} for any type; a constraint has kinds or a structure, never both
      * @param isNullable whether the type must be nullable
      */
-    private record Constraint(@Nullable ImmutableSet<IPrimitiveType.Kind> kinds, @Nullable RecordTerm structure,
+    private record Constraint(@Nullable ImmutableSet<IPrimitiveType.Kind> kinds, @Nullable Term structure,
                               boolean isNullable) {
         @Nonnull
         private static final Constraint ANY = new Constraint(null, null, false);
@@ -1240,9 +1260,9 @@ final class TypeInference {
             if (commonKinds != null && commonKinds.isEmpty()) {
                 return Optional.empty();
             }
-            final RecordTerm commonStructure = structure == null ? other.structure : structure;
+            final Term commonStructure = structure == null ? other.structure : structure;
             if (commonKinds != null && commonStructure != null) {
-                // a primitive type is not a record
+                // a primitive type is not a record or an array
                 return Optional.empty();
             }
             return Optional.of(new Constraint(commonKinds, commonStructure, isNullable || other.isNullable));
@@ -1254,13 +1274,13 @@ final class TypeInference {
         }
 
         /**
-         * Returns the type of a literal or a record constructor that no equation determines: the first allowed kind in
-         * {@link #DEFAULT_KINDS}, or the structure, nullable only if this constraint requires it.
+         * Returns the type of a literal, a record constructor, or an array constructor that no equation determines: the
+         * first allowed kind in {@link #DEFAULT_KINDS}, or the structure, nullable only if this constraint requires it.
          */
         @Nonnull
         private Optional<Term> defaultType() {
             if (structure != null) {
-                return Optional.of(isNullable ? new RecordTerm(true, structure.fields()) : structure);
+                return Optional.of(isNullable ? nullable(structure) : structure);
             }
             if (kinds == null) {
                 return Optional.empty();

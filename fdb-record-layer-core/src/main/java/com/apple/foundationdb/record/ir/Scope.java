@@ -24,6 +24,7 @@ import com.apple.foundationdb.record.ir.fragments.IExternType;
 import com.apple.foundationdb.record.ir.fragments.IFunctionFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionType;
 import com.apple.foundationdb.record.ir.fragments.IGenericType;
+import com.apple.foundationdb.record.ir.fragments.IOperatorFragment;
 import com.apple.foundationdb.record.ir.fragments.IOverloadedFunctionFragment;
 import com.apple.foundationdb.record.ir.fragments.IPackageStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IType;
@@ -32,6 +33,8 @@ import com.apple.foundationdb.record.ir.fragments.ITypeDeclarationFragment;
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.ImmutableSet;
+import com.google.common.collect.Iterables;
 import com.google.common.collect.Maps;
 
 import javax.annotation.Nonnull;
@@ -64,6 +67,26 @@ import java.util.Optional;
  * operator in the scope of the annotated function, a scope declares an operator once at most, and an inner declaration
  * of an operator hides an outer one, as for names.</p>
  *
+ * <p>The outermost scope holds the operators of the program, see {@link OperatorBinding}. Each operator has tables of
+ * its members: types, values, and symbolic operators. The scope of an operator, see {@link #enterOperator}, declares
+ * into these tables, and a lookup in it searches them first, so a member is in scope there by its simple name. The
+ * tables outlive the scope: a later scope of the same operator sees the members that are declared before it. Outside
+ * the operator, a qualified name names a member: a type, see {@link #lookupType(List)}, and in an expression a
+ * function, see {@link OperatorBinding#memberFunction}.</p>
+ *
+ * <p>Operators have a namespace of their own, but at the top level of a program, an operator and a type, a function,
+ * or a variable cannot have the same name, so that a name there has one meaning. The outermost scope checks this in
+ * both orders of declaration. In the other scopes, a type, a function, or a variable can have the name of an operator,
+ * and so can a member of an operator. A type does not hide an operator: the first part of a qualified type name is
+ * never a type, because a type has no members.</p>
+ *
+ * <p>An import adds names to the outermost scope, as a declaration of the top level does, see {@link #importMember},
+ * {@link #importAllMembers}, and {@link #importOperator}. It adds the bindings that the operator holds, so a reference
+ * through an import refers to the member itself. The imported names follow the rules for the names of the top level:
+ * each is new in its namespace, and none is the name of an operator. An import can give an operator another name,
+ * which names the operator in a qualified name, but only the own name of the operator names it after the name of the
+ * package and in a declaration, see {@link #lookupDeclaredOperator}.</p>
+ *
  * <p>The inference of a scope types the expressions in it, see {@code TypeInference}. A statement outside closures and
  * stream blocks has a scope of its own with a new inference. The scopes of the closures and stream blocks in the
  * statement inherit that inference, so that their statements join it. The scope of a function has no inference, so that
@@ -81,6 +104,28 @@ import java.util.Optional;
  * fragment that defines or declares them, so that a reference resolves to that fragment once, where it is parsed.</p>
  */
 final class Scope {
+
+    /**
+     * The message of the exception if a variant is not declared in the scope of its overloaded function, after it. An
+     * operator has a scope of its own, so the message also says what that means for a member of an operator.
+     */
+    @Nonnull
+    static final String VARIANT_PLACE = "a variant must be declared after its overloaded function, in the same scope, "
+            + "so a variant of a member of an operator is a member of the same operator";
+
+    /**
+     * The message of the exception if an operator and a type, a function, or a variable at the top level of a program
+     * have the same name.
+     */
+    @Nonnull
+    private static final String OPERATOR_NAME_CLASH = "at the top level of a program, an operator and a type, a "
+            + "function, or a variable cannot have the same name";
+
+    /**
+     * The message of the exception if an import names a member that its operator does not have.
+     */
+    @Nonnull
+    private static final String IMPORT_MEMBER = "an import names a type or a function of its operator";
 
     @Nullable
     private final Scope enclosing;
@@ -122,24 +167,45 @@ final class Scope {
     /**
      * The extern types and the type aliases declared in this scope, by name: an extern type as the type of its
      * declaration, and an alias as the type it stands for. Like {@link #values}, they are declared while the statements
-     * of the scope are inferred.
+     * of the scope are inferred. In the scope of an operator, they are the types of the operator.
      */
     @Nonnull
-    private final Map<String, IType> namedTypes = new LinkedHashMap<>();
+    private final Map<String, IType> namedTypes;
 
     /**
      * The variables and functions declared in this scope, by name. They are declared while the statements of the scope
-     * are inferred, so, like the named types and the package, they are mutable parts of a scope.
+     * are inferred, so, like the named types and the package, they are mutable parts of a scope. In the scope of an
+     * operator, they are the functions of the operator.
      */
     @Nonnull
-    private final Map<String, Binding> values = new LinkedHashMap<>();
+    private final Map<String, Binding> values;
 
     /**
      * The symbolic operators declared in this scope, each with the function that it calls. Like {@link #values}, they
-     * are declared while the statements of the scope are inferred.
+     * are declared while the statements of the scope are inferred. In the scope of an operator, they are the symbolic
+     * operators of the functions of the operator.
      */
     @Nonnull
-    private final Map<SymbolicOperator, CalleeBinding> symbolicOperators = new EnumMap<>(SymbolicOperator.class);
+    private final Map<SymbolicOperator, CalleeBinding> symbolicOperators;
+
+    /**
+     * The operator whose members this scope declares, or {@code null} if this is not the scope of an operator.
+     */
+    @Nullable
+    private final OperatorBinding operatorBinding;
+
+    /**
+     * The operators of the program, by name, held by the outermost scope.
+     */
+    @Nonnull
+    private final Map<String, OperatorBinding> operators = new LinkedHashMap<>();
+
+    /**
+     * The other names that imports give operators of the program, held by the outermost scope:
+     * {@code import com.apple.scan as s} gives the operator {@code scan} the name {@code s}.
+     */
+    @Nonnull
+    private final Map<String, OperatorBinding> operatorAliases = new LinkedHashMap<>();
 
     /**
      * The package that the program belongs to, held by the outermost scope, or {@code null} if the program has not
@@ -150,13 +216,24 @@ final class Scope {
 
     private Scope(@Nullable final Scope enclosing, @Nonnull final ImmutableMap<String, IGenericType> typeParameters,
                   @Nullable final TypeInference inference, final boolean isStatement,
-                  @Nullable final TypeInference.Term yieldElementType, @Nullable final ReturnTarget returnTarget) {
+                  @Nullable final TypeInference.Term yieldElementType, @Nullable final ReturnTarget returnTarget,
+                  @Nullable final OperatorBinding operatorBinding) {
         this.enclosing = enclosing;
         this.typeParameters = typeParameters;
         this.inference = inference;
         this.isStatement = isStatement;
         this.yieldElementType = yieldElementType;
         this.returnTarget = returnTarget;
+        this.operatorBinding = operatorBinding;
+        if (operatorBinding == null) {
+            this.namedTypes = new LinkedHashMap<>();
+            this.values = new LinkedHashMap<>();
+            this.symbolicOperators = new EnumMap<>(SymbolicOperator.class);
+        } else {
+            this.namedTypes = operatorBinding.namedTypes;
+            this.values = operatorBinding.values;
+            this.symbolicOperators = operatorBinding.symbolicOperators;
+        }
     }
 
     /**
@@ -166,7 +243,7 @@ final class Scope {
      */
     @Nonnull
     static Scope root() {
-        return new Scope(null, ImmutableMap.of(), null, false, null, null);
+        return new Scope(null, ImmutableMap.of(), null, false, null, null, null);
     }
 
     /**
@@ -185,7 +262,7 @@ final class Scope {
         Preconditions.checkArgument(
                 newTypeParameters.stream().noneMatch(typeParameter -> lookupTypeParameter(typeParameter.name()).isPresent()),
                 "a type parameter must not have the name of a type parameter of an enclosing function");
-        return new Scope(this, Maps.uniqueIndex(newTypeParameters, IGenericType::name), null, false, null, null);
+        return new Scope(this, Maps.uniqueIndex(newTypeParameters, IGenericType::name), null, false, null, null, null);
     }
 
     /**
@@ -197,7 +274,7 @@ final class Scope {
      */
     @Nonnull
     Scope enterBody(@Nonnull final ReturnTarget target) {
-        return new Scope(this, ImmutableMap.of(), inference, false, yieldElementType, target);
+        return new Scope(this, ImmutableMap.of(), inference, false, yieldElementType, target, null);
     }
 
     /**
@@ -209,7 +286,7 @@ final class Scope {
      */
     @Nonnull
     Scope enterBlock() {
-        return new Scope(this, ImmutableMap.of(), inference, false, yieldElementType, returnTarget);
+        return new Scope(this, ImmutableMap.of(), inference, false, yieldElementType, returnTarget, null);
     }
 
     /**
@@ -222,7 +299,7 @@ final class Scope {
      */
     @Nonnull
     Scope enterBlockWithoutInference() {
-        return new Scope(this, ImmutableMap.of(), null, false, yieldElementType, returnTarget);
+        return new Scope(this, ImmutableMap.of(), null, false, yieldElementType, returnTarget, null);
     }
 
     /**
@@ -234,7 +311,7 @@ final class Scope {
      */
     @Nonnull
     Scope enterClosure() {
-        return new Scope(this, ImmutableMap.of(), inference, false, null, null);
+        return new Scope(this, ImmutableMap.of(), inference, false, null, null, null);
     }
 
     /**
@@ -247,7 +324,7 @@ final class Scope {
      */
     @Nonnull
     Scope enterStream(@Nonnull final TypeInference.Term elementType) {
-        return new Scope(this, ImmutableMap.of(), inference, false, elementType, null);
+        return new Scope(this, ImmutableMap.of(), inference, false, elementType, null, null);
     }
 
     /**
@@ -260,7 +337,21 @@ final class Scope {
     @Nonnull
     Scope enterStatement(@Nonnull final TypeInference statementInference) {
         Preconditions.checkState(inference == null, "a statement of a closure joins the inference of its closure");
-        return new Scope(this, ImmutableMap.of(), statementInference, true, yieldElementType, returnTarget);
+        return new Scope(this, ImmutableMap.of(), statementInference, true, yieldElementType, returnTarget, null);
+    }
+
+    /**
+     * Returns the scope of an operator nested in this one: the scope of the block of the operator, or of a declaration
+     * of a member by a qualified name. The scope declares into the tables of the operator, and a lookup searches them
+     * first, so the members before a point are in scope there by their simple names. The scope has no inference, so
+     * that each member is typed on its own, as a statement of a program is.
+     *
+     * @param binding the operator
+     * @return a new scope enclosed by this one
+     */
+    @Nonnull
+    Scope enterOperator(@Nonnull final OperatorBinding binding) {
+        return new Scope(this, ImmutableMap.of(), null, false, null, null, binding);
     }
 
     /**
@@ -309,6 +400,184 @@ final class Scope {
     }
 
     /**
+     * Returns whether a declaration in this scope is a statement of a program: whether this is the outermost scope, or
+     * the scope of a statement in it.
+     *
+     * @return whether this scope declares into the outermost scope
+     */
+    boolean isTopLevel() {
+        if (isStatement) {
+            // the scope of a statement always has an enclosing scope
+            return Objects.requireNonNull(enclosing).isTopLevel();
+        }
+        return enclosing == null;
+    }
+
+    /**
+     * Returns the operator whose members this scope declares, which a declaration in this scope records.
+     *
+     * @return the operator of the scope of an operator or of a statement in it, or {@code null} for every other scope;
+     *         so a function that a member of an operator defines in its body is not a member
+     */
+    @Nullable
+    IOperatorFragment declaringOperator() {
+        if (isStatement) {
+            // the scope of a statement always has an enclosing scope
+            return Objects.requireNonNull(enclosing).declaringOperator();
+        }
+        return operatorBinding == null ? null : operatorBinding.operator();
+    }
+
+    /**
+     * Declares an operator of the program. The outermost scope holds the operators, since an operator is a statement
+     * of a program.
+     *
+     * @param newOperator the operator, whose name the program must not declare yet as the name of an operator, or at
+     *        the top level as the name of a type, a function, or a variable
+     * @return the binding of the operator, which holds its members
+     */
+    @Nonnull
+    OperatorBinding declareOperator(@Nonnull final IOperatorFragment newOperator) {
+        if (enclosing != null) {
+            return enclosing.declareOperator(newOperator);
+        }
+        Preconditions.checkArgument(!operatorAliases.containsKey(newOperator.name()),
+                "a name can be declared only once in a scope");
+        Preconditions.checkArgument(!namedTypes.containsKey(newOperator.name())
+                && !values.containsKey(newOperator.name()), OPERATOR_NAME_CLASH);
+        final OperatorBinding binding = new OperatorBinding(newOperator);
+        Preconditions.checkArgument(operators.putIfAbsent(newOperator.name(), binding) == null,
+                "an operator can be declared only once, and a declaration with a qualified name declares its operator "
+                        + "if no statement before it does");
+        return binding;
+    }
+
+    /**
+     * Returns the operator that the given name names at the top level of the program: the operator of that name, or the
+     * operator that an import gives that name.
+     *
+     * @param name the name of the operator
+     * @return the operator, or empty if no operator has this name before this point
+     */
+    @Nonnull
+    Optional<OperatorBinding> lookupOperator(@Nonnull final String name) {
+        if (enclosing != null) {
+            return enclosing.lookupOperator(name);
+        }
+        final OperatorBinding declared = operators.get(name);
+        return Optional.ofNullable(declared == null ? operatorAliases.get(name) : declared);
+    }
+
+    /**
+     * Returns the operator that the program declares by the given name, its own name, and not by a name that an import
+     * gives it. Only the own name names an operator after the name of the package, {@code com.apple.scan}, and in a
+     * declaration with a qualified name, {@code extern func scan.foo()}.
+     *
+     * @param name the name of the operator
+     * @return the operator, or empty if the program declares no operator of this name before this point
+     */
+    @Nonnull
+    Optional<OperatorBinding> lookupDeclaredOperator(@Nonnull final String name) {
+        if (enclosing != null) {
+            return enclosing.lookupDeclaredOperator(name);
+        }
+        return Optional.ofNullable(operators.get(name));
+    }
+
+    /**
+     * Returns the operator that a name of one or more parts names: an operator of the program by its name,
+     * {@code scan}, or with the name of the package before it, {@code com.apple.scan}.
+     */
+    @Nonnull
+    private Optional<OperatorBinding> lookupOperator(@Nonnull final List<String> name) {
+        final Optional<OperatorBinding> named = lookupOperator(name.get(0));
+        if (name.size() == 1) {
+            return named;
+        }
+        final IPackageStatementFragment program = packageStatement();
+        // an operator hides a package of its name, and the members of an operator are no operators
+        if (named.isPresent() || program == null || !name.subList(0, name.size() - 1).equals(program.name())) {
+            return Optional.empty();
+        }
+        return lookupDeclaredOperator(Iterables.getLast(name));
+    }
+
+    /**
+     * Imports the members of an operator that have the given name into the outermost scope, under the given name: the
+     * type of the name, the function of the name, and the symbolic operators of that function, as
+     * {@code import com.apple.scan.range} does. The outermost scope then holds the bindings of the operator, so a
+     * reference through the import refers to the member itself, and a call of an imported overloaded function sees
+     * the variants that the operator declares before the call. The names are names of the top level, so each must be
+     * new there, and none can be the name of an operator.
+     *
+     * @param operator the operator
+     * @param member the simple name of the members in the operator, which has a type or a function of this name
+     * @param name the name of the members in the outermost scope: their own name, or the name that the import gives
+     *        them
+     */
+    void importMember(@Nonnull final OperatorBinding operator, @Nonnull final String member,
+                      @Nonnull final String name) {
+        if (enclosing != null) {
+            enclosing.importMember(operator, member, name);
+            return;
+        }
+        final Optional<IType> type = operator.memberType(member);
+        final Optional<CalleeBinding> function = operator.memberFunction(member);
+        Preconditions.checkArgument(type.isPresent() || function.isPresent(), IMPORT_MEMBER);
+        type.ifPresent(memberType -> declareNamedType(name, memberType));
+        function.ifPresent(memberFunction -> {
+            declare(name, memberFunction);
+            // a symbolic operator keeps its symbol, which a renaming does not change
+            operator.symbolicOperators.forEach((symbol, callee) -> {
+                if (callee.equals(memberFunction)) {
+                    declareSymbolicOperator(symbol, memberFunction);
+                }
+            });
+        });
+    }
+
+    /**
+     * Imports every member that an operator has at this point into the outermost scope, each under its own name, as
+     * {@code import com.apple.scan.*} does. A member that the operator gets later is not imported.
+     *
+     * @param operator the operator
+     */
+    void importAllMembers(@Nonnull final OperatorBinding operator) {
+        if (enclosing != null) {
+            enclosing.importAllMembers(operator);
+            return;
+        }
+        // a name of a type and a function is imported once, with both
+        final ImmutableSet<String> members = ImmutableSet.<String>builder()
+                .addAll(operator.namedTypes.keySet())
+                .addAll(operator.values.keySet())
+                .build();
+        members.forEach(member -> importMember(operator, member, member));
+    }
+
+    /**
+     * Gives an operator another name in the outermost scope, as {@code import com.apple.scan as s} does. The program
+     * declares the operator, so its own name is in scope already, and an import of the operator under its own name
+     * changes nothing.
+     *
+     * @param operator the operator
+     * @param name the name of the operator in the outermost scope, which must be new there among the operators, and
+     *        which no type, function, or variable of the top level can have
+     */
+    void importOperator(@Nonnull final OperatorBinding operator, @Nonnull final String name) {
+        if (enclosing != null) {
+            enclosing.importOperator(operator, name);
+            return;
+        }
+        if (name.equals(operator.operator().name())) {
+            return;
+        }
+        Preconditions.checkArgument(!namedTypes.containsKey(name) && !values.containsKey(name), OPERATOR_NAME_CLASH);
+        Preconditions.checkArgument(!operators.containsKey(name) && operatorAliases.putIfAbsent(name, operator) == null,
+                "a name can be declared only once in a scope");
+    }
+
+    /**
      * Declares the package that the program belongs to. The outermost scope holds it, so that every declaration of the
      * program finds it.
      *
@@ -336,7 +605,8 @@ final class Scope {
     /**
      * Declares a variable in this scope. The variable belongs to the inference of this scope.
      *
-     * @param name the name of the variable, which this scope must not declare yet
+     * @param name the name of the variable, which this scope must not declare yet, and the outermost scope not as an
+     *        operator
      * @param type the type of the variable, which can contain variables of the inference of this scope
      */
     void declareVariable(@Nonnull final String name, @Nonnull final TypeInference.Term type) {
@@ -347,7 +617,8 @@ final class Scope {
      * Declares a function in this scope. A function is declared once its definition is built, so that a reference to it
      * can refer to the definition; its body therefore cannot call it.
      *
-     * @param function the definition or declaration of the function, whose name this scope must not declare yet
+     * @param function the definition or declaration of the function, whose name this scope must not declare yet, and
+     *        the outermost scope not as an operator
      * @return the binding of the function
      */
     @Nonnull
@@ -361,7 +632,8 @@ final class Scope {
      * Declares an overloaded function in this scope. Its variants are declared after it, in this scope, see
      * {@link #declareVariant}.
      *
-     * @param function the overloaded function, whose name this scope must not declare yet
+     * @param function the overloaded function, whose name this scope must not declare yet, and the outermost scope not
+     *        as an operator
      * @return the binding of the function, which collects its variants
      */
     @Nonnull
@@ -403,8 +675,7 @@ final class Scope {
                 .overloadedFunction();
         overloadedFunction(variant.name())
                 .filter(function -> function.function().equals(overloadedFunction))
-                .orElseThrow(() -> new IllegalArgumentException(
-                        "a variant must be declared after its overloaded function, in the same scope"))
+                .orElseThrow(() -> new IllegalArgumentException(VARIANT_PLACE))
                 .addVariant(variant);
     }
 
@@ -447,14 +718,25 @@ final class Scope {
             Objects.requireNonNull(enclosing).declare(name, binding);
             return;
         }
+        checkNoOperatorNamed(name);
         Preconditions.checkArgument(values.putIfAbsent(name, binding) == null,
                 "a name can be declared only once in a scope");
     }
 
     /**
+     * Checks that this scope declares no operator of the given name. Only the outermost scope declares operators, so
+     * the check rejects a type, a function, or a variable with the name of an operator only at the top level.
+     */
+    private void checkNoOperatorNamed(@Nonnull final String name) {
+        Preconditions.checkArgument(!operators.containsKey(name) && !operatorAliases.containsKey(name),
+                OPERATOR_NAME_CLASH);
+    }
+
+    /**
      * Declares an extern type in this scope.
      *
-     * @param declaration the declaration of the type, whose name this scope must not declare yet as a type
+     * @param declaration the declaration of the type, whose name this scope must not declare yet as a type, and the
+     *        outermost scope not as an operator
      */
     void declareExternType(@Nonnull final ITypeDeclarationFragment declaration) {
         declareNamedType(declaration.name(), new IExternType(declaration, false));
@@ -463,7 +745,8 @@ final class Scope {
     /**
      * Declares a type alias in this scope, so that a type that names the alias is the type that the alias stands for.
      *
-     * @param alias the type alias, whose name this scope must not declare yet as a type
+     * @param alias the type alias, whose name this scope must not declare yet as a type, and the outermost scope not as
+     *        an operator
      */
     void declareTypeAlias(@Nonnull final ITypeAliasFragment alias) {
         declareNamedType(alias.name(), alias.type());
@@ -475,6 +758,7 @@ final class Scope {
             Objects.requireNonNull(enclosing).declareNamedType(name, type);
             return;
         }
+        checkNoOperatorNamed(name);
         Preconditions.checkArgument(!typeParameters.containsKey(name) && namedTypes.putIfAbsent(name, type) == null,
                 "a name can be declared only once in a scope");
     }
@@ -498,6 +782,26 @@ final class Scope {
             return Optional.of(namedType);
         }
         return enclosing == null ? Optional.empty() : enclosing.lookupType(name);
+    }
+
+    /**
+     * Returns the type of the given name of one or more parts. A name of one part is a type in scope, see
+     * {@link #lookupType(String)}. A name of more parts is a type that is a member of an operator: {@code scan.range}
+     * is the member {@code range} of the operator {@code scan}, and {@code com.apple.scan.range} is the same member,
+     * named with the name of the package, {@code com.apple}. As in Java, the name of an operator hides the name of a
+     * package: if an operator has the name of the first part, the second part is a member of that operator. Other types
+     * do not hide an operator, since they have no members.
+     *
+     * @param name the parts of the name, in order
+     * @return the type, or empty if the name names no type
+     */
+    @Nonnull
+    Optional<IType> lookupType(@Nonnull final List<String> name) {
+        final String member = Iterables.getLast(name);
+        if (name.size() == 1) {
+            return lookupType(member);
+        }
+        return lookupOperator(name.subList(0, name.size() - 1)).flatMap(binding -> binding.memberType(member));
     }
 
     /**
@@ -647,6 +951,61 @@ final class Scope {
         private static List<IType> typeArguments(@Nonnull final IFunctionFragment variant) {
             // only variants are added
             return variant.variant().orElseThrow().typeArguments();
+        }
+    }
+
+    /**
+     * An operator of the program, with the tables of its members: the types, the values, and the symbolic operators of
+     * its functions. Like the tables of a scope, they are filled as the statements of the program are inferred, so a
+     * binding is a mutable part of the outermost scope. Every scope of the operator, see {@link #enterOperator},
+     * declares into the same tables.
+     */
+    static final class OperatorBinding {
+        @Nonnull
+        private final IOperatorFragment operator;
+        @Nonnull
+        private final Map<String, IType> namedTypes = new LinkedHashMap<>();
+        @Nonnull
+        private final Map<String, Binding> values = new LinkedHashMap<>();
+        @Nonnull
+        private final Map<SymbolicOperator, CalleeBinding> symbolicOperators = new EnumMap<>(SymbolicOperator.class);
+
+        OperatorBinding(@Nonnull final IOperatorFragment operator) {
+            this.operator = operator;
+        }
+
+        /**
+         * Returns the operator.
+         *
+         * @return the operator, which every member records
+         */
+        @Nonnull
+        IOperatorFragment operator() {
+            return operator;
+        }
+
+        /**
+         * Returns the type of the given name that is a member of the operator: an extern type, or the type that a type
+         * alias stands for.
+         *
+         * @param name the simple name of the member
+         * @return the type, or empty if the operator has no type of this name
+         */
+        @Nonnull
+        Optional<IType> memberType(@Nonnull final String name) {
+            return Optional.ofNullable(namedTypes.get(name));
+        }
+
+        /**
+         * Returns the function of the given name that is a member of the operator, also an overloaded one.
+         *
+         * @param name the simple name of the member
+         * @return the function, or empty if the operator has no function of this name
+         */
+        @Nonnull
+        Optional<CalleeBinding> memberFunction(@Nonnull final String name) {
+            // the members of an operator are types and functions, so its values are functions
+            return values.get(name) instanceof CalleeBinding function ? Optional.of(function) : Optional.empty();
         }
     }
 

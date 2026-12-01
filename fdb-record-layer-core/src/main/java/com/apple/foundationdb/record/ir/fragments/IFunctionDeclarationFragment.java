@@ -37,7 +37,8 @@ import java.util.function.Supplier;
  * runtime provides, like an external function in MLIR. Calls and references treat a declared function like a defined
  * one; it just has no body. Its annotations, and those of its {@linkplain #packageStatement() package}, tell a target
  * what to call. A declaration can be a variant of an overloaded function, as
- * {@code extern variant func add<int, int>(a: int, b: int) -> int} is, see {@link #variant()}.
+ * {@code extern variant func add<int, int>(a: int, b: int) -> int} is, see {@link #variant()}, and it can be a member
+ * of an operator, see {@link #operator()}.
  */
 @API(API.Status.EXPERIMENTAL)
 public final class IFunctionDeclarationFragment implements IFunctionFragment {
@@ -55,6 +56,8 @@ public final class IFunctionDeclarationFragment implements IFunctionFragment {
     private final IPackageStatementFragment packageStatement;
     @Nullable
     private final IOverloadedFunctionFragment.Variant variant;
+    @Nullable
+    private final IOperatorFragment operator;
     @Nonnull
     private final Supplier<Integer> hashCodeSupplier = Suppliers.memoize(this::computeHashCode);
 
@@ -92,7 +95,7 @@ public final class IFunctionDeclarationFragment implements IFunctionFragment {
     }
 
     /**
-     * Creates a function declaration.
+     * Creates a function declaration that is not a member of an operator.
      *
      * @param name the name of the function
      * @param typeParameters the type parameters of a generic function, in order, and empty otherwise
@@ -111,6 +114,32 @@ public final class IFunctionDeclarationFragment implements IFunctionFragment {
                                         @Nonnull final List<IAnnotationFragment> annotations,
                                         @Nullable final IPackageStatementFragment packageStatement,
                                         @Nullable final IOverloadedFunctionFragment.Variant variant) {
+        this(name, typeParameters, parameters, resultType, annotations, packageStatement, variant, null);
+    }
+
+    /**
+     * Creates a function declaration.
+     *
+     * @param name the name of the function
+     * @param typeParameters the type parameters of a generic function, in order, and empty otherwise
+     * @param parameters the parameters in order, with distinct names
+     * @param resultType the result type, which is {@code void} if the declaration does not state one
+     * @param annotations the annotations of the declaration, in order
+     * @param packageStatement the package of the program that declares the function, or {@code null} if the program
+     *        has none
+     * @param variant the overloaded function that the function is a variant of, with its key, or {@code null} if the
+     *        function is not a variant; the signature must be that of the variant, see
+     *        {@link IOverloadedFunctionFragment.Variant}
+     * @param operator the operator that the function is a member of, or {@code null} if it is none; a variant is a
+     *        member of the operator of its overloaded function
+     */
+    public IFunctionDeclarationFragment(@Nonnull final String name, @Nonnull final List<IGenericType> typeParameters,
+                                        @Nonnull final List<IFunctionDefinitionFragment.Parameter> parameters,
+                                        @Nonnull final IType resultType,
+                                        @Nonnull final List<IAnnotationFragment> annotations,
+                                        @Nullable final IPackageStatementFragment packageStatement,
+                                        @Nullable final IOverloadedFunctionFragment.Variant variant,
+                                        @Nullable final IOperatorFragment operator) {
         this.name = Objects.requireNonNull(name);
         this.typeParameters = ImmutableList.copyOf(typeParameters);
         this.parameters = ImmutableList.copyOf(parameters);
@@ -118,6 +147,7 @@ public final class IFunctionDeclarationFragment implements IFunctionFragment {
         this.annotations = ImmutableList.copyOf(annotations);
         this.packageStatement = packageStatement;
         this.variant = variant;
+        this.operator = operator;
         Preconditions.checkArgument(this.parameters.stream()
                         .map(IFunctionDefinitionFragment.Parameter::name)
                         .distinct()
@@ -125,6 +155,7 @@ public final class IFunctionDeclarationFragment implements IFunctionFragment {
                 "the parameters of a function must have distinct names");
         if (variant != null) {
             variant.checkSignature(name, this.typeParameters, this.parameters);
+            variant.checkOperator(operator);
         }
     }
 
@@ -190,6 +221,15 @@ public final class IFunctionDeclarationFragment implements IFunctionFragment {
         return Optional.ofNullable(variant);
     }
 
+    /**
+     * {@return the operator that the function is a member of, or empty if it is none}
+     */
+    @Nonnull
+    @Override
+    public Optional<IOperatorFragment> operator() {
+        return Optional.ofNullable(operator);
+    }
+
     @Override
     public boolean equals(final Object other) {
         if (this == other) {
@@ -198,7 +238,8 @@ public final class IFunctionDeclarationFragment implements IFunctionFragment {
         return other instanceof IFunctionDeclarationFragment that && name.equals(that.name)
                 && typeParameters.equals(that.typeParameters) && parameters.equals(that.parameters)
                 && resultType.equals(that.resultType) && annotations.equals(that.annotations)
-                && Objects.equals(packageStatement, that.packageStatement) && Objects.equals(variant, that.variant);
+                && Objects.equals(packageStatement, that.packageStatement) && Objects.equals(variant, that.variant)
+                && Objects.equals(operator, that.operator);
     }
 
     @Override
@@ -208,7 +249,7 @@ public final class IFunctionDeclarationFragment implements IFunctionFragment {
 
     private int computeHashCode() {
         return Objects.hash("function declaration", name, typeParameters, parameters, resultType, annotations,
-                packageStatement, variant);
+                packageStatement, variant, operator);
     }
 
     @Nonnull
@@ -216,6 +257,6 @@ public final class IFunctionDeclarationFragment implements IFunctionFragment {
     public String toString() {
         return "IFunctionDeclarationFragment[name=" + name + ", typeParameters=" + typeParameters + ", parameters="
                 + parameters + ", resultType=" + resultType + ", annotations=" + annotations + ", packageStatement="
-                + packageStatement + ", variant=" + variant + "]";
+                + packageStatement + ", variant=" + variant + ", operator=" + operator + "]";
     }
 }

@@ -25,6 +25,7 @@ import com.apple.foundationdb.record.ir.fragments.IFunctionDeclarationFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionDefinitionFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionFragment;
 import com.apple.foundationdb.record.ir.fragments.IGenericType;
+import com.apple.foundationdb.record.ir.fragments.IOperatorFragment;
 import com.apple.foundationdb.record.ir.fragments.IOverloadedFunctionFragment;
 import com.apple.foundationdb.record.ir.fragments.IPackageStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
@@ -44,7 +45,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * Tests for {@link Scope}: what a scope declares is visible there and in the scopes it encloses, leaving a scope drops
  * what it declared, and a scope carries the inference that types its expressions, the package of the program, and the
  * element type of the stream that a yield adds to. An overloaded function collects the variants that its scope
- * declares after it, and symbolic operators are scoped as names are.
+ * declares after it, and symbolic operators are scoped as names are. The outermost scope holds the operators, each
+ * with the tables of its members, which the scopes of the operator declare into, and the names that imports add.
  */
 class ScopeTest {
     private static final IGenericType T = new IGenericType("T", false);
@@ -390,6 +392,261 @@ class ScopeTest {
         assertThat(SymbolicOperator.of("!", 2)).isEmpty();
         assertThat(SymbolicOperator.of("&&", 2)).isEmpty();
         assertThat(SymbolicOperator.of("-", 3)).isEmpty();
+    }
+
+    @Test
+    void enterOperatorDeclaresIntoTablesOfOperator() {
+        final Scope root = Scope.root();
+        final IOperatorFragment scan = new IOperatorFragment("scan", ImmutableList.of(), null);
+        final Scope.OperatorBinding binding = root.declareOperator(scan);
+        final ITypeDeclarationFragment rangeOfScan = new ITypeDeclarationFragment("range", ImmutableList.of(), null,
+                scan);
+        final Scope block = root.enterOperator(binding);
+        block.declareExternType(rangeOfScan);
+        final Scope.FunctionBinding plus = block.declareFunction(function("plus", INT));
+        block.declareSymbolicOperator(SymbolicOperator.ADD, plus);
+        // in the scope of the operator, a member is in scope by its simple name, and the scope has no inference, so
+        // that each member is typed on its own
+        assertThat(block.lookupType("range")).contains(new IExternType(rangeOfScan, false));
+        assertThat(block.lookupFunction("plus")).containsSame(plus);
+        assertThat(block.lookupSymbolicOperator(SymbolicOperator.ADD)).containsSame(plus);
+        assertThat(block.inference()).isNull();
+        // outside of the operator, it is not
+        assertThat(block.exit()).isSameAs(root);
+        assertThat(root.lookupType("range")).isEmpty();
+        assertThat(root.lookupFunction("plus")).isEmpty();
+        assertThat(root.lookupSymbolicOperator(SymbolicOperator.ADD)).isEmpty();
+        // the tables outlive the scope, so a later scope of the operator sees the members, as does a qualified name
+        final Scope later = root.enterStatement(new TypeInference()).enterOperator(binding);
+        assertThat(later.lookupType("range")).contains(new IExternType(rangeOfScan, false));
+        assertThat(root.lookupType(ImmutableList.of("scan", "range"))).contains(new IExternType(rangeOfScan, false));
+        assertThat(root.lookupOperator("scan")).containsSame(binding);
+        assertThat(binding.operator()).isEqualTo(scan);
+    }
+
+    @Test
+    void memberFunctionFindsFunctionOfOperator() {
+        final Scope root = Scope.root();
+        final Scope.OperatorBinding binding =
+                root.declareOperator(new IOperatorFragment("scan", ImmutableList.of(), null));
+        final Scope block = root.enterOperator(binding);
+        final Scope.FunctionBinding plus = block.declareFunction(function("plus", INT));
+        final Scope.OverloadedFunctionBinding id = block.declareOverloadedFunction(OVERLOADED_ID);
+        block.declareExternType(new ITypeDeclarationFragment("range", ImmutableList.of(), null, binding.operator()));
+        assertThat(binding.memberFunction("plus")).containsSame(plus);
+        assertThat(binding.memberFunction("id")).containsSame(id);
+        // a type of the operator is not a function
+        assertThat(binding.memberFunction("range")).isEmpty();
+        assertThat(binding.memberFunction("other")).isEmpty();
+    }
+
+    @Test
+    void importMemberAddsBindingsOfOperatorToTopLevel() {
+        final Scope root = Scope.root();
+        final IOperatorFragment scan = new IOperatorFragment("scan", ImmutableList.of(), null);
+        final Scope.OperatorBinding binding = root.declareOperator(scan);
+        final Scope block = root.enterOperator(binding);
+        final ITypeDeclarationFragment rangeOfScan = new ITypeDeclarationFragment("range", ImmutableList.of(), null,
+                scan);
+        block.declareExternType(rangeOfScan);
+        final Scope.FunctionBinding range = block.declareFunction(function("range", INT));
+        block.declareSymbolicOperator(SymbolicOperator.ADD, range);
+        root.importMember(binding, "range", "interval");
+        // the outermost scope holds the bindings of the operator by the new name, and the symbolic operator by its
+        // symbol
+        assertThat(root.lookupType("interval")).contains(new IExternType(rangeOfScan, false));
+        assertThat(root.lookupFunction("interval")).containsSame(range);
+        assertThat(root.lookupSymbolicOperator(SymbolicOperator.ADD)).containsSame(range);
+        assertThat(root.lookupType("range")).isEmpty();
+        // the operator must have a member of the name, and the new names must be new at the top level
+        assertThatThrownBy(() -> root.importMember(binding, "nothing", "nothing"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> root.importMember(binding, "range", "interval"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> root.importMember(binding, "range", "scan"))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void importAllMembersTakesMembersAtImport() {
+        final Scope root = Scope.root();
+        final Scope.OperatorBinding binding =
+                root.declareOperator(new IOperatorFragment("scan", ImmutableList.of(), null));
+        final Scope block = root.enterOperator(binding);
+        block.declareExternType(new ITypeDeclarationFragment("range", ImmutableList.of(), null, binding.operator()));
+        final Scope.FunctionBinding count = block.declareFunction(function("count", INT));
+        root.importAllMembers(binding);
+        block.declareFunction(function("later", INT));
+        assertThat(root.lookupType("range")).isPresent();
+        assertThat(root.lookupFunction("count")).containsSame(count);
+        // a member that the operator gets after the import is not imported
+        assertThat(root.lookupFunction("later")).isEmpty();
+    }
+
+    @Test
+    void importOperatorGivesOperatorAnotherName() {
+        final Scope root = Scope.root();
+        root.declarePackage(new IPackageStatementFragment(ImmutableList.of("com", "apple"), ImmutableList.of()));
+        final IOperatorFragment scan = new IOperatorFragment("scan", ImmutableList.of(), root.packageStatement());
+        final Scope.OperatorBinding binding = root.declareOperator(scan);
+        final ITypeDeclarationFragment rangeOfScan = new ITypeDeclarationFragment("range", ImmutableList.of(),
+                root.packageStatement(), scan);
+        root.enterOperator(binding).declareExternType(rangeOfScan);
+        // an import by the own name of the operator changes nothing
+        root.importOperator(binding, "scan");
+        root.importOperator(binding, "s");
+        assertThat(root.lookupOperator("s")).containsSame(binding);
+        assertThat(root.lookupType(ImmutableList.of("s", "range"))).contains(new IExternType(rangeOfScan, false));
+        // only the own name names the operator after the name of the package, and in a declaration
+        assertThat(root.lookupDeclaredOperator("s")).isEmpty();
+        assertThat(root.lookupDeclaredOperator("scan")).containsSame(binding);
+        assertThat(root.lookupType(ImmutableList.of("com", "apple", "s", "range"))).isEmpty();
+        assertThat(root.lookupType(ImmutableList.of("com", "apple", "scan", "range")))
+                .contains(new IExternType(rangeOfScan, false));
+        // the other name is a name of the top level
+        assertThatThrownBy(() -> root.importOperator(binding, "s")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> root.declareVariable("s", INT_TERM)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> root.declareOperator(new IOperatorFragment("s", ImmutableList.of(), null)))
+                .isInstanceOf(IllegalArgumentException.class);
+        root.declareVariable("t", INT_TERM);
+        assertThatThrownBy(() -> root.importOperator(binding, "t")).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void enterOperatorSeesTopLevelBeforeOperator() {
+        final Scope root = Scope.root();
+        root.declareExternType(RANGE);
+        final Scope.OperatorBinding binding = root.declareOperator(
+                new IOperatorFragment("scan", ImmutableList.of(), null));
+        final Scope block = root.enterOperator(binding);
+        assertThat(block.lookupType("range")).contains(new IExternType(RANGE, false));
+        // a member hides a declaration of the program in the scope of its operator
+        final ITypeDeclarationFragment rangeOfScan = new ITypeDeclarationFragment("range", ImmutableList.of(), null,
+                binding.operator());
+        block.declareExternType(rangeOfScan);
+        assertThat(block.lookupType("range")).contains(new IExternType(rangeOfScan, false));
+        assertThat(root.lookupType("range")).contains(new IExternType(RANGE, false));
+    }
+
+    @Test
+    void declaringOperatorIsOperatorOfScopeOrOfStatementInIt() {
+        final Scope root = Scope.root();
+        final IOperatorFragment scan = new IOperatorFragment("scan", ImmutableList.of(), null);
+        final Scope block = root.enterOperator(root.declareOperator(scan));
+        assertThat(root.declaringOperator()).isNull();
+        assertThat(block.declaringOperator()).isEqualTo(scan);
+        assertThat(block.enterStatement(new TypeInference()).declaringOperator()).isEqualTo(scan);
+        // a function that a member defines in its body is not a member
+        assertThat(block.enterFunction(ImmutableList.of()).declaringOperator()).isNull();
+        assertThat(block.enterFunction(ImmutableList.of()).enterStatement(new TypeInference()).declaringOperator())
+                .isNull();
+    }
+
+    @Test
+    void isTopLevelHoldsForProgramAndItsStatements() {
+        final Scope root = Scope.root();
+        assertThat(root.isTopLevel()).isTrue();
+        assertThat(root.enterStatement(new TypeInference()).isTopLevel()).isTrue();
+        assertThat(root.enterBlock().isTopLevel()).isFalse();
+        assertThat(root.enterFunction(ImmutableList.of()).isTopLevel()).isFalse();
+        assertThat(root.enterOperator(root.declareOperator(new IOperatorFragment("scan", ImmutableList.of(), null)))
+                .isTopLevel()).isFalse();
+    }
+
+    @Test
+    void lookupTypeQualifiedNameNamesMemberOfOperatorOfPackage() {
+        final Scope root = Scope.root();
+        root.declarePackage(new IPackageStatementFragment(ImmutableList.of("com", "apple"), ImmutableList.of()));
+        final IOperatorFragment scan = new IOperatorFragment("scan", ImmutableList.of(), root.packageStatement());
+        final Scope.OperatorBinding binding = root.declareOperator(scan);
+        final ITypeDeclarationFragment rangeOfScan = new ITypeDeclarationFragment("range", ImmutableList.of(),
+                root.packageStatement(), scan);
+        root.enterOperator(binding).declareExternType(rangeOfScan);
+        final IExternType range = new IExternType(rangeOfScan, false);
+        // the name of the operator, alone or after the name of the package, and then the name of the member
+        assertThat(root.lookupType(ImmutableList.of("scan", "range"))).contains(range);
+        assertThat(root.lookupType(ImmutableList.of("com", "apple", "scan", "range"))).contains(range);
+        assertThat(root.enterFunction(ImmutableList.of(T)).lookupType(ImmutableList.of("scan", "range")))
+                .contains(range);
+        // a relative name starts with an operator, not with a part of the package
+        assertThat(root.lookupType(ImmutableList.of("apple", "scan", "range"))).isEmpty();
+        assertThat(root.lookupType(ImmutableList.of("com", "scan", "range"))).isEmpty();
+        assertThat(root.lookupType(ImmutableList.of("scan", "other"))).isEmpty();
+        assertThat(root.lookupType(ImmutableList.of("other", "range"))).isEmpty();
+        assertThat(root.lookupType(ImmutableList.of("scan", "range", "x"))).isEmpty();
+    }
+
+    @Test
+    void lookupTypeOperatorHidesPackageOfItsName() {
+        final Scope root = Scope.root();
+        root.declarePackage(new IPackageStatementFragment(ImmutableList.of("com"), ImmutableList.of()));
+        final IOperatorFragment com = new IOperatorFragment("com", ImmutableList.of(), root.packageStatement());
+        final ITypeDeclarationFragment rangeOfCom = new ITypeDeclarationFragment("range", ImmutableList.of(),
+                root.packageStatement(), com);
+        root.enterOperator(root.declareOperator(com)).declareExternType(rangeOfCom);
+        final IOperatorFragment scan = new IOperatorFragment("scan", ImmutableList.of(), root.packageStatement());
+        root.enterOperator(root.declareOperator(scan)).declareExternType(
+                new ITypeDeclarationFragment("range", ImmutableList.of(), root.packageStatement(), scan));
+        // as in Java, the first part is the operator com, so the package com cannot name the operator scan
+        assertThat(root.lookupType(ImmutableList.of("com", "range"))).contains(new IExternType(rangeOfCom, false));
+        assertThat(root.lookupType(ImmutableList.of("com", "scan", "range"))).isEmpty();
+    }
+
+    @Test
+    void declareOperatorTwiceFails() {
+        final Scope root = Scope.root();
+        root.declareOperator(new IOperatorFragment("scan", ImmutableList.of(), null));
+        assertThatThrownBy(() -> root.declareOperator(new IOperatorFragment("scan", ImmutableList.of(), null)))
+                .isInstanceOf(IllegalArgumentException.class);
+        // the outermost scope holds the operators, so a nested scope declares into it
+        assertThatThrownBy(() -> root.enterStatement(new TypeInference())
+                .declareOperator(new IOperatorFragment("scan", ImmutableList.of(), null)))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void declareAtTopLevelNameOfOperatorFails() {
+        // at the top level, an operator and a type, a function, or a variable cannot have the same name, in either
+        // order of declaration
+        final Scope root = Scope.root();
+        root.declareOperator(new IOperatorFragment("scan", ImmutableList.of(), null));
+        assertThatThrownBy(() -> root.declareExternType(new ITypeDeclarationFragment("scan", ImmutableList.of(), null)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> root.declareTypeAlias(new ITypeAliasFragment("scan", INT)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> root.declareFunction(function("scan", INT)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> root.declareOverloadedFunction(new IOverloadedFunctionFragment("scan",
+                ImmutableList.of(T), ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", T)),
+                ImmutableList.of()))).isInstanceOf(IllegalArgumentException.class);
+        // the scope of a statement of the program declares into the outermost scope
+        assertThatThrownBy(() -> root.enterStatement(new TypeInference()).declareVariable("scan", INT_TERM))
+                .isInstanceOf(IllegalArgumentException.class);
+        root.declareExternType(RANGE);
+        root.declareVariable("x", INT_TERM);
+        assertThatThrownBy(() -> root.declareOperator(new IOperatorFragment("range", ImmutableList.of(), null)))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> root.declareOperator(new IOperatorFragment("x", ImmutableList.of(), null)))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void declareInNestedScopeNameOfOperatorSucceeds() {
+        final Scope root = Scope.root();
+        final IOperatorFragment scan = new IOperatorFragment("scan", ImmutableList.of(), null);
+        final Scope.OperatorBinding binding = root.declareOperator(scan);
+        // below the top level, a type, a function, or a variable can have the name of an operator, and so can a
+        // member of an operator
+        final Scope body = root.enterFunction(ImmutableList.of()).enterBlock();
+        body.declareVariable("scan", INT_TERM);
+        body.declareExternType(new ITypeDeclarationFragment("scan", ImmutableList.of(), null));
+        final ITypeDeclarationFragment scanOfScan = new ITypeDeclarationFragment("scan", ImmutableList.of(), null,
+                scan);
+        final Scope block = root.enterOperator(binding);
+        block.declareExternType(scanOfScan);
+        block.declareFunction(function("scan", INT));
+        assertThat(block.lookupType("scan")).contains(new IExternType(scanOfScan, false));
+        assertThat(root.lookupOperator("scan")).containsSame(binding);
     }
 
     /**

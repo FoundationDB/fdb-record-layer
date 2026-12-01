@@ -64,7 +64,9 @@ HASH_META   : '#meta';
 // block, `stream { … }`, which `yield break` ends or stops. `return` leaves a function or a closure. `if`, `for`,
 // `switch`, and `consume` are the statements of control flow; `switch` picks a `case` by an enum value, or its
 // `default`, and `consume` pulls the elements of a stream, one `case` for each way a stream can answer. `overloaded`
-// declares an overloaded function, and `variant` defines or declares one of its variants.
+// declares an overloaded function, and `variant` defines or declares one of its variants. `operator` declares an
+// operator of the runtime, a name for a group of types and functions, `import` makes members of an operator available
+// by their simple names, and `as` gives what an import names another name.
 FUNC       : 'func';
 EXTERN     : 'extern';
 TYPE       : 'type';
@@ -84,6 +86,9 @@ CONSUME    : 'consume';
 CASE       : 'case';
 OVERLOADED : 'overloaded';
 VARIANT    : 'variant';
+OPERATOR   : 'operator';
+IMPORT     : 'import';
+AS         : 'as';
 
 // Literals that are keywords. `nil` is the null of every nullable type, as in Swift.
 TRUE  : 'true';
@@ -141,8 +146,10 @@ CONTINUED_GE          : LINE_START '>=' OPERATOR_END -> type(GE);
 CONTINUED_EQUAL_EQUAL : LINE_START '==' OPERATOR_END -> type(EQUAL_EQUAL);
 CONTINUED_BANG_EQUAL  : LINE_START '!=' OPERATOR_END -> type(BANG_EQUAL);
 
-// One or more line breaks, each followed by the whitespace and the comments of its line.
-fragment LINE_START : (LINE_BREAK ([ \t] | LINE_COMMENT_TEXT | BLOCK_COMMENT_TEXT)*)+;
+// One or more line breaks, with the whitespace and the comments of their lines. A line comment in it ends with the
+// line break after it. The lexer takes the longest token, so a line comment that could end earlier would let an
+// operator in the text of the comment, as in `// - x`, continue the line before.
+fragment LINE_START : LINE_BREAK ([ \t] | BLOCK_COMMENT_TEXT | LINE_COMMENT_TEXT LINE_BREAK | LINE_BREAK)*;
 
 fragment OPERATOR_END : [ \t];
 

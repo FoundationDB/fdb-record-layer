@@ -27,16 +27,19 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Supplier;
 
 /**
  * An overloaded function, {@code overloaded func add<A, B>(a: A, b: B)}: a name whose variants are functions of their
  * own, one for each key of concrete type arguments. The declaration states what all variants have in common: the type
  * parameters and the parameters, with their labels. It has no body and no result type, because each variant has its
- * own implementation and its own result type, see {@link Variant}.
+ * own implementation and its own result type, see {@link Variant}. An overloaded function can be a member of an
+ * operator, and its variants are members of the same operator, see {@link #operator()}.
  *
  * <p>A call of an overloaded function calls one of its variants. The parser selects the variant from the types of the
  * arguments and the type that the context of the call requires, so a reference to the function, an
@@ -52,11 +55,13 @@ public final class IOverloadedFunctionFragment implements IStatementFragment {
     private final ImmutableList<IFunctionDefinitionFragment.Parameter> parameters;
     @Nonnull
     private final ImmutableList<IAnnotationFragment> annotations;
+    @Nullable
+    private final IOperatorFragment operator;
     @Nonnull
     private final Supplier<Integer> hashCodeSupplier = Suppliers.memoize(this::computeHashCode);
 
     /**
-     * Creates an overloaded function.
+     * Creates an overloaded function that is not a member of an operator.
      *
      * @param name the name of the function and of its variants
      * @param typeParameters the type parameters, in order; there is at least one, because the type arguments of a
@@ -67,10 +72,28 @@ public final class IOverloadedFunctionFragment implements IStatementFragment {
     public IOverloadedFunctionFragment(@Nonnull final String name, @Nonnull final List<IGenericType> typeParameters,
                                        @Nonnull final List<IFunctionDefinitionFragment.Parameter> parameters,
                                        @Nonnull final List<IAnnotationFragment> annotations) {
+        this(name, typeParameters, parameters, annotations, null);
+    }
+
+    /**
+     * Creates an overloaded function.
+     *
+     * @param name the name of the function and of its variants
+     * @param typeParameters the type parameters, in order; there is at least one, because the type arguments of a
+     *        variant are its key
+     * @param parameters the parameters of every variant, in order, with distinct names
+     * @param annotations the annotations of the declaration, in order
+     * @param operator the operator that the function and its variants are members of, or {@code null} if it is none
+     */
+    public IOverloadedFunctionFragment(@Nonnull final String name, @Nonnull final List<IGenericType> typeParameters,
+                                       @Nonnull final List<IFunctionDefinitionFragment.Parameter> parameters,
+                                       @Nonnull final List<IAnnotationFragment> annotations,
+                                       @Nullable final IOperatorFragment operator) {
         this.name = Objects.requireNonNull(name);
         this.typeParameters = ImmutableList.copyOf(typeParameters);
         this.parameters = ImmutableList.copyOf(parameters);
         this.annotations = ImmutableList.copyOf(annotations);
+        this.operator = operator;
         Preconditions.checkArgument(!this.typeParameters.isEmpty(), "an overloaded function must have type parameters");
         Preconditions.checkArgument(this.parameters.stream()
                         .map(IFunctionDefinitionFragment.Parameter::name)
@@ -109,6 +132,14 @@ public final class IOverloadedFunctionFragment implements IStatementFragment {
     @Nonnull
     public List<IAnnotationFragment> annotations() {
         return annotations;
+    }
+
+    /**
+     * {@return the operator that the function and its variants are members of, or empty if it is none}
+     */
+    @Nonnull
+    public Optional<IOperatorFragment> operator() {
+        return Optional.ofNullable(operator);
     }
 
     /**
@@ -209,7 +240,7 @@ public final class IOverloadedFunctionFragment implements IStatementFragment {
         }
         return other instanceof IOverloadedFunctionFragment that && name.equals(that.name)
                 && typeParameters.equals(that.typeParameters) && parameters.equals(that.parameters)
-                && annotations.equals(that.annotations);
+                && annotations.equals(that.annotations) && Objects.equals(operator, that.operator);
     }
 
     @Override
@@ -218,14 +249,14 @@ public final class IOverloadedFunctionFragment implements IStatementFragment {
     }
 
     private int computeHashCode() {
-        return Objects.hash("overloaded function", name, typeParameters, parameters, annotations);
+        return Objects.hash("overloaded function", name, typeParameters, parameters, annotations, operator);
     }
 
     @Nonnull
     @Override
     public String toString() {
         return "IOverloadedFunctionFragment[name=" + name + ", typeParameters=" + typeParameters + ", parameters="
-                + parameters + ", annotations=" + annotations + "]";
+                + parameters + ", annotations=" + annotations + ", operator=" + operator + "]";
     }
 
     /**
@@ -298,6 +329,17 @@ public final class IOverloadedFunctionFragment implements IStatementFragment {
             Preconditions.checkArgument(parameters.equals(overloadedFunction.parametersOfVariant(typeArguments)),
                     "a variant has the parameters of its overloaded function, with its type arguments in place of the "
                             + "type parameters");
+        }
+
+        /**
+         * Checks that a function that is this variant is a member of the operator of the overloaded function, or of no
+         * operator if the overloaded function is not a member of one.
+         *
+         * @param operator the operator that the function is a member of, or {@code null} if it is none
+         */
+        void checkOperator(@Nullable final IOperatorFragment operator) {
+            Preconditions.checkArgument(Objects.equals(operator, overloadedFunction.operator),
+                    "a variant is a member of the operator of its overloaded function");
         }
 
         @Override

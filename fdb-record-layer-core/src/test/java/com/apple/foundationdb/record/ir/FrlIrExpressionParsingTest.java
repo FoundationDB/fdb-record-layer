@@ -21,6 +21,7 @@
 package com.apple.foundationdb.record.ir;
 
 import com.apple.foundationdb.half.Half;
+import com.apple.foundationdb.record.ir.fragments.IArrayConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.IArrayType;
 import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
 import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
@@ -30,6 +31,7 @@ import com.apple.foundationdb.record.ir.fragments.IEnumType;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
 import com.apple.foundationdb.record.ir.fragments.IExternType;
 import com.apple.foundationdb.record.ir.fragments.IFieldAccessFragment;
+import com.apple.foundationdb.record.ir.fragments.IForFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionCallFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionDeclarationFragment;
@@ -89,7 +91,7 @@ class FrlIrExpressionParsingTest {
     private static final String ID = "extern func id<T>(x: T) -> T\n";
     private static final String PAIR = "extern func pair<T>(a: T, b: T)\n";
     private static final String APPLY = "extern func apply<T, U>(g: (T) -> U, x: T) -> U\n";
-    private static final String SCAN = "extern func scan<T>(_ recordType: string, as: meta<T>) -> stream<T>\n";
+    private static final String SCAN = "extern func scan<T>(_ recordType: string, shape: meta<T>) -> stream<T>\n";
 
     private static final IGenericType T = new IGenericType("T", false);
     private static final IGenericType U = new IGenericType("U", false);
@@ -915,12 +917,100 @@ class FrlIrExpressionParsingTest {
     }
 
     @Nonnull
+    static Stream<Arguments> arrayConstructors() {
+        final IArrayType ints = new IArrayType(false, INT);
+        final IType nullableInt = INT.withNullability(true);
+        return Stream.of(
+                // an array of the elements in order, whose type the elements agree on
+                Arguments.of("let e = [1, 2, 3]", new IArrayConstructorFragment(ints, ImmutableList.of(
+                        new ILiteralFragment(1, INT), new ILiteralFragment(2, INT), new ILiteralFragment(3, INT)))),
+                // the context comes first: it gives the elements their type, and it can make the array nullable
+                Arguments.of("let e: [bigint] = [1, 2]", new IArrayConstructorFragment(new IArrayType(false, BIGINT),
+                        ImmutableList.of(new ILiteralFragment(1L, BIGINT), new ILiteralFragment(2L, BIGINT)))),
+                Arguments.of("let e: [int]? = [1]", new IArrayConstructorFragment(new IArrayType(true, INT),
+                        ImmutableList.of(new ILiteralFragment(1, INT)))),
+                Arguments.of("let e: [int?] = [1, nil]", new IArrayConstructorFragment(
+                        new IArrayType(false, nullableInt), ImmutableList.of(new ILiteralFragment(1, nullableInt),
+                                new ILiteralFragment(null, nullableInt)))),
+                // the empty array takes its element type from the context
+                Arguments.of("let e: [string] = []",
+                        new IArrayConstructorFragment(new IArrayType(false, STRING), ImmutableList.of())),
+                // an array of arrays, whose elements agree on their element type, also an empty one
+                Arguments.of("let e = [[1], []]", new IArrayConstructorFragment(new IArrayType(false, ints),
+                        ImmutableList.of(new IArrayConstructorFragment(ints,
+                                        ImmutableList.of(new ILiteralFragment(1, INT))),
+                                new IArrayConstructorFragment(ints, ImmutableList.of())))),
+                // an array of records
+                Arguments.of("let e = [(a: 1), (a: 2)]", new IArrayConstructorFragment(new IArrayType(false,
+                        new IRecordType(false, ImmutableList.of(IRecordType.Field.of(INT, "a")))), ImmutableList.of(
+                        record(false, ImmutableList.of(named(new ILiteralFragment(1, INT), "a"))),
+                        record(false, ImmutableList.of(named(new ILiteralFragment(2, INT), "a")))))),
+                // the line breaks are those of the arguments of a call
+                Arguments.of("let e = [\n    1,\n    2\n]", new IArrayConstructorFragment(ints,
+                        ImmutableList.of(new ILiteralFragment(1, INT), new ILiteralFragment(2, INT)))));
+    }
+
+    @ParameterizedTest
+    @MethodSource("arrayConstructors")
+    void parseProgramArrayConstructorBuildsArrayOfElements(@Nonnull final String text,
+                                                           @Nonnull final IExpressionFragment expected) {
+        assertThat(lastExpression(text)).isEqualTo(expected);
+    }
+
+    @Test
+    void parseProgramArrayConstructorGivesElementsTheirContext() {
+        // a closure among the elements has the element type as its context, and an argument its parameter type
+        final IArrayConstructorFragment closures =
+                (IArrayConstructorFragment)lastExpression("let e: [(int) -> int] = [{ x in x }]");
+        assertThat(closures.elements().get(0).type())
+                .isEqualTo(new IFunctionType(false, ImmutableList.of(INT), INT));
+        assertThat(lastExpression("extern func sum(xs: [bigint]) -> bigint\nlet e = sum(xs: [1, 2])").type())
+                .isEqualTo(BIGINT);
+        // a for loop takes an array constructor as its array
+        final List<IStatementFragment> statements = parseProgram("for x in [1, 2] { }").statements();
+        assertThat(((IForFragment)statements.get(0)).sequence().type()).isEqualTo(new IArrayType(false, INT));
+    }
+
+    @Test
+    void parseProgramArrayConstructorOnNextLineStartsStatement() {
+        // no postfix starts with [, so the [ on the next line starts a statement of its own
+        final List<IStatementFragment> statements = parseProgram("let e = 1\n[2, 3]").statements();
+        assertThat(statements).hasSize(2);
+        assertThat(statements.get(1)).isEqualTo(new IArrayConstructorFragment(new IArrayType(false, INT),
+                ImmutableList.of(new ILiteralFragment(2, INT), new ILiteralFragment(3, INT))));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            // the elements have one type, and there is no promotion
+            "let e = [1, \"a\"]",
+            "let e: [bigint] = [1, \"a\"]",
+            "let e: [int] = [1, nil]",
+            "extern func f() -> int\nlet e: [int?] = [f()]",
+            // the empty array needs a context for its element type
+            "let e = []",
+            // the context must be an array type
+            "let e: int = [1]",
+            "let e: record<int, int> = [1, 2]",
+            // the elements take no labels, and they are separated by commas, without a trailing one
+            "let e = [a: 1]",
+            "let e = [1 2]",
+            "let e = [1, ]",
+            "let e = [,]",
+            // an array is not a record
+            "let e = [1].0",
+    })
+    void parseProgramInvalidArrayConstructorFails(@Nonnull final String text) {
+        assertThatThrownBy(() -> parseProgram(text)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Nonnull
     static Stream<Arguments> metaConstructors() {
         final IRecordType idRecord = new IRecordType(false, ImmutableList.of(IRecordType.Field.of(INT, "id")));
         final IMetaType metaOfT = new IMetaType(T);
         final IFunctionDeclarationFragment scan = declaration("scan", ImmutableList.of(T),
                 ImmutableList.of(new IFunctionDefinitionFragment.Parameter(null, "recordType", STRING),
-                        parameter("as", metaOfT)), new IStreamType(T));
+                        parameter("shape", metaOfT)), new IStreamType(T));
         return Stream.of(
                 // a token stands for its type argument, and its type is the meta type of that type
                 Arguments.of("let e = #meta<int>()", new IMetaConstructorFragment(INT)),
@@ -930,13 +1020,13 @@ class FrlIrExpressionParsingTest {
                 // as for a generic function, the context gives the type if there is no type argument
                 Arguments.of("let e: meta<bigint> = #meta()", new IMetaConstructorFragment(BIGINT)),
                 // a token fixes the type parameter of the function that it is passed to, and so its result type
-                Arguments.of(SCAN + "let e = scan(\"restaurants\", as: #meta<record<id: int>>())",
+                Arguments.of(SCAN + "let e = scan(\"restaurants\", shape: #meta<record<id: int>>())",
                         new IFunctionCallFragment(reference(scan, ImmutableList.of(idRecord),
                                 function(ImmutableList.of(STRING, new IMetaType(idRecord)), new IStreamType(idRecord))),
                                 ImmutableList.of(new ILiteralFragment("restaurants", STRING),
                                         new IMetaConstructorFragment(idRecord)))),
                 // without a type argument, the result type of the call fixes the type of the token
-                Arguments.of(SCAN + "let e: stream<bigint> = scan(\"numbers\", as: #meta())",
+                Arguments.of(SCAN + "let e: stream<bigint> = scan(\"numbers\", shape: #meta())",
                         new IFunctionCallFragment(reference(scan, ImmutableList.of(BIGINT),
                                 function(ImmutableList.of(STRING, new IMetaType(BIGINT)), new IStreamType(BIGINT))),
                                 ImmutableList.of(new ILiteralFragment("numbers", STRING),
@@ -956,12 +1046,13 @@ class FrlIrExpressionParsingTest {
         // generic function can also pass a token that it receives on
         final List<IStatementFragment> statements = parseProgram(SCAN + """
                 func token<T>(_ x: T) -> meta<T> { #meta<T>() }
-                func scanAll<T>(_ name: string, as: meta<T>) -> stream<T> { scan(name, as: as) }""").statements();
+                func scanAll<T>(_ name: string, shape: meta<T>) -> stream<T> { scan(name, shape: shape) }""")
+                .statements();
         assertThat(((IFunctionDefinitionFragment)statements.get(1)).body().statements())
                 .containsExactly(new IMetaConstructorFragment(T));
         final IFunctionCallFragment call =
                 (IFunctionCallFragment)((IFunctionDefinitionFragment)statements.get(2)).body().statements().get(0);
-        assertThat(call.arguments().get(1)).isEqualTo(new IVariableReferenceFragment("as", new IMetaType(T)));
+        assertThat(call.arguments().get(1)).isEqualTo(new IVariableReferenceFragment("shape", new IMetaType(T)));
         assertThat(call.type()).isEqualTo(new IStreamType(T));
     }
 
@@ -969,12 +1060,12 @@ class FrlIrExpressionParsingTest {
     void parseProgramMetaConstructorSelectsVariantByType() {
         // the type of a token can select the variant of an overloaded function, and so the type of its result
         final String parse = """
-                overloaded func parse<T>(_ s: string, as: meta<T>)
-                extern variant func parse<int>(_ s: string, as: meta<int>) -> int
-                extern variant func parse<bigint>(_ s: string, as: meta<bigint>) -> bigint
+                overloaded func parse<T>(_ s: string, shape: meta<T>)
+                extern variant func parse<int>(_ s: string, shape: meta<int>) -> int
+                extern variant func parse<bigint>(_ s: string, shape: meta<bigint>) -> bigint
                 """;
-        assertThat(lastExpression(parse + "let e = parse(\"42\", as: #meta<int>())").type()).isEqualTo(INT);
-        assertThat(lastExpression(parse + "let e = parse(\"42\", as: #meta<bigint>())").type()).isEqualTo(BIGINT);
+        assertThat(lastExpression(parse + "let e = parse(\"42\", shape: #meta<int>())").type()).isEqualTo(INT);
+        assertThat(lastExpression(parse + "let e = parse(\"42\", shape: #meta<bigint>())").type()).isEqualTo(BIGINT);
     }
 
     @Nonnull
@@ -1236,8 +1327,8 @@ class FrlIrExpressionParsingTest {
             // a type is not a value, so only a token stands for a type
             "let e = meta",
             "let e = meta<int>",
-            SCAN + "let e = scan(\"restaurants\", as: record<id: int>)",
-            SCAN + "let e = scan(\"restaurants\", as: 1)",
+            SCAN + "let e = scan(\"restaurants\", shape: record<id: int>)",
+            SCAN + "let e = scan(\"restaurants\", shape: 1)",
             // a program can do nothing with a token but pass it on
             "let e = #meta<record<a: int>>().a",
             "let e = #meta<int>()()",

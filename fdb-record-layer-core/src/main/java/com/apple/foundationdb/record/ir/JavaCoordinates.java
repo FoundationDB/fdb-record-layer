@@ -23,6 +23,7 @@ package com.apple.foundationdb.record.ir;
 import com.apple.foundationdb.annotation.API;
 import com.apple.foundationdb.record.ir.fragments.IAnnotationFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionDeclarationFragment;
+import com.apple.foundationdb.record.ir.fragments.IOperatorFragment;
 import com.apple.foundationdb.record.ir.fragments.IPackageStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.ITypeDeclarationFragment;
 import com.google.common.base.Preconditions;
@@ -42,14 +43,20 @@ import java.util.Optional;
  * package corresponds to, {@code @java("com.apple.foundationdb.record.ir") package com.apple.abc}, and that locates
  * every extern declaration of the program:
  * <ul>
- *     <li>an extern type {@code range} is the class {@code com.apple.foundationdb.record.ir.range};</li>
+ *     <li>an extern type {@code range} is the class {@code com.apple.foundationdb.record.ir.range}, also if it is a
+ *     member of an operator;</li>
  *     <li>an extern function {@code scan} is the static method {@code scan} of the class
  *     {@code com.apple.foundationdb.record.ir.abc}, the class named after the last part of the name of the FRL-IR
- *     package.</li>
+ *     package;</li>
+ *     <li>an extern function {@code scan} that is a member of the operator {@code scans} is the static method
+ *     {@code scan} of the class {@code com.apple.foundationdb.record.ir.scans}, the class named after the operator, as
+ *     a class of Java holds its static methods.</li>
  * </ul>
  * A declaration needs an annotation of its own only where it lives elsewhere. Its {@code @java} annotation can state the
  * class, {@code @java(class: "com.apple.foundationdb.record.TupleRange")}, and for a function also the method,
- * {@code @java(method: "scanRecords")}; what it leaves out follows from the package.
+ * {@code @java(method: "scanRecords")}; what it leaves out follows from the package. The {@code @java} annotation of an
+ * operator can state the class of the functions of the operator,
+ * {@code @java(class: "com.apple.Scans") operator scans}.
  *
  * <p>FRL-IR keeps annotations as written, so this is where {@code @java} annotations are checked: an annotation that
  * says something this class does not understand is rejected rather than ignored.</p>
@@ -86,9 +93,10 @@ public final class JavaCoordinates {
      * Returns the Java method of an extern function.
      *
      * @param declaration the declaration of the function
-     * @return the class and the static method, or empty if neither the declaration nor its package says which class the
-     *         method belongs to
-     * @throws IllegalArgumentException if a {@code @java} annotation of the declaration or its package is malformed
+     * @return the class and the static method, or empty if neither the declaration, nor its operator, nor its package
+     *         says which class the method belongs to
+     * @throws IllegalArgumentException if a {@code @java} annotation of the declaration, its operator, or its package
+     *         is malformed
      */
     @Nonnull
     public static Optional<Method> function(@Nonnull final IFunctionDeclarationFragment declaration) {
@@ -97,7 +105,9 @@ public final class JavaCoordinates {
         final String methodName = annotation.flatMap(javaAnnotation -> javaAnnotation.argument(METHOD))
                 .orElse(declaration.name());
         return annotation.flatMap(javaAnnotation -> javaAnnotation.argument(CLASS))
-                .or(() -> packageClass(declaration.packageStatement()))
+                .or(() -> declaration.operator()
+                        .map(JavaCoordinates::operatorClass)
+                        .orElseGet(() -> packageClass(declaration.packageStatement())))
                 .map(className -> new Method(className, methodName));
     }
 
@@ -109,6 +119,19 @@ public final class JavaCoordinates {
     private static Optional<String> packageClass(@Nullable final IPackageStatementFragment packageStatement) {
         return javaPackage(packageStatement).map(javaPackage ->
                 javaPackage + "." + Iterables.getLast(Objects.requireNonNull(packageStatement).name()));
+    }
+
+    /**
+     * Returns the class that holds the extern functions of an operator: the class that the {@code @java} annotation of
+     * the operator states, or else the class named after the operator in the Java package of the package, the class
+     * {@code scans} for {@code operator scans}.
+     */
+    @Nonnull
+    private static Optional<String> operatorClass(@Nonnull final IOperatorFragment operator) {
+        return declarationAnnotation(operator.annotations(), ImmutableSet.of(CLASS))
+                .flatMap(annotation -> annotation.argument(CLASS))
+                .or(() -> javaPackage(operator.packageStatement())
+                        .map(javaPackage -> javaPackage + "." + operator.name()));
     }
 
     /**
@@ -154,7 +177,7 @@ public final class JavaCoordinates {
                 .filter(annotation -> ANNOTATION.equals(annotation.name()))
                 .collect(ImmutableList.toImmutableList());
         Preconditions.checkArgument(javaAnnotations.size() <= 1,
-                "an extern declaration or a package has one @java annotation at most");
+                "an extern declaration, an operator, or a package has one @java annotation at most");
         return javaAnnotations.stream().findFirst();
     }
 

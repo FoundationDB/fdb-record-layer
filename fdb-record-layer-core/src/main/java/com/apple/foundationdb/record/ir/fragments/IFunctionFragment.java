@@ -89,6 +89,14 @@ public sealed interface IFunctionFragment extends IStatementFragment
     Optional<IOverloadedFunctionFragment.Variant> variant();
 
     /**
+     * Returns the operator that the function is a member of, see {@link IOperatorFragment}.
+     *
+     * @return the operator, or empty if the function is not a member of an operator
+     */
+    @Nonnull
+    Optional<IOperatorFragment> operator();
+
+    /**
      * Returns the type of the function, in terms of its type parameters.
      *
      * @return a function type that is not nullable

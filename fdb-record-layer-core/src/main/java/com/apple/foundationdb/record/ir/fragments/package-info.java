@@ -21,18 +21,20 @@
 /**
  * The fragments of FRL-IR, the objects that a program consists of: the program and its statements, which are function
  * definitions and declarations, overloaded functions, type declarations, type aliases, the package statement,
- * assignments, yields and yield breaks, returns, the statements of control flow (if, for, switch, and consume), and
- * expressions; the expressions, which are literals, references, calls, field accesses, record constructors, meta
- * constructors, closures, and stream blocks; the blocks that implement functions, closures, and stream blocks, and the
- * blocks of the statements of control flow, whose value is their only statement if that is an expression; the types;
- * and the annotations that say how a package, a function, or an extern type lives outside FRL-IR. Every fragment
- * implements {@link com.apple.foundationdb.record.ir.fragments.IFragment}, and every expression is typed. A reference
- * to a function, and an extern type, refer back to the fragment that defines or declares them, while a type alias
- * stands for its type, so no type refers to it. A variant of an overloaded function refers to the overloaded function,
- * and a reference to an overloaded function refers to the variant that the parser selected. An operator is a call, so
- * no fragment stands for it. The constructors reject fragments that are not well-typed, such as a call whose arguments
- * do not have the types of the parameters, or a function whose body does not give a value of its result type on every
- * path. The fragments depend neither on the parser nor on the planner, so a runtime can use them without either;
+ * operators with or without their members, imports, assignments, yields and yield breaks, returns, the statements of
+ * control flow (if, for, switch, and consume), and expressions; the expressions, which are literals, references, calls,
+ * field accesses, record constructors, array constructors, meta constructors, closures, and stream blocks; the blocks
+ * that implement functions, closures, and stream blocks, and the blocks of the statements of control flow, whose value
+ * is their only statement if that is an expression; the types; and the annotations that say how a package, an
+ * operator, a function, or an extern type lives outside FRL-IR. Every fragment implements
+ * {@link com.apple.foundationdb.record.ir.fragments.IFragment}, and every expression is typed. A reference to a
+ * function, and an extern type, refer back to the fragment that defines or declares them, while a type alias stands
+ * for its type, so no type refers to it. A member of an operator records the operator, and an import refers to the
+ * operator that it names. A variant of an overloaded function refers to the overloaded function, and a reference to an
+ * overloaded function refers to the variant that the parser selected. A symbolic operator is a call, so no fragment
+ * stands for it. The constructors reject fragments that are not well-typed, such as a call whose arguments do not have
+ * the types of the parameters, or a function whose body does not give a value of its result type on every path. The
+ * fragments depend neither on the parser nor on the planner, so a runtime can use them without either;
  * {@link com.apple.foundationdb.record.ir.cascades.CascadesTypeConverter} converts the types to and from Cascades
  * types.
  */

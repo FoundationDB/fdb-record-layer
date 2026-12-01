@@ -31,8 +31,8 @@ import java.util.function.Supplier;
 /**
  * The type of a type token, {@code meta<record<id: bigint>>}: an opaque value that stands for a type, which only
  * {@link IMetaConstructorFragment} makes. A program can do nothing with a token but pass it on. A token fixes the type
- * parameter of a function that takes it, as {@code as: meta<T>} does in
- * {@code scan<T>(_ name: string, as: meta<T>) -> stream<T>}, and the runtime gives its type to the external function
+ * parameter of a function that takes it, as {@code shape: meta<T>} does in
+ * {@code scan<T>(_ name: string, shape: meta<T>) -> stream<T>}, and the runtime gives its type to the external function
  * that receives it. A token is never null, so meta types are never nullable. Cascades has no such type.
  */
 @API(API.Status.EXPERIMENTAL)

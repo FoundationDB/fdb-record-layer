@@ -28,13 +28,16 @@ import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Supplier;
 
 /**
  * A type declaration, {@code extern type range}: a type that the runtime provides, for the values that extern functions
  * take and return. FRL-IR knows nothing about such a type but its name, and the type has no type parameters. Every use
  * of the type, an {@link IExternType}, refers back to this declaration, so that a target can find out from the
- * annotations, and from those of the {@linkplain #packageStatement() package}, what the type is outside FRL-IR.
+ * annotations, and from those of the {@linkplain #packageStatement() package}, what the type is outside FRL-IR. A type
+ * can be a member of an operator, so two types of the same name in two operators are two types, see
+ * {@link #operator()}.
  */
 @API(API.Status.EXPERIMENTAL)
 public final class ITypeDeclarationFragment implements IStatementFragment {
@@ -44,11 +47,13 @@ public final class ITypeDeclarationFragment implements IStatementFragment {
     private final ImmutableList<IAnnotationFragment> annotations;
     @Nullable
     private final IPackageStatementFragment packageStatement;
+    @Nullable
+    private final IOperatorFragment operator;
     @Nonnull
     private final Supplier<Integer> hashCodeSupplier = Suppliers.memoize(this::computeHashCode);
 
     /**
-     * Creates a type declaration.
+     * Creates a type declaration that is not a member of an operator.
      *
      * @param name the name of the type
      * @param annotations the annotations of the declaration, in order
@@ -57,9 +62,25 @@ public final class ITypeDeclarationFragment implements IStatementFragment {
      */
     public ITypeDeclarationFragment(@Nonnull final String name, @Nonnull final List<IAnnotationFragment> annotations,
                                     @Nullable final IPackageStatementFragment packageStatement) {
+        this(name, annotations, packageStatement, null);
+    }
+
+    /**
+     * Creates a type declaration.
+     *
+     * @param name the name of the type
+     * @param annotations the annotations of the declaration, in order
+     * @param packageStatement the package of the program that declares the type, or {@code null} if the program has
+     *        none
+     * @param operator the operator that the type is a member of, or {@code null} if it is none
+     */
+    public ITypeDeclarationFragment(@Nonnull final String name, @Nonnull final List<IAnnotationFragment> annotations,
+                                    @Nullable final IPackageStatementFragment packageStatement,
+                                    @Nullable final IOperatorFragment operator) {
         this.name = Objects.requireNonNull(name);
         this.annotations = ImmutableList.copyOf(annotations);
         this.packageStatement = packageStatement;
+        this.operator = operator;
         ParserHelpers.checkWritableName(name);
     }
 
@@ -87,13 +108,22 @@ public final class ITypeDeclarationFragment implements IStatementFragment {
         return packageStatement;
     }
 
+    /**
+     * {@return the operator that the type is a member of, or empty if it is none}
+     */
+    @Nonnull
+    public Optional<IOperatorFragment> operator() {
+        return Optional.ofNullable(operator);
+    }
+
     @Override
     public boolean equals(final Object other) {
         if (this == other) {
             return true;
         }
         return other instanceof ITypeDeclarationFragment that && name.equals(that.name)
-                && annotations.equals(that.annotations) && Objects.equals(packageStatement, that.packageStatement);
+                && annotations.equals(that.annotations) && Objects.equals(packageStatement, that.packageStatement)
+                && Objects.equals(operator, that.operator);
     }
 
     @Override
@@ -102,13 +132,13 @@ public final class ITypeDeclarationFragment implements IStatementFragment {
     }
 
     private int computeHashCode() {
-        return Objects.hash("type declaration", name, annotations, packageStatement);
+        return Objects.hash("type declaration", name, annotations, packageStatement, operator);
     }
 
     @Nonnull
     @Override
     public String toString() {
         return "ITypeDeclarationFragment[name=" + name + ", annotations=" + annotations + ", packageStatement="
-                + packageStatement + "]";
+                + packageStatement + ", operator=" + operator + "]";
     }
 }

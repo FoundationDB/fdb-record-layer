@@ -31,7 +31,8 @@ import java.util.function.Supplier;
  * An extern type, {@code range} after {@code extern type range}: a type that the runtime provides. Its values come from
  * and go to extern functions; FRL-IR only passes them along. The type refers back to its
  * {@link ITypeDeclarationFragment}, so that a target can tell from the declaration what the type is outside FRL-IR.
- * Equality compares the declaration and the nullability.
+ * Equality compares the declaration and the nullability. A type that is a member of an operator prints with the name
+ * of its operator, {@code scan.range}, see {@link #toString()}.
  */
 @API(API.Status.EXPERIMENTAL)
 public final class IExternType implements IType {
@@ -97,9 +98,19 @@ public final class IExternType implements IType {
         return Objects.hash("extern type", declaration, isNullable);
     }
 
+    /**
+     * Renders the type in FRL-IR syntax. A member of an operator has the name of its operator before its own name,
+     * {@code scan.range}: outside of the operator, only the qualified name names the member, and in the operator, it
+     * names the member too. So the text names the type everywhere in the program after its declaration.
+     *
+     * @return the type in FRL-IR syntax
+     */
     @Nonnull
     @Override
     public String toString() {
-        return ParserHelpers.writeName(name()) + ParserHelpers.nullableSuffix(isNullable);
+        final String name = ParserHelpers.writeName(name());
+        return declaration.operator()
+                .map(operator -> ParserHelpers.writeName(operator.name()) + "." + name)
+                .orElse(name) + ParserHelpers.nullableSuffix(isNullable);
     }
 }

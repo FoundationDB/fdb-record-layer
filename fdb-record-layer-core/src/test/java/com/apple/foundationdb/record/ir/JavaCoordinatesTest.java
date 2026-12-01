@@ -21,6 +21,7 @@
 package com.apple.foundationdb.record.ir;
 
 import com.apple.foundationdb.record.ir.fragments.IFunctionDeclarationFragment;
+import com.apple.foundationdb.record.ir.fragments.IOperatorBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.ITypeDeclarationFragment;
 import org.junit.jupiter.api.Test;
@@ -29,14 +30,15 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import javax.annotation.Nonnull;
 import java.util.List;
+import java.util.stream.Stream;
 
 import static com.apple.foundationdb.record.ir.FrlIrParsing.parseProgram;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Tests for {@link JavaCoordinates}: the package of a program locates its extern declarations in Java, and the
- * {@code @java} annotation of a declaration overrides what it states.
+ * Tests for {@link JavaCoordinates}: the package of a program locates its extern declarations in Java, the operator of
+ * an extern function names its class, and the {@code @java} annotation of a declaration overrides what they state.
  */
 class JavaCoordinatesTest {
     private static final String PACKAGE = "@java(\"com.apple.foundationdb.record.ir\") package abc\n";
@@ -110,6 +112,46 @@ class JavaCoordinatesTest {
         assertThat(JavaCoordinates.typeClass(typeDeclaration(swiftOnly, "range"))).isEmpty();
     }
 
+    @Test
+    void coordinatesOfMemberOfOperatorFollowFromOperator() {
+        final List<IStatementFragment> statements = parseProgram(PACKAGE + """
+                operator scans {
+                    extern type range
+                    extern func scan(range: range) -> bigint
+                    @java(class: "a.Others") extern func other()
+                }
+                @java(class: "com.apple.foundationdb.record.ir.Lookups") operator lookups
+                extern func lookups.lookup(key: bigint) -> bigint
+                @java(method: "next") extern func lookups.successor(key: bigint) -> bigint""").statements();
+        // a type of an operator is located as a type of the package
+        assertThat(JavaCoordinates.typeClass(typeDeclaration(statements, "range")))
+                .contains("com.apple.foundationdb.record.ir.range");
+        // a function of an operator is a static method of the class named after the operator
+        assertThat(JavaCoordinates.function(functionDeclaration(statements, "scan")))
+                .contains(new JavaCoordinates.Method("com.apple.foundationdb.record.ir.scans", "scan"));
+        // the annotation of the function comes first, then the annotation of the operator
+        assertThat(JavaCoordinates.function(functionDeclaration(statements, "other")))
+                .contains(new JavaCoordinates.Method("a.Others", "other"));
+        assertThat(JavaCoordinates.function(functionDeclaration(statements, "lookup")))
+                .contains(new JavaCoordinates.Method("com.apple.foundationdb.record.ir.Lookups", "lookup"));
+        assertThat(JavaCoordinates.function(functionDeclaration(statements, "successor")))
+                .contains(new JavaCoordinates.Method("com.apple.foundationdb.record.ir.Lookups", "next"));
+    }
+
+    @Test
+    void coordinatesOfMemberWithoutPackageNeedAnnotationOfOperator() {
+        final List<IStatementFragment> statements = parseProgram("""
+                @java(class: "a.Scans") operator scans {
+                    extern func scan() -> bigint
+                }
+                operator lookups {
+                    extern func lookup(key: bigint) -> bigint
+                }""").statements();
+        assertThat(JavaCoordinates.function(functionDeclaration(statements, "scan")))
+                .contains(new JavaCoordinates.Method("a.Scans", "scan"));
+        assertThat(JavaCoordinates.function(functionDeclaration(statements, "lookup"))).isEmpty();
+    }
+
     @ParameterizedTest
     @ValueSource(strings = {
             PACKAGE + "@java(\"a.Range\") extern type range",                            // arguments are labeled
@@ -132,6 +174,10 @@ class JavaCoordinatesTest {
             PACKAGE + "@java(module: \"M\") extern func f()",
             PACKAGE + "@java(method: \"g\", method: \"h\") extern func f()",
             "@java(name: \"a\") package abc\nextern func f()",
+            // the @java annotation of an operator states the class at most
+            PACKAGE + "@java(\"a.B\") operator scans {\n    extern func f()\n}",
+            PACKAGE + "@java(method: \"g\") operator scans {\n    extern func f()\n}",
+            PACKAGE + "@java(class: \"a.B\") @java(class: \"a.C\") operator scans {\n    extern func f()\n}",
     })
     void functionMalformedAnnotationFails(@Nonnull final String text) {
         final IFunctionDeclarationFragment f = functionDeclaration(parseProgram(text).statements(), "f");
@@ -141,7 +187,7 @@ class JavaCoordinatesTest {
     @Nonnull
     private static ITypeDeclarationFragment typeDeclaration(@Nonnull final List<IStatementFragment> statements,
                                                             @Nonnull final String name) {
-        return statements.stream()
+        return declarations(statements)
                 .filter(ITypeDeclarationFragment.class::isInstance)
                 .map(ITypeDeclarationFragment.class::cast)
                 .filter(declaration -> declaration.name().equals(name))
@@ -152,11 +198,21 @@ class JavaCoordinatesTest {
     @Nonnull
     private static IFunctionDeclarationFragment functionDeclaration(@Nonnull final List<IStatementFragment> statements,
                                                                     @Nonnull final String name) {
-        return statements.stream()
+        return declarations(statements)
                 .filter(IFunctionDeclarationFragment.class::isInstance)
                 .map(IFunctionDeclarationFragment.class::cast)
                 .filter(declaration -> declaration.name().equals(name))
                 .findFirst()
                 .orElseThrow();
+    }
+
+    /**
+     * Returns the statements of a program, with the members of each operator block in place of the block.
+     */
+    @Nonnull
+    private static Stream<IStatementFragment> declarations(@Nonnull final List<IStatementFragment> statements) {
+        return statements.stream().flatMap(statement -> statement instanceof IOperatorBlockFragment block
+                ? block.members().stream()
+                : Stream.of(statement));
     }
 }

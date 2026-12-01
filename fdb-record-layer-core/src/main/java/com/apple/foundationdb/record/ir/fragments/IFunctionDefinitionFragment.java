@@ -40,7 +40,7 @@ import java.util.function.Supplier;
  * nested, as in Swift; a nested function sees the type parameters of the functions it is nested in. A function is in
  * scope only after its definition, so it cannot call itself: FRL-IR has no recursion. A definition can be a variant of
  * an overloaded function, as {@code variant func add<int, int>(a: int, b: int) -> int { … }} is, see
- * {@link #variant()}.
+ * {@link #variant()}, and it can be a member of an operator, see {@link #operator()}.
  */
 @API(API.Status.EXPERIMENTAL)
 public final class IFunctionDefinitionFragment implements IFunctionFragment {
@@ -58,6 +58,8 @@ public final class IFunctionDefinitionFragment implements IFunctionFragment {
     private final ImmutableList<IAnnotationFragment> annotations;
     @Nullable
     private final IOverloadedFunctionFragment.Variant variant;
+    @Nullable
+    private final IOperatorFragment operator;
     @Nonnull
     private final Supplier<Integer> hashCodeSupplier = Suppliers.memoize(this::computeHashCode);
 
@@ -96,7 +98,7 @@ public final class IFunctionDefinitionFragment implements IFunctionFragment {
     }
 
     /**
-     * Creates a function definition.
+     * Creates a function definition that is not a member of an operator.
      *
      * @param name the name of the function
      * @param typeParameters the type parameters of a generic function, in order, and empty otherwise; the type
@@ -114,6 +116,31 @@ public final class IFunctionDefinitionFragment implements IFunctionFragment {
                                        @Nonnull final IBlockFragment body,
                                        @Nonnull final List<IAnnotationFragment> annotations,
                                        @Nullable final IOverloadedFunctionFragment.Variant variant) {
+        this(name, typeParameters, parameters, resultType, body, annotations, variant, null);
+    }
+
+    /**
+     * Creates a function definition.
+     *
+     * @param name the name of the function
+     * @param typeParameters the type parameters of a generic function, in order, and empty otherwise; the type
+     *        parameters that the signature and the body refer to are these objects
+     * @param parameters the parameters in order
+     * @param resultType the result type, which is {@code void} if the definition does not state one
+     * @param body the block that implements the function, see {@link IBlockFragment#isBodyOf}
+     * @param annotations the annotations of the definition, in order
+     * @param variant the overloaded function that the function is a variant of, with its key, or {@code null} if the
+     *        function is not a variant; the signature must be that of the variant, see
+     *        {@link IOverloadedFunctionFragment.Variant}
+     * @param operator the operator that the function is a member of, or {@code null} if it is none; a variant is a
+     *        member of the operator of its overloaded function
+     */
+    public IFunctionDefinitionFragment(@Nonnull final String name, @Nonnull final List<IGenericType> typeParameters,
+                                       @Nonnull final List<Parameter> parameters, @Nonnull final IType resultType,
+                                       @Nonnull final IBlockFragment body,
+                                       @Nonnull final List<IAnnotationFragment> annotations,
+                                       @Nullable final IOverloadedFunctionFragment.Variant variant,
+                                       @Nullable final IOperatorFragment operator) {
         this.name = Objects.requireNonNull(name);
         this.typeParameters = ImmutableList.copyOf(typeParameters);
         this.parameters = ImmutableList.copyOf(parameters);
@@ -121,10 +148,12 @@ public final class IFunctionDefinitionFragment implements IFunctionFragment {
         this.body = Objects.requireNonNull(body);
         this.annotations = ImmutableList.copyOf(annotations);
         this.variant = variant;
+        this.operator = operator;
         Preconditions.checkArgument(body.isBodyOf(resultType), "the body of a function must give a value of its result "
                 + "type on every path unless that is void, and it must not yield or consume");
         if (variant != null) {
             variant.checkSignature(name, this.typeParameters, this.parameters);
+            variant.checkOperator(operator);
         }
     }
 
@@ -190,6 +219,15 @@ public final class IFunctionDefinitionFragment implements IFunctionFragment {
         return Optional.ofNullable(variant);
     }
 
+    /**
+     * {@return the operator that the function is a member of, or empty if it is none}
+     */
+    @Nonnull
+    @Override
+    public Optional<IOperatorFragment> operator() {
+        return Optional.ofNullable(operator);
+    }
+
     @Override
     public boolean equals(final Object other) {
         if (this == other) {
@@ -198,7 +236,8 @@ public final class IFunctionDefinitionFragment implements IFunctionFragment {
         return other instanceof IFunctionDefinitionFragment that && name.equals(that.name)
                 && typeParameters.equals(that.typeParameters) && parameters.equals(that.parameters)
                 && resultType.equals(that.resultType) && body.equals(that.body)
-                && annotations.equals(that.annotations) && Objects.equals(variant, that.variant);
+                && annotations.equals(that.annotations) && Objects.equals(variant, that.variant)
+                && Objects.equals(operator, that.operator);
     }
 
     @Override
@@ -208,7 +247,7 @@ public final class IFunctionDefinitionFragment implements IFunctionFragment {
 
     private int computeHashCode() {
         return Objects.hash("function definition", name, typeParameters, parameters, resultType, body, annotations,
-                variant);
+                variant, operator);
     }
 
     @Nonnull
@@ -216,7 +255,7 @@ public final class IFunctionDefinitionFragment implements IFunctionFragment {
     public String toString() {
         return "IFunctionDefinitionFragment[name=" + name + ", typeParameters=" + typeParameters + ", parameters="
                 + parameters + ", resultType=" + resultType + ", body=" + body + ", annotations=" + annotations
-                + ", variant=" + variant + "]";
+                + ", variant=" + variant + ", operator=" + operator + "]";
     }
 
     /**
