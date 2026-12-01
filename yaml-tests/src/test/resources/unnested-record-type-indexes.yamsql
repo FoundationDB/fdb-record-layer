@@ -607,10 +607,6 @@ test_block:
 # has the parent row and one element of each unnested struct array. Over the parent row it keeps or drops every entry
 # of a row alike; over an element only the entry of that element.
 #
-# These tables have a schema template of their own, so that they take no part in the planning of the queries above. A
-# server older than the current version cannot define these indexes, so a store it creates has the tables only, and
-# the test blocks are skipped for it.
-#
 #   `outlet`  over the parent row, a column that is not in the key
 #   `mart`    over the parent row, a column that is in the key
 #   `depot`   over the element, a column that is not in the key
@@ -681,9 +677,8 @@ setup:
                     (3, 'LA', [('fig', 7), ('apple', 3)])
 ---
 test_block:
-  name: index-predicate-over-parent
+  name: index-predicates
   connect: 2
-  preset: single_repetition_ordered
   options:
     supported_version: !current_version
   tests:
@@ -728,14 +723,6 @@ test_block:
                 WHERE "outlet"."region" = 'west' AND SQ."qty" > 2
       - explain: "SCAN([IS outlet]) | FILTER _.region EQUALS promote(@c32 AS STRING) | FLATMAP q0 -> { TF explode(q0.lines) | FILTER _._0.qty GREATER_THAN promote(@c38 AS LONG) AS q1 RETURN (q1._0.sku AS sku, q0.city AS city, q1._0.qty AS qty) }"
       - unorderedResult: [{sku: 'apple', city: 'LA', qty: 3}, {sku: 'fig', city: 'LA', qty: 7}]
----
-test_block:
-  name: index-predicate-over-parent-key-column
-  connect: 2
-  preset: single_repetition_ordered
-  options:
-    supported_version: !current_version
-  tests:
     -
       # The predicate is over `city`, which is also a key column, so the index's predicate becomes extra ranges of
       # its placeholder.
@@ -752,14 +739,6 @@ test_block:
       - explain: "SCAN([IS mart]) | FLATMAP q0 -> { TF explode(q0.lines) | FILTER _._0.sku EQUALS promote(@c32 AS STRING) AS q1 RETURN (q1._0.sku AS sku, q0.city AS city, q1._0.qty AS qty) }"
       - unorderedResult: [{sku: 'apple', city: 'SF', qty: 2}, {sku: 'apple', city: 'LA', qty: 5},
                           {sku: 'apple', city: 'SF', qty: 3}]
----
-test_block:
-  name: index-predicate-over-element
-  connect: 2
-  preset: single_repetition_ordered
-  options:
-    supported_version: !current_version
-  tests:
     -
       # The query states the index's predicate, so the index answers it.
       - query: SELECT SQ."sku", "depot"."city", SQ."qty"
@@ -789,14 +768,6 @@ test_block:
       - explain: "SCAN([IS depot]) | FLATMAP q0 -> { TF explode(q0.stocks) | FILTER _._0.sku EQUALS promote(@c32 AS STRING) AS q1 RETURN (q1._0.sku AS sku, q0.city AS city, q1._0.qty AS qty) }"
       - unorderedResult: [{sku: 'apple', city: 'SF', qty: 2}, {sku: 'apple', city: 'SF', qty: 4},
                           {sku: 'apple', city: 'NY', qty: 5}, {sku: 'apple', city: 'LA', qty: 3}]
----
-test_block:
-  name: index-predicate-over-element-key-column
-  connect: 2
-  preset: single_repetition_ordered
-  options:
-    supported_version: !current_version
-  tests:
     -
       # The predicate is over `sku`, the leading key column, so it becomes extra ranges of its placeholder.
       - query: SELECT SQ."sku", "yard"."city", SQ."qty"
