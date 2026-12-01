@@ -38,6 +38,7 @@ import com.apple.foundationdb.record.RecordFunction;
 import com.apple.foundationdb.record.RecordIndexUniquenessViolation;
 import com.apple.foundationdb.record.RecordMetaData;
 import com.apple.foundationdb.record.RecordMetaDataBuilder;
+import com.apple.foundationdb.record.RecordMetaDataProto;
 import com.apple.foundationdb.record.ScanProperties;
 import com.apple.foundationdb.record.TestRecordsRankProto;
 import com.apple.foundationdb.record.TupleRange;
@@ -225,7 +226,30 @@ class RankIndexTest extends FDBRecordStoreQueryTestBase {
                         field("x").nest(field("a")).groupBy(field("y").nest(field("d"))),
                         IndexTypes.RANK));
         hook.apply(metaDataBuilder);
-        createOrOpenRecordStore(context, metaDataBuilder.getRecordMetaData());
+        final RecordMetaData metaData = metaDataBuilder.getRecordMetaData();
+        createOrOpenRecordStore(context, isUseCascadesPlanner() ? countDuplicatesInAllRankIndexes(metaData) : metaData);
+    }
+
+    /**
+     * Sets {@link IndexOptions#RANK_COUNT_DUPLICATES} on every rank index. The Cascades planner only answers
+     * {@code RANK()} from a rank index that counts duplicates -- one that does not computes {@code DENSE_RANK()} -- so
+     * that is what the Cascades side of a dual planner test needs; SQL DDL sets the option on every rank index too.
+     */
+    private static RecordMetaData countDuplicatesInAllRankIndexes(@Nonnull final RecordMetaData metaData) {
+        final var protoBuilder = metaData.toProto().toBuilder();
+        for (final var indexBuilder : protoBuilder.getIndexesBuilderList()) {
+            final boolean countsDuplicates = indexBuilder.getOptionsList().stream()
+                    .anyMatch(option -> option.getKey().equals(IndexOptions.RANK_COUNT_DUPLICATES));
+            if (IndexTypes.RANK.equals(indexBuilder.getType()) && !countsDuplicates) {
+                indexBuilder.addOptions(RecordMetaDataProto.Index.Option.newBuilder()
+                        .setKey(IndexOptions.RANK_COUNT_DUPLICATES)
+                        .setValue(Boolean.TRUE.toString()));
+            }
+        }
+        return RecordMetaData.newBuilder()
+                .setLocalFileDescriptor(TestRecordsRankProto.getDescriptor())
+                .setRecords(protoBuilder.build())
+                .getRecordMetaData();
     }
 
     static final Object[][] RECORDS = new Object[][] {
@@ -823,7 +847,7 @@ class RankIndexTest extends FDBRecordStoreQueryTestBase {
 
     @DualPlannerTest
     void outOfBoundsRankQueries() throws Exception {
-        List<RecordQuery> queries = Arrays.asList(
+        final List<RecordQuery> queries = Arrays.asList(
                 RecordQuery.newBuilder().setRecordType("BasicRankedRecord").setFilter(Query.rank("score").lessThan(-1L)).build(),
                 RecordQuery.newBuilder().setRecordType("BasicRankedRecord").setFilter(Query.rank("score").lessThanOrEquals(-1L)).build(),
                 RecordQuery.newBuilder().setRecordType("BasicRankedRecord").setFilter(Query.rank("score").greaterThan(-1L)).build(),
@@ -901,6 +925,25 @@ class RankIndexTest extends FDBRecordStoreQueryTestBase {
                 Collections.emptyList()
         );
 
+        //
+        // The Cascades side reads an index that counts duplicates (it answers RANK() from no other), so helen and
+        // penelope, tied on 200, take two slots of the ranked set and the zero-based ranks are 0, 1, 2, 2, 4 rather
+        // than the dense 0, 1, 2, 2, 3 above. A LEGACY scan still converts a rank range as a range of positions in the
+        // ranked set, and position 3 is penelope's, so the three ranges that end or start there -- < 3, >= 3, = 3 --
+        // cut through the tie (see page 06 of the window function design notes, "Rank versus position").
+        //
+        final List<List<String>> cascadesResultLists = new ArrayList<>(resultLists);
+        cascadesResultLists.set(10, Arrays.asList("hector", "achilles"));
+        cascadesResultLists.set(11, Arrays.asList("hector", "achilles", "helen", "penelope"));
+        cascadesResultLists.set(12, Collections.singletonList("laodice"));
+        cascadesResultLists.set(13, Arrays.asList("helen", "penelope", "laodice"));
+        cascadesResultLists.set(14, Arrays.asList("helen", "penelope"));
+        cascadesResultLists.set(15, Arrays.asList("hector", "achilles", "helen", "penelope"));
+        cascadesResultLists.set(18, Collections.singletonList("laodice"));
+        cascadesResultLists.set(19, Collections.singletonList("laodice"));
+        final List<List<String>> expectedResultLists =
+                planner instanceof CascadesPlanner ? cascadesResultLists : resultLists;
+
         try (FDBRecordContext context = openContext()) {
             openRecordStore(context);
 
@@ -909,7 +952,7 @@ class RankIndexTest extends FDBRecordStoreQueryTestBase {
                 List<String> names = executeRankPlan(plan)
                         .map(record -> TestRecordsRankProto.BasicRankedRecord.newBuilder().mergeFrom(record.getRecord()).getName())
                         .asList().join();
-                assertEquals(names,  resultLists.get(i), "Iteration " + i);
+                assertEquals(expectedResultLists.get(i), names, "Iteration " + i);
             }
         }
     }
@@ -1276,7 +1319,13 @@ class RankIndexTest extends FDBRecordStoreQueryTestBase {
                     .map(rec -> TestRecordsRankProto.RepeatedRankedRecord.newBuilder().mergeFrom(rec.getRecord()).getName())
                     .asList().join();
         }
-        assertEquals(Arrays.asList("achilles", "achilles", "patroclus", "patroclus", "achilles", "patroclus", "hector", "patroclus", "hector", "hector", "achilles", "hector", "achilles", "hector", "patroclus"), res);
+        if (planner instanceof CascadesPlanner) {
+            // The index counts duplicates here, so each (record, score) pair takes a slot of the ranked set. A LEGACY
+            // scan converts rank <= 10 as positions: position 10 holds -1 (achilles), so the scan stops at score -1.
+            assertEquals(Arrays.asList("achilles", "achilles", "patroclus", "patroclus", "achilles", "patroclus", "hector", "patroclus", "hector", "hector", "achilles"), res);
+        } else {
+            assertEquals(Arrays.asList("achilles", "achilles", "patroclus", "patroclus", "achilles", "patroclus", "hector", "patroclus", "hector", "hector", "achilles", "hector", "achilles", "hector", "patroclus"), res);
+        }
         
         query = builder.setRemoveDuplicates(true).build();
         if (planner instanceof CascadesPlanner) {
@@ -1517,8 +1566,24 @@ class RankIndexTest extends FDBRecordStoreQueryTestBase {
             assertMatchesExactly(plan, rankScanMatcher);
         }
 
-        assertAll(IntStream.range(0, rankWithTies.size()).mapToObj(i -> () -> {
-            Set<String> tie = rankWithTies.get(i);
+        //
+        // Without duplicates counted a tie takes one slot of the ranked set, so the i-th slot is the i-th distinct
+        // score. The Cascades side reads an index that counts them, where every occurrence of a score takes a slot,
+        // and a LEGACY rank = i is read as position i: every position a tie occupies returns the whole tie.
+        //
+        final List<Set<String>> expectedAtRank;
+        if (planner instanceof CascadesPlanner) {
+            final Map<Integer, Set<String>> tieByScore = new HashMap<>();
+            recordsSortedByRankWithDuplicates.forEach(scoreAndName ->
+                    tieByScore.computeIfAbsent(scoreAndName.getLeft(), ignored -> new HashSet<>()).add(scoreAndName.getRight()));
+            expectedAtRank = recordsSortedByRankWithDuplicates.stream()
+                    .map(scoreAndName -> tieByScore.get(scoreAndName.getLeft()))
+                    .collect(Collectors.toList());
+        } else {
+            expectedAtRank = rankWithTies;
+        }
+        assertAll(IntStream.range(0, expectedAtRank.size()).mapToObj(i -> () -> {
+            Set<String> tie = expectedAtRank.get(i);
 
             try (FDBRecordContext context = openContext()) {
                 try {

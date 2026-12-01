@@ -117,8 +117,24 @@ public class WindowIndexMaintainerFactory implements IndexMaintainerFactory  {
 
         // For rank() we need to create at two candidates. One for BY_RANK scans and one for BY_VALUE scans.
         MatchCandidateExpansion.expandValueIndexMatchCandidate(info).ifPresent(resultBuilder::add);
-        MatchCandidateExpansion.expandWindowIndexMatchCandidate(info).ifPresent(resultBuilder::add);
+        if (countsDuplicates(index)) {
+            MatchCandidateExpansion.expandWindowIndexMatchCandidate(info).ifPresent(resultBuilder::add);
+        }
 
         return resultBuilder.build();
+    }
+
+    /**
+     * Whether the given rank index can answer {@code RANK()}. Without {@link IndexOptions#RANK_COUNT_DUPLICATES} the
+     * ranked set holds each score once, so tied records do not push the ones after them down: the ranks it computes
+     * are those of {@code DENSE_RANK()}, which is not a window function we support. Such an index is still a value
+     * index over its key, so it keeps that candidate. SQL DDL always sets the option.
+     *
+     * @param index a rank index
+     *
+     * @return {@code true} if the index counts duplicate scores
+     */
+    private static boolean countsDuplicates(@Nonnull final Index index) {
+        return index.getBooleanOption(IndexOptions.RANK_COUNT_DUPLICATES, false);
     }
 }

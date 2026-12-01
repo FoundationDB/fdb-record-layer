@@ -25,6 +25,7 @@ import com.apple.foundationdb.record.RecordMetaDataBuilder;
 import com.apple.foundationdb.record.RecordStoreState;
 import com.apple.foundationdb.record.TestRecordsRankProto;
 import com.apple.foundationdb.record.metadata.Index;
+import com.apple.foundationdb.record.metadata.IndexOptions;
 import com.apple.foundationdb.record.metadata.IndexTypes;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordContext;
 import com.apple.foundationdb.record.provider.foundationdb.IndexMaintainerFactoryRegistryImpl;
@@ -35,12 +36,14 @@ import com.apple.foundationdb.record.query.plan.RecordQueryPlannerConfiguration;
 import com.apple.foundationdb.record.query.plan.cascades.expressions.FullUnorderedScanExpression;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
 import com.apple.test.Tags;
+import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import javax.annotation.Nonnull;
 
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -56,6 +59,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * {@link MetaDataPlanContext#forRecordQuery} offer both, since neither candidate needs anything a {@link RecordQuery}
  * carries and a graph-planned query reaches them through the same registry.
  *
+ * <p>The window candidate is only offered by a rank index that counts duplicates
+ * ({@link IndexOptions#RANK_COUNT_DUPLICATES}): one that does not computes {@code DENSE_RANK()}, not {@code RANK()}, and
+ * stays a plain value index for the planner. The two indexes declared here count them; the one the proto annotates
+ * does not.
+ *
  * <p>{@link LegacyWindowedIndexScanMatchCandidate} is no longer among them. {@code WindowIndexMaintainerFactory}
  * answers for {@link com.apple.foundationdb.record.metadata.IndexTypes#RANK} and builds the window candidate;
  * {@code RankIndexMaintainerFactory}, which built the legacy one, is shadowed by it.
@@ -69,6 +77,16 @@ class MetaDataPlanContextRankIndexTest extends FDBRecordStoreQueryTestBase {
      */
     private static final Set<String> RANK_INDEX_NAMES =
             ImmutableSet.of("rank_by_gender", "simple_rank_score", "BasicRankedRecord$score");
+
+    /**
+     * The rank indexes that count duplicates: the two declared below, not the one the proto annotates.
+     */
+    private static final Set<String> RANK_INDEX_NAMES_COUNTING_DUPLICATES =
+            ImmutableSet.of("rank_by_gender", "simple_rank_score");
+
+    @Nonnull
+    private static final Map<String, String> COUNT_DUPLICATES =
+            ImmutableMap.of(IndexOptions.RANK_COUNT_DUPLICATES, Boolean.TRUE.toString());
 
     @Nonnull
     private static Set<String> candidateNamesOf(@Nonnull final Set<MatchCandidate> matchCandidates,
@@ -93,13 +111,13 @@ class MetaDataPlanContextRankIndexTest extends FDBRecordStoreQueryTestBase {
         metaDataBuilder.addIndex("BasicRankedRecord",
                 new Index("rank_by_gender",
                         field("score").groupBy(field("gender")),
-                        IndexTypes.RANK));
+                        IndexTypes.RANK, COUNT_DUPLICATES));
 
         // Add another rank index with different structure
         metaDataBuilder.addIndex("BasicRankedRecord",
                 new Index("simple_rank_score",
                         field("score").ungrouped(),
-                        IndexTypes.RANK));
+                        IndexTypes.RANK, COUNT_DUPLICATES));
 
         return metaDataBuilder.getRecordMetaData();
     }
@@ -131,14 +149,16 @@ class MetaDataPlanContextRankIndexTest extends FDBRecordStoreQueryTestBase {
                     Optional.empty(),
                     IndexQueryabilityFilter.DEFAULT);
 
-            // three rank indexes, each offering a candidate per scan type, and one for the primary key
+            // three rank indexes offering a BY_VALUE candidate, the two counting duplicates a BY_RANK one too, and one
+            // for the primary key
             final Set<MatchCandidate> matchCandidates = planContext.getMatchCandidates();
-            assertEquals(7, matchCandidates.size());
+            assertEquals(6, matchCandidates.size());
 
             assertEquals(RANK_INDEX_NAMES, candidateNamesOf(matchCandidates, ValueIndexScanMatchCandidate.class),
                     "every rank index should offer a BY_VALUE candidate");
-            assertEquals(RANK_INDEX_NAMES, candidateNamesOf(matchCandidates, WindowIndexScanMatchCandidate.class),
-                    "every rank index should offer a BY_RANK candidate");
+            assertEquals(RANK_INDEX_NAMES_COUNTING_DUPLICATES,
+                    candidateNamesOf(matchCandidates, WindowIndexScanMatchCandidate.class),
+                    "only a rank index counting duplicates should offer a BY_RANK candidate");
             assertTrue(candidateNamesOf(matchCandidates, LegacyWindowedIndexScanMatchCandidate.class).isEmpty(),
                     "the legacy windowed candidate is no longer built for a rank index");
         }
@@ -168,12 +188,13 @@ class MetaDataPlanContextRankIndexTest extends FDBRecordStoreQueryTestBase {
 
             // the same inventory a root reference gets: a RecordQuery carries nothing either candidate needs
             final Set<MatchCandidate> matchCandidates = planContext.getMatchCandidates();
-            assertEquals(7, matchCandidates.size());
+            assertEquals(6, matchCandidates.size());
 
             assertEquals(RANK_INDEX_NAMES, candidateNamesOf(matchCandidates, ValueIndexScanMatchCandidate.class),
                     "every rank index should offer a BY_VALUE candidate");
-            assertEquals(RANK_INDEX_NAMES, candidateNamesOf(matchCandidates, WindowIndexScanMatchCandidate.class),
-                    "every rank index should offer a BY_RANK candidate");
+            assertEquals(RANK_INDEX_NAMES_COUNTING_DUPLICATES,
+                    candidateNamesOf(matchCandidates, WindowIndexScanMatchCandidate.class),
+                    "only a rank index counting duplicates should offer a BY_RANK candidate");
             assertTrue(candidateNamesOf(matchCandidates, LegacyWindowedIndexScanMatchCandidate.class).isEmpty(),
                     "the legacy windowed candidate is no longer built for a rank index");
         }
