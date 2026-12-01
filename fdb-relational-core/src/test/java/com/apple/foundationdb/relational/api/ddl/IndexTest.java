@@ -820,9 +820,9 @@ public class IndexTest {
 
     /**
      * The same columns and the same predicate as
-     * {@link UnnestedSyntheticTableIndexTest#createIndexWithPredicateOverUnnestedSyntheticTableIsNotSupported()}, but
-     * with the two columns of {@code X} made adjacent. That is expressible as a fan-out, so no synthetic type is needed
-     * and the predicate is accepted -- reordering the key alone decides whether the predicate is allowed.
+     * {@link UnnestedSyntheticTableIndexTest#createIndexWithPredicateOnParentOverUnnestedSyntheticTable()}, but with
+     * the two columns of {@code X} made adjacent. That is expressible as a fan-out, so the index stays on the stored
+     * table and the predicate is stored over it.
      */
     @Test
     void createIndexWithPredicateIsSupportedWhenUnnestingNeedsNoSyntheticTable() throws Exception {

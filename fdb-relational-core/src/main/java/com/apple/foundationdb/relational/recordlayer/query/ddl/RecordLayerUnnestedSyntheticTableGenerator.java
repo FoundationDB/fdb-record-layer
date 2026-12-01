@@ -357,8 +357,17 @@ final class RecordLayerUnnestedSyntheticTableGenerator implements SyntheticTable
     }
 
     /**
-     * Whether a predicate reads an element of a scalar array. A scalar array is not a constituent of the synthetic
-     * table, so its element is not a column of the synthetic record that the predicate could be evaluated against.
+     * Whether a predicate reads an element of a scalar array. Such a predicate is rejected for now.
+     *
+     * <p>A scalar array is not a constituent of the synthetic table but a fan-out of the key, read from the synthetic
+     * record: one synthetic record gives one index entry per element. An index predicate, though, can only name
+     * columns of the synthetic record, and it keeps or drops all of a record's entries alike. The predicate is
+     * therefore not rewritten onto the synthetic record at all.
+     *
+     * <p>Ideally it would be rewritten onto the leg that fans out from the synthetic record instead, so that it is
+     * evaluated for each entry against the element that entry was made from. For {@code tg = 'red'} over
+     * {@code M.tags AS tg}, the entries of the other tags would be dropped and only the {@code 'red'} one kept.
+     * This needs an index predicate that is evaluated per entry rather than per record.
      */
     private boolean readsScalarElement(@Nonnull final QueryPredicate predicate) {
         final var values = new ArrayList<Value>();
