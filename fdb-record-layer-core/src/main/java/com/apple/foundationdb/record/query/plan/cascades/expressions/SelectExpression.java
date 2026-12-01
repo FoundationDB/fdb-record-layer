@@ -418,6 +418,27 @@ public class SelectExpression extends AbstractRelationalExpressionWithChildren i
             return ImmutableList.of();
         }
 
+        //
+        // A for-each quantifier of the candidate flows a record for each record of its child, while an existential
+        // quantifier of the query only finds out if its child has a record. The candidate quantifier can stand in for
+        // the existential one only if the match of its child is correct under an existential quantifier, as the match of
+        // a distinct explode is. Otherwise, the candidate would flow a record of the other quantifiers for each record of
+        // the child that the query finds, and a query that asks if there is one would see a record several times. An
+        // index on a synthetic record type is such a candidate: it has an entry for every element of an array. See
+        // MatchInfo#requiresExistential().
+        //
+        for (final var quantifier : getQuantifiers()) {
+            if (!(quantifier instanceof Quantifier.Existential) || !partialMatchMap.containsKeyUnwrapped(quantifier)) {
+                continue;
+            }
+            final CorrelationIdentifier candidateAlias = bindingAliasMap.getTarget(quantifier.getAlias());
+            if (candidateAlias != null &&
+                    candidateQuantifierMap.get(candidateAlias) instanceof Quantifier.ForEach &&
+                    !Objects.requireNonNull(partialMatchMap.getUnwrapped(quantifier)).getMatchInfo().requiresExistential()) {
+                return ImmutableList.of();
+            }
+        }
+
         // TODO this should be inverted, i.e. go through the predicates and make sure the referred alias is among the
         //      quantifiers owned by this expression
         //

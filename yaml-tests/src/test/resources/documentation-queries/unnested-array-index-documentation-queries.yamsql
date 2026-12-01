@@ -1,0 +1,75 @@
+---
+options:
+  supported_version: 4.19.5.0
+  connection_options:
+    CASE_SENSITIVE_IDENTIFIERS: true
+    CONSIDER_SYNTHETIC_RECORD_TYPE_INDEXES: true
+---
+# Tests for the example queries shown in `Indexes.rst`, under "Indexes on unnested ARRAY fields" and "Indexes on
+# unnested arrays of scalars".
+schema_template:
+  CREATE TYPE AS STRUCT restaurant_review (reviewer STRING, rating BIGINT)
+  CREATE TABLE restaurant (
+      rest_no BIGINT,
+      name STRING,
+      reviews restaurant_review ARRAY,
+      PRIMARY KEY(rest_no))
+  CREATE INDEX idx_review_rating AS
+      SELECT review.rating FROM restaurant AS RR, RR.reviews AS review
+
+  CREATE TABLE vendor (
+      id BIGINT,
+      city STRING,
+      fruits STRING ARRAY,
+      PRIMARY KEY(id))
+  CREATE INDEX idx_fruit AS
+      SELECT f FROM vendor AS v, v.fruits AS f ORDER BY f
+---
+setup:
+  steps:
+    - query: INSERT INTO restaurant VALUES
+               (1, 'Pizza', [('Alice', 5), ('Bob', 5), ('Carol', 3)]),
+               (2, 'Sushi', [('Dave', 4)]),
+               (3, 'Taco', [])
+    - query: INSERT INTO vendor VALUES
+               (1, 'SF', ['pear', 'apple', 'apple']),
+               (2, 'LA', ['fig']),
+               (3, 'SF', [])
+---
+test_block:
+  name: unnested-array-index-documentation-tests
+  preset: single_repetition_ordered
+  tests:
+    # The index holds one entry for every element, duplicates included, and returns them in order.
+    -
+      - query: SELECT review.rating FROM restaurant AS RR, RR.reviews AS review ORDER BY review.rating
+      - result: [{rating: 3},
+                 {rating: 4},
+                 {rating: 5},
+                 {rating: 5}]
+    # A query that only asks if some element qualifies reads the table, and returns each restaurant once.
+    -
+      - query: SELECT rest_no FROM restaurant AS RR WHERE EXISTS (SELECT 1 FROM RR.reviews AS review WHERE review.rating = 5)
+      - result: [{rest_no: 1}]
+    -
+      - query: SELECT f FROM vendor AS v, v.fruits AS f ORDER BY f
+      - result: [{f: 'apple'},
+                 {f: 'apple'},
+                 {f: 'fig'},
+                 {f: 'pear'}]
+    -
+      - query: SELECT f FROM vendor AS v, v.fruits AS f WHERE f = 'apple'
+      - result: [{f: 'apple'},
+                 {f: 'apple'}]
+    # The explicit subquery spelling of the index definition gives the same index and so the same rows.
+    -
+      - query: SELECT SQ.f FROM vendor AS v, (SELECT f FROM v.fruits AS f) AS SQ ORDER BY SQ.f
+      - result: [{f: 'apple'},
+                 {f: 'apple'},
+                 {f: 'fig'},
+                 {f: 'pear'}]
+    # A query that only asks if the array has an element reads the table, and returns each vendor once.
+    -
+      - query: SELECT id FROM vendor AS v WHERE EXISTS (SELECT 1 FROM v.fruits AS f WHERE f = 'apple')
+      - result: [{id: 1}]
+...

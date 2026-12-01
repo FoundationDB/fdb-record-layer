@@ -153,17 +153,17 @@ test_block:
     -
       # select from nested repeated table
       - query: select t.id from "foo.table$nested.repeated" as t where exists (select * from t."level0.field1" as x where x."level1$field.3" = 20)
-      - explain: "COVERING(foo.table$nested.repeated.idx.field.1.3 [EQUALS promote(@c24 AS LONG)] -> [ID: KEY:[2]]) | MAP (_.ID AS ID)"
+      - explain: "SCAN([IS foo.table$nested.repeated]) | FLATMAP q0 -> { TF explode(q0.level0.field1) | FILTER _._0.level1$field.3 EQUALS promote(@c24 AS LONG) | MAP _._0 | DEFAULT NULL | FILTER _ NOT_NULL AS q1 RETURN (q0.ID AS ID) }"
       - result: [{2}]
     -
       # select a nested field field on a nested repeated struct
       - query: select t.id from "foo.table$nested.repeated" as t where exists (select * from t."level0.field1" as x where x."level1$field.2"."level2$field.1" = 91)
-      - explain: "COVERING(foo.table$nested.repeated.idx.field.1.2.1 [EQUALS promote(@c26 AS LONG)] -> [ID: KEY:[2]]) | MAP (_.ID AS ID)"
+      - explain: "SCAN([IS foo.table$nested.repeated]) | FLATMAP q0 -> { TF explode(q0.level0.field1) | FILTER _._0.level1$field.2.level2$field.1 EQUALS promote(@c26 AS LONG) | MAP _._0 | DEFAULT NULL | FILTER _ NOT_NULL AS q1 RETURN (q0.ID AS ID) }"
       - result: [{1}]
     -
       # select from deeply nested repeated table
       - query: select t.id from "foo.table$nested.repeated" as t where exists (select * from t."level0.field1" as b, b."level1$field.1" where "level2$array.field.1" = 10)
-      - explain: "COVERING(foo.table$nested.repeated.idx.field.1.1.1 [EQUALS promote(@c26 AS LONG)] -> [ID: KEY:[2]]) | MAP (_.ID AS ID)"
+      - explain: "SCAN([IS foo.table$nested.repeated]) | FLATMAP q0 -> { TF explode(q0.level0.field1) | FLATMAP q1 -> { TF explode(q1._0.level1$field.1) | FILTER _._0.level2$array.field.1 EQUALS promote(@c26 AS LONG) AS q2 RETURN (q1._0.level1$field.1 AS level1$field.1, q1._0.level1$field.2 AS level1$field.2, q1._0.level1$field.3 AS level1$field.3, q2._0.level2$array.field.1 AS level2$array.field.1, q2._0.level2$field.2 AS level2$field.2) } | DEFAULT NULL | FILTER _ NOT_NULL AS q3 RETURN (q0.ID AS ID) }"
       - result: [{1}]
     -
       # select from nested table
@@ -180,7 +180,7 @@ test_block:
     -
       # select with predicates on repeated scalar fields
       - query: select "foo.table$repeated".id from "foo.table$repeated" where exists (select 1 from "foo.table$repeated"."field.1$array" r where r = 'foo')
-      - explain: "COVERING(foo.table$repeated.2 [EQUALS @c19] -> [ID: KEY:[2]]) | MAP (_.ID AS ID)"
+      - explain: "SCAN([IS foo.table$repeated]) | FLATMAP q0 -> { TF explode(q0.field.1$array) | FILTER _._0 EQUALS @c19 | MAP (@c10 AS _0) | DEFAULT NULL | FILTER _ NOT_NULL AS q1 RETURN (q0.ID AS ID) }"
       - result: [{1}, {2}]
     -
       # select repeated scalar fields
@@ -192,7 +192,7 @@ test_block:
     -
       # select repeated scalar fields
       - query: select t."field.1$array" from "foo.table$repeated" as t where exists (select 1 from t."field.0$array" r where r = 3)
-      - explain: "ISCAN(foo.table$repeated.1 [EQUALS promote(@c21 AS LONG)]) | MAP (_.field.1$array AS field.1$array)"
+      - explain: "SCAN([IS foo.table$repeated]) | FLATMAP q0 -> { TF explode(q0.field.0$array) | FILTER _._0 EQUALS promote(@c21 AS LONG) | MAP (@c12 AS _0) | DEFAULT NULL | FILTER _ NOT_NULL AS q1 RETURN (q0.field.1$array AS field.1$array) }"
       - result: [{["foo", "bar", "baz"]}]
     -
       # qualified star

@@ -155,6 +155,10 @@ public final class UnnestedRecordTypeBuilder extends SyntheticRecordTypeBuilder<
             } else {
                 @Nullable Descriptors.Descriptor nestedDescriptor = findDescriptorByName(fileDescriptor, constituentProto.getTypeName());
                 if (nestedDescriptor == null) {
+                    // the wrapper of a scalar element is not part of the meta-data, so it is not found by searching it
+                    nestedDescriptor = ScalarElementDescriptors.lookup(constituentProto.getTypeName()).orElse(null);
+                }
+                if (nestedDescriptor == null) {
                     throw new MetaDataException("missing descriptor for nested constituent")
                             .addLogInfo(LogMessageKeys.EXPECTED, constituentProto.getTypeName())
                             .addLogInfo(LogMessageKeys.CONSTITUENT, constituentName);
@@ -259,6 +263,25 @@ public final class UnnestedRecordTypeBuilder extends SyntheticRecordTypeBuilder<
         NestedConstituent constituent = newConstituent(name, nestedRecordType, parent, nestingExpression);
         addConstituent(constituent);
         return constituent;
+    }
+
+    /**
+     * Add a constituent that unnests an array of scalars. Each element is wrapped in a message with the single field
+     * {@link ScalarElementDescriptors#VALUE_FIELD}, so an index key reaches the element as {@code constituent.value}.
+     *
+     * @param name the name of the constituent
+     * @param elementType the protobuf type of the field holding the array
+     * @param parent the name of the constituent that holds the array
+     * @param nestingExpression expression that produces the elements when evaluated on the parent
+     * @return the new constituent
+     * @see #addNestedConstituent(String, Descriptors.Descriptor, String, KeyExpression)
+     */
+    @Nonnull
+    public NestedConstituent addScalarNestedConstituent(@Nonnull final String name,
+                                                        @Nonnull final DescriptorProtos.FieldDescriptorProto.Type elementType,
+                                                        @Nonnull final String parent,
+                                                        @Nonnull final KeyExpression nestingExpression) {
+        return addNestedConstituent(name, ScalarElementDescriptors.forType(elementType), parent, nestingExpression);
     }
 
     @Nonnull

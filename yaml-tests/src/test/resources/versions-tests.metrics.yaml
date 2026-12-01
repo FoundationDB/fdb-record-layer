@@ -448,14 +448,14 @@ versions-queries:
     ref: versions-tests.yamsql:457
     explain: ISCAN(T4_COL4_VERSION [EQUALS promote(@c20 AS LONG)]) | MAP (_.__ROW_VERSION
         AS __ROW_VERSION, _.ID AS ID, _.COL1 AS COL1)
-    task_count: 692
-    task_total_time_ms: 73
-    transform_count: 216
-    transform_time_ms: 30
-    transform_yield_count: 64
+    task_count: 513
+    task_total_time_ms: 46
+    transform_count: 158
+    transform_time_ms: 21
+    transform_yield_count: 53
     insert_time_ms: 1
-    insert_new_count: 80
-    insert_reused_count: 1
+    insert_new_count: 57
+    insert_reused_count: 0
 -   query: EXPLAIN select "__ROW_VERSION", id, col1 from t4 where 3 in t4.col4
     ref: versions-tests.yamsql:474
     explain: ISCAN(T4_COL2 <,>) | FLATMAP q0 -> { TF explode(arrayDistinct(q0.COL4))
@@ -474,11 +474,11 @@ versions-queries:
     ref: versions-tests.yamsql:492
     explain: ISCAN(T4_COL4_VERSION [EQUALS promote(@c20 AS LONG)] REVERSE) | MAP (_.__ROW_VERSION
         AS __ROW_VERSION, _.ID AS ID, _.COL1 AS COL1)
-    task_count: 395
+    task_count: 391
     task_total_time_ms: 31
-    transform_count: 133
+    transform_count: 132
     transform_time_ms: 13
-    transform_yield_count: 46
+    transform_yield_count: 44
     insert_time_ms: 0
     insert_new_count: 29
     insert_reused_count: 0
@@ -559,35 +559,36 @@ versions-queries:
         x where x = 2)
     ref: versions-tests.yamsql:598
     explain: 'COVERING(T3_VERSION_WITH_COL1 <,> -> [COL1: VALUE:[0], ID: KEY:[2]])
-        | FILTER _.COL1 EQUALS promote(@c41 AS STRING) | FETCH | FLATMAP q0 -> { ISCAN(T4_COL2_COL4
-        [EQUALS q0.COL2, EQUALS promote(@c69 AS LONG)]) | FILTER _.COL1 EQUALS promote(@c41
-        AS STRING) AS q1 RETURN (q0.__ROW_VERSION AS VERSION3, q0.ID AS ID3, q1.__ROW_VERSION
-        AS VERSION4, q1.ID AS ID4, q0.COL2 AS COL2, q1.COL4 AS COL4) }'
-    task_count: 2513
-    task_total_time_ms: 360
-    transform_count: 833
-    transform_time_ms: 138
-    transform_yield_count: 190
-    insert_time_ms: 9
-    insert_new_count: 363
-    insert_reused_count: 34
+        | FILTER _.COL1 EQUALS promote(@c41 AS STRING) | FETCH | FLATMAP q0 -> { ISCAN(T4_COL4_VERSION
+        [EQUALS promote(@c69 AS LONG)]) | FILTER _.COL1 EQUALS promote(@c41 AS STRING)
+        AND _.COL2 EQUALS q0.COL2 AS q1 RETURN (q0.__ROW_VERSION AS VERSION3, q0.ID
+        AS ID3, q1.__ROW_VERSION AS VERSION4, q1.ID AS ID4, q0.COL2 AS COL2, q1.COL4
+        AS COL4) }'
+    task_count: 2292
+    task_total_time_ms: 271
+    transform_count: 764
+    transform_time_ms: 106
+    transform_yield_count: 177
+    insert_time_ms: 7
+    insert_new_count: 331
+    insert_reused_count: 33
 -   query: EXPLAIN select t3.id AS id3, t4."__ROW_VERSION" AS version4, t4.id AS id4,
         t3.col2, t4.col4 from t3, t4 where t3.col1 = 'b' and t4.col1 = 'b' and t4.col2
         = t3.col2 and exists (select 1 from t4.col4 x where x = 2)
     ref: versions-tests.yamsql:610
     explain: 'COVERING(T3_VERSION_WITH_COL1 <,> -> [COL1: VALUE:[0], ID: KEY:[2]])
-        | FILTER _.COL1 EQUALS promote(@c35 AS STRING) | FETCH | FLATMAP q0 -> { ISCAN(T4_COL2_COL4
-        [EQUALS q0.COL2, EQUALS promote(@c63 AS LONG)]) | FILTER _.COL1 EQUALS promote(@c35
-        AS STRING) AS q1 RETURN (q0.ID AS ID3, q1.__ROW_VERSION AS VERSION4, q1.ID
-        AS ID4, q0.COL2 AS COL2, q1.COL4 AS COL4) }'
-    task_count: 2513
-    task_total_time_ms: 350
-    transform_count: 832
+        | FILTER _.COL1 EQUALS promote(@c35 AS STRING) | FETCH | FLATMAP q0 -> { ISCAN(T4_COL4_VERSION
+        [EQUALS promote(@c63 AS LONG)]) | FILTER _.COL1 EQUALS promote(@c35 AS STRING)
+        AND _.COL2 EQUALS q0.COL2 AS q1 RETURN (q0.ID AS ID3, q1.__ROW_VERSION AS
+        VERSION4, q1.ID AS ID4, q0.COL2 AS COL2, q1.COL4 AS COL4) }'
+    task_count: 2292
+    task_total_time_ms: 274
+    transform_count: 763
     transform_time_ms: 129
-    transform_yield_count: 190
-    insert_time_ms: 10
-    insert_new_count: 363
-    insert_reused_count: 34
+    transform_yield_count: 177
+    insert_time_ms: 7
+    insert_new_count: 331
+    insert_reused_count: 33
 -   query: EXPLAIN select a.version AS version3, a.r.id AS id3, b.version AS version4,
         b.r.id AS id4, a.r.col2, b.r.col4 from t3_by_col1('b') a, t4_by_col1('b')
         b where 2 in b.r.col4 and b.r.col2 = a.r.col2

@@ -52,6 +52,7 @@ import com.google.protobuf.Descriptors;
 
 import javax.annotation.Nonnull;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 @API(API.Status.EXPERIMENTAL)
@@ -92,21 +93,46 @@ public class RecordMetadataSerializer extends SkeletonVisitor {
             final Descriptors.Descriptor owningProto = descriptorsByAlias.get(nested.getParentAlias());
             Assert.notNullUnchecked(owningProto, "unknown parent constituent '" + nested.getParentAlias()
                     + "' for constituent '" + nested.getAlias() + "'");
+            final List<String> fieldPath = nested.getFieldPath();
             Descriptors.Descriptor constituentDescriptor = owningProto;
-            for (final String fieldName : nested.getFieldPath()) {
-                final Descriptors.FieldDescriptor pathField = constituentDescriptor.findFieldByName(fieldName);
-                Assert.notNullUnchecked(pathField, "field '" + fieldName + "' on the path to constituent '"
-                        + nested.getAlias() + "' not found on '" + constituentDescriptor.getName() + "'");
-                Assert.thatUnchecked(pathField.getType() == Descriptors.FieldDescriptor.Type.MESSAGE,
-                        "field '" + fieldName + "' on the path to constituent '" + nested.getAlias()
-                                + "' is not a nested type, so it cannot be navigated through; a constituent has to "
-                                + "unnest a struct array, and scalar arrays are not supported");
-                constituentDescriptor = pathField.getMessageType();
+            for (final String fieldName : fieldPath.subList(0, fieldPath.size() - 1)) {
+                constituentDescriptor = messageFieldOf(constituentDescriptor, fieldName, nested.getAlias())
+                        .getMessageType();
             }
-            builder.addNestedConstituent(nested.getAlias(), constituentDescriptor,
-                    nested.getParentAlias(), nested.getNestingExpression());
-            descriptorsByAlias.put(nested.getAlias(), constituentDescriptor);
+            // the array itself is the last field on the path: of messages for a struct array, of scalars otherwise
+            final Descriptors.FieldDescriptor arrayField = fieldOf(constituentDescriptor,
+                    fieldPath.get(fieldPath.size() - 1), nested.getAlias());
+            if (arrayField.getType() == Descriptors.FieldDescriptor.Type.MESSAGE) {
+                builder.addNestedConstituent(nested.getAlias(), arrayField.getMessageType(),
+                        nested.getParentAlias(), nested.getNestingExpression());
+                descriptorsByAlias.put(nested.getAlias(), arrayField.getMessageType());
+            } else {
+                // a scalar element is held in a wrapper message, which no other constituent can be unnested from
+                builder.addScalarNestedConstituent(nested.getAlias(), arrayField.toProto().getType(),
+                        nested.getParentAlias(), nested.getNestingExpression());
+            }
         }
+    }
+
+    @Nonnull
+    private static Descriptors.FieldDescriptor fieldOf(@Nonnull final Descriptors.Descriptor descriptor,
+                                                       @Nonnull final String fieldName,
+                                                       @Nonnull final String constituentAlias) {
+        final Descriptors.FieldDescriptor field = descriptor.findFieldByName(fieldName);
+        Assert.notNullUnchecked(field, "field '" + fieldName + "' on the path to constituent '"
+                + constituentAlias + "' not found on '" + descriptor.getName() + "'");
+        return field;
+    }
+
+    @Nonnull
+    private static Descriptors.FieldDescriptor messageFieldOf(@Nonnull final Descriptors.Descriptor descriptor,
+                                                              @Nonnull final String fieldName,
+                                                              @Nonnull final String constituentAlias) {
+        final Descriptors.FieldDescriptor field = fieldOf(descriptor, fieldName, constituentAlias);
+        Assert.thatUnchecked(field.getType() == Descriptors.FieldDescriptor.Type.MESSAGE,
+                "field '" + fieldName + "' on the path to constituent '" + constituentAlias
+                        + "' is not a nested type, so it cannot be navigated through");
+        return field;
     }
 
     private void visit(@Nonnull final RecordLayerJoinedSyntheticTable joinedSyntheticTable) {

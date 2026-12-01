@@ -115,6 +115,8 @@ The following query unnests the ``tags`` array so that each tag becomes its own 
 
 Orders 3 and 4 contribute no rows because their ``tags`` value is ``NULL`` and ``[]``, respectively.
 
+An index can answer a query that unnests an array of scalars, including one that sorts by the elements, so that the query does not have to read and sort every row. See :ref:`Indexes on unnested arrays of scalars <indexes_unnested_scalar_arrays>`.
+
 Unnesting a ``STRUCT`` Array
 ----------------------------
 

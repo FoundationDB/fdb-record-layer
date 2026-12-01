@@ -96,6 +96,12 @@ public interface MatchInfo {
      * </ul>
      * The complete match does not have the flag, so the planner uses the index. Without the {@code EXISTS}, no
      * existential quantifier clears the flag, and the planner does not use the index.
+     *
+     * <p>The converse holds for a match without the flag. It is not correct under an existential quantifier, so an
+     * existential quantifier of the query is not matched to a for-each quantifier of the candidate above it. An index
+     * on a synthetic record type has an entry for every element of an array. A query that asks if some element
+     * qualifies finds the row once, but the entries of all the elements that qualify would give the row several times.
+     * The planner then reads the table, as it does for such a query without the index.
      */
     boolean requiresExistential();
 

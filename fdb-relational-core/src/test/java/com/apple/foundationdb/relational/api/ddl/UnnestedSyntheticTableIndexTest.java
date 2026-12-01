@@ -23,6 +23,7 @@ package com.apple.foundationdb.relational.api.ddl;
 import com.apple.foundationdb.record.RecordMetaData;
 import com.apple.foundationdb.record.metadata.IndexTypes;
 import com.apple.foundationdb.record.metadata.Key;
+import com.apple.foundationdb.record.metadata.ScalarElementDescriptors;
 import com.apple.foundationdb.record.metadata.UnnestedRecordType;
 import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
@@ -296,52 +297,89 @@ public class UnnestedSyntheticTableIndexTest {
     }
 
     /**
-     * A scalar repeated field cannot be a constituent, so every reference to it is emitted as its own fan-out. Two
-     * references to <em>one</em> unnesting would then range over the repeated field independently, and their cross
-     * product holds entries where the two differ, which no view row does. No representation exists, so it is rejected.
+     * An array of scalars is a constituent, so it can be referenced at any number of key positions, as an array of
+     * structs can. Both references read the one element of the one unnesting.
      */
     @Test
-    void createIndexWithScalarRepeatedReferencedTwiceIsNotSupported() throws Exception {
+    void createIndexWithScalarRepeatedReferencedTwiceIsSupported() throws Exception {
         final String stmt = "CREATE SCHEMA TEMPLATE test_template " +
                 "CREATE TYPE AS STRUCT A(col2 string, col3 bigint) " +
                 "CREATE TABLE T1(col1 bigint, a A Array, s string array, primary key(col1)) " +
                 "CREATE INDEX mv1 AS SELECT X.col2, V.s AS v1, X.col3, V.s AS v2 FROM T1, (SELECT col2, col3 FROM T1.A) X, (SELECT s FROM T1.S) V ORDER BY X.col2, v1, X.col3, v2";
-        shouldFailWith(stmt, "a scalar array cannot be referenced at more than one index key position");
+        syntheticIndexIs(stmt, IndexTypes.VALUE, 2, (parent, c) -> concat(
+                field(c.get(0)).nest("COL2"),
+                field(c.get(1)).nest(SCALAR_ELEMENT_FIELD),
+                field(c.get(0)).nest("COL3"),
+                field(c.get(1)).nest(SCALAR_ELEMENT_FIELD)));
     }
 
     /**
-     * The single-reference cases the check above must not disturb: one scalar reference stays a fan-out, whether
-     * the repeated field hangs off the stored record or off an unnested element.
+     * An array of scalars that stays next to an array of structs is a constituent of its own, and holds one element per
+     * synthetic record, rather than a fan-out inside the parent.
      */
     @Test
-    void createIndexWithScalarRepeatedReferencedOnceKeepsFanOut() throws Exception {
+    void createIndexWithScalarRepeatedReferencedOnceIsAConstituent() throws Exception {
         final String stmt = "CREATE SCHEMA TEMPLATE test_template " +
                 "CREATE TYPE AS STRUCT A(col2 string, col3 bigint) " +
                 "CREATE TABLE T1(col1 bigint, a A Array, s string array, primary key(col1)) " +
                 "CREATE INDEX mv1 AS SELECT X.col2, V.s AS v1, X.col3 FROM T1, (SELECT col2, col3 FROM T1.A) X, (SELECT s FROM T1.S) V ORDER BY X.col2, v1, X.col3";
-        syntheticIndexIs(stmt, IndexTypes.VALUE, (parent, x) -> concat(
-                field(x).nest("COL2"),
-                field(parent).nest(field("S").nest(field("values", KeyExpression.FanType.FanOut))),
-                field(x).nest("COL3")));
+        syntheticIndexIs(stmt, IndexTypes.VALUE, 2, (parent, c) -> concat(
+                field(c.get(0)).nest("COL2"),
+                field(c.get(1)).nest(SCALAR_ELEMENT_FIELD),
+                field(c.get(0)).nest("COL3")),
+                (syntheticTable, metaData) -> assertUnnestedTableIs(syntheticTable, "T1", "MV1",
+                        List.of(wrappedRepeatedElements("A"), wrappedRepeatedElements("S")),
+                        List.of(syntheticTable.getAlias(), syntheticTable.getAlias())));
     }
 
     /**
-     * A scalar repeated field reached through a non-repeated struct. Re-rooting the reference onto the constituent that
-     * owns the array has to carry every hop of that path, not just the array's own field: the table here also declares a
-     * top-level {@code s}, so dropping the {@code FIZZ} hop would silently index the wrong column rather than fail.
+     * An array of scalars reached through a non-repeated struct. The nesting expression of the constituent has to carry
+     * every hop of that path: the table here also declares a top-level {@code s}, so dropping the {@code FIZZ} hop
+     * would silently unnest the wrong column rather than fail.
      */
     @Test
-    void createIndexWithScalarRepeatedUnderPathKeepsFanOut() throws Exception {
+    void createIndexWithScalarRepeatedUnderPathIsAConstituent() throws Exception {
         final String stmt = "CREATE SCHEMA TEMPLATE test_template " +
                 "CREATE TYPE AS STRUCT A(col2 string, col3 bigint) " +
                 "CREATE TYPE AS STRUCT FIZZ(s string array) " +
                 "CREATE TABLE T1(col1 bigint, a A Array, fizz FIZZ, s string array, primary key(col1)) " +
                 "CREATE INDEX mv1 AS SELECT X.col2, V.s AS v1, X.col3 FROM T1, (SELECT col2, col3 FROM T1.A) X, (SELECT s FROM T1.FIZZ.S) V ORDER BY X.col2, v1, X.col3";
-        syntheticIndexIs(stmt, IndexTypes.VALUE, (parent, x) -> concat(
-                field(x).nest("COL2"),
-                field(parent).nest(field("FIZZ").nest(
-                        field("S").nest(field("values", KeyExpression.FanType.FanOut)))),
-                field(x).nest("COL3")));
+        syntheticIndexIs(stmt, IndexTypes.VALUE, 2, (parent, c) -> concat(
+                field(c.get(0)).nest("COL2"),
+                field(c.get(1)).nest(SCALAR_ELEMENT_FIELD),
+                field(c.get(0)).nest("COL3")),
+                (syntheticTable, metaData) -> assertUnnestedTableIs(syntheticTable, "T1", "MV1",
+                        List.of(wrappedRepeatedElements("A"), field("FIZZ").nest(wrappedRepeatedElements("S"))),
+                        List.of(syntheticTable.getAlias(), syntheticTable.getAlias())));
+    }
+
+    /**
+     * An index that unnests an array of scalars and nothing else is defined on a synthetic table too. Only that holds an
+     * entry for every element, duplicates included, as a query that unnests the array sees them.
+     */
+    @Test
+    void createIndexOnlyOnScalarRepeatedUsesSyntheticTable() throws Exception {
+        final String stmt = "CREATE SCHEMA TEMPLATE test_template " +
+                "CREATE TABLE T1(col1 bigint, s string array, primary key(col1)) " +
+                "CREATE INDEX mv1 AS SELECT V.s FROM T1, (SELECT s FROM T1.S) V ORDER BY V.s";
+        syntheticIndexIs(stmt, IndexTypes.VALUE, 1, (parent, c) -> field(c.get(0)).nest(SCALAR_ELEMENT_FIELD),
+                (syntheticTable, metaData) -> assertUnnestedTableIs(syntheticTable, "T1", "MV1",
+                        List.of(wrappedRepeatedElements("S")), List.of(syntheticTable.getAlias())));
+    }
+
+    /**
+     * The elements of a vector array cannot be wrapped, so such an array stays a fan-out, which is emitted once per
+     * reference. Two references to <em>one</em> unnesting would then range over the array independently, and their
+     * cross product holds entries where the two differ, which no view row does. No representation exists, so it is
+     * rejected.
+     */
+    @Test
+    void createIndexWithUnwrappableRepeatedReferencedTwiceIsNotSupported() throws Exception {
+        final String stmt = "CREATE SCHEMA TEMPLATE test_template " +
+                "CREATE TYPE AS STRUCT A(col2 string, col3 bigint) " +
+                "CREATE TABLE T1(col1 bigint, a A Array, v vector(3, float) array, primary key(col1)) " +
+                "CREATE INDEX mv1 AS SELECT X.col2, V.v AS v1, X.col3, V.v AS v2 FROM T1, (SELECT col2, col3 FROM T1.A) X, (SELECT v FROM T1.V) V ORDER BY X.col2, v1, X.col3, v2";
+        shouldFailWith(stmt, "an array of this element type cannot be referenced at more than one index key position");
     }
 
     /**
@@ -354,11 +392,11 @@ public class UnnestedSyntheticTableIndexTest {
                 "CREATE TYPE AS STRUCT A(col2 string, col3 bigint) " +
                 "CREATE TABLE T1(col1 bigint, a A Array, s string array, primary key(col1)) " +
                 "CREATE INDEX mv1 AS SELECT X.col2, V.s AS v1, X.col3, W.s AS v2 FROM T1, (SELECT col2, col3 FROM T1.A) X, (SELECT s FROM T1.S) V, (SELECT s FROM T1.S) W ORDER BY X.col2, v1, X.col3, v2";
-        syntheticIndexIs(stmt, IndexTypes.VALUE, (parent, x) -> concat(
-                field(x).nest("COL2"),
-                field(parent).nest(field("S").nest(field("values", KeyExpression.FanType.FanOut))),
-                field(x).nest("COL3"),
-                field(parent).nest(field("S").nest(field("values", KeyExpression.FanType.FanOut)))));
+        syntheticIndexIs(stmt, IndexTypes.VALUE, 3, (parent, c) -> concat(
+                field(c.get(0)).nest("COL2"),
+                field(c.get(1)).nest(SCALAR_ELEMENT_FIELD),
+                field(c.get(0)).nest("COL3"),
+                field(c.get(2)).nest(SCALAR_ELEMENT_FIELD)));
     }
 
     /**
@@ -411,22 +449,25 @@ public class UnnestedSyntheticTableIndexTest {
     }
 
     /**
-     * The scalar repeated field lives on the unnested element type, not on the stored record, so its fan-out is
-     * rooted at the constituent that owns it rather than at the parent.
+     * The scalar repeated field lives on the unnested element type, not on the stored record, so its constituent hangs
+     * off the constituent that owns it rather than off the parent.
      */
     @Test
-    void createIndexWithScalarRepeatedInsideNestedRepeatedRootsFanOutAtConstituent() throws Exception {
+    void createIndexWithScalarRepeatedInsideNestedRepeatedHangsOffTheOwningConstituent() throws Exception {
         // A parent column between the struct's own columns is what splits the outer unnesting: `tg` sits inside
         // the struct element, so it traverses that unnesting too and cannot split it.
         final String stmt = "CREATE SCHEMA TEMPLATE test_template " +
                 "CREATE TYPE AS STRUCT A(x bigint, tags string array, y bigint) " +
                 "CREATE TABLE T1(col1 bigint, a A Array, primary key(col1)) " +
                 "CREATE INDEX mv1 AS SELECT M.x, t.col1, M.y, tg FROM T1 AS t, t.a AS M, M.tags AS tg ORDER BY M.x, t.col1, M.y, tg";
-        syntheticIndexIs(stmt, IndexTypes.VALUE, (parent, x) -> concat(
-                field(x).nest("X"),
+        syntheticIndexIs(stmt, IndexTypes.VALUE, 2, (parent, c) -> concat(
+                field(c.get(0)).nest("X"),
                 field(parent).nest("COL1"),
-                field(x).nest("Y"),
-                field(x).nest(field("TAGS").nest(field("values", KeyExpression.FanType.FanOut)))));
+                field(c.get(0)).nest("Y"),
+                field(c.get(1)).nest(SCALAR_ELEMENT_FIELD)),
+                (syntheticTable, metaData) -> assertUnnestedTableIs(syntheticTable, "T1", "MV1",
+                        List.of(wrappedRepeatedElements("A"), wrappedRepeatedElements("TAGS")),
+                        List.of(syntheticTable.getAlias(), syntheticTable.getConstituents().get(0).getAlias())));
     }
 
     /**
@@ -535,6 +576,9 @@ public class UnnestedSyntheticTableIndexTest {
     }
 
     // Spellings
+
+    /** The one field of the message that wraps an element of an array of scalars. */
+    private static final String SCALAR_ELEMENT_FIELD = ScalarElementDescriptors.VALUE_FIELD;
 
     private static final String VIEW_SUBQUERY = "view + correlated subquery";
     private static final String VIEW_PARTIQL = "view + PartiQL path";
@@ -718,14 +762,15 @@ public class UnnestedSyntheticTableIndexTest {
     @MethodSource("mixedRepeatedSpellings")
     void createIndexOnMixedRepeatedUsesSyntheticTable(@Nonnull final String spelling, @Nonnull final String indexName,
                                               @Nonnull final String indexDdl) throws Exception {
-        // nested repeated element field via the constituent; scalar repeated element via a fan-out under the parent
-        syntheticIndexIs(MIXED_REPEATED_SCHEMA + indexDdl, IndexTypes.VALUE, 1,
+        // the nested repeated element field and the scalar repeated element are both reached via a constituent
+        syntheticIndexIs(MIXED_REPEATED_SCHEMA + indexDdl, IndexTypes.VALUE, 2,
                 (parent, constituents) -> concat(
                         field(constituents.get(0)).nest("X"),
-                        field(parent).nest(wrappedRepeatedElements("S")),
+                        field(constituents.get(1)).nest(SCALAR_ELEMENT_FIELD),
                         field(constituents.get(0)).nest("Y")),
                 (syntheticTable, metaData) ->
-                        assertUnnestedTableIs(syntheticTable, indexName, List.of(wrappedRepeatedElements("A"))));
+                        assertUnnestedTableIs(syntheticTable, indexName,
+                                List.of(wrappedRepeatedElements("A"), wrappedRepeatedElements("S"))));
     }
 
     @Nonnull

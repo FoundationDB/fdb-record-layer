@@ -23,6 +23,7 @@ package com.apple.foundationdb.relational.api.ddl;
 import com.apple.foundationdb.linear.Metric;
 import com.apple.foundationdb.record.metadata.IndexOptions;
 import com.apple.foundationdb.record.metadata.IndexTypes;
+import com.apple.foundationdb.record.metadata.ScalarElementDescriptors;
 import com.apple.foundationdb.record.provider.foundationdb.indexes.VectorIndexHelper;
 import com.apple.foundationdb.record.provider.foundationdb.indexes.VectorIndexOptionKeys;
 import com.apple.foundationdb.record.metadata.expressions.GroupingKeyExpression;
@@ -39,8 +40,8 @@ import com.apple.foundationdb.relational.recordlayer.Utils;
 import com.apple.foundationdb.relational.recordlayer.ddl.AbstractMetadataOperationsFactory;
 import com.apple.foundationdb.relational.recordlayer.metadata.RecordLayerIndex;
 import com.apple.foundationdb.relational.recordlayer.metadata.RecordLayerSchemaTemplate;
+import com.apple.foundationdb.relational.recordlayer.metadata.RecordLayerUnnestedSyntheticTable;
 import com.apple.foundationdb.relational.util.Assert;
-import com.apple.foundationdb.relational.util.NullableArrayUtils;
 import com.apple.foundationdb.relational.utils.SimpleDatabaseRule;
 import com.apple.foundationdb.relational.utils.TestSchemas;
 import org.junit.jupiter.api.Assertions;
@@ -52,8 +53,11 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import javax.annotation.Nonnull;
+import java.util.List;
 import java.util.Locale;
+import java.util.function.BiFunction;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 import static com.apple.foundationdb.record.RecordMetaDataProto.AndPredicate;
 import static com.apple.foundationdb.record.RecordMetaDataProto.Comparison;
@@ -139,14 +143,78 @@ public class IndexTest {
         });
     }
 
+    /**
+     * Asserts that the statement defines its one index on an unnested synthetic table, and what the constituents and the
+     * key of that index are. The table itself has no index. The aliases of the constituents are generated, so the
+     * expected key is built from the aliases that are found.
+     *
+     * @param stmt the DDL statement
+     * @param nestingExpressions the expected nesting expression of each constituent, in order of their registration
+     * @param owners the constituent that each constituent hangs off, as the position of that constituent, or
+     * {@code -1} for the stored record
+     * @param expectedKey builds the expected key from the alias of the parent and the aliases of the constituents
+     * @throws Exception if planning fails
+     */
+    private void unnestedIndexIs(@Nonnull final String stmt, @Nonnull final List<KeyExpression> nestingExpressions,
+                                 @Nonnull final List<Integer> owners,
+                                 @Nonnull final BiFunction<String, List<String>, KeyExpression> expectedKey) throws Exception {
+        shouldWorkWithInjectedFactory(stmt, new AbstractMetadataOperationsFactory() {
+            @Nonnull
+            @Override
+            public ConstantAction getSaveSchemaTemplateConstantAction(@Nonnull final SchemaTemplate template,
+                                                                      @Nonnull final Options templateProperties) {
+                final var recordLayerSchemaTemplate = Assert.castUnchecked(template, RecordLayerSchemaTemplate.class);
+                final Table table = Assert.optionalUnchecked(recordLayerSchemaTemplate.getTables().stream().findFirst());
+                Assertions.assertEquals(0, table.getIndexes().size(), "the index is on the synthetic table, not on the table");
+                final var syntheticTables = recordLayerSchemaTemplate.getUnnestedSyntheticTables();
+                Assertions.assertEquals(1, syntheticTables.size(), "Incorrect number of synthetic tables!");
+                final var syntheticTable = Assert.optionalUnchecked(syntheticTables.stream().findFirst());
+                final var constituents = syntheticTable.getConstituents();
+                Assertions.assertEquals(nestingExpressions,
+                        constituents.stream().map(RecordLayerUnnestedSyntheticTable.NestedConstituent::getNestingExpression)
+                                .collect(Collectors.toList()));
+                final List<String> aliases = constituents.stream()
+                        .map(RecordLayerUnnestedSyntheticTable.NestedConstituent::getAlias).collect(Collectors.toList());
+                Assertions.assertEquals(
+                        owners.stream().map(owner -> owner < 0 ? syntheticTable.getAlias() : aliases.get(owner))
+                                .collect(Collectors.toList()),
+                        constituents.stream().map(RecordLayerUnnestedSyntheticTable.NestedConstituent::getParentAlias)
+                                .collect(Collectors.toList()));
+                Assertions.assertEquals(1, syntheticTable.getIndexes().size(), "Incorrect number of indexes!");
+                final var index = Assert.optionalUnchecked(syntheticTable.getIndexes().stream().findFirst());
+                Assertions.assertEquals("MV1", index.getName(), "Incorrect index name!");
+                Assertions.assertEquals(IndexTypes.VALUE, index.getIndexType());
+                Assertions.assertEquals(expectedKey.apply(syntheticTable.getAlias(), aliases),
+                        KeyExpression.fromProto(index.getKeyExpression().toKeyExpression()));
+                return txn -> {
+                };
+            }
+        });
+    }
+
+    /**
+     * As {@link #unnestedIndexIs}, for an index that unnests one array of scalars, which a constituent holds in a wrapper
+     * message with one field, and that the key navigates to by that field.
+     */
+    private void scalarArrayIndexIs(@Nonnull final String stmt, @Nonnull final String arrayColumn,
+                                    @Nonnull final BiFunction<String, String, KeyExpression> expectedKey) throws Exception {
+        unnestedIndexIs(stmt, List.of(wrappedElements(arrayColumn)), List.of(-1),
+                (parent, constituents) -> expectedKey.apply(parent, constituents.get(0)));
+    }
+
+    /** Navigates to the elements of a nullable array, which is how the DDL layer stores {@code <T> array}. */
+    @Nonnull
+    private static KeyExpression wrappedElements(@Nonnull final String arrayColumn) {
+        return field(arrayColumn).nest(field(REPEATED_FIELD_NAME, KeyExpression.FanType.FanOut));
+    }
+
     @Test
     void createdIndexWorksSimpleNesting() throws Exception {
         final String stmt = "CREATE SCHEMA TEMPLATE test_template " +
                 "CREATE TYPE AS STRUCT A(x bigint, y bigint) " +
                 "CREATE TABLE T(p bigint, a A array, primary key(p))" +
                 "CREATE INDEX mv1 AS SELECT SQ.F from T AS t, (select M.x as F from t.a AS M) SQ";
-        indexIs(stmt, field("A", KeyExpression.FanType.None).nest(field(NullableArrayUtils.getRepeatedFieldName(),
-                KeyExpression.FanType.FanOut).nest(field("X", KeyExpression.FanType.None))), IndexTypes.VALUE);
+        unnestedIndexIs(stmt, List.of(wrappedElements("A")), List.of(-1), (parent, c) -> field(c.get(0)).nest("X"));
     }
 
     @Test
@@ -155,8 +223,8 @@ public class IndexTest {
                 "CREATE TYPE AS STRUCT A(x bigint) " +
                 "CREATE TABLE T(p bigint, a A array, primary key(p)) " +
                 "CREATE INDEX mv1 AS SELECT SQ.x, t.p from T AS t, (select M.x from t.a AS M) SQ order by SQ.x, t.p";
-        indexIs(stmt, concat(field("A", KeyExpression.FanType.None).nest(field(NullableArrayUtils.getRepeatedFieldName(),
-                KeyExpression.FanType.FanOut).nest(field("X", KeyExpression.FanType.None))), field("P")), IndexTypes.VALUE);
+        unnestedIndexIs(stmt, List.of(wrappedElements("A")), List.of(-1),
+                (parent, c) -> concat(field(c.get(0)).nest("X"), field(parent).nest("P")));
     }
 
     @Test
@@ -165,8 +233,8 @@ public class IndexTest {
                 "CREATE TYPE AS STRUCT A(x bigint) " +
                 "CREATE TABLE T(p bigint, a A array, primary key(p))" +
                 "CREATE INDEX mv1 AS SELECT t.p, SQ.x from T AS t, (select M.x from t.a AS M) SQ ORDER BY t.p, SQ.x";
-        indexIs(stmt, concat(field("P"), field("A", KeyExpression.FanType.None).nest(field(NullableArrayUtils.getRepeatedFieldName(),
-                KeyExpression.FanType.FanOut).nest(field("X", KeyExpression.FanType.None)))), IndexTypes.VALUE);
+        unnestedIndexIs(stmt, List.of(wrappedElements("A")), List.of(-1),
+                (parent, c) -> concat(field(parent).nest("P"), field(c.get(0)).nest("X")));
     }
 
     @Test
@@ -176,9 +244,8 @@ public class IndexTest {
                 "CREATE TYPE AS STRUCT B(a A array) " +
                 "CREATE TABLE T(p bigint, b B array, primary key(p))" +
                 "CREATE INDEX mv1 AS SELECT SQ.x from T AS t, (select M.x from t.b AS Y, (select x, pp from Y.a) M) SQ";
-        indexIs(stmt, field("B", KeyExpression.FanType.None).nest(field(NullableArrayUtils.getRepeatedFieldName(),
-                KeyExpression.FanType.FanOut).nest(field("A", KeyExpression.FanType.None).nest(field(NullableArrayUtils.getRepeatedFieldName(),
-                KeyExpression.FanType.FanOut).nest(field("X", KeyExpression.FanType.None))))), IndexTypes.VALUE);
+        unnestedIndexIs(stmt, List.of(wrappedElements("B"), wrappedElements("A")), List.of(-1, 0),
+                (parent, c) -> field(c.get(1)).nest("X"));
     }
 
     @Test
@@ -193,12 +260,10 @@ public class IndexTest {
                 "  (select M.x from t.b AS Y, (select x from Y.a) M) SQ1," +
                 "  (select M.z from t.b AS Y, (select z from Y.c) M) SQ2" +
                 " ORDER BY SQ1.x, SQ2.z";
-        indexIs(stmt,
-                concat(field("B", KeyExpression.FanType.None).nest(field(NullableArrayUtils.getRepeatedFieldName(),
-                                KeyExpression.FanType.FanOut).nest(field("A", KeyExpression.FanType.None).nest(field(NullableArrayUtils.getRepeatedFieldName(), KeyExpression.FanType.FanOut).nest(field("X", KeyExpression.FanType.None))))),
-                        field("B", KeyExpression.FanType.None).nest(field(NullableArrayUtils.getRepeatedFieldName(),
-                                KeyExpression.FanType.FanOut).nest(field("C", KeyExpression.FanType.None).nest(field(NullableArrayUtils.getRepeatedFieldName(), KeyExpression.FanType.FanOut).nest(field("Z", KeyExpression.FanType.None)))))),
-                IndexTypes.VALUE);
+        unnestedIndexIs(stmt,
+                List.of(wrappedElements("B"), wrappedElements("A"), wrappedElements("B"), wrappedElements("C")),
+                List.of(-1, 0, -1, 2),
+                (parent, c) -> concat(field(c.get(1)).nest("X"), field(c.get(3)).nest("Z")));
     }
 
     @Test
@@ -213,14 +278,10 @@ public class IndexTest {
                 "  (select M.x from t.b AS Y, (select x from Y.a) M) SQ1," +
                 "  (select M.z, M.k from t.b AS Y, (select z,k from Y.c) M) SQ2" +
                 " ORDER BY SQ2.z, SQ2.k, SQ1.x";
-        indexIs(stmt,
-                concat(field("B").nest(field(REPEATED_FIELD_NAME, KeyExpression.FanType.FanOut)
-                                .nest(field("C").nest(field(REPEATED_FIELD_NAME, KeyExpression.FanType.FanOut)
-                                        .nest(concat(field("Z"), field("K")))))),
-                        field("B").nest(field(REPEATED_FIELD_NAME, KeyExpression.FanType.FanOut)
-                                .nest(field("A").nest(field(REPEATED_FIELD_NAME, KeyExpression.FanType.FanOut)
-                                        .nest(field("X")))))),
-                IndexTypes.VALUE);
+        unnestedIndexIs(stmt,
+                List.of(wrappedElements("B"), wrappedElements("A"), wrappedElements("B"), wrappedElements("C")),
+                List.of(-1, 0, -1, 2),
+                (parent, c) -> concat(field(c.get(3)).nest("Z"), field(c.get(3)).nest("K"), field(c.get(1)).nest("X")));
     }
 
     @Test
@@ -235,14 +296,10 @@ public class IndexTest {
                 "  (select M.x from t.b AS Y, (select x from Y.a) M) SQ1," +
                 "  (select M.z, M.k from t.b AS Y, (select z,k from Y.c) M) SQ2 " +
                 "CREATE INDEX MV1 ON v1(Z, K, X)";
-        indexIs(stmt,
-                concat(field("B").nest(field(REPEATED_FIELD_NAME, KeyExpression.FanType.FanOut)
-                                .nest(field("C").nest(field(REPEATED_FIELD_NAME, KeyExpression.FanType.FanOut)
-                                        .nest(concat(field("Z"), field("K")))))),
-                        field("B").nest(field(REPEATED_FIELD_NAME, KeyExpression.FanType.FanOut)
-                                .nest(field("A").nest(field(REPEATED_FIELD_NAME, KeyExpression.FanType.FanOut)
-                                        .nest(field("X")))))),
-                IndexTypes.VALUE);
+        unnestedIndexIs(stmt,
+                List.of(wrappedElements("B"), wrappedElements("A"), wrappedElements("B"), wrappedElements("C")),
+                List.of(-1, 0, -1, 2),
+                (parent, c) -> concat(field(c.get(3)).nest("Z"), field(c.get(3)).nest("K"), field(c.get(1)).nest("X")));
     }
 
     @Test
@@ -253,12 +310,9 @@ public class IndexTest {
                 "CREATE TYPE AS STRUCT B(a A array, c C array) " +
                 "CREATE TABLE T(p bigint, b B array, primary key(p))" +
                 "CREATE INDEX mv1 AS SELECT SQ.x, SQ.z from T AS t, (select M.x, N.z from t.b AS Y, (select x from Y.a) M, (select z from Y.c) N) SQ ORDER BY SQ.x, SQ.z";
-        indexIs(stmt,
-                field("B", KeyExpression.FanType.None).nest(field(NullableArrayUtils.getRepeatedFieldName(), KeyExpression.FanType.FanOut).nest(
-                        concat(field("A", KeyExpression.FanType.None).nest(field(NullableArrayUtils.getRepeatedFieldName(), KeyExpression.FanType.FanOut).nest(field("X", KeyExpression.FanType.None))),
-                                field("C", KeyExpression.FanType.None).nest(field(NullableArrayUtils.getRepeatedFieldName(), KeyExpression.FanType.FanOut).nest(field("Z", KeyExpression.FanType.None)))
-                        ))),
-                IndexTypes.VALUE);
+        unnestedIndexIs(stmt,
+                List.of(wrappedElements("B"), wrappedElements("A"), wrappedElements("C")), List.of(-1, 0, 0),
+                (parent, c) -> concat(field(c.get(1)).nest("X"), field(c.get(2)).nest("Z")));
     }
 
     @Test
@@ -270,12 +324,9 @@ public class IndexTest {
                 "CREATE TABLE T(p bigint, b B array, primary key(p))" +
                 "CREATE VIEW v1 AS SELECT SQ.x, SQ.z from T AS t, (select M.x, N.z from t.b AS Y, (select x from Y.a) M, (select z from Y.c) N) SQ  " +
                 "CREATE INDEX mv1 on v1(x, z)";
-        indexIs(stmt,
-                field("B", KeyExpression.FanType.None).nest(field(NullableArrayUtils.getRepeatedFieldName(), KeyExpression.FanType.FanOut).nest(
-                        concat(field("A", KeyExpression.FanType.None).nest(field(NullableArrayUtils.getRepeatedFieldName(), KeyExpression.FanType.FanOut).nest(field("X", KeyExpression.FanType.None))),
-                                field("C", KeyExpression.FanType.None).nest(field(NullableArrayUtils.getRepeatedFieldName(), KeyExpression.FanType.FanOut).nest(field("Z", KeyExpression.FanType.None)))
-                        ))),
-                IndexTypes.VALUE);
+        unnestedIndexIs(stmt,
+                List.of(wrappedElements("B"), wrappedElements("A"), wrappedElements("C")), List.of(-1, 0, 0),
+                (parent, c) -> concat(field(c.get(1)).nest("X"), field(c.get(2)).nest("Z")));
     }
 
     @Test
@@ -286,11 +337,8 @@ public class IndexTest {
                 "CREATE TABLE A(k bigint, p P array, primary key(k)) " +
                 "CREATE INDEX mv1 AS SELECT b.x, c.y FROM A AS a, (select * from a.p) as b, (select * from b.q) as c " +
                 "ORDER BY b.x, c.y";
-        indexIs(stmt, field("P", KeyExpression.FanType.None)
-                .nest(field(NullableArrayUtils.getRepeatedFieldName(), KeyExpression.FanType.FanOut)
-                        .nest(concat(field("X"), field("Q", KeyExpression.FanType.None)
-                                .nest(field(NullableArrayUtils.getRepeatedFieldName(), KeyExpression.FanType.FanOut)
-                                        .nest(field("Y")))))), IndexTypes.VALUE);
+        unnestedIndexIs(stmt, List.of(wrappedElements("P"), wrappedElements("Q")), List.of(-1, 0),
+                (parent, c) -> concat(field(c.get(0)).nest("X"), field(c.get(1)).nest("Y")));
     }
 
     /**
@@ -331,7 +379,7 @@ public class IndexTest {
         final String stmt = "CREATE SCHEMA TEMPLATE test_template "
                 + "CREATE TABLE T(p BIGINT, items STRING ARRAY, PRIMARY KEY (p)) " +
                 "CREATE INDEX mv1 AS SELECT SQ.item FROM T AS t, (SELECT item FROM t.items AS item) SQ ORDER BY SQ.item";
-        indexIs(stmt, field("ITEMS").nest(field(REPEATED_FIELD_NAME, KeyExpression.FanType.FanOut)), IndexTypes.VALUE);
+        scalarArrayIndexIs(stmt, "ITEMS", (parent, c) -> field(c).nest(ScalarElementDescriptors.VALUE_FIELD));
     }
 
     /**
@@ -343,7 +391,7 @@ public class IndexTest {
                 "CREATE TABLE T(p BIGINT, items STRING ARRAY, PRIMARY KEY (p)) " +
                 "CREATE VIEW v1 AS SELECT SQ.item FROM T AS t, (SELECT item FROM t.items AS item) SQ " +
                 "CREATE INDEX mv1 ON v1(item)";
-        indexIs(stmt, field("ITEMS").nest(field(REPEATED_FIELD_NAME, KeyExpression.FanType.FanOut)), IndexTypes.VALUE);
+        scalarArrayIndexIs(stmt, "ITEMS", (parent, c) -> field(c).nest(ScalarElementDescriptors.VALUE_FIELD));
     }
 
     /**
@@ -354,7 +402,7 @@ public class IndexTest {
         final String stmt = "CREATE SCHEMA TEMPLATE test_template " +
                 "CREATE TABLE T(p BIGINT, nums INTEGER ARRAY, PRIMARY KEY (p)) " +
                 "CREATE INDEX mv1 AS SELECT SQ.num FROM T AS t, (SELECT num FROM t.nums AS num) SQ ORDER BY SQ.num";
-        indexIs(stmt, field("NUMS").nest(field(REPEATED_FIELD_NAME, KeyExpression.FanType.FanOut)), IndexTypes.VALUE);
+        scalarArrayIndexIs(stmt, "NUMS", (parent, c) -> field(c).nest(ScalarElementDescriptors.VALUE_FIELD));
     }
 
     /**
@@ -365,7 +413,7 @@ public class IndexTest {
         final String stmt = "CREATE SCHEMA TEMPLATE test_template " +
                 "CREATE TABLE T(p BIGINT, items STRING ARRAY, PRIMARY KEY (p)) " +
                 "CREATE INDEX mv1 AS SELECT SQ.item, t.p FROM T AS t, (SELECT item FROM t.items AS item) SQ ORDER BY SQ.item, t.p";
-        indexIs(stmt, concat(field("ITEMS").nest(field(REPEATED_FIELD_NAME, KeyExpression.FanType.FanOut)), field("P")), IndexTypes.VALUE);
+        scalarArrayIndexIs(stmt, "ITEMS", (parent, c) -> concat(field(c).nest(ScalarElementDescriptors.VALUE_FIELD), field(parent).nest("P")));
     }
 
     /**
@@ -376,7 +424,7 @@ public class IndexTest {
         final String stmt = "CREATE SCHEMA TEMPLATE test_template " +
                 "CREATE TABLE T(p BIGINT, items STRING ARRAY, PRIMARY KEY (p)) " +
                 "CREATE INDEX mv1 AS SELECT t.p, SQ.item FROM T AS t, (SELECT item FROM t.items AS item) SQ ORDER BY t.p, SQ.item";
-        indexIs(stmt, concat(field("P"), field("ITEMS").nest(field(REPEATED_FIELD_NAME, KeyExpression.FanType.FanOut))), IndexTypes.VALUE);
+        scalarArrayIndexIs(stmt, "ITEMS", (parent, c) -> concat(field(parent).nest("P"), field(c).nest(ScalarElementDescriptors.VALUE_FIELD)));
     }
 
     /**
@@ -387,7 +435,7 @@ public class IndexTest {
         final String stmt = "CREATE SCHEMA TEMPLATE test_template " +
                 "CREATE TABLE T(p BIGINT, items STRING ARRAY, PRIMARY KEY (p)) " +
                 "CREATE INDEX mv1 AS SELECT item FROM T AS t, t.items AS item ORDER BY item";
-        indexIs(stmt, field("ITEMS").nest(field(REPEATED_FIELD_NAME, KeyExpression.FanType.FanOut)), IndexTypes.VALUE);
+        scalarArrayIndexIs(stmt, "ITEMS", (parent, c) -> field(c).nest(ScalarElementDescriptors.VALUE_FIELD));
     }
 
     /**
@@ -400,7 +448,7 @@ public class IndexTest {
                 "CREATE TABLE T(p BIGINT, items STRING ARRAY, PRIMARY KEY (p)) " +
                 "CREATE VIEW v1 AS SELECT item FROM T AS t, t.items AS item " +
                 "CREATE INDEX mv1 ON v1(item)";
-        indexIs(stmt, field("ITEMS").nest(field(REPEATED_FIELD_NAME, KeyExpression.FanType.FanOut)), IndexTypes.VALUE);
+        scalarArrayIndexIs(stmt, "ITEMS", (parent, c) -> field(c).nest(ScalarElementDescriptors.VALUE_FIELD));
     }
 
     /**
@@ -411,7 +459,7 @@ public class IndexTest {
         final String stmt = "CREATE SCHEMA TEMPLATE test_template " +
                 "CREATE TABLE T(p BIGINT, nums INTEGER ARRAY, PRIMARY KEY (p)) " +
                 "CREATE INDEX mv1 AS SELECT num FROM T AS t, t.nums AS num ORDER BY num";
-        indexIs(stmt, field("NUMS").nest(field(REPEATED_FIELD_NAME, KeyExpression.FanType.FanOut)), IndexTypes.VALUE);
+        scalarArrayIndexIs(stmt, "NUMS", (parent, c) -> field(c).nest(ScalarElementDescriptors.VALUE_FIELD));
     }
 
     /**
@@ -423,7 +471,7 @@ public class IndexTest {
         final String stmt = "CREATE SCHEMA TEMPLATE test_template " +
                 "CREATE TABLE T(p BIGINT, items STRING ARRAY, PRIMARY KEY (p)) " +
                 "CREATE INDEX mv1 AS SELECT item, t.p FROM T AS t, t.items AS item ORDER BY item, t.p";
-        indexIs(stmt, concat(field("ITEMS").nest(field(REPEATED_FIELD_NAME, KeyExpression.FanType.FanOut)), field("P")), IndexTypes.VALUE);
+        scalarArrayIndexIs(stmt, "ITEMS", (parent, c) -> concat(field(c).nest(ScalarElementDescriptors.VALUE_FIELD), field(parent).nest("P")));
     }
 
     /**
@@ -435,7 +483,7 @@ public class IndexTest {
         final String stmt = "CREATE SCHEMA TEMPLATE test_template " +
                 "CREATE TABLE T(p BIGINT, items STRING ARRAY, PRIMARY KEY (p)) " +
                 "CREATE INDEX mv1 AS SELECT t.p, item FROM T AS t, t.items AS item ORDER BY t.p, item";
-        indexIs(stmt, concat(field("P"), field("ITEMS").nest(field(REPEATED_FIELD_NAME, KeyExpression.FanType.FanOut))), IndexTypes.VALUE);
+        scalarArrayIndexIs(stmt, "ITEMS", (parent, c) -> concat(field(parent).nest("P"), field(c).nest(ScalarElementDescriptors.VALUE_FIELD)));
     }
 
     @Test
@@ -783,7 +831,9 @@ public class IndexTest {
                 "CREATE TYPE AS STRUCT A(col2 string, col3 bigint, col4 bigint) " +
                 "CREATE TABLE T1(col1 bigint, a A Array, col5 bigint, primary key(col1)) " +
                 "CREATE INDEX mv1 AS SELECT T1.col5, X.col3, X.col4 FROM T1, (SELECT col3, col4 FROM T1.A) X ORDER BY T1.col5, X.col3";
-        indexIs(stmt, keyWithValue(concat(field("COL5"), field("A").nest(field("values", KeyExpression.FanType.FanOut).nest(concatenateFields("COL3", "COL4")))), 2), IndexTypes.VALUE);
+        unnestedIndexIs(stmt, List.of(wrappedElements("A")), List.of(-1),
+                (parent, c) -> keyWithValue(concat(field(parent).nest("COL5"), field(c.get(0)).nest("COL3"),
+                        field(c.get(0)).nest("COL4")), 2));
     }
 
     @Test
@@ -795,9 +845,8 @@ public class IndexTest {
                 "CREATE TABLE T(id bigint, fizz S3, buzz bigint, primary key(id)) " +
                 "CREATE INDEX mv1 AS SELECT u.a, u.b, T.buzz " +
                 "FROM T, (SELECT a, b FROM T.fizz.alpha.x) AS u ORDER BY u.a, u.b, T.buzz";
-        indexIs(stmt, concat(field("FIZZ").nest(field("ALPHA").nest(field("X")
-                        .nest(field("values", KeyExpression.FanType.FanOut).nest(concatenateFields("A", "B"))))),
-                field("BUZZ")), IndexTypes.VALUE);
+        unnestedIndexIs(stmt, List.of(field("FIZZ").nest(field("ALPHA").nest(wrappedElements("X")))), List.of(-1),
+                (parent, c) -> concat(field(c.get(0)).nest("A"), field(c.get(0)).nest("B"), field(parent).nest("BUZZ")));
     }
 
     @Test
@@ -806,7 +855,9 @@ public class IndexTest {
                 "CREATE TYPE AS STRUCT A(col2 string, col3 bigint, col4 bigint) " +
                 "CREATE TABLE T1(col1 bigint, a A Array, col5 bigint, primary key(col1)) " +
                 "CREATE INDEX mv1 AS SELECT T1.col5, X.col3, Y.col4 FROM T1, (SELECT col3 FROM T1.A) X, (SELECT col4 FROM T1.A) Y ORDER BY T1.col5, X.col3";
-        indexIs(stmt, keyWithValue(concat(field("COL5"), field("A").nest(field("values", KeyExpression.FanType.FanOut).nest("COL3")), field("A").nest(field("values", KeyExpression.FanType.FanOut).nest("COL4"))), 2), IndexTypes.VALUE);
+        unnestedIndexIs(stmt, List.of(wrappedElements("A"), wrappedElements("A")), List.of(-1, -1),
+                (parent, c) -> keyWithValue(concat(field(parent).nest("COL5"), field(c.get(0)).nest("COL3"),
+                        field(c.get(1)).nest("COL4")), 2));
     }
 
     @Test
@@ -815,14 +866,17 @@ public class IndexTest {
                 "CREATE TYPE AS STRUCT A(col2 string, col3 bigint, col4 bigint) " +
                 "CREATE TABLE T1(col1 bigint, a A Array, col5 bigint, primary key(col1)) " +
                 "CREATE INDEX mv1 AS SELECT Y.col2, T1.col5, X.col3, X.col4 FROM T1, (SELECT col3, col4 FROM T1.A) X, (SELECT col2 FROM T1.A) Y ORDER BY Y.col2, T1.col5, X.col3";
-        indexIs(stmt, keyWithValue(concat(field("A").nest(field("values", KeyExpression.FanType.FanOut).nest("COL2")), field("COL5"), field("A").nest(field("values", KeyExpression.FanType.FanOut).nest(concatenateFields("COL3", "COL4")))), 3), IndexTypes.VALUE);
+        unnestedIndexIs(stmt, List.of(wrappedElements("A"), wrappedElements("A")), List.of(-1, -1),
+                (parent, c) -> keyWithValue(concat(field(c.get(1)).nest("COL2"), field(parent).nest("COL5"),
+                        field(c.get(0)).nest("COL3"), field(c.get(0)).nest("COL4")), 3));
     }
 
     /**
      * The same columns and the same predicate as
      * {@link UnnestedSyntheticTableIndexTest#createIndexWithPredicateOverUnnestedSyntheticTableIsNotSupported()}, but
-     * with the two columns of {@code X} made adjacent. That is expressible as a fan-out, so no synthetic type is needed
-     * and the predicate is accepted -- reordering the key alone decides whether the predicate is allowed.
+     * with the two columns of {@code X} made adjacent. That is expressible as a fan-out. A synthetic type cannot express
+     * a predicate, so the index stays a fan-out on the stored table and the predicate is accepted -- reordering the key
+     * alone decides whether the predicate is allowed.
      */
     @Test
     void createIndexWithPredicateIsSupportedWhenUnnestingNeedsNoSyntheticTable() throws Exception {
