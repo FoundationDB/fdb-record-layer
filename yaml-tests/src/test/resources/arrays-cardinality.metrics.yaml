@@ -2,10 +2,10 @@ arrays-cardinality-tests:
 -   query: EXPLAIN SELECT CARDINALITY("int_arr") FROM "tab1_nn"
     ref: arrays-cardinality.yamsql:76
     explain: SCAN([IS tab1_nn]) | MAP (cardinality(_.int_arr) AS _0)
-    task_count: 144
-    task_total_time_ms: 3
+    task_count: 146
+    task_total_time_ms: 1
     transform_count: 40
-    transform_time_ms: 1
+    transform_time_ms: 0
     transform_yield_count: 13
     insert_time_ms: 0
     insert_new_count: 12
@@ -13,7 +13,7 @@ arrays-cardinality-tests:
 -   query: EXPLAIN SELECT CARDINALITY("int_arr") FROM "tab1"
     ref: arrays-cardinality.yamsql:81
     explain: SCAN([IS tab1]) | MAP (cardinality(_.int_arr) AS _0)
-    task_count: 144
+    task_count: 146
     task_total_time_ms: 1
     transform_count: 40
     transform_time_ms: 0
@@ -25,7 +25,7 @@ arrays-cardinality-index-tests:
 -   query: EXPLAIN SELECT * FROM "tab1"
     ref: arrays-cardinality.yamsql:109
     explain: SCAN([IS tab1])
-    task_count: 138
+    task_count: 140
     task_total_time_ms: 1
     transform_count: 42
     transform_time_ms: 0
@@ -36,7 +36,7 @@ arrays-cardinality-index-tests:
 -   query: EXPLAIN SELECT * FROM "tab1_indexed_nn"
     ref: arrays-cardinality.yamsql:111
     explain: ISCAN(tab1_indexed_nn_index <,>)
-    task_count: 219
+    task_count: 221
     task_total_time_ms: 2
     transform_count: 62
     transform_time_ms: 1
@@ -47,7 +47,7 @@ arrays-cardinality-index-tests:
 -   query: EXPLAIN SELECT * FROM "tab1_indexed"
     ref: arrays-cardinality.yamsql:113
     explain: ISCAN(tab1_indexed_index <,>)
-    task_count: 219
+    task_count: 221
     task_total_time_ms: 2
     transform_count: 62
     transform_time_ms: 1
@@ -59,7 +59,7 @@ arrays-cardinality-index-tests:
     ref: arrays-cardinality.yamsql:116
     explain: 'COVERING(tab1_indexed_nn_index <,> -> [id: KEY:[2]]) | MAP (_.id AS
         id)'
-    task_count: 239
+    task_count: 241
     task_total_time_ms: 2
     transform_count: 59
     transform_time_ms: 1
@@ -70,8 +70,8 @@ arrays-cardinality-index-tests:
 -   query: EXPLAIN SELECT "id" FROM "tab1_indexed"
     ref: arrays-cardinality.yamsql:119
     explain: 'COVERING(tab1_indexed_index <,> -> [id: KEY:[2]]) | MAP (_.id AS id)'
-    task_count: 239
-    task_total_time_ms: 3
+    task_count: 241
+    task_total_time_ms: 2
     transform_count: 59
     transform_time_ms: 1
     transform_yield_count: 25
@@ -82,7 +82,7 @@ arrays-cardinality-index-tests:
     ref: arrays-cardinality.yamsql:125
     explain: ISCAN(tab1_indexed_nn_index <,>) | MAP (_.id AS id, cardinality(_.int_arr)
         AS card)
-    task_count: 211
+    task_count: 213
     task_total_time_ms: 2
     transform_count: 55
     transform_time_ms: 1
@@ -94,7 +94,7 @@ arrays-cardinality-index-tests:
     ref: arrays-cardinality.yamsql:129
     explain: ISCAN(tab1_indexed_index <,>) | MAP (_.id AS id, cardinality(_.int_arr)
         AS card)
-    task_count: 211
+    task_count: 213
     task_total_time_ms: 2
     transform_count: 55
     transform_time_ms: 1
@@ -105,7 +105,7 @@ arrays-cardinality-index-tests:
 -   query: EXPLAIN SELECT "id" FROM "tab1_indexed_nn" ORDER BY "id" DESC
     ref: arrays-cardinality.yamsql:133
     explain: SCAN([IS tab1_indexed_nn]) | MAP (_.id AS id)
-    task_count: 156
+    task_count: 158
     task_total_time_ms: 1
     transform_count: 44
     transform_time_ms: 0
@@ -116,7 +116,7 @@ arrays-cardinality-index-tests:
 -   query: EXPLAIN SELECT "id" FROM "tab1_indexed" ORDER BY "id" DESC
     ref: arrays-cardinality.yamsql:136
     explain: SCAN([IS tab1_indexed]) | MAP (_.id AS id)
-    task_count: 156
+    task_count: 158
     task_total_time_ms: 1
     transform_count: 44
     transform_time_ms: 0
@@ -129,7 +129,7 @@ arrays-cardinality-index-tests:
     ref: arrays-cardinality.yamsql:140
     explain: ISCAN(tab1_indexed_nn_index <,> REVERSE) | MAP (_.id AS id, cardinality(_.int_arr)
         AS _1) | MAP (_.id AS id)
-    task_count: 240
+    task_count: 244
     task_total_time_ms: 2
     transform_count: 65
     transform_time_ms: 1
@@ -142,7 +142,7 @@ arrays-cardinality-index-tests:
     ref: arrays-cardinality.yamsql:143
     explain: ISCAN(tab1_indexed_index <,> REVERSE) | MAP (_.id AS id, cardinality(_.int_arr)
         AS _1) | MAP (_.id AS id)
-    task_count: 240
+    task_count: 244
     task_total_time_ms: 2
     transform_count: 65
     transform_time_ms: 1
@@ -155,7 +155,7 @@ arrays-cardinality-index-tests:
     ref: arrays-cardinality.yamsql:147
     explain: ISCAN(tab1_indexed_nn_index <,>) | MAP (cardinality(_.int_arr) AS card,
         _.id AS id)
-    task_count: 180
+    task_count: 182
     task_total_time_ms: 2
     transform_count: 49
     transform_time_ms: 1
@@ -168,10 +168,10 @@ arrays-cardinality-index-tests:
     ref: arrays-cardinality.yamsql:152
     explain: ISCAN(tab1_indexed_index <,>) | MAP (cardinality(_.int_arr) AS card,
         _.id AS id)
-    task_count: 180
+    task_count: 182
     task_total_time_ms: 2
     transform_count: 49
-    transform_time_ms: 1
+    transform_time_ms: 0
     transform_yield_count: 20
     insert_time_ms: 0
     insert_new_count: 17
@@ -181,7 +181,7 @@ arrays-cardinality-index-tests:
     ref: arrays-cardinality.yamsql:156
     explain: 'COVERING(tab1_indexed_nn_index [EQUALS promote(@c10 AS INT)] -> [id:
         KEY:[2]]) | MAP (_.id AS id)'
-    task_count: 391
+    task_count: 395
     task_total_time_ms: 4
     transform_count: 104
     transform_time_ms: 1
@@ -194,7 +194,7 @@ arrays-cardinality-index-tests:
     ref: arrays-cardinality.yamsql:159
     explain: 'COVERING(tab1_indexed_index [EQUALS promote(@c10 AS INT)] -> [id: KEY:[2]])
         | MAP (_.id AS id)'
-    task_count: 391
+    task_count: 395
     task_total_time_ms: 4
     transform_count: 104
     transform_time_ms: 1
@@ -207,10 +207,10 @@ arrays-cardinality-index-tests:
     ref: arrays-cardinality.yamsql:163
     explain: 'COVERING(tab1_indexed_index [[null],[null]] -> [id: KEY:[2]]) | MAP
         (_.id AS id)'
-    task_count: 377
-    task_total_time_ms: 5
+    task_count: 379
+    task_total_time_ms: 4
     transform_count: 99
-    transform_time_ms: 2
+    transform_time_ms: 1
     transform_yield_count: 31
     insert_time_ms: 0
     insert_new_count: 38
@@ -220,10 +220,10 @@ arrays-cardinality-index-tests:
     ref: arrays-cardinality.yamsql:166
     explain: 'COVERING(tab1_indexed_index ([null],> -> [id: KEY:[2]]) | MAP (_.id
         AS id)'
-    task_count: 377
+    task_count: 379
     task_total_time_ms: 4
     transform_count: 99
-    transform_time_ms: 2
+    transform_time_ms: 1
     transform_yield_count: 31
     insert_time_ms: 0
     insert_new_count: 38
@@ -233,10 +233,10 @@ arrays-cardinality-index-tests:
     ref: arrays-cardinality.yamsql:171
     explain: 'COVERING(tab1_indexed_nn_index [[null],[null]] -> [id: KEY:[2]]) | MAP
         (_.id AS id)'
-    task_count: 377
-    task_total_time_ms: 5
+    task_count: 379
+    task_total_time_ms: 4
     transform_count: 99
-    transform_time_ms: 2
+    transform_time_ms: 1
     transform_yield_count: 31
     insert_time_ms: 0
     insert_new_count: 38
@@ -246,10 +246,10 @@ arrays-cardinality-index-tests:
     ref: arrays-cardinality.yamsql:174
     explain: 'COVERING(tab1_indexed_nn_index ([null],> -> [id: KEY:[2]]) | MAP (_.id
         AS id)'
-    task_count: 377
-    task_total_time_ms: 9
+    task_count: 379
+    task_total_time_ms: 4
     transform_count: 99
-    transform_time_ms: 2
+    transform_time_ms: 1
     transform_yield_count: 31
     insert_time_ms: 0
     insert_new_count: 38
@@ -257,10 +257,10 @@ arrays-cardinality-index-tests:
 -   query: EXPLAIN SELECT "id" FROM "tab1" WHERE CARDINALITY("int_arr") = NULL
     ref: arrays-cardinality.yamsql:181
     explain: SCAN([IS tab1]) | FILTER null | MAP (_.id AS id)
-    task_count: 218
+    task_count: 222
     task_total_time_ms: 2
     transform_count: 64
-    transform_time_ms: 1
+    transform_time_ms: 0
     transform_yield_count: 17
     insert_time_ms: 0
     insert_new_count: 22
@@ -268,10 +268,10 @@ arrays-cardinality-index-tests:
 -   query: EXPLAIN SELECT "id" FROM "tab1_nn" WHERE CARDINALITY("int_arr") = NULL
     ref: arrays-cardinality.yamsql:184
     explain: SCAN([IS tab1_nn]) | FILTER null | MAP (_.id AS id)
-    task_count: 218
-    task_total_time_ms: 2
+    task_count: 222
+    task_total_time_ms: 1
     transform_count: 64
-    transform_time_ms: 1
+    transform_time_ms: 0
     transform_yield_count: 17
     insert_time_ms: 0
     insert_new_count: 22
@@ -281,7 +281,7 @@ arrays-cardinality-index-tests:
     ref: arrays-cardinality.yamsql:188
     explain: 'COVERING(tab1_indexed_index [EQUALS NULL] -> [id: KEY:[2]]) | MAP (_.id
         AS id)'
-    task_count: 391
+    task_count: 395
     task_total_time_ms: 4
     transform_count: 104
     transform_time_ms: 1
@@ -294,8 +294,8 @@ arrays-cardinality-index-tests:
     ref: arrays-cardinality.yamsql:191
     explain: 'COVERING(tab1_indexed_nn_index [EQUALS NULL] -> [id: KEY:[2]]) | MAP
         (_.id AS id)'
-    task_count: 391
-    task_total_time_ms: 3
+    task_count: 395
+    task_total_time_ms: 4
     transform_count: 104
     transform_time_ms: 1
     transform_yield_count: 33
@@ -307,7 +307,7 @@ arrays-cardinality-index-tests:
     ref: arrays-cardinality.yamsql:195
     explain: ISCAN(tab1_indexed_nn_index [EQUALS promote(@c17 AS INT)]) | MAP (cardinality(_.int_arr)
         AS card, _.id AS id)
-    task_count: 272
+    task_count: 276
     task_total_time_ms: 3
     transform_count: 77
     transform_time_ms: 1
@@ -320,7 +320,7 @@ arrays-cardinality-index-tests:
     ref: arrays-cardinality.yamsql:200
     explain: ISCAN(tab2_index [EQUALS promote(@c21 AS INT)]) | MAP (cardinality(_.struct.int_arr)
         AS card, _.id AS id)
-    task_count: 272
+    task_count: 276
     task_total_time_ms: 3
     transform_count: 77
     transform_time_ms: 1

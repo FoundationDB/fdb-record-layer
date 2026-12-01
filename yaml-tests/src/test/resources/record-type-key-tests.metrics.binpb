@@ -1,17 +1,17 @@
 ﬂ
 =
 primary-key-equality%EXPLAIN SELECT * from t1 where a = 10ù
-µïú”L Óõc(0∆°	8"@*SCAN([IS T1, EQUALS promote(@c7 AS LONG)])‘digraph G {
+∑ıµ—L £—Y(0ˇè	8"@*SCAN([IS T1, EQUALS promote(@c7 AS LONG)])‘digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
   1 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Scan</td></tr><tr><td align="left">comparisons: [IS T1, EQUALS promote(@c7 AS LONG)]</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS A, LONG AS B)" ];
   2 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Primary Storage</td></tr><tr><td align="left">record types: [T1, T2]</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS A, LONG AS B)" ];
   2 -> 1 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
-}·
+}‡
 >
-primary-key-equality&EXPLAIN SELECT * from t2 where c = 100û
-µÚ≥áL ∑Ññ(0¶„	8"@*SCAN([IS T2, EQUALS promote(@c7 AS LONG)])‘digraph G {
+primary-key-equality&EXPLAIN SELECT * from t2 where c = 100ù
+∑è÷±L ëáE(0‘£8"@*SCAN([IS T2, EQUALS promote(@c7 AS LONG)])‘digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -21,17 +21,17 @@
 }˛
 +
 full-table-scanEXPLAIN SELECT * from t1Œ
-€Œñw> ¯ú8(0ÒÁ8@ISCAN(I1 <,>)£digraph G {
+›ÜÓs> µÒ1(0’π8@ISCAN(I1 <,>)£digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
   1 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index Scan</td></tr><tr><td align="left">range: &lt;-‚àû, ‚àû&gt;</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS A, LONG AS B)" ];
   2 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index</td></tr><tr><td align="left">I1</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS A, LONG AS B)" ];
   2 -> 1 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
-}ˇ
+}˛
 +
-full-table-scanEXPLAIN SELECT * from t2œ
-€∫ÅÑ> ≤äA(0Ïº8@ISCAN(I2 <,>)£digraph G {
+full-table-scanEXPLAIN SELECT * from t2Œ
+›∑ào> ÀÙ.(0éô8@ISCAN(I2 <,>)£digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -41,7 +41,7 @@
 }Ò
 ?
 primary-key-range-scan%EXPLAIN SELECT * from t1 where a > 10≠
-µÁã≈L Úﬂ[(0›ô	8"@2SCAN([IS T1, [GREATER_THAN promote(@c7 AS LONG)]])‹digraph G {
+∑§Ñ¶L ûÀ@(0„ê8"@2SCAN([IS T1, [GREATER_THAN promote(@c7 AS LONG)]])‹digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -51,7 +51,7 @@
 }Ü
 @
 primary-key-range-scan&EXPLAIN SELECT * from t1 where a >= 11¡
-µÔ≠®L ÷ÿH(0ﬁ8"@<SCAN([IS T1, [GREATER_THAN_OR_EQUALS promote(@c8 AS LONG)]])Êdigraph G {
+∑äî™L ‹¯B(0€†8"@<SCAN([IS T1, [GREATER_THAN_OR_EQUALS promote(@c8 AS LONG)]])Êdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -61,7 +61,7 @@
 }Î
 ?
 primary-key-range-scan%EXPLAIN SELECT * from t1 where a < 12ß
-µË¥¨L ‰èL(0ˇË8"@/SCAN([IS T1, [LESS_THAN promote(@c7 AS LONG)]])Ÿdigraph G {
+∑æ›øL ÷ÒJ(0áº8"@/SCAN([IS T1, [LESS_THAN promote(@c7 AS LONG)]])Ÿdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -71,7 +71,7 @@
 }Ä
 @
 primary-key-range-scan&EXPLAIN SELECT * from t1 where a <= 11ª
-µª£≤L ‡ÃO(0ù•8"@9SCAN([IS T1, [LESS_THAN_OR_EQUALS promote(@c8 AS LONG)]])„digraph G {
+∑ÄΩØL ““F(0œ˜8"@9SCAN([IS T1, [LESS_THAN_OR_EQUALS promote(@c8 AS LONG)]])„digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -81,7 +81,7 @@
 }Ù
 L
 primary-key-range-scan2EXPLAIN SELECT * from t1 where a >= 10 and a <= 11£
-µ‘àƒL Üﬂ](0˙„	8"@iSCAN([IS T1, [GREATER_THAN_OR_EQUALS promote(@c8 AS LONG) && LESS_THAN_OR_EQUALS promote(@c13 AS LONG)]])õdigraph G {
+∑˜ü≥L …°I(0øô8"@iSCAN([IS T1, [GREATER_THAN_OR_EQUALS promote(@c8 AS LONG) && LESS_THAN_OR_EQUALS promote(@c13 AS LONG)]])õdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -91,7 +91,7 @@ L
 }Ú
 @
 primary-key-range-scan&EXPLAIN SELECT * from t2 where c > 101≠
-µ‚˚√L Ù£[(0¬á	8"@2SCAN([IS T2, [GREATER_THAN promote(@c7 AS LONG)]])‹digraph G {
+∑Í…ªL Ï∞N(0‹ê8"@2SCAN([IS T2, [GREATER_THAN promote(@c7 AS LONG)]])‹digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -102,7 +102,7 @@ L
 3
 
 index-scan%EXPLAIN SELECT * from t1 where b = 21˚
-µÜ’®K ¿öI(0˚˘8@'ISCAN(I1 [EQUALS promote(@c7 AS LONG)])µdigraph G {
+∑¥“ΩK ÄÛN(0»–8@'ISCAN(I1 [EQUALS promote(@c7 AS LONG)])µdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -113,7 +113,7 @@ index-scan%EXPLAIN SELECT * from t1 where b = 21˚
 4
 
 index-scan&EXPLAIN SELECT * from t2 where d = 201˚
-µ”Î√K ò¥[(0Ä°8@'ISCAN(I2 [EQUALS promote(@c7 AS LONG)])µdigraph G {
+∑Ë´≠K ´≈E(0Ö‹8@'ISCAN(I2 [EQUALS promote(@c7 AS LONG)])µdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -123,7 +123,7 @@ index-scan&EXPLAIN SELECT * from t2 where d = 201˚
 }Ü
 2
 table-isolationEXPLAIN SELECT count(*) from t1œ
-ª◊ÉŒL ÇÌP(0≤Û8!@~ISCAN(I1 <,>) | MAP (_ AS _0) | AGG (count_star(*) AS _0) GROUP BY () | ON EMPTY NULL | MAP (coalesce_long(_._0._0, 0l) AS _0)≤digraph G {
+ø¥´ΩL Â∫>(0ãﬂ	8!@~ISCAN(I1 <,>) | MAP (_ AS _0) | AGG (count_star(*) AS _0) GROUP BY () | ON EMPTY NULL | MAP (coalesce_long(_._0._0, 0l) AS _0)≤digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -141,7 +141,7 @@ index-scan&EXPLAIN SELECT * from t2 where d = 201˚
 }Ü
 2
 table-isolationEXPLAIN SELECT count(*) from t2œ
-ªœ·»L ÖΩP(0Æ§8!@~ISCAN(I2 <,>) | MAP (_ AS _0) | AGG (count_star(*) AS _0) GROUP BY () | ON EMPTY NULL | MAP (coalesce_long(_._0._0, 0l) AS _0)≤digraph G {
+øü“∂L Äπ<(0§ü	8!@~ISCAN(I2 <,>) | MAP (_ AS _0) | AGG (count_star(*) AS _0) GROUP BY () | ON EMPTY NULL | MAP (coalesce_long(_._0._0, 0l) AS _0)≤digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -159,17 +159,17 @@ index-scan&EXPLAIN SELECT * from t2 where d = 201˚
 }Ÿ
 7
 dml-operations%EXPLAIN SELECT * from t1 where a = 13ù
-µïú”L Óõc(0∆°	8"@*SCAN([IS T1, EQUALS promote(@c7 AS LONG)])‘digraph G {
+∑ıµ—L £—Y(0ˇè	8"@*SCAN([IS T1, EQUALS promote(@c7 AS LONG)])‘digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
   1 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Scan</td></tr><tr><td align="left">comparisons: [IS T1, EQUALS promote(@c7 AS LONG)]</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS A, LONG AS B)" ];
   2 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Primary Storage</td></tr><tr><td align="left">record types: [T1, T2]</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS A, LONG AS B)" ];
   2 -> 1 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
-}€
+}⁄
 8
-dml-operations&EXPLAIN SELECT * from t2 where c = 103û
-µÚ≥áL ∑Ññ(0¶„	8"@*SCAN([IS T2, EQUALS promote(@c7 AS LONG)])‘digraph G {
+dml-operations&EXPLAIN SELECT * from t2 where c = 103ù
+∑è÷±L ëáE(0‘£8"@*SCAN([IS T2, EQUALS promote(@c7 AS LONG)])‘digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;

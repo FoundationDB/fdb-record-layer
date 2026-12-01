@@ -162,7 +162,7 @@ public class ValueIndexExpansionVisitor extends KeyExpressionExpansionVisitor im
         final Quantifier.ForEach baseQuantifier;
         final Value baseObjectValue;
         if (baseExpansionMaybe.isEmpty()) {
-            baseQuantifier = Quantifier.forEach(ExpansionVisitor.createBaseRef(availableRecordTypeNames,
+            baseQuantifier = Quantifier.forEach(ExpansionVisitor.createFuseReference(availableRecordTypeNames,
                     queriedRecordTypeNames, baseType, null, accessHint));
             baseObjectValue = baseQuantifier.getFlowedObjectValue();
             // add the value for the flow of records

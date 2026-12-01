@@ -3,8 +3,8 @@ unnamed-4:
     ref: like.yamsql:228
     explain: 'COVERING(C2 <,> -> [C1: KEY:[2], C2: KEY:[0]]) | FILTER _.C2 LIKE @c7
         ESCAPE ''null'' | FETCH'
-    task_count: 312
-    task_total_time_ms: 8
+    task_count: 314
+    task_total_time_ms: 6
     transform_count: 77
     transform_time_ms: 3
     transform_yield_count: 29
@@ -15,8 +15,8 @@ unnamed-4:
     ref: like.yamsql:252
     explain: 'COVERING(C2 <,> -> [C1: KEY:[2], C2: KEY:[0]]) | FILTER _.C2 LIKE @c7
         ESCAPE ''null'' | FETCH'
-    task_count: 312
-    task_total_time_ms: 8
+    task_count: 314
+    task_total_time_ms: 6
     transform_count: 77
     transform_time_ms: 3
     transform_yield_count: 29
@@ -27,8 +27,8 @@ unnamed-4:
     ref: like.yamsql:264
     explain: 'COVERING(C2 <,> -> [C1: KEY:[2], C2: KEY:[0]]) | FILTER _.C2 LIKE @c7
         ESCAPE ''null'' | FETCH'
-    task_count: 312
-    task_total_time_ms: 8
+    task_count: 314
+    task_total_time_ms: 6
     transform_count: 77
     transform_time_ms: 3
     transform_yield_count: 29
@@ -39,8 +39,8 @@ unnamed-4:
     ref: like.yamsql:273
     explain: 'COVERING(C2 <,> -> [C1: KEY:[2], C2: KEY:[0]]) | FILTER _.C2 LIKE @c7
         ESCAPE ''null'' | FETCH'
-    task_count: 312
-    task_total_time_ms: 8
+    task_count: 314
+    task_total_time_ms: 6
     transform_count: 77
     transform_time_ms: 3
     transform_yield_count: 29
@@ -51,8 +51,8 @@ unnamed-4:
     ref: like.yamsql:352
     explain: 'COVERING(C2 <,> -> [C1: KEY:[2], C2: KEY:[0]]) | FILTER _.C2 LIKE @c7
         ESCAPE ''null'' | FETCH'
-    task_count: 312
-    task_total_time_ms: 8
+    task_count: 314
+    task_total_time_ms: 6
     transform_count: 77
     transform_time_ms: 3
     transform_yield_count: 29
@@ -63,8 +63,8 @@ unnamed-4:
     ref: like.yamsql:365
     explain: 'COVERING(C2 <,> -> [C1: KEY:[2], C2: KEY:[0]]) | FILTER _.C2 LIKE @c7
         ESCAPE ''null'' | FETCH'
-    task_count: 312
-    task_total_time_ms: 8
+    task_count: 314
+    task_total_time_ms: 6
     transform_count: 77
     transform_time_ms: 3
     transform_yield_count: 29
@@ -75,8 +75,8 @@ unnamed-4:
     ref: like.yamsql:374
     explain: 'COVERING(C2 <,> -> [C1: KEY:[2], C2: KEY:[0]]) | FILTER _.C2 LIKE @c7
         ESCAPE ''null'' | FETCH'
-    task_count: 312
-    task_total_time_ms: 8
+    task_count: 314
+    task_total_time_ms: 6
     transform_count: 77
     transform_time_ms: 3
     transform_yield_count: 29
@@ -87,8 +87,8 @@ unnamed-4:
     ref: like.yamsql:382
     explain: 'COVERING(C2 <,> -> [C1: KEY:[2], C2: KEY:[0]]) | FILTER _.C2 LIKE @c7
         ESCAPE ''null'' | FETCH'
-    task_count: 312
-    task_total_time_ms: 8
+    task_count: 314
+    task_total_time_ms: 6
     transform_count: 77
     transform_time_ms: 3
     transform_yield_count: 29
@@ -99,8 +99,8 @@ unnamed-4:
     ref: like.yamsql:390
     explain: 'COVERING(C2 <,> -> [C1: KEY:[2], C2: KEY:[0]]) | FILTER _.C2 LIKE @c7
         ESCAPE ''null'' | FETCH'
-    task_count: 312
-    task_total_time_ms: 8
+    task_count: 314
+    task_total_time_ms: 6
     transform_count: 77
     transform_time_ms: 3
     transform_yield_count: 29

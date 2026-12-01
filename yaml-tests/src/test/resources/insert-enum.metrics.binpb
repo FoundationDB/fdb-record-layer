@@ -2,7 +2,7 @@
 +
 	unnamed-3EXPLAIN SELECT * From "TableA"λ
 
-Άί™) Ιϋq(0€‰8@SCAN(<,>) | TFILTER TableA²
+έφ‹) ‚ΜQ(0ί‘8@SCAN(<,>) | TFILTER TableA²
 digraph G {
   fontname=courier;
   rankdir=BT;
