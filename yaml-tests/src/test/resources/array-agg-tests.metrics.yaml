@@ -6,8 +6,8 @@ array-agg-tests:
         IGNORE NULLS) AS _0, array_agg(_._0.val) AS _1) GROUP BY () | ON EMPTY NULL
         | MAP (_._0._0 AS a, _._0._1 AS b)
     task_count: 461
-    task_total_time_ms: 19
-    transform_count: 123
+    task_total_time_ms: 21
+    transform_count: 119
     transform_time_ms: 4
     transform_yield_count: 32
     insert_time_ms: 0
@@ -18,8 +18,8 @@ array-agg-tests:
     explain: ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_agg(_._0.val IGNORE NULLS
         LIMIT 3) AS _0) GROUP BY () | ON EMPTY NULL | MAP (_._0._0 AS _0)
     task_count: 319
-    task_total_time_ms: 11
-    transform_count: 80
+    task_total_time_ms: 13
+    transform_count: 76
     transform_time_ms: 3
     transform_yield_count: 27
     insert_time_ms: 0
@@ -37,11 +37,11 @@ array-agg-scenario:
         NOT_NULL AS q2 RETURN (q2.mid AS mid, q1._0.rid AS rid, q1._1._0._0 AS assets)
         }
     task_count: 2233
-    task_total_time_ms: 236
-    transform_count: 845
-    transform_time_ms: 64
+    task_total_time_ms: 218
+    transform_count: 838
+    transform_time_ms: 55
     transform_yield_count: 132
-    insert_time_ms: 9
+    insert_time_ms: 8
     insert_new_count: 304
     insert_reused_count: 39
 -   query: EXPLAIN SELECT m.mid, r.rid, sq.assets FROM doc_meta m, doc_rev r, (SELECT
@@ -56,11 +56,11 @@ array-agg-scenario:
         (q2 AS _0, q1 AS _1) } AS q3 RETURN (q3._0.mid AS mid, q3._1.rid AS rid, q0._1._0
         AS assets) }
     task_count: 5714
-    task_total_time_ms: 751
-    transform_count: 2383
-    transform_time_ms: 187
+    task_total_time_ms: 317
+    transform_count: 2376
+    transform_time_ms: 82
     transform_yield_count: 318
-    insert_time_ms: 64
+    insert_time_ms: 25
     insert_new_count: 900
     insert_reused_count: 181
 -   query: EXPLAIN SELECT m.mid, r.rid, sq.assets FROM doc_meta m, doc_rev r, (SELECT
@@ -74,11 +74,11 @@ array-agg-scenario:
         NOT_NULL AS q2 RETURN (q2.mid AS mid, q1._0.rid AS rid, q1._1._0._0 AS assets)
         }
     task_count: 2233
-    task_total_time_ms: 233
-    transform_count: 845
-    transform_time_ms: 61
+    task_total_time_ms: 221
+    transform_count: 838
+    transform_time_ms: 56
     transform_yield_count: 132
-    insert_time_ms: 9
+    insert_time_ms: 8
     insert_new_count: 304
     insert_reused_count: 39
 array-agg-with-aggregate-index:
@@ -87,8 +87,8 @@ array-agg-with-aggregate-index:
     explain: ISCAN(T4_grp <,>) | MAP (_ AS _0) | AGG (array_agg(_._0.val) AS _0) GROUP
         BY () | ON EMPTY NULL | MAP (_._0._0 AS _0)
     task_count: 343
-    task_total_time_ms: 18
-    transform_count: 92
+    task_total_time_ms: 17
+    transform_count: 88
     transform_time_ms: 5
     transform_yield_count: 39
     insert_time_ms: 0
@@ -99,8 +99,8 @@ array-agg-with-aggregate-index:
     explain: ISCAN(T4_grp <,>) | MAP (_ AS _0) | AGG (array_agg(_._0.val) AS _0) GROUP
         BY (_._0.grp AS _0) | MAP (_._0._0 AS grp, _._1._0 AS _1)
     task_count: 297
-    task_total_time_ms: 17
-    transform_count: 86
+    task_total_time_ms: 16
+    transform_count: 82
     transform_time_ms: 5
     transform_yield_count: 36
     insert_time_ms: 0
@@ -112,7 +112,7 @@ array-agg-with-aggregate-index:
         BY () | ON EMPTY NULL | MAP (_._0._0 AS _0)
     task_count: 343
     task_total_time_ms: 18
-    transform_count: 92
+    transform_count: 88
     transform_time_ms: 5
     transform_yield_count: 39
     insert_time_ms: 0
@@ -125,7 +125,7 @@ array-agg-with-aggregate-index:
         AS _2)
     task_count: 297
     task_total_time_ms: 17
-    transform_count: 86
+    transform_count: 82
     transform_time_ms: 5
     transform_yield_count: 36
     insert_time_ms: 0
@@ -136,9 +136,9 @@ array-agg-with-aggregate-index:
     explain: 'AISCAN(T4_count <,> BY_GROUP -> [_0: VALUE:[0]]) | MAP (_ AS _0) | ON
         EMPTY NULL | MAP (coalesce_long(_._0._0, 0l) AS _0)'
     task_count: 477
-    task_total_time_ms: 27
-    transform_count: 130
-    transform_time_ms: 14
+    task_total_time_ms: 25
+    transform_count: 126
+    transform_time_ms: 13
     transform_yield_count: 48
     insert_time_ms: 0
     insert_new_count: 47
@@ -148,9 +148,9 @@ array-agg-with-aggregate-index:
     explain: 'AISCAN(T4_sum_by_grp <,> BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) |
         MAP (_._0 AS grp, _._1 AS _1)'
     task_count: 412
-    task_total_time_ms: 25
-    transform_count: 125
-    transform_time_ms: 14
+    task_total_time_ms: 17
+    transform_count: 121
+    transform_time_ms: 9
     transform_yield_count: 46
     insert_time_ms: 0
     insert_new_count: 36
@@ -162,9 +162,9 @@ array-agg-with-aggregate-index:
         [EQUALS q0.grp]) | MAP (_ AS _0) | AGG (array_agg(_._0) AS _0) GROUP BY ()
         | ON EMPTY NULL AS q0 RETURN (q0.id AS id, q0._0._0 AS vals) }
     task_count: 867
-    task_total_time_ms: 20
-    transform_count: 246
-    transform_time_ms: 9
+    task_total_time_ms: 41
+    transform_count: 239
+    transform_time_ms: 16
     transform_yield_count: 82
     insert_time_ms: 0
     insert_new_count: 99

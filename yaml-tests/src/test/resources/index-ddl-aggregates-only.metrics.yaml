@@ -5,11 +5,11 @@ sum_aggregate_single_grouping:
     explain: 'AISCAN(IDX_MV_SUM_BY_CATEGORY <,> BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]])
         | MAP (_._0 AS CATEGORY, _._1 AS TOTAL)'
     task_count: 1034
-    task_total_time_ms: 97
-    transform_count: 299
-    transform_time_ms: 71
+    task_total_time_ms: 103
+    transform_count: 295
+    transform_time_ms: 72
     transform_yield_count: 140
-    insert_time_ms: 2
+    insert_time_ms: 3
     insert_new_count: 98
     insert_reused_count: 10
 -   query: EXPLAIN select category, sum(amount) as total from sales_index_on group
@@ -18,9 +18,9 @@ sum_aggregate_single_grouping:
     explain: 'AISCAN(IDX_IOT_SUM_BY_CATEGORY <,> BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]])
         | MAP (_._0 AS CATEGORY, _._1 AS TOTAL)'
     task_count: 1034
-    task_total_time_ms: 111
-    transform_count: 299
-    transform_time_ms: 80
+    task_total_time_ms: 125
+    transform_count: 295
+    transform_time_ms: 86
     transform_yield_count: 140
     insert_time_ms: 3
     insert_new_count: 98
@@ -31,11 +31,11 @@ sum_aggregate_single_grouping:
     explain: 'AISCAN(IDX_MV_SUM_BY_REGION <,> BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]])
         | MAP (_._0 AS REGION, _._1 AS TOTAL)'
     task_count: 528
-    task_total_time_ms: 74
-    transform_count: 177
-    transform_time_ms: 53
+    task_total_time_ms: 78
+    transform_count: 173
+    transform_time_ms: 55
     transform_yield_count: 104
-    insert_time_ms: 0
+    insert_time_ms: 1
     insert_new_count: 36
     insert_reused_count: 3
 -   query: EXPLAIN select region, sum(amount) as total from sales_index_on group by
@@ -44,11 +44,11 @@ sum_aggregate_single_grouping:
     explain: 'AISCAN(IDX_IOT_SUM_BY_REGION <,> BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]])
         | MAP (_._0 AS REGION, _._1 AS TOTAL)'
     task_count: 528
-    task_total_time_ms: 74
-    transform_count: 177
-    transform_time_ms: 53
+    task_total_time_ms: 80
+    transform_count: 173
+    transform_time_ms: 56
     transform_yield_count: 104
-    insert_time_ms: 0
+    insert_time_ms: 1
     insert_new_count: 36
     insert_reused_count: 3
 sum_aggregate_multi_grouping:
@@ -58,9 +58,9 @@ sum_aggregate_multi_grouping:
     explain: 'AISCAN(IDX_MV_CAT_REGION_SUM <,> BY_GROUP -> [_0: KEY:[0], _1: KEY:[1],
         _2: VALUE:[0]]) | MAP (_._0 AS CATEGORY, _._1 AS REGION, _._2 AS TOTAL)'
     task_count: 815
-    task_total_time_ms: 169
-    transform_count: 252
-    transform_time_ms: 123
+    task_total_time_ms: 174
+    transform_count: 248
+    transform_time_ms: 126
     transform_yield_count: 126
     insert_time_ms: 2
     insert_new_count: 69
@@ -71,9 +71,9 @@ sum_aggregate_multi_grouping:
     explain: 'AISCAN(IDX_IOT_CAT_REGION_SUM <,> BY_GROUP -> [_0: KEY:[0], _1: KEY:[1],
         _2: VALUE:[0]]) | MAP (_._0 AS CATEGORY, _._1 AS REGION, _._2 AS TOTAL)'
     task_count: 815
-    task_total_time_ms: 170
-    transform_count: 252
-    transform_time_ms: 125
+    task_total_time_ms: 179
+    transform_count: 248
+    transform_time_ms: 129
     transform_yield_count: 126
     insert_time_ms: 2
     insert_new_count: 69
@@ -85,9 +85,9 @@ sum_aggregate_multi_grouping:
         -> [_0: KEY:[0], _1: KEY:[1], _2: VALUE:[0]]) | MAP (_._0 AS CATEGORY, _._1
         AS REGION, _._2 AS TOTAL)'
     task_count: 865
-    task_total_time_ms: 179
-    transform_count: 282
-    transform_time_ms: 122
+    task_total_time_ms: 184
+    transform_count: 276
+    transform_time_ms: 127
     transform_yield_count: 129
     insert_time_ms: 2
     insert_new_count: 71
@@ -99,9 +99,9 @@ sum_aggregate_multi_grouping:
         -> [_0: KEY:[0], _1: KEY:[1], _2: VALUE:[0]]) | MAP (_._0 AS CATEGORY, _._1
         AS REGION, _._2 AS TOTAL)'
     task_count: 865
-    task_total_time_ms: 177
-    transform_count: 282
-    transform_time_ms: 119
+    task_total_time_ms: 181
+    transform_count: 276
+    transform_time_ms: 120
     transform_yield_count: 129
     insert_time_ms: 2
     insert_new_count: 71
@@ -115,9 +115,9 @@ sum_aggregate_three_grouping:
         _2: KEY:[2], _3: VALUE:[0]]) | MAP (_._0 AS CATEGORY, _._1 AS REGION, _._2
         AS PRODUCT_ID, _._3 AS TOTAL)'
     task_count: 468
-    task_total_time_ms: 97
-    transform_count: 166
-    transform_time_ms: 78
+    task_total_time_ms: 91
+    transform_count: 162
+    transform_time_ms: 70
     transform_yield_count: 100
     insert_time_ms: 0
     insert_new_count: 24
@@ -130,9 +130,9 @@ sum_aggregate_three_grouping:
         _2: KEY:[2], _3: VALUE:[0]]) | MAP (_._0 AS CATEGORY, _._1 AS REGION, _._2
         AS PRODUCT_ID, _._3 AS TOTAL)'
     task_count: 468
-    task_total_time_ms: 96
-    transform_count: 166
-    transform_time_ms: 73
+    task_total_time_ms: 14
+    transform_count: 162
+    transform_time_ms: 11
     transform_yield_count: 100
     insert_time_ms: 0
     insert_new_count: 24
@@ -144,9 +144,9 @@ count_star_aggregate:
     explain: 'AISCAN(IDX_MV_COUNT_BY_CATEGORY <,> BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]])
         | MAP (_._0 AS CATEGORY, _._1 AS CNT)'
     task_count: 623
-    task_total_time_ms: 77
-    transform_count: 194
-    transform_time_ms: 47
+    task_total_time_ms: 72
+    transform_count: 190
+    transform_time_ms: 43
     transform_yield_count: 110
     insert_time_ms: 1
     insert_new_count: 56
@@ -157,9 +157,9 @@ count_star_aggregate:
     explain: 'AISCAN(IDX_IOT_COUNT_BY_CATEGORY <,> BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]])
         | MAP (_._0 AS CATEGORY, _._1 AS CNT)'
     task_count: 623
-    task_total_time_ms: 77
-    transform_count: 194
-    transform_time_ms: 48
+    task_total_time_ms: 73
+    transform_count: 190
+    transform_time_ms: 45
     transform_yield_count: 110
     insert_time_ms: 1
     insert_new_count: 56
@@ -171,9 +171,9 @@ count_column_aggregate:
     explain: 'AISCAN(IDX_MV_COUNT_QTY_BY_REGION <,> BY_GROUP -> [_0: KEY:[0], _1:
         VALUE:[0]]) | MAP (_._0 AS REGION, _._1 AS CNT)'
     task_count: 528
-    task_total_time_ms: 64
-    transform_count: 177
-    transform_time_ms: 43
+    task_total_time_ms: 63
+    transform_count: 173
+    transform_time_ms: 39
     transform_yield_count: 104
     insert_time_ms: 0
     insert_new_count: 36
@@ -184,9 +184,9 @@ count_column_aggregate:
     explain: 'AISCAN(IDX_IOT_COUNT_QTY_BY_REGION <,> BY_GROUP -> [_0: KEY:[0], _1:
         VALUE:[0]]) | MAP (_._0 AS REGION, _._1 AS CNT)'
     task_count: 528
-    task_total_time_ms: 64
-    transform_count: 177
-    transform_time_ms: 43
+    task_total_time_ms: 63
+    transform_count: 173
+    transform_time_ms: 41
     transform_yield_count: 104
     insert_time_ms: 0
     insert_new_count: 36
@@ -199,9 +199,9 @@ aggregate_with_having:
         | FILTER _._1 GREATER_THAN promote(@c20 AS LONG) | MAP (_._0 AS CATEGORY,
         _._1 AS TOTAL)'
     task_count: 1125
-    task_total_time_ms: 182
-    transform_count: 317
-    transform_time_ms: 131
+    task_total_time_ms: 197
+    transform_count: 313
+    transform_time_ms: 136
     transform_yield_count: 144
     insert_time_ms: 3
     insert_new_count: 111
@@ -213,9 +213,9 @@ aggregate_with_having:
         | FILTER _._1 GREATER_THAN promote(@c20 AS LONG) | MAP (_._0 AS CATEGORY,
         _._1 AS TOTAL)'
     task_count: 1125
-    task_total_time_ms: 182
-    transform_count: 317
-    transform_time_ms: 131
+    task_total_time_ms: 198
+    transform_count: 313
+    transform_time_ms: 138
     transform_yield_count: 144
     insert_time_ms: 3
     insert_new_count: 111
@@ -227,9 +227,9 @@ min_aggregate:
     explain: 'AISCAN(IDX_MV_MIN_AMOUNT_BY_CATEGORY <,> BY_GROUP -> [_0: KEY:[0], _1:
         KEY:[1]]) | MAP (_._0 AS CATEGORY, _._1 AS MIN_AMT)'
     task_count: 780
-    task_total_time_ms: 97
-    transform_count: 233
-    transform_time_ms: 64
+    task_total_time_ms: 101
+    transform_count: 229
+    transform_time_ms: 65
     transform_yield_count: 122
     insert_time_ms: 1
     insert_new_count: 72
@@ -240,9 +240,9 @@ min_aggregate:
     explain: 'AISCAN(IDX_IOT_MIN_AMOUNT_BY_CATEGORY <,> BY_GROUP -> [_0: KEY:[0],
         _1: KEY:[1]]) | MAP (_._0 AS CATEGORY, _._1 AS MIN_AMT)'
     task_count: 653
-    task_total_time_ms: 87
-    transform_count: 201
-    transform_time_ms: 58
+    task_total_time_ms: 91
+    transform_count: 197
+    transform_time_ms: 57
     transform_yield_count: 117
     insert_time_ms: 1
     insert_new_count: 58
@@ -254,9 +254,9 @@ max_aggregate:
     explain: 'AISCAN(IDX_MV_MAX_AMOUNT_BY_REGION <,> BY_GROUP -> [_0: KEY:[0], _1:
         KEY:[1]]) | MAP (_._0 AS REGION, _._1 AS MAX_AMT)'
     task_count: 548
-    task_total_time_ms: 63
-    transform_count: 181
-    transform_time_ms: 38
+    task_total_time_ms: 69
+    transform_count: 177
+    transform_time_ms: 44
     transform_yield_count: 106
     insert_time_ms: 0
     insert_new_count: 38
@@ -267,9 +267,9 @@ max_aggregate:
     explain: 'AISCAN(IDX_IOT_MAX_AMOUNT_BY_REGION <,> BY_GROUP -> [_0: KEY:[0], _1:
         KEY:[1]]) | MAP (_._0 AS REGION, _._1 AS MAX_AMT)'
     task_count: 548
-    task_total_time_ms: 63
-    transform_count: 181
-    transform_time_ms: 38
+    task_total_time_ms: 68
+    transform_count: 177
+    transform_time_ms: 42
     transform_yield_count: 106
     insert_time_ms: 0
     insert_new_count: 38
@@ -281,8 +281,8 @@ min_ever_aggregate:
     explain: 'AISCAN(IDX_MV_MIN_EVER_QTY_BY_CATEGORY <,> BY_GROUP -> [_0: KEY:[0],
         _1: VALUE:[0]]) | MAP (_._0 AS CATEGORY, _._1 AS MIN_QTY)'
     task_count: 593
-    task_total_time_ms: 66
-    transform_count: 191
+    task_total_time_ms: 70
+    transform_count: 187
     transform_time_ms: 44
     transform_yield_count: 108
     insert_time_ms: 1
@@ -294,9 +294,9 @@ min_ever_aggregate:
     explain: 'AISCAN(IDX_IOT_MIN_EVER_QTY_BY_CATEGORY <,> BY_GROUP -> [_0: KEY:[0],
         _1: VALUE:[0]]) | MAP (_._0 AS CATEGORY, _._1 AS MIN_QTY)'
     task_count: 593
-    task_total_time_ms: 66
-    transform_count: 191
-    transform_time_ms: 44
+    task_total_time_ms: 69
+    transform_count: 187
+    transform_time_ms: 45
     transform_yield_count: 108
     insert_time_ms: 1
     insert_new_count: 50
@@ -308,9 +308,9 @@ max_ever_aggregate:
     explain: 'AISCAN(IDX_MV_MAX_EVER_QTY_BY_REGION <,> BY_GROUP -> [_0: KEY:[0], _1:
         VALUE:[0]]) | MAP (_._0 AS REGION, _._1 AS MAX_QTY)'
     task_count: 513
-    task_total_time_ms: 53
-    transform_count: 175
-    transform_time_ms: 37
+    task_total_time_ms: 54
+    transform_count: 171
+    transform_time_ms: 34
     transform_yield_count: 103
     insert_time_ms: 0
     insert_new_count: 33
@@ -321,9 +321,9 @@ max_ever_aggregate:
     explain: 'AISCAN(IDX_IOT_MAX_EVER_QTY_BY_REGION <,> BY_GROUP -> [_0: KEY:[0],
         _1: VALUE:[0]]) | MAP (_._0 AS REGION, _._1 AS MAX_QTY)'
     task_count: 513
-    task_total_time_ms: 54
-    transform_count: 175
-    transform_time_ms: 38
+    task_total_time_ms: 53
+    transform_count: 171
+    transform_time_ms: 35
     transform_yield_count: 103
     insert_time_ms: 0
     insert_new_count: 33
@@ -335,11 +335,11 @@ aggregate_in_middle_of_key:
     explain: 'AISCAN(IDX_MV_CAT_MAX_REGION <,> BY_GROUP -> [_0: KEY:[0], _1: KEY:[1],
         _2: KEY:[2]]) | MAP (_._0 AS CATEGORY, _._2 AS MAX_AMT, _._1 AS REGION)'
     task_count: 583
-    task_total_time_ms: 83
-    transform_count: 188
-    transform_time_ms: 59
+    task_total_time_ms: 84
+    transform_count: 184
+    transform_time_ms: 57
     transform_yield_count: 108
-    insert_time_ms: 1
+    insert_time_ms: 0
     insert_new_count: 46
     insert_reused_count: 5
 -   query: EXPLAIN select category, max(amount) as max_amt, region from sales_index_on
@@ -349,9 +349,9 @@ aggregate_in_middle_of_key:
         AS _0) GROUP BY (_._0.CATEGORY AS _0, _._0.REGION AS _1) | MAP (_._0._0 AS
         CATEGORY, _._1._0 AS MAX_AMT, _._0._1 AS REGION)
     task_count: 458
-    task_total_time_ms: 72
-    transform_count: 154
-    transform_time_ms: 53
+    task_total_time_ms: 70
+    transform_count: 150
+    transform_time_ms: 50
     transform_yield_count: 101
     insert_time_ms: 0
     insert_new_count: 33
@@ -362,11 +362,11 @@ aggregate_in_middle_of_key:
     explain: 'AISCAN(IDX_MV_MIN_CAT_REGION <,> BY_GROUP -> [_0: KEY:[0], _1: KEY:[1],
         _2: KEY:[2]]) | MAP (_._2 AS MIN_AMT, _._0 AS CATEGORY, _._1 AS REGION)'
     task_count: 583
-    task_total_time_ms: 83
-    transform_count: 188
-    transform_time_ms: 59
+    task_total_time_ms: 85
+    transform_count: 184
+    transform_time_ms: 57
     transform_yield_count: 108
-    insert_time_ms: 1
+    insert_time_ms: 0
     insert_new_count: 46
     insert_reused_count: 5
 -   query: EXPLAIN select min(amount) as min_amt, category, region from sales_index_on
@@ -376,8 +376,8 @@ aggregate_in_middle_of_key:
         AS _0) GROUP BY (_._0.CATEGORY AS _0, _._0.REGION AS _1) | MAP (_._1._0 AS
         MIN_AMT, _._0._0 AS CATEGORY, _._0._1 AS REGION)
     task_count: 458
-    task_total_time_ms: 72
-    transform_count: 154
+    task_total_time_ms: 76
+    transform_count: 150
     transform_time_ms: 53
     transform_yield_count: 101
     insert_time_ms: 0

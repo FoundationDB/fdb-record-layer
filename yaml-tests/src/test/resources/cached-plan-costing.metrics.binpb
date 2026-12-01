@@ -1,7 +1,7 @@
 ê
 F
 cached-plan-costing-tests)EXPLAIN SELECT "x" FROM T WHERE "x" > 250Ÿ
-Å˜â` Àªq(0Éç8!@iCOVERING(IDX_X_GT_200 [[GREATER_THAN promote(@c7 AS INT)]] -> [id: KEY:[2], x: KEY:[0]]) | MAP (_.x AS x)—
+Å«‹õ\ î`(0´¨8!@iCOVERING(IDX_X_GT_200 [[GREATER_THAN promote(@c7 AS INT)]] -> [id: KEY:[2], x: KEY:[0]]) | MAP (_.x AS x)—
 digraph G {
   fontname=courier;
   rankdir=BT;
@@ -14,7 +14,7 @@ digraph G {
 }›
 F
 cached-plan-costing-tests)EXPLAIN SELECT "x" FROM T WHERE "x" > 100Ð
-âè´¦F È¶G(0û«	8@KSCAN([IS T]) | FILTER _.x GREATER_THAN promote(@c7 AS INT) | MAP (_.x AS x)ædigraph G {
+âØ›B Ï‚@(0Âì8@KSCAN([IS T]) | FILTER _.x GREATER_THAN promote(@c7 AS INT) | MAP (_.x AS x)ædigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -28,7 +28,7 @@ F
 }ê
 F
 cached-plan-costing-tests)EXPLAIN SELECT "x" FROM T WHERE "x" > 300Ÿ
-Å˜â` Àªq(0Éç8!@iCOVERING(IDX_X_GT_200 [[GREATER_THAN promote(@c7 AS INT)]] -> [id: KEY:[2], x: KEY:[0]]) | MAP (_.x AS x)—
+Å«‹õ\ î`(0´¨8!@iCOVERING(IDX_X_GT_200 [[GREATER_THAN promote(@c7 AS INT)]] -> [id: KEY:[2], x: KEY:[0]]) | MAP (_.x AS x)—
 digraph G {
   fontname=courier;
   rankdir=BT;
@@ -41,7 +41,7 @@ digraph G {
 }›
 F
 cached-plan-costing-tests)EXPLAIN SELECT "x" FROM T WHERE "x" > 150Ð
-âè´¦F È¶G(0û«	8@KSCAN([IS T]) | FILTER _.x GREATER_THAN promote(@c7 AS INT) | MAP (_.x AS x)ædigraph G {
+âØ›B Ï‚@(0Âì8@KSCAN([IS T]) | FILTER _.x GREATER_THAN promote(@c7 AS INT) | MAP (_.x AS x)ædigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -55,7 +55,7 @@ F
 }ê
 F
 cached-plan-costing-tests)EXPLAIN SELECT "x" FROM T WHERE "x" > 260Ÿ
-Å˜â` Àªq(0Éç8!@iCOVERING(IDX_X_GT_200 [[GREATER_THAN promote(@c7 AS INT)]] -> [id: KEY:[2], x: KEY:[0]]) | MAP (_.x AS x)—
+Å«‹õ\ î`(0´¨8!@iCOVERING(IDX_X_GT_200 [[GREATER_THAN promote(@c7 AS INT)]] -> [id: KEY:[2], x: KEY:[0]]) | MAP (_.x AS x)—
 digraph G {
   fontname=courier;
   rankdir=BT;

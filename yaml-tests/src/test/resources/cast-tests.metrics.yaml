@@ -6,7 +6,7 @@ cast-operator-tests:
         @c6, @c8) AS ARRAY(STRING)) AS _0)
     task_count: 206
     task_total_time_ms: 2
-    transform_count: 59
+    transform_count: 57
     transform_time_ms: 0
     transform_yield_count: 16
     insert_time_ms: 0
@@ -17,8 +17,8 @@ cast-operator-tests:
     explain: SCAN([IS TEST_CAST, EQUALS promote(@c14 AS LONG)]) | MAP (array() AS
         _0)
     task_count: 206
-    task_total_time_ms: 2
-    transform_count: 59
+    task_total_time_ms: 1
+    transform_count: 57
     transform_time_ms: 0
     transform_yield_count: 16
     insert_time_ms: 0
@@ -31,7 +31,7 @@ cast-operator-tests:
         @c6, @c8) AS ARRAY(DOUBLE)) AS _0)
     task_count: 206
     task_total_time_ms: 2
-    transform_count: 59
+    transform_count: 57
     transform_time_ms: 0
     transform_yield_count: 16
     insert_time_ms: 0
@@ -43,8 +43,8 @@ cast-operator-tests:
     explain: SCAN([IS TEST_CAST, EQUALS promote(@c19 AS LONG)]) | MAP (CAST(array(@c4,
         @c6, @c8) AS ARRAY(INT)) AS _0)
     task_count: 206
-    task_total_time_ms: 1
-    transform_count: 59
+    task_total_time_ms: 2
+    transform_count: 57
     transform_time_ms: 0
     transform_yield_count: 16
     insert_time_ms: 0
@@ -57,7 +57,7 @@ cast-operator-tests:
         @c6, @c8) AS ARRAY(INT)) AS _0)
     task_count: 206
     task_total_time_ms: 2
-    transform_count: 59
+    transform_count: 57
     transform_time_ms: 0
     transform_yield_count: 16
     insert_time_ms: 0
@@ -70,7 +70,7 @@ cast-operator-tests:
         @c6, @c8) AS ARRAY(INT)) AS _0)
     task_count: 206
     task_total_time_ms: 2
-    transform_count: 59
+    transform_count: 57
     transform_time_ms: 0
     transform_yield_count: 16
     insert_time_ms: 0
@@ -83,7 +83,7 @@ cast-operator-tests:
         @c6, @c4) AS ARRAY(INT)) AS _0)
     task_count: 206
     task_total_time_ms: 2
-    transform_count: 59
+    transform_count: 57
     transform_time_ms: 0
     transform_yield_count: 16
     insert_time_ms: 0
@@ -96,7 +96,7 @@ cast-operator-tests:
         @c6, @c8) AS ARRAY(BOOLEAN)) AS _0)
     task_count: 206
     task_total_time_ms: 2
-    transform_count: 59
+    transform_count: 57
     transform_time_ms: 0
     transform_yield_count: 16
     insert_time_ms: 0
@@ -108,7 +108,7 @@ cast-operator-tests:
         _0)
     task_count: 206
     task_total_time_ms: 1
-    transform_count: 59
+    transform_count: 57
     transform_time_ms: 0
     transform_yield_count: 16
     insert_time_ms: 0
@@ -120,7 +120,7 @@ cast-operator-tests:
         _0)
     task_count: 206
     task_total_time_ms: 1
-    transform_count: 59
+    transform_count: 57
     transform_time_ms: 0
     transform_yield_count: 16
     insert_time_ms: 0
@@ -132,7 +132,7 @@ cast-operator-tests:
         _0)
     task_count: 206
     task_total_time_ms: 1
-    transform_count: 59
+    transform_count: 57
     transform_time_ms: 0
     transform_yield_count: 16
     insert_time_ms: 0
@@ -144,8 +144,8 @@ cast-operator-tests:
     explain: SCAN([IS TEST_CAST, EQUALS promote(@c19 AS LONG)]) | MAP (array(@c19,
         @c6, @c8) AS _0)
     task_count: 206
-    task_total_time_ms: 1
-    transform_count: 59
+    task_total_time_ms: 2
+    transform_count: 57
     transform_time_ms: 0
     transform_yield_count: 16
     insert_time_ms: 0
@@ -158,8 +158,8 @@ cast-operator-tests:
         @c6, @c8, @c10, @c12, @c14, @c16, @c18, @c20, @c22) AS ARRAY(STRING)) AS _0)
     task_count: 206
     task_total_time_ms: 2
-    transform_count: 59
-    transform_time_ms: 1
+    transform_count: 57
+    transform_time_ms: 0
     transform_yield_count: 16
     insert_time_ms: 0
     insert_new_count: 17
@@ -170,8 +170,8 @@ cast-operator-tests:
     explain: SCAN([IS TEST_CAST, EQUALS promote(@c14 AS LONG)]) | MAP (CAST(_.NUM_COL
         AS STRING) AS CASTED_VALUE)
     task_count: 206
-    task_total_time_ms: 1
-    transform_count: 59
+    task_total_time_ms: 2
+    transform_count: 57
     transform_time_ms: 0
     transform_yield_count: 16
     insert_time_ms: 0
@@ -183,8 +183,8 @@ cast-operator-tests:
     explain: SCAN([IS TEST_CAST, EQUALS promote(@c14 AS LONG)]) | MAP (CAST(_.NUM_COL
         AS DOUBLE) AS CASTED_VALUE)
     task_count: 206
-    task_total_time_ms: 2
-    transform_count: 59
+    task_total_time_ms: 1
+    transform_count: 57
     transform_time_ms: 0
     transform_yield_count: 16
     insert_time_ms: 0
@@ -196,9 +196,9 @@ cast-operator-tests:
     explain: SCAN([IS TEST_CAST, EQUALS promote(@c14 AS LONG)]) | MAP (CAST(_.BOOL_COL
         AS INT) AS CASTED_VALUE)
     task_count: 206
-    task_total_time_ms: 2
-    transform_count: 59
-    transform_time_ms: 1
+    task_total_time_ms: 1
+    transform_count: 57
+    transform_time_ms: 0
     transform_yield_count: 16
     insert_time_ms: 0
     insert_new_count: 17
@@ -209,9 +209,9 @@ cast-operator-tests:
     explain: SCAN([IS TEST_CAST, EQUALS promote(@c14 AS LONG)]) | MAP (CAST(_.BOOL_COL
         AS INT) AS CASTED_VALUE)
     task_count: 206
-    task_total_time_ms: 2
-    transform_count: 59
-    transform_time_ms: 1
+    task_total_time_ms: 1
+    transform_count: 57
+    transform_time_ms: 0
     transform_yield_count: 16
     insert_time_ms: 0
     insert_new_count: 17
@@ -222,8 +222,8 @@ cast-operator-tests:
     explain: SCAN([IS TEST_CAST, EQUALS promote(@c14 AS LONG)]) | MAP (CAST(_.STR_COL
         AS INT) AS CASTED_VALUE)
     task_count: 206
-    task_total_time_ms: 2
-    transform_count: 59
+    task_total_time_ms: 1
+    transform_count: 57
     transform_time_ms: 0
     transform_yield_count: 16
     insert_time_ms: 0
@@ -236,7 +236,7 @@ cast-operator-tests:
         AS STRING) AS INT) AS DOUBLE) AS NESTED_CAST)
     task_count: 206
     task_total_time_ms: 2
-    transform_count: 59
+    transform_count: 57
     transform_time_ms: 0
     transform_yield_count: 16
     insert_time_ms: 0
@@ -249,7 +249,7 @@ cast-operator-tests:
         AS DOUBLE) * @c8 AS CAST_ARITHMETIC)
     task_count: 206
     task_total_time_ms: 2
-    transform_count: 59
+    transform_count: 57
     transform_time_ms: 0
     transform_yield_count: 16
     insert_time_ms: 0
@@ -262,8 +262,8 @@ cast-operator-tests:
         AS LONG) + CAST(@c10 AS LONG) AS CAST_SUM)
     task_count: 206
     task_total_time_ms: 2
-    transform_count: 59
-    transform_time_ms: 1
+    transform_count: 57
+    transform_time_ms: 0
     transform_yield_count: 16
     insert_time_ms: 0
     insert_new_count: 17
@@ -275,8 +275,8 @@ cast-operator-tests:
         AS INT) equals @c23, TRUE), @c12, @c14) AS CAST_CASE)
     task_count: 206
     task_total_time_ms: 2
-    transform_count: 59
-    transform_time_ms: 1
+    transform_count: 57
+    transform_time_ms: 0
     transform_yield_count: 16
     insert_time_ms: 0
     insert_new_count: 17
@@ -287,9 +287,9 @@ cast-operator-tests:
     explain: SCAN([IS TEST_CAST]) | FILTER CAST(_.NUM_COL AS STRING) EQUALS CAST(@c14
         AS STRING) | MAP (_.ID AS ID)
     task_count: 206
-    task_total_time_ms: 2
-    transform_count: 61
-    transform_time_ms: 1
+    task_total_time_ms: 1
+    transform_count: 59
+    transform_time_ms: 0
     transform_yield_count: 15
     insert_time_ms: 0
     insert_new_count: 18
@@ -300,9 +300,9 @@ cast-operator-tests:
     explain: SCAN([IS TEST_CAST]) | FILTER CAST(_.BOOL_COL AS INT) + @c12 GREATER_THAN
         promote(@c12 AS INT) | MAP (_.ID AS ID)
     task_count: 222
-    task_total_time_ms: 3
-    transform_count: 68
-    transform_time_ms: 1
+    task_total_time_ms: 2
+    transform_count: 64
+    transform_time_ms: 0
     transform_yield_count: 17
     insert_time_ms: 0
     insert_new_count: 22
@@ -312,8 +312,8 @@ cast-operator-tests:
     explain: SCAN([IS TEST_CAST]) | MAP (_ AS _0) | AGG (sum_d(CAST(_._0.NUM_COL AS
         DOUBLE)) AS _0) GROUP BY () | ON EMPTY NULL | MAP (_._0._0 AS TOTAL)
     task_count: 247
-    task_total_time_ms: 2
-    transform_count: 66
+    task_total_time_ms: 1
+    transform_count: 62
     transform_time_ms: 0
     transform_yield_count: 17
     insert_time_ms: 0
@@ -327,7 +327,7 @@ cast-operator-tests:
         B, NULL AS C, NULL AS D, NULL AS E, NULL AS F)
     task_count: 116
     task_total_time_ms: 0
-    transform_count: 29
+    transform_count: 27
     transform_time_ms: 0
     transform_yield_count: 6
     insert_time_ms: 0
@@ -338,7 +338,7 @@ cast-operator-tests:
     explain: TF explode(array((@c10 AS X), (@c14 AS X))) | MAP (NULL AS _0)
     task_count: 116
     task_total_time_ms: 0
-    transform_count: 29
+    transform_count: 27
     transform_time_ms: 0
     transform_yield_count: 6
     insert_time_ms: 0
@@ -349,7 +349,7 @@ cast-operator-tests:
     explain: TF explode(array((@c10 AS X), (@c14 AS X))) | MAP (NULL AS _0)
     task_count: 116
     task_total_time_ms: 0
-    transform_count: 29
+    transform_count: 27
     transform_time_ms: 0
     transform_yield_count: 6
     insert_time_ms: 0
@@ -360,7 +360,7 @@ cast-operator-tests:
     explain: TF explode(array((@c10 AS X), (@c14 AS X))) | MAP (NULL AS _0)
     task_count: 116
     task_total_time_ms: 0
-    transform_count: 29
+    transform_count: 27
     transform_time_ms: 0
     transform_yield_count: 6
     insert_time_ms: 0
@@ -374,7 +374,7 @@ cast-operator-tests:
         B, NULL AS C)
     task_count: 116
     task_total_time_ms: 0
-    transform_count: 29
+    transform_count: 27
     transform_time_ms: 0
     transform_yield_count: 6
     insert_time_ms: 0
@@ -389,7 +389,7 @@ cast-operator-tests:
         B, NULL AS C, NULL AS D, NULL AS E, NULL AS F)
     task_count: 116
     task_total_time_ms: 0
-    transform_count: 29
+    transform_count: 27
     transform_time_ms: 0
     transform_yield_count: 6
     insert_time_ms: 0
@@ -400,7 +400,7 @@ cast-operator-tests:
     explain: TF explode(array((@c11 AS X), (@c15 AS X))) | MAP (NULL AS _0)
     task_count: 116
     task_total_time_ms: 0
-    transform_count: 29
+    transform_count: 27
     transform_time_ms: 0
     transform_yield_count: 6
     insert_time_ms: 0
@@ -411,7 +411,7 @@ cast-operator-tests:
     explain: TF explode(array((@c11 AS X), (@c15 AS X))) | MAP (NULL AS _0)
     task_count: 116
     task_total_time_ms: 0
-    transform_count: 29
+    transform_count: 27
     transform_time_ms: 0
     transform_yield_count: 6
     insert_time_ms: 0
@@ -422,7 +422,7 @@ cast-operator-tests:
     explain: TF explode(array((@c11 AS X), (@c15 AS X))) | MAP (NULL AS _0)
     task_count: 116
     task_total_time_ms: 0
-    transform_count: 29
+    transform_count: 27
     transform_time_ms: 0
     transform_yield_count: 6
     insert_time_ms: 0
@@ -436,7 +436,7 @@ cast-operator-tests:
         B, NULL AS C)
     task_count: 116
     task_total_time_ms: 0
-    transform_count: 29
+    transform_count: 27
     transform_time_ms: 0
     transform_yield_count: 6
     insert_time_ms: 0

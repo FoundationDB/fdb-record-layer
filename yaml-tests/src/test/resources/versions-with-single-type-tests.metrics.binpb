@@ -1,7 +1,7 @@
 ±
 9
 single-type-versions-queriesEXPLAIN select * from t1;ó
-’á¢•* ¢¢n(0äø	8@@SCAN([IS T1]) | MAP (_.ID AS ID, _.COL1 AS COL1, _.COL2 AS COL2)”digraph G {
+’èî…( â¤t(0˜ö	8@@SCAN([IS T1]) | MAP (_.ID AS ID, _.COL1 AS COL1, _.COL2 AS COL2)”digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -13,7 +13,7 @@
 }†
 J
 single-type-versions-queries*EXPLAIN select *, "__ROW_VERSION" from t1;·
- ¹ˆ¼/ £Àd(0·–8@SCAN([IS T1])‹digraph G {
+ ¸‘­- àñh(0ëô8@SCAN([IS T1])‹digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -23,7 +23,7 @@ J
 }ý
 Z
 single-type-versions-queries:EXPLAIN select "__ROW_VERSION", * from t1 where col1 = 20;ž
-ÎŽŸÿ= Ê¶‘(0áÌ8@ŽSCAN([IS T1]) | FILTER _.COL1 EQUALS promote(@c9 AS LONG) | MAP (_.__ROW_VERSION AS __ROW_VERSION, _.ID AS ID, _.COL1 AS COL1, _.COL2 AS COL2)ïdigraph G {
+Î¤®¬; ï¹‘(0Ì¡8@ŽSCAN([IS T1]) | FILTER _.COL1 EQUALS promote(@c9 AS LONG) | MAP (_.__ROW_VERSION AS __ROW_VERSION, _.ID AS ID, _.COL1 AS COL1, _.COL2 AS COL2)ïdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -37,7 +37,8 @@ Z
 }ä
 >
 single-type-versions-queriesEXPLAIN select * from t1_v(10)¡
-äÑç§k „ÆÝ(0·»8/@ŽSCAN([IS T1]) | FILTER _.COL1 EQUALS promote(@c5 AS LONG) | MAP (_.__ROW_VERSION AS __ROW_VERSION, _.ID AS ID, _.COL1 AS COL1, _.COL2 AS COL2)òdigraph G {
+ä×žë
+Y ””Ò(0Êé8/@ŽSCAN([IS T1]) | FILTER _.COL1 EQUALS promote(@c5 AS LONG) | MAP (_.__ROW_VERSION AS __ROW_VERSION, _.ID AS ID, _.COL1 AS COL1, _.COL2 AS COL2)òdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;

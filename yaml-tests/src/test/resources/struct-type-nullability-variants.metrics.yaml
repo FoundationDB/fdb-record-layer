@@ -5,9 +5,9 @@ struct-type-variants-tests:
     explain: SCAN([IS USERS]) | FILTER _.HOME_ADDRESS.CITY EQUALS promote(@c13 AS
         STRING)
     task_count: 210
-    task_total_time_ms: 12
-    transform_count: 59
-    transform_time_ms: 3
+    task_total_time_ms: 13
+    transform_count: 55
+    transform_time_ms: 2
     transform_yield_count: 18
     insert_time_ms: 0
     insert_new_count: 21
@@ -18,9 +18,9 @@ struct-type-variants-tests:
     explain: SCAN([IS USERS]) | FILTER _.HOME_ADDRESS.CITY EQUALS promote(@c13 AS
         STRING)
     task_count: 210
-    task_total_time_ms: 12
-    transform_count: 59
-    transform_time_ms: 3
+    task_total_time_ms: 13
+    transform_count: 55
+    transform_time_ms: 2
     transform_yield_count: 18
     insert_time_ms: 0
     insert_new_count: 21
@@ -30,7 +30,7 @@ struct-type-variants-tests:
     explain: SCAN([IS LOCATIONS, EQUALS promote(@c11 AS INT)])
     task_count: 187
     task_total_time_ms: 11
-    transform_count: 56
+    transform_count: 52
     transform_time_ms: 2
     transform_yield_count: 17
     insert_time_ms: 0
@@ -42,7 +42,7 @@ struct-type-variants-tests:
         MAP (_.ID AS ID, _.NAME AS NAME)
     task_count: 222
     task_total_time_ms: 12
-    transform_count: 68
+    transform_count: 64
     transform_time_ms: 2
     transform_yield_count: 17
     insert_time_ms: 0
@@ -54,8 +54,8 @@ struct-type-variants-tests:
     explain: SCAN([IS BUSINESSES]) | FILTER _.HEADQUARTERS.CITY EQUALS promote(@c15
         AS STRING)
     task_count: 210
-    task_total_time_ms: 12
-    transform_count: 59
+    task_total_time_ms: 13
+    transform_count: 55
     transform_time_ms: 2
     transform_yield_count: 18
     insert_time_ms: 0

@@ -1,7 +1,7 @@
 ·
 j
 	unnamed-2]EXPLAIN select id, col1, col2 from (select * from (select * from T1) as x where ID = 5) as y;È
-šÆ¯ŸM ðê¾(0âû-8@dSCAN([EQUALS promote(@c22 AS LONG)]) | TFILTER T1 | MAP (_.ID AS ID, _.COL1 AS COL1, _.COL2 AS COL2)Ädigraph G {
+š–ðŸ	E ¼œï(0¼Û8@dSCAN([EQUALS promote(@c22 AS LONG)]) | TFILTER T1 | MAP (_.ID AS ID, _.COL1 AS COL1, _.COL2 AS COL2)Ädigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -15,7 +15,7 @@ j
 }·
 j
 	unnamed-2]EXPLAIN select id, col1, col2 from (select * from (select * from T1) as x) as y where ID = 5;È
-š˜±¨M ¨Ì°(0è±.8@dSCAN([EQUALS promote(@c25 AS LONG)]) | TFILTER T1 | MAP (_.ID AS ID, _.COL1 AS COL1, _.COL2 AS COL2)Ädigraph G {
+šÇì‡	E íùâ(0˜Â8@dSCAN([EQUALS promote(@c25 AS LONG)]) | TFILTER T1 | MAP (_.ID AS ID, _.COL1 AS COL1, _.COL2 AS COL2)Ädigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -29,7 +29,7 @@ j
 }Ë
 z
 	unnamed-2mEXPLAIN select count(*) from (select * from (select * from (select * from T1  where ID = 5) as x) as y) as z;Ì
-”„l ’Ú¢(0ÈÛ$8)@¢SCAN([EQUALS promote(@c22 AS LONG)]) | TFILTER T1 | MAP (_ AS _0) | AGG (count_star(*) AS _0) GROUP BY () | ON EMPTY NULL | MAP (coalesce_long(_._0._0, 0l) AS _0)‰digraph G {
+þú¼_ †·†(0â›8)@¢SCAN([EQUALS promote(@c22 AS LONG)]) | TFILTER T1 | MAP (_ AS _0) | AGG (count_star(*) AS _0) GROUP BY () | ON EMPTY NULL | MAP (coalesce_long(_._0._0, 0l) AS _0)‰digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -49,8 +49,7 @@ z
 }ß
 
 	unnamed-2tEXPLAIN select id, col1, col2 from (select * from (select * from (select * from T1  where ID > 10) as x) as y) as z;Ø
-´ã”Î
-U Á¥‹(0³Ê'8 @lSCAN([[GREATER_THAN promote(@c23 AS LONG)]]) | TFILTER T1 | MAP (_.ID AS ID, _.COL1 AS COL1, _.COL2 AS COL2)Ìdigraph G {
+´ÛÀ‡	J ŒƒÎ(0˜ý'8 @lSCAN([[GREATER_THAN promote(@c23 AS LONG)]]) | TFILTER T1 | MAP (_.ID AS ID, _.COL1 AS COL1, _.COL2 AS COL2)Ìdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;

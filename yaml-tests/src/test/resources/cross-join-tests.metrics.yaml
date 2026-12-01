@@ -4,9 +4,9 @@ join-tests:
     explain: SCAN([IS PROJECT]) | FLATMAP q0 -> { ISCAN(DEPTNAME <,>) AS q1 RETURN
         (q0.NAME AS _0, q1.NAME AS _1) }
     task_count: 246
-    task_total_time_ms: 27
-    transform_count: 71
-    transform_time_ms: 8
+    task_total_time_ms: 20
+    transform_count: 69
+    transform_time_ms: 6
     transform_yield_count: 29
     insert_time_ms: 0
     insert_new_count: 28
@@ -16,9 +16,9 @@ join-tests:
     explain: SCAN([IS PROJECT]) | FLATMAP q0 -> { ISCAN(DEPTNAME <,>) AS q1 RETURN
         (q0.NAME AS _0, q1.NAME AS _1) }
     task_count: 246
-    task_total_time_ms: 19
-    transform_count: 71
-    transform_time_ms: 6
+    task_total_time_ms: 17
+    transform_count: 69
+    transform_time_ms: 5
     transform_yield_count: 29
     insert_time_ms: 0
     insert_new_count: 28
@@ -29,9 +29,9 @@ join-tests:
     explain: ISCAN(EMPDEPT <,>) | FLATMAP q0 -> { SCAN([IS DEPT, EQUALS q0.DEPT_ID])
         AS q1 RETURN (q0.FNAME AS FNAME, q1.NAME AS NAME) }
     task_count: 845
-    task_total_time_ms: 81
-    transform_count: 230
-    transform_time_ms: 28
+    task_total_time_ms: 64
+    transform_count: 228
+    transform_time_ms: 22
     transform_yield_count: 78
     insert_time_ms: 1
     insert_new_count: 121
@@ -42,8 +42,8 @@ join-tests:
     explain: ISCAN(EMPDEPT <,>) | FLATMAP q0 -> { SCAN([IS DEPT, EQUALS q0.DEPT_ID])
         AS q1 RETURN (q0.FNAME AS FNAME, q1.NAME AS NAME) }
     task_count: 845
-    task_total_time_ms: 65
-    transform_count: 230
+    task_total_time_ms: 71
+    transform_count: 228
     transform_time_ms: 23
     transform_yield_count: 78
     insert_time_ms: 1
@@ -54,9 +54,9 @@ join-tests:
     explain: SCAN([IS JB]) | FLATMAP q0 -> { SCAN([IS JA, EQUALS q0.C1]) AS q1 RETURN
         (q1.C2 AS C2, q0.C3 AS C3) }
     task_count: 427
-    task_total_time_ms: 44
-    transform_count: 137
-    transform_time_ms: 14
+    task_total_time_ms: 35
+    transform_count: 135
+    transform_time_ms: 8
     transform_yield_count: 36
     insert_time_ms: 0
     insert_new_count: 43
@@ -66,9 +66,9 @@ join-tests:
     explain: SCAN([IS JB]) | FLATMAP q0 -> { SCAN([IS JA, EQUALS q0.C1]) AS q1 RETURN
         (q1.C2 AS C2, q0.C3 AS C3) }
     task_count: 427
-    task_total_time_ms: 37
-    transform_count: 137
-    transform_time_ms: 9
+    task_total_time_ms: 33
+    transform_count: 135
+    transform_time_ms: 8
     transform_yield_count: 36
     insert_time_ms: 0
     insert_new_count: 43
@@ -78,9 +78,9 @@ join-tests:
     explain: SCAN([IS JB]) | FLATMAP q0 -> { SCAN([IS JA, EQUALS q0.C1]) AS q1 RETURN
         (q1.C2 AS C2, q0.C3 AS C3) }
     task_count: 427
-    task_total_time_ms: 33
-    transform_count: 137
-    transform_time_ms: 8
+    task_total_time_ms: 25
+    transform_count: 135
+    transform_time_ms: 6
     transform_yield_count: 36
     insert_time_ms: 0
     insert_new_count: 43
@@ -91,7 +91,7 @@ join-tests:
         C2, q0.C3 AS C3) }
     task_count: 211
     task_total_time_ms: 14
-    transform_count: 60
+    transform_count: 58
     transform_time_ms: 4
     transform_yield_count: 22
     insert_time_ms: 0
@@ -102,9 +102,9 @@ join-tests:
     explain: SCAN([IS JB]) | FLATMAP q0 -> { SCAN([IS JA]) AS q1 RETURN (q1.C2 AS
         C2, q0.C3 AS C3) }
     task_count: 211
-    task_total_time_ms: 15
-    transform_count: 60
-    transform_time_ms: 4
+    task_total_time_ms: 14
+    transform_count: 58
+    transform_time_ms: 3
     transform_yield_count: 22
     insert_time_ms: 0
     insert_new_count: 21
@@ -117,11 +117,11 @@ join-tests:
         q2 AS _1) } AS q3 RETURN (q3._0.FNAME AS FNAME, q3._1.NAME AS _1, q0.NAME
         AS _2) }
     task_count: 3255
-    task_total_time_ms: 376
-    transform_count: 1004
-    transform_time_ms: 108
+    task_total_time_ms: 302
+    transform_count: 1002
+    transform_time_ms: 90
     transform_yield_count: 223
-    insert_time_ms: 9
+    insert_time_ms: 8
     insert_new_count: 526
     insert_reused_count: 30
 -   query: EXPLAIN SELECT emp.fname, project.name, dept.name FROM emp JOIN project
@@ -132,11 +132,11 @@ join-tests:
         (q2 AS _0, q1 AS _1) } AS q3 RETURN (q3._0.FNAME AS FNAME, q3._1.NAME AS _1,
         q0.NAME AS _2) }
     task_count: 3271
-    task_total_time_ms: 504
-    transform_count: 936
-    transform_time_ms: 147
+    task_total_time_ms: 262
+    transform_count: 934
+    transform_time_ms: 90
     transform_yield_count: 211
-    insert_time_ms: 13
+    insert_time_ms: 8
     insert_new_count: 583
     insert_reused_count: 55
 -   query: EXPLAIN SELECT emp.fname, dept.name, project.name FROM emp CROSS JOIN dept,
@@ -147,11 +147,11 @@ join-tests:
         q2 AS _1) } AS q3 RETURN (q3._0.FNAME AS FNAME, q3._1.NAME AS _1, q0.NAME
         AS _2) }
     task_count: 3255
-    task_total_time_ms: 370
-    transform_count: 1004
-    transform_time_ms: 112
+    task_total_time_ms: 282
+    transform_count: 1002
+    transform_time_ms: 87
     transform_yield_count: 223
-    insert_time_ms: 9
+    insert_time_ms: 11
     insert_new_count: 526
     insert_reused_count: 30
 -   query: EXPLAIN SELECT e1.fname, e2.fname FROM emp e1 CROSS JOIN emp e2 WHERE e1.dept_id
@@ -161,11 +161,11 @@ join-tests:
         -> [DEPT_ID: KEY:[0], ID: KEY:[2]]) | FILTER _.ID GREATER_THAN q0.ID | FETCH
         AS q1 RETURN (q0.FNAME AS _0, q1.FNAME AS _1) }'
     task_count: 1075
-    task_total_time_ms: 106
-    transform_count: 267
-    transform_time_ms: 42
+    task_total_time_ms: 93
+    transform_count: 265
+    transform_time_ms: 35
     transform_yield_count: 85
-    insert_time_ms: 3
+    insert_time_ms: 2
     insert_new_count: 169
     insert_reused_count: 9
 -   query: EXPLAIN SELECT fname FROM emp WHERE NOT EXISTS (SELECT * FROM dept CROSS
@@ -177,9 +177,9 @@ join-tests:
         DSC, q2.EMP_ID AS EMP_ID) } | DEFAULT NULL | FILTER NOT _ NOT_NULL AS q3 RETURN
         (q0.FNAME AS FNAME) }
     task_count: 953
-    task_total_time_ms: 149
-    transform_count: 270
-    transform_time_ms: 44
+    task_total_time_ms: 124
+    transform_count: 266
+    transform_time_ms: 39
     transform_yield_count: 90
     insert_time_ms: 1
     insert_new_count: 127
@@ -192,8 +192,8 @@ join-tests:
         q2 AS _1) } AS q3 RETURN (q3._0.FNAME AS FNAME, q3._1.NAME AS _1, q0.NAME
         AS _2) }
     task_count: 3255
-    task_total_time_ms: 325
-    transform_count: 1004
+    task_total_time_ms: 327
+    transform_count: 1002
     transform_time_ms: 103
     transform_yield_count: 223
     insert_time_ms: 9
@@ -207,11 +207,11 @@ join-tests:
         q2 AS _1) } AS q3 RETURN (q3._0.FNAME AS FNAME, q3._1.NAME AS _1, q0.NAME
         AS _2) }
     task_count: 3255
-    task_total_time_ms: 388
-    transform_count: 1004
-    transform_time_ms: 121
+    task_total_time_ms: 267
+    transform_count: 1002
+    transform_time_ms: 80
     transform_yield_count: 223
-    insert_time_ms: 10
+    insert_time_ms: 7
     insert_new_count: 526
     insert_reused_count: 30
 -   query: EXPLAIN SELECT emp.fname, dept.name, project.name FROM emp CROSS JOIN dept
@@ -223,11 +223,11 @@ join-tests:
         q1.ID | ON EMPTY NULL AS q2 RETURN (q1 AS _0, q2 AS _1) } AS q3 RETURN (q3._0.FNAME
         AS FNAME, q0.NAME AS _1, q3._1.NAME AS _2) }
     task_count: 1468
-    task_total_time_ms: 138
-    transform_count: 449
-    transform_time_ms: 52
+    task_total_time_ms: 129
+    transform_count: 434
+    transform_time_ms: 48
     transform_yield_count: 124
-    insert_time_ms: 3
+    insert_time_ms: 2
     insert_new_count: 201
     insert_reused_count: 12
 -   query: EXPLAIN SELECT emp.fname, dept.name, project.name FROM emp JOIN dept ON
@@ -239,9 +239,9 @@ join-tests:
         q1.ID | ON EMPTY NULL AS q2 RETURN (q1 AS _0, q2 AS _1) } AS q3 RETURN (q3._0.FNAME
         AS FNAME, q0.NAME AS _1, q3._1.NAME AS _2) }
     task_count: 1448
-    task_total_time_ms: 148
-    transform_count: 444
-    transform_time_ms: 51
+    task_total_time_ms: 123
+    transform_count: 431
+    transform_time_ms: 42
     transform_yield_count: 122
     insert_time_ms: 2
     insert_new_count: 197
@@ -256,11 +256,11 @@ join-tests:
         NAME) } | FILTER _.DEPT_ID EQUALS _._4 AND _.NAME EQUALS promote(@c37 AS STRING)
         AS q3 RETURN (q3.FNAME AS FNAME, q0.NAME AS NAME) }
     task_count: 1300
-    task_total_time_ms: 208
-    transform_count: 342
-    transform_time_ms: 62
+    task_total_time_ms: 168
+    transform_count: 328
+    transform_time_ms: 51
     transform_yield_count: 106
-    insert_time_ms: 3
+    insert_time_ms: 2
     insert_new_count: 199
     insert_reused_count: 9
 -   query: EXPLAIN SELECT emp.fname, project.name FROM emp JOIN dept ON emp.dept_id
@@ -272,9 +272,9 @@ join-tests:
         AS LNAME, q1.DEPT_ID AS DEPT_ID, q2.ID AS _4, q2.NAME AS NAME) } | ON EMPTY
         NULL AS q3 RETURN (q3.FNAME AS FNAME, q0.NAME AS NAME) }
     task_count: 1704
-    task_total_time_ms: 198
-    transform_count: 440
-    transform_time_ms: 68
+    task_total_time_ms: 167
+    transform_count: 427
+    transform_time_ms: 59
     transform_yield_count: 139
     insert_time_ms: 3
     insert_new_count: 253

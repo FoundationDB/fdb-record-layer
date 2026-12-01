@@ -1,7 +1,7 @@
-Ú
+Ò
 X
-basic_indexIEXPLAIN select name from customers_materialized_view where name = 'Alice'ï
-π·÷Ã&◊ Á◊•(≠0˙ÿ÷8ÿ@ïCOVERING(IDX_MV_INCLUDE [EQUALS promote(@c7 AS STRING)] -> [COUNTRY: VALUE:[1], EMAIL: VALUE:[0], ID: KEY:[2], NAME: KEY:[0]]) | MAP (_.NAME AS NAME)€digraph G {
+basic_indexIEXPLAIN select name from customers_materialized_view where name = 'Alice'î
+π∏Ïé” Êê¢(≠0È©8ÿ@ïCOVERING(IDX_MV_INCLUDE [EQUALS promote(@c7 AS STRING)] -> [COUNTRY: VALUE:[1], EMAIL: VALUE:[0], ID: KEY:[2], NAME: KEY:[0]]) | MAP (_.NAME AS NAME)€digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -13,7 +13,7 @@ X
 }Ò
 U
 basic_indexFEXPLAIN select name from customers_index_on_table where name = 'Alice'ó
-π◊è®◊ ‰™¸(≠0–¥§8ÿ@ñCOVERING(IDX_IOT_INCLUDE [EQUALS promote(@c7 AS STRING)] -> [COUNTRY: VALUE:[1], EMAIL: VALUE:[0], ID: KEY:[2], NAME: KEY:[0]]) | MAP (_.NAME AS NAME)‹digraph G {
+πû∂ù:” Äæ´(≠0±©≠8ÿ@ñCOVERING(IDX_IOT_INCLUDE [EQUALS promote(@c7 AS STRING)] -> [COUNTRY: VALUE:[1], EMAIL: VALUE:[0], ID: KEY:[2], NAME: KEY:[0]]) | MAP (_.NAME AS NAME)‹digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -25,7 +25,7 @@ U
 }æ
 X
 basic_indexIEXPLAIN select email from customers_materialized_view order by email desc·
-ﬁ∫¶‡k ä˘Ò(\0≠8@yCOVERING(IDX_MV_EMAIL <,> -> [EMAIL: from_ordered_bytes(KEY:[0], DESC_NULLS_LAST), ID: KEY:[2]]) | MAP (_.EMAIL AS EMAIL)»digraph G {
+ﬁ‚â¶i π‚ê(\0—î8@yCOVERING(IDX_MV_EMAIL <,> -> [EMAIL: from_ordered_bytes(KEY:[0], DESC_NULLS_LAST), ID: KEY:[2]]) | MAP (_.EMAIL AS EMAIL)»digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -37,7 +37,7 @@ X
 }Ω
 U
 basic_indexFEXPLAIN select email from customers_index_on_table order by email desc„
-ﬁÀ˘Ék ˚…π(\0õÚ8@zCOVERING(IDX_IOT_EMAIL <,> -> [EMAIL: from_ordered_bytes(KEY:[0], DESC_NULLS_LAST), ID: KEY:[2]]) | MAP (_.EMAIL AS EMAIL)…digraph G {
+ﬁÃˆ•i ˇâè(\0ıí8@zCOVERING(IDX_IOT_EMAIL <,> -> [EMAIL: from_ordered_bytes(KEY:[0], DESC_NULLS_LAST), ID: KEY:[2]]) | MAP (_.EMAIL AS EMAIL)…digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -49,8 +49,7 @@ U
 }ö
 j
 basic_index[EXPLAIN select age, city from customers_materialized_view where age > 25 order by age, city´
-¯õÖàë ››»
-(e0¿´"8&@éCOVERING(IDX_MV_MULTI [[GREATER_THAN promote(@c9 AS INT)]] -> [AGE: KEY:[0], CITY: KEY:[1], ID: KEY:[3]]) | MAP (_.AGE AS AGE, _.CITY AS CITY)˚digraph G {
+¯˘Â®ç µ‚¯	(e0õ¿8&@éCOVERING(IDX_MV_MULTI [[GREATER_THAN promote(@c9 AS INT)]] -> [AGE: KEY:[0], CITY: KEY:[1], ID: KEY:[3]]) | MAP (_.AGE AS AGE, _.CITY AS CITY)˚digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -62,8 +61,7 @@ j
 }ô
 g
 basic_indexXEXPLAIN select age, city from customers_index_on_table where age > 25 order by age, city≠
-¯Ôãë «∏≈
-(e0§”&8&@èCOVERING(IDX_IOT_MULTI [[GREATER_THAN promote(@c9 AS INT)]] -> [AGE: KEY:[0], CITY: KEY:[1], ID: KEY:[3]]) | MAP (_.AGE AS AGE, _.CITY AS CITY)¸digraph G {
+¯à≠ﬁç …∫ì(e0êä 8&@èCOVERING(IDX_IOT_MULTI [[GREATER_THAN promote(@c9 AS INT)]] -> [AGE: KEY:[0], CITY: KEY:[1], ID: KEY:[3]]) | MAP (_.AGE AS AGE, _.CITY AS CITY)¸digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -75,7 +73,7 @@ g
 }Å
 k
 include_clauseYEXPLAIN select name, email, country from customers_materialized_view where name = 'Alice'ë
-˛íß¶R” Ÿñ˝"(©0Å¸è8“@æCOVERING(IDX_MV_INCLUDE [EQUALS promote(@c11 AS STRING)] -> [COUNTRY: VALUE:[1], EMAIL: VALUE:[0], ID: KEY:[2], NAME: KEY:[0]]) | MAP (_.NAME AS NAME, _.EMAIL AS EMAIL, _.COUNTRY AS COUNTRY)Ædigraph G {
+˛¶…çLœ Ù¡†"(©0ò∞»8“@æCOVERING(IDX_MV_INCLUDE [EQUALS promote(@c11 AS STRING)] -> [COUNTRY: VALUE:[1], EMAIL: VALUE:[0], ID: KEY:[2], NAME: KEY:[0]]) | MAP (_.NAME AS NAME, _.EMAIL AS EMAIL, _.COUNTRY AS COUNTRY)Ædigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -87,7 +85,7 @@ k
 }Ä
 h
 include_clauseVEXPLAIN select name, email, country from customers_index_on_table where name = 'Alice'ì
-˛ø–•R” ©ù¬$(©0†˚ê8“@øCOVERING(IDX_IOT_INCLUDE [EQUALS promote(@c11 AS STRING)] -> [COUNTRY: VALUE:[1], EMAIL: VALUE:[0], ID: KEY:[2], NAME: KEY:[0]]) | MAP (_.NAME AS NAME, _.EMAIL AS EMAIL, _.COUNTRY AS COUNTRY)Ødigraph G {
+˛§≠¨Kœ °çÔ (©0¶ªª8“@øCOVERING(IDX_IOT_INCLUDE [EQUALS promote(@c11 AS STRING)] -> [COUNTRY: VALUE:[1], EMAIL: VALUE:[0], ID: KEY:[2], NAME: KEY:[0]]) | MAP (_.NAME AS NAME, _.EMAIL AS EMAIL, _.COUNTRY AS COUNTRY)Ødigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -99,7 +97,8 @@ h
 }—
 v
 mixed_asc_descdEXPLAIN select age, city from customers_materialized_view where age > 30 order by age asc, city desc÷
-¯Ü¨¬ë ΩÀë(e0◊%8&@∂COVERING(IDX_MV_ASC_DESC [[GREATER_THAN promote(@c9 AS INT)]] -> [AGE: KEY:[0], CITY: from_ordered_bytes(KEY:[1], DESC_NULLS_LAST), ID: KEY:[3]]) | MAP (_.AGE AS AGE, _.CITY AS CITY)˛digraph G {
+¯ê«¢ç ∆¬ 
+(e0øŸ8&@∂COVERING(IDX_MV_ASC_DESC [[GREATER_THAN promote(@c9 AS INT)]] -> [AGE: KEY:[0], CITY: from_ordered_bytes(KEY:[1], DESC_NULLS_LAST), ID: KEY:[3]]) | MAP (_.AGE AS AGE, _.CITY AS CITY)˛digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -111,7 +110,7 @@ v
 }–
 s
 mixed_asc_descaEXPLAIN select age, city from customers_index_on_table where age > 30 order by age asc, city descÿ
-¯æ«Ôë ‘¿˙(e0É‹"8&@∑COVERING(IDX_IOT_ASC_DESC [[GREATER_THAN promote(@c9 AS INT)]] -> [AGE: KEY:[0], CITY: from_ordered_bytes(KEY:[1], DESC_NULLS_LAST), ID: KEY:[3]]) | MAP (_.AGE AS AGE, _.CITY AS CITY)ˇdigraph G {
+¯„õèç èèï(e0òÕ8&@∑COVERING(IDX_IOT_ASC_DESC [[GREATER_THAN promote(@c9 AS INT)]] -> [AGE: KEY:[0], CITY: from_ordered_bytes(KEY:[1], DESC_NULLS_LAST), ID: KEY:[3]]) | MAP (_.AGE AS AGE, _.CITY AS CITY)ˇdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -123,7 +122,7 @@ s
 }€
 w
 mixed_asc_desceEXPLAIN select age, city from customers_materialized_view where age < 40 order by age desc, city descﬂ
-¯öÃﬁë ¢˝(e0õ‚"8&@ìCOVERING(IDX_MV_MULTI [[LESS_THAN promote(@c9 AS INT)]] REVERSE -> [AGE: KEY:[0], CITY: KEY:[1], ID: KEY:[3]]) | MAP (_.AGE AS AGE, _.CITY AS CITY)™digraph G {
+¯Ø∏‰ç ÙÆå(e0√˙8&@ìCOVERING(IDX_MV_MULTI [[LESS_THAN promote(@c9 AS INT)]] REVERSE -> [AGE: KEY:[0], CITY: KEY:[1], ID: KEY:[3]]) | MAP (_.AGE AS AGE, _.CITY AS CITY)™digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -135,7 +134,7 @@ w
 }⁄
 t
 mixed_asc_descbEXPLAIN select age, city from customers_index_on_table where age < 40 order by age desc, city desc·
-¯£ìõë ûûœ(e0ñõ8&@îCOVERING(IDX_IOT_MULTI [[LESS_THAN promote(@c9 AS INT)]] REVERSE -> [AGE: KEY:[0], CITY: KEY:[1], ID: KEY:[3]]) | MAP (_.AGE AS AGE, _.CITY AS CITY)´digraph G {
+¯•“ç ˘‘Ä(e0Ö∏8&@îCOVERING(IDX_IOT_MULTI [[LESS_THAN promote(@c9 AS INT)]] REVERSE -> [AGE: KEY:[0], CITY: KEY:[1], ID: KEY:[3]]) | MAP (_.AGE AS AGE, _.CITY AS CITY)´digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -147,7 +146,8 @@ t
 }Ö
 v
 mixed_asc_descdEXPLAIN select age, city from customers_materialized_view where age < 50 order by age desc, city ascä
-¯èìÒë ¯πè(e0ÍÛ!8&@ªCOVERING(IDX_MV_ASC_DESC [[LESS_THAN promote(@c9 AS INT)]] REVERSE -> [AGE: KEY:[0], CITY: from_ordered_bytes(KEY:[1], DESC_NULLS_LAST), ID: KEY:[3]]) | MAP (_.AGE AS AGE, _.CITY AS CITY)≠digraph G {
+¯Â¡ƒç Æ¥Õ
+(e0¨…8&@ªCOVERING(IDX_MV_ASC_DESC [[LESS_THAN promote(@c9 AS INT)]] REVERSE -> [AGE: KEY:[0], CITY: from_ordered_bytes(KEY:[1], DESC_NULLS_LAST), ID: KEY:[3]]) | MAP (_.AGE AS AGE, _.CITY AS CITY)≠digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -159,7 +159,7 @@ v
 }Ñ
 s
 mixed_asc_descaEXPLAIN select age, city from customers_index_on_table where age < 50 order by age desc, city ascå
-¯¢Ÿ–ë Ì¬Ä(e0ôô(8&@ºCOVERING(IDX_IOT_ASC_DESC [[LESS_THAN promote(@c9 AS INT)]] REVERSE -> [AGE: KEY:[0], CITY: from_ordered_bytes(KEY:[1], DESC_NULLS_LAST), ID: KEY:[3]]) | MAP (_.AGE AS AGE, _.CITY AS CITY)Ædigraph G {
+¯ ˝ç ”ãï(e0—®8&@ºCOVERING(IDX_IOT_ASC_DESC [[LESS_THAN promote(@c9 AS INT)]] REVERSE -> [AGE: KEY:[0], CITY: from_ordered_bytes(KEY:[1], DESC_NULLS_LAST), ID: KEY:[3]]) | MAP (_.AGE AS AGE, _.CITY AS CITY)Ædigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -171,8 +171,7 @@ s
 }≈
 l
 nulls_first_lastXEXPLAIN SELECT country FROM customers_materialized_view ORDER BY country ASC NULLS FIRST‘
-ﬁúéõ
-k öêµ(\0«Ì8@`COVERING(IDX_MV_NULLS_FIRST <,> -> [COUNTRY: KEY:[0], ID: KEY:[2]]) | MAP (_.COUNTRY AS COUNTRY)‘digraph G {
+ﬁ–˜˝i Ì®ç(\0Ï©8@`COVERING(IDX_MV_NULLS_FIRST <,> -> [COUNTRY: KEY:[0], ID: KEY:[2]]) | MAP (_.COUNTRY AS COUNTRY)‘digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -184,7 +183,8 @@ l
 }ƒ
 i
 nulls_first_lastUEXPLAIN SELECT country FROM customers_index_on_table ORDER BY country ASC NULLS FIRST÷
-ﬁ∫ÿæk ¯Î(\0âˇ8@aCOVERING(IDX_IOT_NULLS_FIRST <,> -> [COUNTRY: KEY:[0], ID: KEY:[2]]) | MAP (_.COUNTRY AS COUNTRY)’digraph G {
+ﬁπö„
+i ——Ê(\0Ò˝8@aCOVERING(IDX_IOT_NULLS_FIRST <,> -> [COUNTRY: KEY:[0], ID: KEY:[2]]) | MAP (_.COUNTRY AS COUNTRY)’digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -196,7 +196,8 @@ i
 }Á
 k
 nulls_first_lastWEXPLAIN SELECT country FROM customers_materialized_view ORDER BY country ASC NULLS LAST˜
-ﬁ„˜Ïk î´˝(\0‹˜8@ÉCOVERING(IDX_MV_NULLS_LAST <,> -> [COUNTRY: from_ordered_bytes(KEY:[0], ASC_NULLS_LAST), ID: KEY:[2]]) | MAP (_.COUNTRY AS COUNTRY)”digraph G {
+ﬁ £ß
+i ö…·(\0¿â8@ÉCOVERING(IDX_MV_NULLS_LAST <,> -> [COUNTRY: from_ordered_bytes(KEY:[0], ASC_NULLS_LAST), ID: KEY:[2]]) | MAP (_.COUNTRY AS COUNTRY)”digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -208,7 +209,7 @@ k
 }Ê
 h
 nulls_first_lastTEXPLAIN SELECT country FROM customers_index_on_table ORDER BY country ASC NULLS LAST˘
-ﬁç’îk ªùÜ(\0·¥8@ÑCOVERING(IDX_IOT_NULLS_LAST <,> -> [COUNTRY: from_ordered_bytes(KEY:[0], ASC_NULLS_LAST), ID: KEY:[2]]) | MAP (_.COUNTRY AS COUNTRY)‘digraph G {
+ﬁΩá‡i ÙÙ√(\0Æﬂ8@ÑCOVERING(IDX_IOT_NULLS_LAST <,> -> [COUNTRY: from_ordered_bytes(KEY:[0], ASC_NULLS_LAST), ID: KEY:[2]]) | MAP (_.COUNTRY AS COUNTRY)‘digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -220,7 +221,7 @@ h
 }”
 e
 nulls_first_lastQEXPLAIN SELECT age FROM customers_materialized_view ORDER BY age DESC NULLS FIRSTÈ
-ﬁÃÔk Ü¿Ö(\0‘¶8@COVERING(IDX_MV_DESC_NULLS_FIRST <,> -> [AGE: from_ordered_bytes(KEY:[0], DESC_NULLS_FIRST), ID: KEY:[2]]) | MAP (_.AGE AS AGE) digraph G {
+ﬁ∞€åi ÿ¬(\0ÊÕ8@COVERING(IDX_MV_DESC_NULLS_FIRST <,> -> [AGE: from_ordered_bytes(KEY:[0], DESC_NULLS_FIRST), ID: KEY:[2]]) | MAP (_.AGE AS AGE) digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -232,7 +233,7 @@ e
 }”
 b
 nulls_first_lastNEXPLAIN SELECT age FROM customers_index_on_table ORDER BY age DESC NULLS FIRSTÏ
-ﬁÌÕˇk £˙Ü(\0£¡8@ÄCOVERING(IDX_IOT_DESC_NULLS_FIRST <,> -> [AGE: from_ordered_bytes(KEY:[0], DESC_NULLS_FIRST), ID: KEY:[2]]) | MAP (_.AGE AS AGE)Àdigraph G {
+ﬁ÷·êi ¶¸À(\0ÆÓ8@ÄCOVERING(IDX_IOT_DESC_NULLS_FIRST <,> -> [AGE: from_ordered_bytes(KEY:[0], DESC_NULLS_FIRST), ID: KEY:[2]]) | MAP (_.AGE AS AGE)Àdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -244,7 +245,7 @@ b
 }–
 d
 nulls_first_lastPEXPLAIN SELECT age FROM customers_materialized_view ORDER BY age DESC NULLS LASTÁ
-Ñß‡œá Êÿ·(h0ÿ¥&8.@}COVERING(IDX_MV_DESC_NULLS_LAST <,> -> [AGE: from_ordered_bytes(KEY:[0], DESC_NULLS_LAST), ID: KEY:[2]]) | MAP (_.AGE AS AGE)…digraph G {
+ÑúÁïÖ ÔŸ‘	(h0ƒ‹-8.@}COVERING(IDX_MV_DESC_NULLS_LAST <,> -> [AGE: from_ordered_bytes(KEY:[0], DESC_NULLS_LAST), ID: KEY:[2]]) | MAP (_.AGE AS AGE)…digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -256,7 +257,7 @@ d
 }œ
 a
 nulls_first_lastMEXPLAIN SELECT age FROM customers_index_on_table ORDER BY age DESC NULLS LASTÈ
-Ñ§—´á É ‰(h0µŸ8.@~COVERING(IDX_IOT_DESC_NULLS_LAST <,> -> [AGE: from_ordered_bytes(KEY:[0], DESC_NULLS_LAST), ID: KEY:[2]]) | MAP (_.AGE AS AGE) digraph G {
+Ñ‘ˇùÖ Ú‡∫(h0âÒ8.@~COVERING(IDX_IOT_DESC_NULLS_LAST <,> -> [AGE: from_ordered_bytes(KEY:[0], DESC_NULLS_LAST), ID: KEY:[2]]) | MAP (_.AGE AS AGE) digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -268,7 +269,7 @@ a
 }ó
 î
 #extremum_ever_without_legacy_optionmEXPLAIN SELECT country, min_ever(age) FROM customers_materialized_view WHERE country = 'USA' GROUP BY country˝
-Û¶´Ÿ&á ôÑ»(~0¨µO8K@éAISCAN(IDX_MV_AGE_MIN_NO_LEGACY [EQUALS promote(@c12 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)Õdigraph G {
+ÛåÂÒ$Å àåΩ(~0Ô·B8K@éAISCAN(IDX_MV_AGE_MIN_NO_LEGACY [EQUALS promote(@c12 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)Õdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -280,7 +281,7 @@ a
 }î
 ë
 #extremum_ever_without_legacy_optionjEXPLAIN SELECT country, min_ever(age) FROM customers_index_on_table WHERE country = 'USA' GROUP BY country˝
-Ûè»◊&á Ë‹é(~0˝œL8K@éAISCAN(IDX_IOT_AGE_MIN_EXTREMUM [EQUALS promote(@c12 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)Õdigraph G {
+Ûüõﬂ#Å ìòË(~0ˆãB8K@éAISCAN(IDX_IOT_AGE_MIN_EXTREMUM [EQUALS promote(@c12 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)Õdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -292,7 +293,7 @@ a
 }ö
 ó
 #extremum_ever_without_legacy_optionpEXPLAIN SELECT country, max_ever(age) FROM customers_materialized_view WHERE country = 'Canada' GROUP BY country˝
-Û¢ÏÓ&á ©‘ñ(~0Ó˝P8K@éAISCAN(IDX_MV_AGE_MAX_NO_LEGACY [EQUALS promote(@c12 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)Õdigraph G {
+Ûˇ„º%Å àƒŒ(~0ÁÉB8K@éAISCAN(IDX_MV_AGE_MAX_NO_LEGACY [EQUALS promote(@c12 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)Õdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -304,7 +305,7 @@ a
 }ó
 î
 #extremum_ever_without_legacy_optionmEXPLAIN SELECT country, max_ever(age) FROM customers_index_on_table WHERE country = 'Canada' GROUP BY country˝
-Û◊˛⁄&á ìë“(~0“¡L8K@éAISCAN(IDX_IOT_AGE_MAX_EXTREMUM [EQUALS promote(@c12 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)Õdigraph G {
+ÛãæΩ%Å ¥øŒ(~0á∂A8K@éAISCAN(IDX_IOT_AGE_MAX_EXTREMUM [EQUALS promote(@c12 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)Õdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -313,11 +314,11 @@ a
   3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index</td></tr><tr><td align="left">IDX_IOT_AGE_MAX_EXTREMUM</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(INT AS ID, STRING AS NAME, STRING AS EMAIL, INT AS AGE, STRING AS CITY, STRING AS COUNTRY, STRING AS PROFESSION)" ];
   3 -> 2 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   2 -> 1 [ label=<&nbsp;q6> label="q6" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
-}Ì
+}Ï
 £
-#extremum_ever_without_legacy_option|EXPLAIN SELECT country, min_ever(age), max_ever(age) FROM customers_materialized_view WHERE country = 'USA' GROUP BY countryƒ
-â
-ªˇπ-· ƒ˜ƒ(í0ûí8y@“AISCAN(IDX_MV_AGE_MIN_NO_LEGACY [EQUALS promote(@c17 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) ‚à© AISCAN(IDX_MV_AGE_MAX_NO_LEGACY [EQUALS promote(@c17 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) COMPARE BY () WITH q0, q1 RETURN (q0._0 AS _0, q0._1 AS _1, q1._1 AS _2) | MAP (_._0 AS COUNTRY, _._1 AS _1, _._2 AS _2)Œdigraph G {
+#extremum_ever_without_legacy_option|EXPLAIN SELECT country, min_ever(age), max_ever(age) FROM customers_materialized_view WHERE country = 'USA' GROUP BY country√
+â
+íÄ¥'€ âÂ≠(í0ñÃb8y@“AISCAN(IDX_MV_AGE_MIN_NO_LEGACY [EQUALS promote(@c17 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) ‚à© AISCAN(IDX_MV_AGE_MAX_NO_LEGACY [EQUALS promote(@c17 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) COMPARE BY () WITH q0, q1 RETURN (q0._0 AS _0, q0._1 AS _1, q1._1 AS _2) | MAP (_._0 AS COUNTRY, _._1 AS _1, _._2 AS _2)Œdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -336,7 +337,7 @@ a
 †
 #extremum_ever_without_legacy_optionyEXPLAIN SELECT country, min_ever(age), max_ever(age) FROM customers_index_on_table WHERE country = 'USA' GROUP BY country«
 â
-ÇÔ· Ã„¥(í0ú£\8y@‘AISCAN(IDX_IOT_AGE_MIN_NO_LEGACY [EQUALS promote(@c17 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) ‚à© AISCAN(IDX_IOT_AGE_MAX_NO_LEGACY [EQUALS promote(@c17 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) COMPARE BY () WITH q0, q1 RETURN (q0._0 AS _0, q0._1 AS _1, q1._1 AS _2) | MAP (_._0 AS COUNTRY, _._1 AS _1, _._2 AS _2)–digraph G {
+Æ˚©*€ Ï≥(í0ó X8y@‘AISCAN(IDX_IOT_AGE_MIN_NO_LEGACY [EQUALS promote(@c17 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) ‚à© AISCAN(IDX_IOT_AGE_MAX_NO_LEGACY [EQUALS promote(@c17 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) COMPARE BY () WITH q0, q1 RETURN (q0._0 AS _0, q0._1 AS _1, q1._1 AS _2) | MAP (_._0 AS COUNTRY, _._1 AS _1, _._2 AS _2)–digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -344,17 +345,17 @@ a
   2 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Intersection</td></tr><tr><td align="left">COMPARE BY ()</td></tr><tr><td align="left">RESULT (q239._0 AS _0, q239._1 AS _1, q241._1 AS _2)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(STRING AS _0, INT AS _1, INT AS _2)" ];
   3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index Scan</td></tr><tr><td align="left">scan type: BY_GROUP</td></tr><tr><td align="left">comparisons: [EQUALS promote(@c17 AS STRING)]</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(STRING AS _0, INT AS _1)" ];
   4 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index Scan</td></tr><tr><td align="left">scan type: BY_GROUP</td></tr><tr><td align="left">comparisons: [EQUALS promote(@c17 AS STRING)]</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(STRING AS _0, INT AS _1)" ];
-  5 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index</td></tr><tr><td align="left">IDX_IOT_AGE_MAX_NO_LEGACY</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(INT AS ID, STRING AS NAME, STRING AS EMAIL, INT AS AGE, STRING AS CITY, STRING AS COUNTRY, STRING AS PROFESSION)" ];
-  6 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index</td></tr><tr><td align="left">IDX_IOT_AGE_MIN_NO_LEGACY</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(INT AS ID, STRING AS NAME, STRING AS EMAIL, INT AS AGE, STRING AS CITY, STRING AS COUNTRY, STRING AS PROFESSION)" ];
-  3 -> 2 [ label=<&nbsp;q241> label="q241" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
-  4 -> 2 [ label=<&nbsp;q239> label="q239" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  5 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index</td></tr><tr><td align="left">IDX_IOT_AGE_MIN_NO_LEGACY</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(INT AS ID, STRING AS NAME, STRING AS EMAIL, INT AS AGE, STRING AS CITY, STRING AS COUNTRY, STRING AS PROFESSION)" ];
+  6 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index</td></tr><tr><td align="left">IDX_IOT_AGE_MAX_NO_LEGACY</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(INT AS ID, STRING AS NAME, STRING AS EMAIL, INT AS AGE, STRING AS CITY, STRING AS COUNTRY, STRING AS PROFESSION)" ];
+  3 -> 2 [ label=<&nbsp;q239> label="q239" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  4 -> 2 [ label=<&nbsp;q241> label="q241" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   5 -> 3 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   6 -> 4 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   2 -> 1 [ label=<&nbsp;q6> label="q6" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
 }ö
 ó
 #extremum_ever_without_legacy_optionpEXPLAIN SELECT country, min_ever(age) FROM customers_materialized_view WHERE country = 'France' GROUP BY country˝
-Û¶´Ÿ&á ôÑ»(~0¨µO8K@éAISCAN(IDX_MV_AGE_MIN_NO_LEGACY [EQUALS promote(@c12 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)Õdigraph G {
+ÛåÂÒ$Å àåΩ(~0Ô·B8K@éAISCAN(IDX_MV_AGE_MIN_NO_LEGACY [EQUALS promote(@c12 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)Õdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -366,7 +367,7 @@ a
 }ó
 î
 #extremum_ever_without_legacy_optionmEXPLAIN SELECT country, min_ever(age) FROM customers_index_on_table WHERE country = 'France' GROUP BY country˝
-Ûè»◊&á Ë‹é(~0˝œL8K@éAISCAN(IDX_IOT_AGE_MIN_EXTREMUM [EQUALS promote(@c12 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)Õdigraph G {
+Ûüõﬂ#Å ìòË(~0ˆãB8K@éAISCAN(IDX_IOT_AGE_MIN_EXTREMUM [EQUALS promote(@c12 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)Õdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -378,7 +379,7 @@ a
 }ö
 ó
 #extremum_ever_without_legacy_optionpEXPLAIN SELECT country, max_ever(age) FROM customers_materialized_view WHERE country = 'France' GROUP BY country˝
-Û¢ÏÓ&á ©‘ñ(~0Ó˝P8K@éAISCAN(IDX_MV_AGE_MAX_NO_LEGACY [EQUALS promote(@c12 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)Õdigraph G {
+Ûˇ„º%Å àƒŒ(~0ÁÉB8K@éAISCAN(IDX_MV_AGE_MAX_NO_LEGACY [EQUALS promote(@c12 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)Õdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -390,7 +391,7 @@ a
 }ó
 î
 #extremum_ever_without_legacy_optionmEXPLAIN SELECT country, max_ever(age) FROM customers_index_on_table WHERE country = 'France' GROUP BY country˝
-Û◊˛⁄&á ìë“(~0“¡L8K@éAISCAN(IDX_IOT_AGE_MAX_EXTREMUM [EQUALS promote(@c12 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)Õdigraph G {
+ÛãæΩ%Å ¥øŒ(~0á∂A8K@éAISCAN(IDX_IOT_AGE_MAX_EXTREMUM [EQUALS promote(@c12 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)Õdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -402,7 +403,7 @@ a
 }î
 ë
  extremum_ever_with_legacy_optionmEXPLAIN SELECT country, min_ever(age) FROM customers_materialized_view WHERE country = 'USA' GROUP BY country˝
-Û¶´Ÿ&á ôÑ»(~0¨µO8K@éAISCAN(IDX_MV_AGE_MIN_NO_LEGACY [EQUALS promote(@c12 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)Õdigraph G {
+ÛåÂÒ$Å àåΩ(~0Ô·B8K@éAISCAN(IDX_MV_AGE_MIN_NO_LEGACY [EQUALS promote(@c12 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)Õdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -414,7 +415,7 @@ a
 }ë
 é
  extremum_ever_with_legacy_optionjEXPLAIN SELECT country, min_ever(age) FROM customers_index_on_table WHERE country = 'USA' GROUP BY country˝
-Ûè»◊&á Ë‹é(~0˝œL8K@éAISCAN(IDX_IOT_AGE_MIN_EXTREMUM [EQUALS promote(@c12 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)Õdigraph G {
+Ûüõﬂ#Å ìòË(~0ˆãB8K@éAISCAN(IDX_IOT_AGE_MIN_EXTREMUM [EQUALS promote(@c12 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)Õdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -426,7 +427,7 @@ a
 }ó
 î
  extremum_ever_with_legacy_optionpEXPLAIN SELECT country, max_ever(age) FROM customers_materialized_view WHERE country = 'Canada' GROUP BY country˝
-Û¢ÏÓ&á ©‘ñ(~0Ó˝P8K@éAISCAN(IDX_MV_AGE_MAX_NO_LEGACY [EQUALS promote(@c12 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)Õdigraph G {
+Ûˇ„º%Å àƒŒ(~0ÁÉB8K@éAISCAN(IDX_MV_AGE_MAX_NO_LEGACY [EQUALS promote(@c12 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)Õdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -438,7 +439,7 @@ a
 }î
 ë
  extremum_ever_with_legacy_optionmEXPLAIN SELECT country, max_ever(age) FROM customers_index_on_table WHERE country = 'Canada' GROUP BY country˝
-Û◊˛⁄&á ìë“(~0“¡L8K@éAISCAN(IDX_IOT_AGE_MAX_EXTREMUM [EQUALS promote(@c12 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)Õdigraph G {
+ÛãæΩ%Å ¥øŒ(~0á∂A8K@éAISCAN(IDX_IOT_AGE_MAX_EXTREMUM [EQUALS promote(@c12 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)Õdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -447,11 +448,11 @@ a
   3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index</td></tr><tr><td align="left">IDX_IOT_AGE_MAX_EXTREMUM</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(INT AS ID, STRING AS NAME, STRING AS EMAIL, INT AS AGE, STRING AS CITY, STRING AS COUNTRY, STRING AS PROFESSION)" ];
   3 -> 2 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   2 -> 1 [ label=<&nbsp;q6> label="q6" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
-}Í
+}È
 †
- extremum_ever_with_legacy_option|EXPLAIN SELECT country, min_ever(age), max_ever(age) FROM customers_materialized_view WHERE country = 'USA' GROUP BY countryƒ
-â
-ªˇπ-· ƒ˜ƒ(í0ûí8y@“AISCAN(IDX_MV_AGE_MIN_NO_LEGACY [EQUALS promote(@c17 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) ‚à© AISCAN(IDX_MV_AGE_MAX_NO_LEGACY [EQUALS promote(@c17 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) COMPARE BY () WITH q0, q1 RETURN (q0._0 AS _0, q0._1 AS _1, q1._1 AS _2) | MAP (_._0 AS COUNTRY, _._1 AS _1, _._2 AS _2)Œdigraph G {
+ extremum_ever_with_legacy_option|EXPLAIN SELECT country, min_ever(age), max_ever(age) FROM customers_materialized_view WHERE country = 'USA' GROUP BY country√
+â
+íÄ¥'€ âÂ≠(í0ñÃb8y@“AISCAN(IDX_MV_AGE_MIN_NO_LEGACY [EQUALS promote(@c17 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) ‚à© AISCAN(IDX_MV_AGE_MAX_NO_LEGACY [EQUALS promote(@c17 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) COMPARE BY () WITH q0, q1 RETURN (q0._0 AS _0, q0._1 AS _1, q1._1 AS _2) | MAP (_._0 AS COUNTRY, _._1 AS _1, _._2 AS _2)Œdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -470,7 +471,7 @@ a
 ù
  extremum_ever_with_legacy_optionyEXPLAIN SELECT country, min_ever(age), max_ever(age) FROM customers_index_on_table WHERE country = 'USA' GROUP BY country«
 â
-ÇÔ· Ã„¥(í0ú£\8y@‘AISCAN(IDX_IOT_AGE_MIN_NO_LEGACY [EQUALS promote(@c17 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) ‚à© AISCAN(IDX_IOT_AGE_MAX_NO_LEGACY [EQUALS promote(@c17 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) COMPARE BY () WITH q0, q1 RETURN (q0._0 AS _0, q0._1 AS _1, q1._1 AS _2) | MAP (_._0 AS COUNTRY, _._1 AS _1, _._2 AS _2)–digraph G {
+Æ˚©*€ Ï≥(í0ó X8y@‘AISCAN(IDX_IOT_AGE_MIN_NO_LEGACY [EQUALS promote(@c17 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) ‚à© AISCAN(IDX_IOT_AGE_MAX_NO_LEGACY [EQUALS promote(@c17 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) COMPARE BY () WITH q0, q1 RETURN (q0._0 AS _0, q0._1 AS _1, q1._1 AS _2) | MAP (_._0 AS COUNTRY, _._1 AS _1, _._2 AS _2)–digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -488,7 +489,7 @@ a
 }ó
 î
  extremum_ever_with_legacy_optionpEXPLAIN SELECT country, min_ever(age) FROM customers_materialized_view WHERE country = 'France' GROUP BY country˝
-Û¶´Ÿ&á ôÑ»(~0¨µO8K@éAISCAN(IDX_MV_AGE_MIN_NO_LEGACY [EQUALS promote(@c12 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)Õdigraph G {
+ÛåÂÒ$Å àåΩ(~0Ô·B8K@éAISCAN(IDX_MV_AGE_MIN_NO_LEGACY [EQUALS promote(@c12 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)Õdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -500,7 +501,7 @@ a
 }î
 ë
  extremum_ever_with_legacy_optionmEXPLAIN SELECT country, min_ever(age) FROM customers_index_on_table WHERE country = 'France' GROUP BY country˝
-Ûè»◊&á Ë‹é(~0˝œL8K@éAISCAN(IDX_IOT_AGE_MIN_EXTREMUM [EQUALS promote(@c12 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)Õdigraph G {
+Ûüõﬂ#Å ìòË(~0ˆãB8K@éAISCAN(IDX_IOT_AGE_MIN_EXTREMUM [EQUALS promote(@c12 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)Õdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -512,7 +513,7 @@ a
 }ó
 î
  extremum_ever_with_legacy_optionpEXPLAIN SELECT country, max_ever(age) FROM customers_materialized_view WHERE country = 'France' GROUP BY country˝
-Û¢ÏÓ&á ©‘ñ(~0Ó˝P8K@éAISCAN(IDX_MV_AGE_MAX_NO_LEGACY [EQUALS promote(@c12 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)Õdigraph G {
+Ûˇ„º%Å àƒŒ(~0ÁÉB8K@éAISCAN(IDX_MV_AGE_MAX_NO_LEGACY [EQUALS promote(@c12 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)Õdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -524,7 +525,7 @@ a
 }î
 ë
  extremum_ever_with_legacy_optionmEXPLAIN SELECT country, max_ever(age) FROM customers_index_on_table WHERE country = 'France' GROUP BY country˝
-Û◊˛⁄&á ìë“(~0“¡L8K@éAISCAN(IDX_IOT_AGE_MAX_EXTREMUM [EQUALS promote(@c12 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)Õdigraph G {
+ÛãæΩ%Å ¥øŒ(~0á∂A8K@éAISCAN(IDX_IOT_AGE_MAX_EXTREMUM [EQUALS promote(@c12 AS STRING)] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS COUNTRY, _._1 AS _1)Õdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;

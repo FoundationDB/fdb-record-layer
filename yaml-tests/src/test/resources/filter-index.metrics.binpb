@@ -1,8 +1,8 @@
-—
+–
 @
 
-enum-tests2EXPLAIN SELECT * From table_a where "name" = 'bar'å
-ÂÍùŒD …ΩŸ(0√∫8@)ISCAN(I1 [EQUALS promote(@c7 AS STRING)])√digraph G {
+enum-tests2EXPLAIN SELECT * From table_a where "name" = 'bar'ã
+ÂÊ‘ı@ À”~(0¿8@)ISCAN(I1 [EQUALS promote(@c7 AS STRING)])√digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;

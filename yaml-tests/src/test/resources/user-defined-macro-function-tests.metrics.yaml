@@ -4,8 +4,8 @@ user-defined-scalar-function-tests:
     explain: ISCAN(I2 <,>) | MAP (_ AS _0) | AGG () GROUP BY (_._0.R.V.Z AS _0) |
         MAP (_._0._0 AS _0)
     task_count: 273
-    task_total_time_ms: 15
-    transform_count: 74
+    task_total_time_ms: 14
+    transform_count: 70
     transform_time_ms: 4
     transform_yield_count: 24
     insert_time_ms: 0
@@ -15,8 +15,8 @@ user-defined-scalar-function-tests:
     ref: user-defined-macro-function-tests.yamsql:84
     explain: ISCAN(I2 <,>) | MAP (_.R.U AS _0)
     task_count: 213
-    task_total_time_ms: 13
-    transform_count: 56
+    task_total_time_ms: 11
+    transform_count: 54
     transform_time_ms: 4
     transform_yield_count: 23
     insert_time_ms: 0
@@ -28,7 +28,7 @@ user-defined-scalar-function-tests:
         LESS_THAN promote(@c17 AS LONG) | MAP (_.ID AS ID)
     task_count: 351
     task_total_time_ms: 14
-    transform_count: 98
+    transform_count: 96
     transform_time_ms: 4
     transform_yield_count: 28
     insert_time_ms: 0
@@ -40,9 +40,9 @@ user-defined-scalar-function-tests:
     explain: ISCAN(I2 <,>) | FILTER _.ID LESS_THAN_OR_EQUALS promote(@c29 AS LONG)
         | MAP (_.ID AS A, _.ID AS B, _.ID * @c29 AS C)
     task_count: 351
-    task_total_time_ms: 10
-    transform_count: 98
-    transform_time_ms: 3
+    task_total_time_ms: 17
+    transform_count: 96
+    transform_time_ms: 5
     transform_yield_count: 28
     insert_time_ms: 0
     insert_new_count: 36
@@ -53,9 +53,9 @@ user-defined-scalar-function-tests:
     explain: ISCAN(I2 <,>) | FILTER _.ID EQUALS promote(@c26 AS LONG) | MAP (_.R.V.Z
         AS A, _.R.V.Z AS B, _.R.U AS C)
     task_count: 351
-    task_total_time_ms: 23
-    transform_count: 99
-    transform_time_ms: 6
+    task_total_time_ms: 19
+    transform_count: 97
+    transform_time_ms: 5
     transform_yield_count: 28
     insert_time_ms: 0
     insert_new_count: 36
@@ -66,9 +66,9 @@ user-defined-scalar-function-tests:
     explain: ISCAN(I2 [EQUALS promote(@c29 AS LONG)]) | FILTER _.ID LESS_THAN_OR_EQUALS
         promote(@c37 AS LONG) | MAP (_.ID AS A, _.R.V.Z AS B, _.R.V.Z AS C)
     task_count: 411
-    task_total_time_ms: 23
-    transform_count: 106
-    transform_time_ms: 6
+    task_total_time_ms: 22
+    transform_count: 104
+    transform_time_ms: 5
     transform_yield_count: 31
     insert_time_ms: 0
     insert_new_count: 42
@@ -78,9 +78,9 @@ user-defined-scalar-function-tests:
     explain: ISCAN(I2 <,>) | FILTER _.ID LESS_THAN_OR_EQUALS promote(@c5 AS LONG)
         | MAP (_.ID AS ID, _.ID AS ID_COPY, _.R.V.Z AS Z_VAL)
     task_count: 501
-    task_total_time_ms: 29
-    transform_count: 145
-    transform_time_ms: 7
+    task_total_time_ms: 30
+    transform_count: 127
+    transform_time_ms: 9
     transform_yield_count: 41
     insert_time_ms: 0
     insert_new_count: 65
@@ -90,9 +90,9 @@ user-defined-scalar-function-tests:
     explain: ISCAN(I2 [[GREATER_THAN_OR_EQUALS promote(@c5 AS LONG)]]) | MAP (_.ID
         AS PROCESSED_ID, _.R.V.Z AS Z_VAL)
     task_count: 530
-    task_total_time_ms: 22
-    transform_count: 149
-    transform_time_ms: 5
+    task_total_time_ms: 15
+    transform_count: 131
+    transform_time_ms: 4
     transform_yield_count: 43
     insert_time_ms: 0
     insert_new_count: 67
@@ -102,8 +102,8 @@ user-defined-scalar-function-tests:
     explain: SCAN([IS SIMPLE_TABLE, [GREATER_THAN_OR_EQUALS promote(@c5 AS LONG) &&
         LESS_THAN_OR_EQUALS promote(@c7 AS LONG)]]) | MAP (_.A AS A_VAL, _.A AS A_COPY)
     task_count: 356
-    task_total_time_ms: 16
-    transform_count: 105
+    task_total_time_ms: 19
+    transform_count: 87
     transform_time_ms: 4
     transform_yield_count: 29
     insert_time_ms: 0
@@ -116,9 +116,9 @@ user-defined-scalar-function-tests:
         q0 -> { ISCAN(I2 <,>) | FILTER _.ID EQUALS q0.ID AND _.ID LESS_THAN_OR_EQUALS
         promote(@c15 AS LONG) AS q1 RETURN (q1.ID AS A, q0.ID AS B) }
     task_count: 1201
-    task_total_time_ms: 56
-    transform_count: 337
-    transform_time_ms: 19
+    task_total_time_ms: 84
+    transform_count: 304
+    transform_time_ms: 27
     transform_yield_count: 96
     insert_time_ms: 1
     insert_new_count: 175
@@ -128,9 +128,9 @@ user-defined-scalar-function-tests:
     explain: ISCAN(I2 <,>) | FILTER _.ID LESS_THAN_OR_EQUALS promote(@c14 AS LONG)
         | MAP (_.ID AS A, _.R.V.Z AS B)
     task_count: 501
-    task_total_time_ms: 12
-    transform_count: 145
-    transform_time_ms: 4
+    task_total_time_ms: 11
+    transform_count: 127
+    transform_time_ms: 3
     transform_yield_count: 41
     insert_time_ms: 0
     insert_new_count: 65
@@ -141,9 +141,9 @@ user-defined-scalar-function-tests:
     explain: SCAN([IS SIMPLE_TABLE, [GREATER_THAN_OR_EQUALS promote(@c20 AS LONG)
         && LESS_THAN_OR_EQUALS promote(@c22 AS LONG)]]) | MAP (_.A AS A, _.A AS B)
     task_count: 356
-    task_total_time_ms: 16
-    transform_count: 105
-    transform_time_ms: 4
+    task_total_time_ms: 20
+    transform_count: 87
+    transform_time_ms: 5
     transform_yield_count: 29
     insert_time_ms: 0
     insert_new_count: 46
@@ -154,9 +154,9 @@ user-defined-scalar-function-tests:
         AND _.ID GREATER_THAN promote(@c13 AS LONG) | MAP (_.ID AS ID, _.ID AS ID_COPY,
         _.R.V.Z AS Z_VAL)
     task_count: 501
-    task_total_time_ms: 19
-    transform_count: 146
-    transform_time_ms: 6
+    task_total_time_ms: 25
+    transform_count: 128
+    transform_time_ms: 8
     transform_yield_count: 41
     insert_time_ms: 0
     insert_new_count: 65
@@ -166,8 +166,8 @@ user-defined-scalar-function-tests:
     explain: 'COVERING(DEEP_IDX <,> -> [ID: KEY:[2], A: [B: [C: [D: KEY:[0]]]]]) |
         MAP (_.ID AS ID, _.A.B.C.D AS D_VAL)'
     task_count: 241
-    task_total_time_ms: 12
-    transform_count: 61
+    task_total_time_ms: 13
+    transform_count: 59
     transform_time_ms: 3
     transform_yield_count: 25
     insert_time_ms: 0
@@ -178,8 +178,8 @@ user-defined-scalar-function-tests:
     explain: ISCAN(DEEP_IDX <,>) | MAP (_ AS _0) | AGG () GROUP BY (_._0.A.B.C.D AS
         _0) | MAP (_._0._0 AS _0)
     task_count: 273
-    task_total_time_ms: 11
-    transform_count: 74
+    task_total_time_ms: 15
+    transform_count: 70
     transform_time_ms: 3
     transform_yield_count: 24
     insert_time_ms: 0
@@ -191,8 +191,8 @@ user-defined-scalar-function-with-expressions-tests:
     explain: TF range(promote(@c10 AS LONG), promote(@c12 AS LONG), STEP 1l) | MAP
         (promote(@c3 AS LONG) + @c5 AS _0)
     task_count: 116
-    task_total_time_ms: 2
-    transform_count: 29
+    task_total_time_ms: 1
+    transform_count: 27
     transform_time_ms: 0
     transform_yield_count: 6
     insert_time_ms: 0
@@ -203,8 +203,8 @@ user-defined-scalar-function-with-expressions-tests:
     explain: TF range(promote(@c10 AS LONG), promote(@c12 AS LONG), STEP 1l) | MAP
         (@c3 + @c5 AS _0)
     task_count: 116
-    task_total_time_ms: 1
-    transform_count: 29
+    task_total_time_ms: 0
+    transform_count: 27
     transform_time_ms: 0
     transform_yield_count: 6
     insert_time_ms: 0
@@ -215,8 +215,8 @@ user-defined-scalar-function-with-expressions-tests:
     explain: SCAN([IS NESTED]) | MAP (promote((_.R.U.X AS A, 0l AS _1) AS LONG AS
         Y, LONG AS Z) AS _0)
     task_count: 146
-    task_total_time_ms: 3
-    transform_count: 42
+    task_total_time_ms: 6
+    transform_count: 40
     transform_time_ms: 1
     transform_yield_count: 13
     insert_time_ms: 0
@@ -228,8 +228,8 @@ user-defined-scalar-function-with-expressions-tests:
         Y, LONG AS Z) AS _0)
     task_count: 146
     task_total_time_ms: 2
-    transform_count: 42
-    transform_time_ms: 1
+    transform_count: 40
+    transform_time_ms: 0
     transform_yield_count: 13
     insert_time_ms: 0
     insert_new_count: 12
@@ -238,9 +238,9 @@ user-defined-scalar-function-with-expressions-tests:
     ref: user-defined-macro-function-tests.yamsql:292
     explain: SCAN([IS NESTED]) | MAP (_.R.V.Z AS _0)
     task_count: 146
-    task_total_time_ms: 3
-    transform_count: 42
-    transform_time_ms: 1
+    task_total_time_ms: 2
+    transform_count: 40
+    transform_time_ms: 0
     transform_yield_count: 13
     insert_time_ms: 0
     insert_new_count: 12
@@ -249,8 +249,8 @@ user-defined-scalar-function-with-expressions-tests:
     ref: user-defined-macro-function-tests.yamsql:296
     explain: SCAN([IS NESTED]) | MAP (_.R.V.Z AS _0)
     task_count: 146
-    task_total_time_ms: 2
-    transform_count: 42
+    task_total_time_ms: 3
+    transform_count: 40
     transform_time_ms: 1
     transform_yield_count: 13
     insert_time_ms: 0
@@ -263,7 +263,7 @@ user-defined-scalar-function-with-expressions-tests:
         LONG AS Y, LONG AS Z)) AS _0)
     task_count: 116
     task_total_time_ms: 1
-    transform_count: 29
+    transform_count: 27
     transform_time_ms: 0
     transform_yield_count: 6
     insert_time_ms: 0
@@ -274,8 +274,8 @@ user-defined-scalar-function-with-expressions-tests:
     explain: SCAN([IS NESTED]) | MAP (array(promote(_.R.V AS LONG AS Y, LONG AS Z))
         AS _0)
     task_count: 146
-    task_total_time_ms: 5
-    transform_count: 42
+    task_total_time_ms: 2
+    transform_count: 40
     transform_time_ms: 0
     transform_yield_count: 13
     insert_time_ms: 0
@@ -286,8 +286,8 @@ user-defined-scalar-function-with-expressions-tests:
     explain: SCAN([IS NESTED]) | MAP (array(promote(_.R.V AS LONG AS Y, LONG AS Z))
         AS _0)
     task_count: 146
-    task_total_time_ms: 4
-    transform_count: 42
+    task_total_time_ms: 6
+    transform_count: 40
     transform_time_ms: 1
     transform_yield_count: 13
     insert_time_ms: 0
@@ -299,8 +299,8 @@ user-defined-scalar-function-with-expressions-tests:
         (array(promote(promote((@c6 AS _0, @c8 AS _1) AS LONG AS Y, LONG AS Z) AS
         LONG AS Y, LONG AS Z))[promote(1 AS INT)] AS _0)
     task_count: 116
-    task_total_time_ms: 0
-    transform_count: 29
+    task_total_time_ms: 1
+    transform_count: 27
     transform_time_ms: 0
     transform_yield_count: 6
     insert_time_ms: 0
@@ -314,8 +314,8 @@ user-defined-scalar-function-with-expressions-tests:
     explain: SCAN([IS NESTED, EQUALS promote(@c14 AS LONG)]) | MAP ((_.R.U.W AS X,
         5l AS _1) AS _0)
     task_count: 206
-    task_total_time_ms: 4
-    transform_count: 59
+    task_total_time_ms: 6
+    transform_count: 57
     transform_time_ms: 1
     transform_yield_count: 16
     insert_time_ms: 0
@@ -326,8 +326,8 @@ user-defined-scalar-function-with-expressions-tests:
     explain: TF range(promote(@c8 AS LONG), promote(@c10 AS LONG), STEP 1l) | MAP
         ((promote(@c3 AS LONG) AS Y, promote(2l AS LONG) AS Z) AS _0)
     task_count: 116
-    task_total_time_ms: 1
-    transform_count: 29
+    task_total_time_ms: 2
+    transform_count: 27
     transform_time_ms: 0
     transform_yield_count: 6
     insert_time_ms: 0
@@ -338,8 +338,8 @@ user-defined-scalar-function-with-expressions-tests:
     explain: TF range(promote(@c12 AS LONG), promote(@c14 AS LONG), STEP 1l) | MAP
         ((promote(@c4 * @c14 AS LONG) AS Y, promote(2l AS LONG) AS Z) AS _0)
     task_count: 116
-    task_total_time_ms: 2
-    transform_count: 29
+    task_total_time_ms: 1
+    transform_count: 27
     transform_time_ms: 0
     transform_yield_count: 6
     insert_time_ms: 0
@@ -350,8 +350,8 @@ user-defined-scalar-function-with-expressions-tests:
     explain: TF range(promote(@c10 AS LONG), promote(@c12 AS LONG), STEP 1l) | MAP
         ((promote(@c3 AS LONG) AS Y, promote(@c5 AS LONG) AS Z) AS _0)
     task_count: 116
-    task_total_time_ms: 1
-    transform_count: 29
+    task_total_time_ms: 0
+    transform_count: 27
     transform_time_ms: 0
     transform_yield_count: 6
     insert_time_ms: 0
@@ -362,8 +362,8 @@ user-defined-scalar-function-with-expressions-tests:
     explain: TF range(promote(@c10 AS LONG), promote(@c12 AS LONG), STEP 1l) | MAP
         ((promote(@c5 AS LONG) AS Y, promote(2l AS LONG) AS Z) AS _0)
     task_count: 116
-    task_total_time_ms: 0
-    transform_count: 29
+    task_total_time_ms: 1
+    transform_count: 27
     transform_time_ms: 0
     transform_yield_count: 6
     insert_time_ms: 0
@@ -374,8 +374,8 @@ user-defined-scalar-function-with-expressions-tests:
     explain: TF range(promote(@c8 AS LONG), promote(@c10 AS LONG), STEP 1l) | MAP
         (promote((@c3 AS A, 0l AS _1) AS LONG AS Y, LONG AS Z) AS _0)
     task_count: 116
-    task_total_time_ms: 1
-    transform_count: 29
+    task_total_time_ms: 2
+    transform_count: 27
     transform_time_ms: 0
     transform_yield_count: 6
     insert_time_ms: 0
@@ -389,8 +389,8 @@ user-defined-scalar-function-with-expressions-tests:
     explain: TF range(promote(@c7 AS LONG), promote(@c9 AS LONG), STEP 1l) | MAP (promote('red'
         AS ENUM<red(0), green(1), blue(2)>) AS _0)
     task_count: 116
-    task_total_time_ms: 3
-    transform_count: 29
+    task_total_time_ms: 1
+    transform_count: 27
     transform_time_ms: 0
     transform_yield_count: 6
     insert_time_ms: 0
@@ -403,8 +403,8 @@ user-defined-scalar-function-with-expressions-tests:
         LONG AS Y, LONG AS Z AS V).V.Z | MAP (_.ID AS ID)
     task_count: 206
     task_total_time_ms: 4
-    transform_count: 61
-    transform_time_ms: 2
+    transform_count: 59
+    transform_time_ms: 1
     transform_yield_count: 15
     insert_time_ms: 0
     insert_new_count: 18

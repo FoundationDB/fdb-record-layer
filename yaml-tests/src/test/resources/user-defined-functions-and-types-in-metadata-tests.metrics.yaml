@@ -3,9 +3,9 @@ user-defined-function-in-metadata-tests:
     ref: user-defined-functions-and-types-in-metadata-tests.yamsql:48
     explain: SCAN([IS U, EQUALS @c5])
     task_count: 461
-    task_total_time_ms: 14
-    transform_count: 124
-    transform_time_ms: 4
+    task_total_time_ms: 9
+    transform_count: 106
+    transform_time_ms: 3
     transform_yield_count: 43
     insert_time_ms: 0
     insert_new_count: 63
@@ -15,9 +15,9 @@ user-defined-function-in-metadata-tests:
     explain: 'COVERING(U$x <,> -> [id: KEY:[3], x: [a: KEY:[0], b: KEY:[1]]]) | MAP
         (_.x.b AS _0)'
     task_count: 241
-    task_total_time_ms: 6
-    transform_count: 60
-    transform_time_ms: 2
+    task_total_time_ms: 9
+    transform_count: 58
+    transform_time_ms: 3
     transform_yield_count: 25
     insert_time_ms: 0
     insert_new_count: 25
@@ -27,8 +27,8 @@ user-defined-function-in-metadata-tests:
     explain: TF range(promote(@c8 AS LONG), promote(@c10 AS LONG), STEP 1l) | MAP
         (@c3 + 1 AS _0)
     task_count: 116
-    task_total_time_ms: 3
-    transform_count: 29
+    task_total_time_ms: 0
+    transform_count: 27
     transform_time_ms: 0
     transform_yield_count: 6
     insert_time_ms: 0
@@ -39,8 +39,8 @@ user-defined-function-in-metadata-tests:
     explain: TF range(promote(@c12 AS LONG), promote(@c14 AS LONG), STEP 1l) | MAP
         (promote((@c4 AS _0, @c6 AS _1) AS LONG AS a, STRING AS b).a AS _0)
     task_count: 116
-    task_total_time_ms: 3
-    transform_count: 29
+    task_total_time_ms: 2
+    transform_count: 27
     transform_time_ms: 0
     transform_yield_count: 6
     insert_time_ms: 0
@@ -52,8 +52,8 @@ user-defined-function-in-metadata-tests:
         (promote((@c4 AS _0, @c6 AS _1, @c8 AS _2) AS LONG AS a, STRING AS b, STRING
         AS c).a AS _0)
     task_count: 116
-    task_total_time_ms: 3
-    transform_count: 29
+    task_total_time_ms: 1
+    transform_count: 27
     transform_time_ms: 0
     transform_yield_count: 6
     insert_time_ms: 0
@@ -65,8 +65,8 @@ user-defined-function-in-metadata-tests:
         (promote((@c3 AS a, 'foo' AS _1, 'bar' AS _2) AS LONG AS a, STRING AS b, STRING
         AS c) AS Z1)
     task_count: 116
-    task_total_time_ms: 1
-    transform_count: 29
+    task_total_time_ms: 2
+    transform_count: 27
     transform_time_ms: 0
     transform_yield_count: 6
     insert_time_ms: 0
@@ -79,7 +79,7 @@ user-defined-function-in-metadata-tests:
         STRING AS c) AS Z2)
     task_count: 116
     task_total_time_ms: 2
-    transform_count: 29
+    transform_count: 27
     transform_time_ms: 0
     transform_yield_count: 6
     insert_time_ms: 0
@@ -91,7 +91,7 @@ user-defined-function-in-metadata-tests:
         (@c3 + @c5 AS _0)
     task_count: 116
     task_total_time_ms: 1
-    transform_count: 29
+    transform_count: 27
     transform_time_ms: 0
     transform_yield_count: 6
     insert_time_ms: 0
@@ -107,8 +107,8 @@ temporary-functions-with-user-defined-types-tests:
     explain: ISCAN(U$x [EQUALS promote((@c6 AS _0, @c8 AS _1) AS LONG AS a, STRING
         AS b).a, EQUALS promote((@c6 AS _0, @c8 AS _1) AS LONG AS a, STRING AS b).b])
     task_count: 461
-    task_total_time_ms: 13
-    transform_count: 123
+    task_total_time_ms: 20
+    transform_count: 105
     transform_time_ms: 5
     transform_yield_count: 43
     insert_time_ms: 0
@@ -122,9 +122,9 @@ temporary-functions-with-user-defined-types-tests:
     explain: ISCAN(U$x [EQUALS promote((@c6 AS _0, @c8 AS _1) AS LONG AS a, STRING
         AS b).a, EQUALS promote((@c6 AS _0, @c8 AS _1) AS LONG AS a, STRING AS b).b])
     task_count: 461
-    task_total_time_ms: 21
-    transform_count: 123
-    transform_time_ms: 7
+    task_total_time_ms: 20
+    transform_count: 105
+    transform_time_ms: 5
     transform_yield_count: 43
     insert_time_ms: 0
     insert_new_count: 60
@@ -137,8 +137,8 @@ temporary-functions-with-user-defined-types-tests:
     explain: TF range(promote(@c12 AS LONG), promote(@c14 AS LONG), STEP 1l) | MAP
         (promote((@c4 AS _0, @c6 AS _1) AS LONG AS a, STRING AS b).a AS _0)
     task_count: 116
-    task_total_time_ms: 3
-    transform_count: 29
+    task_total_time_ms: 2
+    transform_count: 27
     transform_time_ms: 0
     transform_yield_count: 6
     insert_time_ms: 0
@@ -155,7 +155,7 @@ temporary-functions-with-user-defined-types-tests:
         (promote((@c4 AS _0, @c6 AS _1) AS LONG AS a, STRING AS b).a AS _0)
     task_count: 116
     task_total_time_ms: 2
-    transform_count: 29
+    transform_count: 27
     transform_time_ms: 0
     transform_yield_count: 6
     insert_time_ms: 0
@@ -169,8 +169,8 @@ temporary-functions-with-user-defined-types-tests:
     explain: TF range(promote(@c7 AS LONG), promote(@c9 AS LONG), STEP 1l) | MAP (promote('Red'
         AS ENUM<Red(0), Blue(1), Green(2)>) AS _0)
     task_count: 116
-    task_total_time_ms: 3
-    transform_count: 29
+    task_total_time_ms: 2
+    transform_count: 27
     transform_time_ms: 0
     transform_yield_count: 6
     insert_time_ms: 0
@@ -185,7 +185,7 @@ temporary-functions-with-user-defined-types-tests:
         AS ENUM<Zero(0), One(1), Two(2)>) AS _0)
     task_count: 116
     task_total_time_ms: 2
-    transform_count: 29
+    transform_count: 27
     transform_time_ms: 0
     transform_yield_count: 6
     insert_time_ms: 0
@@ -199,8 +199,8 @@ temporary-functions-with-user-defined-types-tests:
     explain: TF range(promote(@c7 AS LONG), promote(@c9 AS LONG), STEP 1l) | MAP (promote((5l
         AS _0, 'foo' AS _1) AS LONG AS a, STRING AS b) AS _0)
     task_count: 116
-    task_total_time_ms: 3
-    transform_count: 29
+    task_total_time_ms: 2
+    transform_count: 27
     transform_time_ms: 0
     transform_yield_count: 6
     insert_time_ms: 0

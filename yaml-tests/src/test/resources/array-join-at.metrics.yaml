@@ -5,7 +5,7 @@ array-join-at:
         AS id, q1._0 AS val) }
     task_count: 160
     task_total_time_ms: 1
-    transform_count: 48
+    transform_count: 46
     transform_time_ms: 0
     transform_yield_count: 13
     insert_time_ms: 0
@@ -16,8 +16,8 @@ array-join-at:
     explain: SCAN([IS T1]) | FLATMAP q0 -> { TF explode(q0.arr1) AS q1 RETURN (q0.id
         AS id, q1._0 AS val, q1._1 + 1 AS at) }
     task_count: 160
-    task_total_time_ms: 2
-    transform_count: 48
+    task_total_time_ms: 1
+    transform_count: 46
     transform_time_ms: 0
     transform_yield_count: 13
     insert_time_ms: 0
@@ -28,8 +28,8 @@ array-join-at:
     explain: SCAN([IS T1]) | FLATMAP q0 -> { TF explode(q0.arr1) AS q1 RETURN (q0.id
         AS id, q1._1 + 1 AS at) }
     task_count: 160
-    task_total_time_ms: 3
-    transform_count: 48
+    task_total_time_ms: 1
+    transform_count: 46
     transform_time_ms: 0
     transform_yield_count: 13
     insert_time_ms: 0
@@ -43,7 +43,7 @@ array-join-at:
         + @c17 - @c17 AS id, q1._1 + 1 AS at, q1._0 AS val) }
     task_count: 188
     task_total_time_ms: 2
-    transform_count: 56
+    transform_count: 51
     transform_time_ms: 0
     transform_yield_count: 15
     insert_time_ms: 0
@@ -56,8 +56,8 @@ array-join-at:
         @c24, @c26) AS arr))) | FLATMAP q0 -> { TF explode(q0._0.arr) AS q1 RETURN
         (q0._0.id AS id, q1._0 AS val, q1._1 + 1 AS at) }
     task_count: 240
-    task_total_time_ms: 1
-    transform_count: 72
+    task_total_time_ms: 2
+    transform_count: 70
     transform_time_ms: 0
     transform_yield_count: 14
     insert_time_ms: 0
@@ -70,7 +70,7 @@ array-join-at:
         AS id, q1._1 + 1 + @c5 AS at_plus_10) }
     task_count: 160
     task_total_time_ms: 1
-    transform_count: 48
+    transform_count: 46
     transform_time_ms: 0
     transform_yield_count: 13
     insert_time_ms: 0
@@ -83,8 +83,8 @@ array-join-at:
         GREATER_THAN @c19 AS q1 RETURN (q0.id AS id, q1._0 AS val, q1._1 + 1 AS at)
         }
     task_count: 234
-    task_total_time_ms: 3
-    transform_count: 78
+    task_total_time_ms: 2
+    transform_count: 76
     transform_time_ms: 1
     transform_yield_count: 15
     insert_time_ms: 0
@@ -98,7 +98,7 @@ array-join-at:
         val, q1._1 + 1 AS at) }
     task_count: 253
     task_total_time_ms: 3
-    transform_count: 85
+    transform_count: 81
     transform_time_ms: 1
     transform_yield_count: 17
     insert_time_ms: 0
@@ -113,7 +113,7 @@ array-join-at:
         AS val2) }
     task_count: 253
     task_total_time_ms: 3
-    transform_count: 89
+    transform_count: 87
     transform_time_ms: 1
     transform_yield_count: 18
     insert_time_ms: 0
@@ -128,8 +128,8 @@ array-join-at:
         1 AS at2) }
     task_count: 242
     task_total_time_ms: 2
-    transform_count: 88
-    transform_time_ms: 1
+    transform_count: 86
+    transform_time_ms: 0
     transform_yield_count: 17
     insert_time_ms: 0
     insert_new_count: 25
@@ -141,8 +141,8 @@ array-join-at:
         AS id, q1._1 + 1 AS at, q1._0 AS arr1_val, q0.arr1_nn[q1._1 + 1] AS arr1_nn_val)
         }
     task_count: 160
-    task_total_time_ms: 2
-    transform_count: 48
+    task_total_time_ms: 1
+    transform_count: 46
     transform_time_ms: 0
     transform_yield_count: 13
     insert_time_ms: 0
@@ -158,11 +158,11 @@ array-join-at:
         q4 RETURN (q0.id AS id, q4._0._1 + 1 AS at, q4._0._0 AS val, q4._1._0 AS val2)
         }
     task_count: 7679
-    task_total_time_ms: 164
-    transform_count: 3552
-    transform_time_ms: 39
+    task_total_time_ms: 142
+    transform_count: 3547
+    transform_time_ms: 34
     transform_yield_count: 370
-    insert_time_ms: 21
+    insert_time_ms: 16
     insert_new_count: 984
     insert_reused_count: 118
 -   query: EXPLAIN SELECT T2."id", "val1", "at1", "val2" FROM T2, T2."arr1" AS "val1"
@@ -173,7 +173,7 @@ array-join-at:
         AS id, q3._0._0 AS val1, q3._0._1 + 1 AS at1, q3._1._0 AS val2) }
     task_count: 253
     task_total_time_ms: 2
-    transform_count: 89
+    transform_count: 87
     transform_time_ms: 0
     transform_yield_count: 18
     insert_time_ms: 0
@@ -186,11 +186,11 @@ array-join-at:
         T1, EQUALS q0._0]) | FLATMAP q1 -> { TF explode(q1.arr1_nn) AS q2 RETURN (q1.id
         AS id, q2._0 AS val, q2._1 + 1 AS at) } }'
     task_count: 1180
-    task_total_time_ms: 21
-    transform_count: 455
-    transform_time_ms: 6
+    task_total_time_ms: 17
+    transform_count: 453
+    transform_time_ms: 5
     transform_yield_count: 69
-    insert_time_ms: 1
+    insert_time_ms: 0
     insert_new_count: 142
     insert_reused_count: 8
 -   query: EXPLAIN SELECT "id", "val", "at" FROM T1, T1."arr1_nn" AS "val" AT "at"
@@ -199,8 +199,8 @@ array-join-at:
     explain: SCAN([IS T1]) | FLATMAP q0 -> { TF explode(q0.arr1_nn) | FILTER _._1
         + 1 IN @c19 AS q1 RETURN (q0.id AS id, q1._0 AS val, q1._1 + 1 AS at) }
     task_count: 1070
-    task_total_time_ms: 13
-    transform_count: 423
+    task_total_time_ms: 12
+    transform_count: 421
     transform_time_ms: 3
     transform_yield_count: 52
     insert_time_ms: 0

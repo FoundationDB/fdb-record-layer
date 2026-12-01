@@ -1,7 +1,7 @@
-Ä
+ˇ
 è
-field-index-tests-prototEXPLAIN select count(*) from (select * from (select * from (select * from "MyTable"  where ID = 5) as x) as y) as z;Î
-èœÿ∫l ¶Ñ¶(0≠ÿ8)@ˆSCAN([EQUALS promote(@c22 AS LONG)]) | TFILTER MyTable | MAP ((_.ID AS ID, _.COL1 AS COL1, _.COL31 AS COL31, _.COL32 AS COL32, _.COL2 AS COL2) AS _0) | AGG (count_star(*) AS _0) GROUP BY () | ON EMPTY NULL | MAP (coalesce_long(_._0._0, 0l) AS _0)‘digraph G {
+field-index-tests-prototEXPLAIN select count(*) from (select * from (select * from (select * from "MyTable"  where ID = 5) as x) as y) as z;Í
+è—Âò_ ºµi(0ôˇ8)@ˆSCAN([EQUALS promote(@c22 AS LONG)]) | TFILTER MyTable | MAP ((_.ID AS ID, _.COL1 AS COL1, _.COL31 AS COL31, _.COL32 AS COL32, _.COL2 AS COL2) AS _0) | AGG (count_star(*) AS _0) GROUP BY () | ON EMPTY NULL | MAP (coalesce_long(_._0._0, 0l) AS _0)‘digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -21,7 +21,7 @@
 }Ω
 C
 field-index-tests-proto(EXPLAIN select sum(COL1) from "MyTable";ı
-Ñ•ïπC ˛¸f(0ä∞8@|SCAN(<,>) | TFILTER MyTable | MAP (_ AS _0) | AGG (sum_l(_._0.COL1) AS _0) GROUP BY () | ON EMPTY NULL | MAP (_._0._0 AS _0)⁄digraph G {
+Ñ∆Ùö? ÿˇ_(0€ø8@|SCAN(<,>) | TFILTER MyTable | MAP (_ AS _0) | AGG (sum_l(_._0.COL1) AS _0) GROUP BY () | ON EMPTY NULL | MAP (_._0._0 AS _0)⁄digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -41,7 +41,7 @@ C
 }Ê
 E
 field-index-tests-proto*EXPLAIN select count(COL1) from "MyTable";ú
-ÑÉû¡C Â°Y(0î∏8@èSCAN(<,>) | TFILTER MyTable | MAP (_ AS _0) | AGG (count(_._0.COL1) AS _0) GROUP BY () | ON EMPTY NULL | MAP (coalesce_long(_._0._0, 0l) AS _0)Ìdigraph G {
+ÑØú±? ≠˜d(0ŒÖ8@èSCAN(<,>) | TFILTER MyTable | MAP (_ AS _0) | AGG (count(_._0.COL1) AS _0) GROUP BY () | ON EMPTY NULL | MAP (coalesce_long(_._0._0, 0l) AS _0)Ìdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;

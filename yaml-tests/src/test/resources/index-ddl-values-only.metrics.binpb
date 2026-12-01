@@ -1,7 +1,7 @@
-ñ
+ï
 c
-simple_value_indexMEXPLAIN select price from products_mat_view where price > 18.0 order by priceÆ
-ã‰¥ï$ﬁ úÌ“(y0∆©É8X@ COVERING(IDX_MV_PRICE_DESC [[LESS_THAN to_ordered_bytes(promote(@c7 AS DOUBLE), DESC_NULLS_LAST)]] REVERSE -> [ID: KEY:[2], PRICE: from_ordered_bytes(KEY:[0], DESC_NULLS_LAST)]) | MAP (_.PRICE AS PRICE)¡digraph G {
+simple_value_indexMEXPLAIN select price from products_mat_view where price > 18.0 order by price≠
+ãæÈó&⁄ ‰•˝(y0´öt8X@ COVERING(IDX_MV_PRICE_DESC [[LESS_THAN to_ordered_bytes(promote(@c7 AS DOUBLE), DESC_NULLS_LAST)]] REVERSE -> [ID: KEY:[2], PRICE: from_ordered_bytes(KEY:[0], DESC_NULLS_LAST)]) | MAP (_.PRICE AS PRICE)¡digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -13,7 +13,7 @@ c
 }ó
 c
 simple_value_indexMEXPLAIN select price from products_index_on where price > 18.0 order by priceØ
-ã¥≠ï$ﬁ ´Áª(y0Üé|8X@ÀCOVERING(IDX_IOT_PRICE_DESC [[LESS_THAN to_ordered_bytes(promote(@c7 AS DOUBLE), DESC_NULLS_LAST)]] REVERSE -> [ID: KEY:[2], PRICE: from_ordered_bytes(KEY:[0], DESC_NULLS_LAST)]) | MAP (_.PRICE AS PRICE)¬digraph G {
+ã¢óˇ"⁄ ãÊû(y0ŸÌa8X@ÀCOVERING(IDX_IOT_PRICE_DESC [[LESS_THAN to_ordered_bytes(promote(@c7 AS DOUBLE), DESC_NULLS_LAST)]] REVERSE -> [ID: KEY:[2], PRICE: from_ordered_bytes(KEY:[0], DESC_NULLS_LAST)]) | MAP (_.PRICE AS PRICE)¬digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -25,7 +25,7 @@ c
 }ˆ
 c
 simple_value_indexMEXPLAIN select category from products_mat_view where category = 'Electronics'é
-¢‰é˚Jú ã¶î"(¬0ºâ≈8É@|COVERING(IDX_MV_CATEGORY [EQUALS promote(@c7 AS STRING)] -> [CATEGORY: KEY:[0], ID: KEY:[2]]) | MAP (_.CATEGORY AS CATEGORY)Ódigraph G {
+¢å˝â2ò ÷‘Á(¬0Ê–ı8É@|COVERING(IDX_MV_CATEGORY [EQUALS promote(@c7 AS STRING)] -> [CATEGORY: KEY:[0], ID: KEY:[2]]) | MAP (_.CATEGORY AS CATEGORY)Ódigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -37,7 +37,7 @@ c
 }¯
 c
 simple_value_indexMEXPLAIN select category from products_index_on where category = 'Electronics'ê
-¢Ü“¨@ú á€Û(¬0«˛î8É@}COVERING(IDX_IOT_CATEGORY [EQUALS promote(@c7 AS STRING)] -> [CATEGORY: KEY:[0], ID: KEY:[2]]) | MAP (_.CATEGORY AS CATEGORY)Ôdigraph G {
+¢⁄∑„?ò Â÷∞(¬0ÄµÛ8É@}COVERING(IDX_IOT_CATEGORY [EQUALS promote(@c7 AS STRING)] -> [CATEGORY: KEY:[0], ID: KEY:[2]]) | MAP (_.CATEGORY AS CATEGORY)Ôdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -49,7 +49,7 @@ c
 }Â
 â
 multi_column_value_indexmEXPLAIN select category, price from products_mat_view where category = 'Electronics' order by category, price÷
-ëÕ÷¯#À ïÒ‹(t0≥’V8H@üCOVERING(IDX_MV_CAT_PRICE [EQUALS promote(@c9 AS STRING)] -> [CATEGORY: KEY:[0], ID: KEY:[3], PRICE: KEY:[1]]) | MAP (_.CATEGORY AS CATEGORY, _.PRICE AS PRICE)ïdigraph G {
+ë‘ÿî'« √”ú(t0ﬁËP8H@üCOVERING(IDX_MV_CAT_PRICE [EQUALS promote(@c9 AS STRING)] -> [CATEGORY: KEY:[0], ID: KEY:[3], PRICE: KEY:[1]]) | MAP (_.CATEGORY AS CATEGORY, _.PRICE AS PRICE)ïdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -61,7 +61,7 @@ c
 }Á
 â
 multi_column_value_indexmEXPLAIN select category, price from products_index_on where category = 'Electronics' order by category, priceÿ
-ë˙ÈÍ#À ÄÚ¨(t0ÄÂR8H@†COVERING(IDX_IOT_CAT_PRICE [EQUALS promote(@c9 AS STRING)] -> [CATEGORY: KEY:[0], ID: KEY:[3], PRICE: KEY:[1]]) | MAP (_.CATEGORY AS CATEGORY, _.PRICE AS PRICE)ñdigraph G {
+ëÍœÙ&« €À˜(t0çòO8H@†COVERING(IDX_IOT_CAT_PRICE [EQUALS promote(@c9 AS STRING)] -> [CATEGORY: KEY:[0], ID: KEY:[3], PRICE: KEY:[1]]) | MAP (_.CATEGORY AS CATEGORY, _.PRICE AS PRICE)ñdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -73,7 +73,7 @@ c
 }∂
 f
 multi_column_value_indexJEXPLAIN select name, rating from products_mat_view where name = 'Widget A'À
-Ôä◊¶BÇ »ƒÓ(≤0áñÊ8Û@òCOVERING(IDX_MV_NAME_RATING [EQUALS promote(@c9 AS STRING)] -> [ID: KEY:[3], NAME: KEY:[0], RATING: KEY:[1]]) | MAP (_.NAME AS NAME, _.RATING AS RATING)édigraph G {
+Ôùâí,˛ ªË›(≤0∞‘∆8Û@òCOVERING(IDX_MV_NAME_RATING [EQUALS promote(@c9 AS STRING)] -> [ID: KEY:[3], NAME: KEY:[0], RATING: KEY:[1]]) | MAP (_.NAME AS NAME, _.RATING AS RATING)édigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -85,7 +85,7 @@ f
 }∏
 f
 multi_column_value_indexJEXPLAIN select name, rating from products_index_on where name = 'Widget A'Õ
-Ôúú”5Ç Ïæ∫(≤0ıØÃ8Û@ôCOVERING(IDX_IOT_NAME_RATING [EQUALS promote(@c9 AS STRING)] -> [ID: KEY:[3], NAME: KEY:[0], RATING: KEY:[1]]) | MAP (_.NAME AS NAME, _.RATING AS RATING)èdigraph G {
+Ôﬂ√‡:˛ ÉÅË(≤0±˛∫8Û@ôCOVERING(IDX_IOT_NAME_RATING [EQUALS promote(@c9 AS STRING)] -> [ID: KEY:[3], NAME: KEY:[0], RATING: KEY:[1]]) | MAP (_.NAME AS NAME, _.RATING AS RATING)èdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -97,7 +97,8 @@ f
 }≤
 u
 covering_value_index]EXPLAIN select price, name, supplier from products_mat_view where price > 15.0 order by price∏
-ï€™ç!– µ‚˛(q0§◊R8J@–COVERING(IDX_MV_PRICE_COVERING [[GREATER_THAN promote(@c11 AS DOUBLE)]] -> [ID: KEY:[2], NAME: VALUE:[0], PRICE: KEY:[0], SUPPLIER: VALUE:[1]]) | MAP (_.PRICE AS PRICE, _.NAME AS NAME, _.SUPPLIER AS SUPPLIER)∆digraph G {
+ï˙ƒ„Ã ©’Ì
+(q0í˘<8J@–COVERING(IDX_MV_PRICE_COVERING [[GREATER_THAN promote(@c11 AS DOUBLE)]] -> [ID: KEY:[2], NAME: VALUE:[0], PRICE: KEY:[0], SUPPLIER: VALUE:[1]]) | MAP (_.PRICE AS PRICE, _.NAME AS NAME, _.SUPPLIER AS SUPPLIER)∆digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -109,7 +110,8 @@ u
 }¥
 u
 covering_value_index]EXPLAIN select price, name, supplier from products_index_on where price > 15.0 order by price∫
-ïÚà∆ – Åï⁄(q0Ø¯P8J@—COVERING(IDX_IOT_PRICE_COVERING [[GREATER_THAN promote(@c11 AS DOUBLE)]] -> [ID: KEY:[2], NAME: VALUE:[0], PRICE: KEY:[0], SUPPLIER: VALUE:[1]]) | MAP (_.PRICE AS PRICE, _.NAME AS NAME, _.SUPPLIER AS SUPPLIER)«digraph G {
+ïÔÓ‰Ã ˇï˜
+(q0Âä<8J@—COVERING(IDX_IOT_PRICE_COVERING [[GREATER_THAN promote(@c11 AS DOUBLE)]] -> [ID: KEY:[2], NAME: VALUE:[0], PRICE: KEY:[0], SUPPLIER: VALUE:[1]]) | MAP (_.PRICE AS PRICE, _.NAME AS NAME, _.SUPPLIER AS SUPPLIER)«digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -121,7 +123,7 @@ u
 }ç
 í
 covering_value_indexzEXPLAIN select category, price, name, stock from products_mat_view where category = 'Electronics' order by category, priceı
-∫”≠È!¿ ïÓí(n0ÌÈ@8?@ÓCOVERING(IDX_MV_CAT_PRICE_COVERING [EQUALS promote(@c13 AS STRING)] -> [CATEGORY: KEY:[0], ID: KEY:[3], NAME: VALUE:[0], PRICE: KEY:[1], STOCK: VALUE:[1]]) | MAP (_.CATEGORY AS CATEGORY, _.PRICE AS PRICE, _.NAME AS NAME, _.STOCK AS STOCK)Âdigraph G {
+∫Ó«⁄ º ◊¨º(n0èß@8?@ÓCOVERING(IDX_MV_CAT_PRICE_COVERING [EQUALS promote(@c13 AS STRING)] -> [CATEGORY: KEY:[0], ID: KEY:[3], NAME: VALUE:[0], PRICE: KEY:[1], STOCK: VALUE:[1]]) | MAP (_.CATEGORY AS CATEGORY, _.PRICE AS PRICE, _.NAME AS NAME, _.STOCK AS STOCK)Âdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -133,7 +135,7 @@ u
 }è
 í
 covering_value_indexzEXPLAIN select category, price, name, stock from products_index_on where category = 'Electronics' order by category, price˜
-∫Ò˚Ô!¿ ¢€…(n0∆ÖA8?@ÔCOVERING(IDX_IOT_CAT_PRICE_COVERING [EQUALS promote(@c13 AS STRING)] -> [CATEGORY: KEY:[0], ID: KEY:[3], NAME: VALUE:[0], PRICE: KEY:[1], STOCK: VALUE:[1]]) | MAP (_.CATEGORY AS CATEGORY, _.PRICE AS PRICE, _.NAME AS NAME, _.STOCK AS STOCK)Êdigraph G {
+∫à›“ º îâ∏(n0ÌéB8?@ÔCOVERING(IDX_IOT_CAT_PRICE_COVERING [EQUALS promote(@c13 AS STRING)] -> [CATEGORY: KEY:[0], ID: KEY:[3], NAME: VALUE:[0], PRICE: KEY:[1], STOCK: VALUE:[1]]) | MAP (_.CATEGORY AS CATEGORY, _.PRICE AS PRICE, _.NAME AS NAME, _.STOCK AS STOCK)Êdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -145,8 +147,8 @@ u
 }–
 Z
 mixed_asc_desc_ordering?EXPLAIN select price from products_mat_view order by price descÒ
-Ë‚çÓ~ ¶„±
-(b0¥ü58,@~COVERING(IDX_MV_PRICE_DESC <,> -> [ID: KEY:[2], PRICE: from_ordered_bytes(KEY:[0], DESC_NULLS_LAST)]) | MAP (_.PRICE AS PRICE)”digraph G {
+ËÀ£¿| Ìˇ≠
+(b0∏Ì28,@~COVERING(IDX_MV_PRICE_DESC <,> -> [ID: KEY:[2], PRICE: from_ordered_bytes(KEY:[0], DESC_NULLS_LAST)]) | MAP (_.PRICE AS PRICE)”digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -158,8 +160,8 @@ Z
 }“
 Z
 mixed_asc_desc_ordering?EXPLAIN select price from products_index_on order by price descÛ
-Ë©üÓ~ ˇ“∫
-(b0•Ê28,@COVERING(IDX_IOT_PRICE_DESC <,> -> [ID: KEY:[2], PRICE: from_ordered_bytes(KEY:[0], DESC_NULLS_LAST)]) | MAP (_.PRICE AS PRICE)‘digraph G {
+Ë∞∞∑| §ì•
+(b0˘’38,@COVERING(IDX_IOT_PRICE_DESC <,> -> [ID: KEY:[2], PRICE: from_ordered_bytes(KEY:[0], DESC_NULLS_LAST)]) | MAP (_.PRICE AS PRICE)‘digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -171,8 +173,7 @@ Z
 }”
 r
 mixed_asc_desc_orderingWEXPLAIN select category, price from products_mat_view order by category desc, price asc‹
-÷Åã◊e ”≠Ω
-(X0Ê¸8@±COVERING(IDX_MV_CAT_DESC_PRICE_ASC <,> -> [CATEGORY: from_ordered_bytes(KEY:[0], DESC_NULLS_LAST), ID: KEY:[3], PRICE: KEY:[1]]) | MAP (_.CATEGORY AS CATEGORY, _.PRICE AS PRICE)ädigraph G {
+÷˜¥‚c ∫√º(X0—∂8@±COVERING(IDX_MV_CAT_DESC_PRICE_ASC <,> -> [CATEGORY: from_ordered_bytes(KEY:[0], DESC_NULLS_LAST), ID: KEY:[3], PRICE: KEY:[1]]) | MAP (_.CATEGORY AS CATEGORY, _.PRICE AS PRICE)ädigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -184,8 +185,7 @@ r
 }’
 r
 mixed_asc_desc_orderingWEXPLAIN select category, price from products_index_on order by category desc, price ascﬁ
-÷î˘ãe É≈‰
-(X0ûœ8@≤COVERING(IDX_IOT_CAT_DESC_PRICE_ASC <,> -> [CATEGORY: from_ordered_bytes(KEY:[0], DESC_NULLS_LAST), ID: KEY:[3], PRICE: KEY:[1]]) | MAP (_.CATEGORY AS CATEGORY, _.PRICE AS PRICE)ãdigraph G {
+÷∞ÁÉc ‹Ìπ(X0≠É8@≤COVERING(IDX_IOT_CAT_DESC_PRICE_ASC <,> -> [CATEGORY: from_ordered_bytes(KEY:[0], DESC_NULLS_LAST), ID: KEY:[3], PRICE: KEY:[1]]) | MAP (_.CATEGORY AS CATEGORY, _.PRICE AS PRICE)ãdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -197,7 +197,7 @@ r
 }≈
 ^
 nulls_orderingLEXPLAIN select rating from products_mat_view order by rating asc nulls first‚
-÷‘∞‚e ãÍÌ(X0íŸ8@dCOVERING(IDX_MV_RATING_NULLS_FIRST <,> -> [ID: KEY:[2], RATING: KEY:[0]]) | MAP (_.RATING AS RATING)ﬁdigraph G {
+÷ÑŒßc ‹ÕÛ(X0·£8@dCOVERING(IDX_MV_RATING_NULLS_FIRST <,> -> [ID: KEY:[2], RATING: KEY:[0]]) | MAP (_.RATING AS RATING)ﬁdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -209,7 +209,7 @@ r
 }«
 ^
 nulls_orderingLEXPLAIN select rating from products_index_on order by rating asc nulls first‰
-÷µŒ…e ©Óì	(X0õ›8@eCOVERING(IDX_IOT_RATING_NULLS_FIRST <,> -> [ID: KEY:[2], RATING: KEY:[0]]) | MAP (_.RATING AS RATING)ﬂdigraph G {
+÷∏ÖËc ˇóÅ(X0Î©8@eCOVERING(IDX_IOT_RATING_NULLS_FIRST <,> -> [ID: KEY:[2], RATING: KEY:[0]]) | MAP (_.RATING AS RATING)ﬂdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -221,7 +221,7 @@ r
 }Á
 ]
 nulls_orderingKEXPLAIN select rating from products_mat_view order by rating asc nulls lastÖ
-÷∞Ú¥e ˝«’(X0˙Ü8@áCOVERING(IDX_MV_RATING_NULLS_LAST <,> -> [ID: KEY:[2], RATING: from_ordered_bytes(KEY:[0], ASC_NULLS_LAST)]) | MAP (_.RATING AS RATING)›digraph G {
+÷∫Ï∞c ∑›€(X0õñ8@áCOVERING(IDX_MV_RATING_NULLS_LAST <,> -> [ID: KEY:[2], RATING: from_ordered_bytes(KEY:[0], ASC_NULLS_LAST)]) | MAP (_.RATING AS RATING)›digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -233,7 +233,7 @@ r
 }È
 ]
 nulls_orderingKEXPLAIN select rating from products_index_on order by rating asc nulls lastá
-÷˙í≤e Ø˘à(X0Æº8@àCOVERING(IDX_IOT_RATING_NULLS_LAST <,> -> [ID: KEY:[2], RATING: from_ordered_bytes(KEY:[0], ASC_NULLS_LAST)]) | MAP (_.RATING AS RATING)ﬁdigraph G {
+÷ù∆∞c ¯»˙(X0ˆ©8@àCOVERING(IDX_IOT_RATING_NULLS_LAST <,> -> [ID: KEY:[2], RATING: from_ordered_bytes(KEY:[0], ASC_NULLS_LAST)]) | MAP (_.RATING AS RATING)ﬁdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -245,7 +245,7 @@ r
 }ã
 c
 nulls_orderingQEXPLAIN select supplier from products_mat_view order by supplier desc nulls first£
-÷¢‘Æe Õ ›(X0Ωƒ8@óCOVERING(IDX_MV_SUPPLIER_DESC_NULLS_FIRST <,> -> [ID: KEY:[2], SUPPLIER: from_ordered_bytes(KEY:[0], DESC_NULLS_FIRST)]) | MAP (_.SUPPLIER AS SUPPLIER)Îdigraph G {
+÷©øÏc ÒÏÅ(X0Ó¨8@óCOVERING(IDX_MV_SUPPLIER_DESC_NULLS_FIRST <,> -> [ID: KEY:[2], SUPPLIER: from_ordered_bytes(KEY:[0], DESC_NULLS_FIRST)]) | MAP (_.SUPPLIER AS SUPPLIER)Îdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -257,7 +257,7 @@ c
 }ç
 c
 nulls_orderingQEXPLAIN select supplier from products_index_on order by supplier desc nulls first•
-÷ôêƒe ÀÄÜ	(X0Ø”8@òCOVERING(IDX_IOT_SUPPLIER_DESC_NULLS_FIRST <,> -> [ID: KEY:[2], SUPPLIER: from_ordered_bytes(KEY:[0], DESC_NULLS_FIRST)]) | MAP (_.SUPPLIER AS SUPPLIER)Ïdigraph G {
+÷ŸıÓc ü¸˚(X0Õ›8@òCOVERING(IDX_IOT_SUPPLIER_DESC_NULLS_FIRST <,> -> [ID: KEY:[2], SUPPLIER: from_ordered_bytes(KEY:[0], DESC_NULLS_FIRST)]) | MAP (_.SUPPLIER AS SUPPLIER)Ïdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -269,8 +269,8 @@ c
 }À
 U
 reverse_scan_tests?EXPLAIN select price from products_mat_view order by price descÒ
-Ë‚çÓ~ ¶„±
-(b0¥ü58,@~COVERING(IDX_MV_PRICE_DESC <,> -> [ID: KEY:[2], PRICE: from_ordered_bytes(KEY:[0], DESC_NULLS_LAST)]) | MAP (_.PRICE AS PRICE)”digraph G {
+ËÀ£¿| Ìˇ≠
+(b0∏Ì28,@~COVERING(IDX_MV_PRICE_DESC <,> -> [ID: KEY:[2], PRICE: from_ordered_bytes(KEY:[0], DESC_NULLS_LAST)]) | MAP (_.PRICE AS PRICE)”digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -282,8 +282,8 @@ U
 }Õ
 U
 reverse_scan_tests?EXPLAIN select price from products_index_on order by price descÛ
-Ë©üÓ~ ˇ“∫
-(b0•Ê28,@COVERING(IDX_IOT_PRICE_DESC <,> -> [ID: KEY:[2], PRICE: from_ordered_bytes(KEY:[0], DESC_NULLS_LAST)]) | MAP (_.PRICE AS PRICE)‘digraph G {
+Ë∞∞∑| §ì•
+(b0˘’38,@COVERING(IDX_IOT_PRICE_DESC <,> -> [ID: KEY:[2], PRICE: from_ordered_bytes(KEY:[0], DESC_NULLS_LAST)]) | MAP (_.PRICE AS PRICE)‘digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -295,8 +295,7 @@ U
 }Ö
 T
 reverse_scan_tests>EXPLAIN select price from products_mat_view order by price asc¨
-Ëœà–
-~ ã¯ﬁ(b0˝“!8,@ÜCOVERING(IDX_MV_PRICE_DESC <,> REVERSE -> [ID: KEY:[2], PRICE: from_ordered_bytes(KEY:[0], DESC_NULLS_LAST)]) | MAP (_.PRICE AS PRICE)Ödigraph G {
+ËÄºƒ| ·Äé(b0¶ﬂ8,@ÜCOVERING(IDX_MV_PRICE_DESC <,> REVERSE -> [ID: KEY:[2], PRICE: from_ordered_bytes(KEY:[0], DESC_NULLS_LAST)]) | MAP (_.PRICE AS PRICE)Ödigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -308,7 +307,7 @@ T
 }á
 T
 reverse_scan_tests>EXPLAIN select price from products_index_on order by price ascÆ
-ËÒáÛ~ ‘¿–(b0Ç (8,@áCOVERING(IDX_IOT_PRICE_DESC <,> REVERSE -> [ID: KEY:[2], PRICE: from_ordered_bytes(KEY:[0], DESC_NULLS_LAST)]) | MAP (_.PRICE AS PRICE)Üdigraph G {
+ËñŒ¨| ÔÉ¡(b0Ïí*8,@áCOVERING(IDX_IOT_PRICE_DESC <,> REVERSE -> [ID: KEY:[2], PRICE: from_ordered_bytes(KEY:[0], DESC_NULLS_LAST)]) | MAP (_.PRICE AS PRICE)Üdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -320,7 +319,7 @@ T
 }Ÿ
 e
 filtered_indexesQEXPLAIN select name, price from products_mat_view where price > 20 order by priceÔ
-Ë¨„±‚ ÍÓ≈(w0ˇ»S8Q@∑COVERING(IDX_MV_PRICE_COVERING [[GREATER_THAN promote(@c9 AS DOUBLE)]] -> [ID: KEY:[2], NAME: VALUE:[0], PRICE: KEY:[0], SUPPLIER: VALUE:[1]]) | MAP (_.NAME AS NAME, _.PRICE AS PRICE)ñdigraph G {
+Ëπó‡ ‚ò”(w0—ÕC8Q@∑COVERING(IDX_MV_PRICE_COVERING [[GREATER_THAN promote(@c9 AS DOUBLE)]] -> [ID: KEY:[2], NAME: VALUE:[0], PRICE: KEY:[0], SUPPLIER: VALUE:[1]]) | MAP (_.NAME AS NAME, _.PRICE AS PRICE)ñdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -332,7 +331,7 @@ e
 }€
 e
 filtered_indexesQEXPLAIN select name, price from products_index_on where price > 20 order by priceÒ
-Ã©Ø∂ﬁ ÒÄ≈(u0±¬J8N@∏COVERING(IDX_IOT_PRICE_COVERING [[GREATER_THAN promote(@c9 AS DOUBLE)]] -> [ID: KEY:[2], NAME: VALUE:[0], PRICE: KEY:[0], SUPPLIER: VALUE:[1]]) | MAP (_.NAME AS NAME, _.PRICE AS PRICE)ódigraph G {
+Ãéì¯‹ ’¯â(u0ò∞J8N@∏COVERING(IDX_IOT_PRICE_COVERING [[GREATER_THAN promote(@c9 AS DOUBLE)]] -> [ID: KEY:[2], NAME: VALUE:[0], PRICE: KEY:[0], SUPPLIER: VALUE:[1]]) | MAP (_.NAME AS NAME, _.PRICE AS PRICE)ódigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -344,7 +343,7 @@ e
 }Î
 y
 filtered_indexeseEXPLAIN select name, price, stock from products_mat_view where category = 'Electronics' order by nameÌ
-˚øâ§ô “Ìç(c0Ãá(8(@®COVERING(IDX_MV_FILTERED_ELECTRONICS <,> -> [ID: KEY:[2], NAME: KEY:[0], PRICE: VALUE:[0], STOCK: VALUE:[1]]) | MAP (_.NAME AS NAME, _.PRICE AS PRICE, _.STOCK AS STOCK)£digraph G {
+˚ƒÄ‡ï ∑Œ¸(c0≈‡'8(@®COVERING(IDX_MV_FILTERED_ELECTRONICS <,> -> [ID: KEY:[2], NAME: KEY:[0], PRICE: VALUE:[0], STOCK: VALUE:[1]]) | MAP (_.NAME AS NAME, _.PRICE AS PRICE, _.STOCK AS STOCK)£digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -356,7 +355,7 @@ y
 }Ì
 y
 filtered_indexeseEXPLAIN select name, price, stock from products_index_on where category = 'Electronics' order by nameÔ
-˚è—‰ô Äå©(c0ôà)8(@©COVERING(IDX_IOT_FILTERED_ELECTRONICS <,> -> [ID: KEY:[2], NAME: KEY:[0], PRICE: VALUE:[0], STOCK: VALUE:[1]]) | MAP (_.NAME AS NAME, _.PRICE AS PRICE, _.STOCK AS STOCK)§digraph G {
+˚Ñç÷ï °£È(c0û„&8(@©COVERING(IDX_IOT_FILTERED_ELECTRONICS <,> -> [ID: KEY:[2], NAME: KEY:[0], PRICE: VALUE:[0], STOCK: VALUE:[1]]) | MAP (_.NAME AS NAME, _.PRICE AS PRICE, _.STOCK AS STOCK)§digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -368,7 +367,7 @@ y
 }Ç
 Ç
 filtered_indexesnEXPLAIN select category, price, stock from products_mat_view where price > 15 and stock > 60 order by category˙
-å	ôòë$§ ´üô(Ç0Å˝x8}@ÆCOVERING(IDX_MV_FILTERED_MULTI <,> -> [CATEGORY: KEY:[0], ID: KEY:[2], PRICE: VALUE:[0], STOCK: VALUE:[1]]) | MAP (_.CATEGORY AS CATEGORY, _.PRICE AS PRICE, _.STOCK AS STOCK)©digraph G {
+å	˜ﬂŸ† åãÄ(Ç0øÍe8}@ÆCOVERING(IDX_MV_FILTERED_MULTI <,> -> [CATEGORY: KEY:[0], ID: KEY:[2], PRICE: VALUE:[0], STOCK: VALUE:[1]]) | MAP (_.CATEGORY AS CATEGORY, _.PRICE AS PRICE, _.STOCK AS STOCK)©digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -380,7 +379,7 @@ y
 }Ñ
 Ç
 filtered_indexesnEXPLAIN select category, price, stock from products_index_on where price > 15 and stock > 60 order by category¸
-å	ççø§ ∫œ€(Ç0ìîK8}@ØCOVERING(IDX_IOT_FILTERED_MULTI <,> -> [CATEGORY: KEY:[0], ID: KEY:[2], PRICE: VALUE:[0], STOCK: VALUE:[1]]) | MAP (_.CATEGORY AS CATEGORY, _.PRICE AS PRICE, _.STOCK AS STOCK)™digraph G {
+å	ﬁ Ö#† ˜◊§(Ç0Î±|8}@ØCOVERING(IDX_IOT_FILTERED_MULTI <,> -> [CATEGORY: KEY:[0], ID: KEY:[2], PRICE: VALUE:[0], STOCK: VALUE:[1]]) | MAP (_.CATEGORY AS CATEGORY, _.PRICE AS PRICE, _.STOCK AS STOCK)™digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -392,7 +391,7 @@ y
 }Ÿ
 e
 filtered_indexesQEXPLAIN select name, price from products_mat_view where price > 50 order by priceÔ
-Ë¨„±‚ ÍÓ≈(w0ˇ»S8Q@∑COVERING(IDX_MV_PRICE_COVERING [[GREATER_THAN promote(@c9 AS DOUBLE)]] -> [ID: KEY:[2], NAME: VALUE:[0], PRICE: KEY:[0], SUPPLIER: VALUE:[1]]) | MAP (_.NAME AS NAME, _.PRICE AS PRICE)ñdigraph G {
+Ëπó‡ ‚ò”(w0—ÕC8Q@∑COVERING(IDX_MV_PRICE_COVERING [[GREATER_THAN promote(@c9 AS DOUBLE)]] -> [ID: KEY:[2], NAME: VALUE:[0], PRICE: KEY:[0], SUPPLIER: VALUE:[1]]) | MAP (_.NAME AS NAME, _.PRICE AS PRICE)ñdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -404,7 +403,7 @@ e
 }€
 e
 filtered_indexesQEXPLAIN select name, price from products_index_on where price > 50 order by priceÒ
-Ã©Ø∂ﬁ ÒÄ≈(u0±¬J8N@∏COVERING(IDX_IOT_PRICE_COVERING [[GREATER_THAN promote(@c9 AS DOUBLE)]] -> [ID: KEY:[2], NAME: VALUE:[0], PRICE: KEY:[0], SUPPLIER: VALUE:[1]]) | MAP (_.NAME AS NAME, _.PRICE AS PRICE)ódigraph G {
+Ãéì¯‹ ’¯â(u0ò∞J8N@∏COVERING(IDX_IOT_PRICE_COVERING [[GREATER_THAN promote(@c9 AS DOUBLE)]] -> [ID: KEY:[2], NAME: VALUE:[0], PRICE: KEY:[0], SUPPLIER: VALUE:[1]]) | MAP (_.NAME AS NAME, _.PRICE AS PRICE)ódigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;

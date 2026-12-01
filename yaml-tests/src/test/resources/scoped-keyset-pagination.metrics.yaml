@@ -9,9 +9,9 @@ scoped-keyset-pagination-tests:
         REVERSE) | FILTER _.SCOPE.DELETED IS_NULL OR _.SCOPE.DELETED EQUALS false
         COMPARE BY (_.TS, _.ID) | MAP (_.ID AS ID, _.TS AS TS)
     task_count: 2033
-    task_total_time_ms: 27
-    transform_count: 567
-    transform_time_ms: 13
+    task_total_time_ms: 28
+    transform_count: 537
+    transform_time_ms: 12
     transform_yield_count: 134
     insert_time_ms: 1
     insert_new_count: 248
@@ -26,9 +26,9 @@ scoped-keyset-pagination-tests:
         IS_NULL OR _.SCOPE.DELETED EQUALS false COMPARE BY (_.TS, _.ID) | MAP (_.ID
         AS ID, _.TS AS TS)
     task_count: 2033
-    task_total_time_ms: 30
-    transform_count: 567
-    transform_time_ms: 15
+    task_total_time_ms: 27
+    transform_count: 537
+    transform_time_ms: 11
     transform_yield_count: 134
     insert_time_ms: 1
     insert_new_count: 248

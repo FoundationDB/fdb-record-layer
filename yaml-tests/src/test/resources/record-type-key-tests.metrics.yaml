@@ -3,9 +3,9 @@ primary-key-equality:
     ref: record-type-key-tests.yamsql:43
     explain: SCAN([IS T1, EQUALS promote(@c7 AS LONG)])
     task_count: 311
-    task_total_time_ms: 4
-    transform_count: 78
-    transform_time_ms: 2
+    task_total_time_ms: 3
+    transform_count: 76
+    transform_time_ms: 1
     transform_yield_count: 30
     insert_time_ms: 0
     insert_new_count: 34
@@ -14,8 +14,8 @@ primary-key-equality:
     ref: record-type-key-tests.yamsql:47
     explain: SCAN([IS T2, EQUALS promote(@c7 AS LONG)])
     task_count: 311
-    task_total_time_ms: 3
-    transform_count: 78
+    task_total_time_ms: 2
+    transform_count: 76
     transform_time_ms: 1
     transform_yield_count: 30
     insert_time_ms: 0
@@ -26,9 +26,9 @@ full-table-scan:
     ref: record-type-key-tests.yamsql:57
     explain: ISCAN(I1 <,>)
     task_count: 221
-    task_total_time_ms: 2
-    transform_count: 64
-    transform_time_ms: 1
+    task_total_time_ms: 1
+    transform_count: 62
+    transform_time_ms: 0
     transform_yield_count: 25
     insert_time_ms: 0
     insert_new_count: 19
@@ -37,9 +37,9 @@ full-table-scan:
     ref: record-type-key-tests.yamsql:61
     explain: ISCAN(I2 <,>)
     task_count: 221
-    task_total_time_ms: 2
-    transform_count: 64
-    transform_time_ms: 1
+    task_total_time_ms: 1
+    transform_count: 62
+    transform_time_ms: 0
     transform_yield_count: 25
     insert_time_ms: 0
     insert_new_count: 19
@@ -49,8 +49,8 @@ primary-key-range-scan:
     ref: record-type-key-tests.yamsql:71
     explain: SCAN([IS T1, [GREATER_THAN promote(@c7 AS LONG)]])
     task_count: 311
-    task_total_time_ms: 3
-    transform_count: 78
+    task_total_time_ms: 2
+    transform_count: 76
     transform_time_ms: 1
     transform_yield_count: 30
     insert_time_ms: 0
@@ -60,8 +60,8 @@ primary-key-range-scan:
     ref: record-type-key-tests.yamsql:75
     explain: SCAN([IS T1, [GREATER_THAN_OR_EQUALS promote(@c8 AS LONG)]])
     task_count: 311
-    task_total_time_ms: 3
-    transform_count: 78
+    task_total_time_ms: 2
+    transform_count: 76
     transform_time_ms: 1
     transform_yield_count: 30
     insert_time_ms: 0
@@ -71,8 +71,8 @@ primary-key-range-scan:
     ref: record-type-key-tests.yamsql:79
     explain: SCAN([IS T1, [LESS_THAN promote(@c7 AS LONG)]])
     task_count: 311
-    task_total_time_ms: 3
-    transform_count: 78
+    task_total_time_ms: 5
+    transform_count: 76
     transform_time_ms: 1
     transform_yield_count: 30
     insert_time_ms: 0
@@ -82,8 +82,8 @@ primary-key-range-scan:
     ref: record-type-key-tests.yamsql:83
     explain: SCAN([IS T1, [LESS_THAN_OR_EQUALS promote(@c8 AS LONG)]])
     task_count: 311
-    task_total_time_ms: 3
-    transform_count: 78
+    task_total_time_ms: 2
+    transform_count: 76
     transform_time_ms: 1
     transform_yield_count: 30
     insert_time_ms: 0
@@ -94,8 +94,8 @@ primary-key-range-scan:
     explain: SCAN([IS T1, [GREATER_THAN_OR_EQUALS promote(@c8 AS LONG) && LESS_THAN_OR_EQUALS
         promote(@c13 AS LONG)]])
     task_count: 311
-    task_total_time_ms: 3
-    transform_count: 78
+    task_total_time_ms: 2
+    transform_count: 76
     transform_time_ms: 1
     transform_yield_count: 30
     insert_time_ms: 0
@@ -106,7 +106,7 @@ primary-key-range-scan:
     explain: SCAN([IS T2, [GREATER_THAN promote(@c7 AS LONG)]])
     task_count: 311
     task_total_time_ms: 3
-    transform_count: 78
+    transform_count: 76
     transform_time_ms: 1
     transform_yield_count: 30
     insert_time_ms: 0
@@ -118,7 +118,7 @@ index-scan:
     explain: ISCAN(I1 [EQUALS promote(@c7 AS LONG)])
     task_count: 311
     task_total_time_ms: 3
-    transform_count: 77
+    transform_count: 75
     transform_time_ms: 1
     transform_yield_count: 30
     insert_time_ms: 0
@@ -128,8 +128,8 @@ index-scan:
     ref: record-type-key-tests.yamsql:105
     explain: ISCAN(I2 [EQUALS promote(@c7 AS LONG)])
     task_count: 311
-    task_total_time_ms: 3
-    transform_count: 77
+    task_total_time_ms: 2
+    transform_count: 75
     transform_time_ms: 1
     transform_yield_count: 30
     insert_time_ms: 0
@@ -142,7 +142,7 @@ table-isolation:
         | ON EMPTY NULL | MAP (coalesce_long(_._0._0, 0l) AS _0)
     task_count: 319
     task_total_time_ms: 3
-    transform_count: 80
+    transform_count: 76
     transform_time_ms: 1
     transform_yield_count: 27
     insert_time_ms: 0
@@ -153,9 +153,9 @@ table-isolation:
     explain: ISCAN(I2 <,>) | MAP (_ AS _0) | AGG (count_star(*) AS _0) GROUP BY ()
         | ON EMPTY NULL | MAP (coalesce_long(_._0._0, 0l) AS _0)
     task_count: 319
-    task_total_time_ms: 3
-    transform_count: 80
-    transform_time_ms: 1
+    task_total_time_ms: 2
+    transform_count: 76
+    transform_time_ms: 0
     transform_yield_count: 27
     insert_time_ms: 0
     insert_new_count: 33
@@ -165,9 +165,9 @@ dml-operations:
     ref: record-type-key-tests.yamsql:132
     explain: SCAN([IS T1, EQUALS promote(@c7 AS LONG)])
     task_count: 311
-    task_total_time_ms: 4
-    transform_count: 78
-    transform_time_ms: 2
+    task_total_time_ms: 3
+    transform_count: 76
+    transform_time_ms: 1
     transform_yield_count: 30
     insert_time_ms: 0
     insert_new_count: 34
@@ -176,8 +176,8 @@ dml-operations:
     ref: record-type-key-tests.yamsql:139
     explain: SCAN([IS T2, EQUALS promote(@c7 AS LONG)])
     task_count: 311
-    task_total_time_ms: 3
-    transform_count: 78
+    task_total_time_ms: 2
+    transform_count: 76
     transform_time_ms: 1
     transform_yield_count: 30
     insert_time_ms: 0
@@ -187,9 +187,9 @@ dml-operations:
     ref: record-type-key-tests.yamsql:146
     explain: SCAN([IS T1, EQUALS promote(@c7 AS LONG)])
     task_count: 311
-    task_total_time_ms: 4
-    transform_count: 78
-    transform_time_ms: 2
+    task_total_time_ms: 3
+    transform_count: 76
+    transform_time_ms: 1
     transform_yield_count: 30
     insert_time_ms: 0
     insert_new_count: 34

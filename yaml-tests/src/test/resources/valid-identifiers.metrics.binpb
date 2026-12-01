@@ -1,7 +1,7 @@
 ◊
 ô
 	all-testsãEXPLAIN select t.id from "foo.table$nested.repeated" as t where exists (select * from t."level0.field1" as x where x."level1$field.3" = 20)∏
-êΩÜò– π⁄ç(50¢Ç*8C@tCOVERING(foo.table$nested.repeated.idx.field.1.3 [EQUALS promote(@c24 AS LONG)] -> [ID: KEY:[2]]) | MAP (_.ID AS ID)£digraph G {
+êñŸÊÃ ¿àñ(50˜Ø(8C@tCOVERING(foo.table$nested.repeated.idx.field.1.3 [EQUALS promote(@c24 AS LONG)] -> [ID: KEY:[2]]) | MAP (_.ID AS ID)£digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -13,7 +13,7 @@
 }Ï
 ™
 	all-testsúEXPLAIN select t.id from "foo.table$nested.repeated" as t where exists (select * from t."level0.field1" as x where x."level1$field.2"."level2$field.1" = 91)º
-ê–âÆ– Ø„ú(50†á(8C@vCOVERING(foo.table$nested.repeated.idx.field.1.2.1 [EQUALS promote(@c26 AS LONG)] -> [ID: KEY:[2]]) | MAP (_.ID AS ID)•digraph G {
+êÔà”Ã ï˛‰(50∞¢8C@vCOVERING(foo.table$nested.repeated.idx.field.1.2.1 [EQUALS promote(@c26 AS LONG)] -> [ID: KEY:[2]]) | MAP (_.ID AS ID)•digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -25,7 +25,8 @@
 }Ä<
 ±
 	all-tests£EXPLAIN select t.id from "foo.table$nested.repeated" as t where exists (select * from t."level0.field1" as b, b."level1$field.1" where "level2$array.field.1" = 10)…:
-®•‰œ"¨ Œ§Ó(?0–¡B8V@ùISCAN(foo.table$nested.repeated.idx.field.1.1.1 [EQUALS promote(@c26 AS LONG)]) | FLATMAP q0 -> { TF explode(q0.level0.field1) | FLATMAP q1 -> { TF explode(q1._0.level1$field.1) | FILTER _._0.level2$array.field.1 EQUALS promote(@c26 AS LONG) AS q2 RETURN (q1._0.level1$field.1 AS level1$field.1, q1._0.level1$field.2 AS level1$field.2, q1._0.level1$field.3 AS level1$field.3, q2._0.level2$array.field.1 AS level2$array.field.1, q2._0.level2$field.2 AS level2$field.2) } | DEFAULT NULL | FILTER _ NOT_NULL AS q3 RETURN q0 } | MAP (_.ID AS ID)ä6digraph G {
+®˚ñø® å–å
+(?0¢Û28V@ùISCAN(foo.table$nested.repeated.idx.field.1.1.1 [EQUALS promote(@c26 AS LONG)]) | FLATMAP q0 -> { TF explode(q0.level0.field1) | FLATMAP q1 -> { TF explode(q1._0.level1$field.1) | FILTER _._0.level2$array.field.1 EQUALS promote(@c26 AS LONG) AS q2 RETURN (q1._0.level1$field.1 AS level1$field.1, q1._0.level1$field.2 AS level1$field.2, q1._0.level1$field.3 AS level1$field.3, q2._0.level2$array.field.1 AS level2$array.field.1, q2._0.level2$field.2 AS level2$field.2) } | DEFAULT NULL | FILTER _ NOT_NULL AS q3 RETURN q0 } | MAP (_.ID AS ID)ä6digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -36,20 +37,20 @@
   5 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index</td></tr><tr><td align="left">foo.table$nested.repeated.idx.field.1.1.1</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS ID, ARRAY(ARRAY(LONG AS level2$array.field.1, LONG AS level2$field.2) AS level1$field.1, LONG AS level2$field.1, LONG AS level2$field.2 AS level1$field.2, LONG AS level1$field.3) AS level0.field1)" ];
   6 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">FIRST $q10 OR NULL</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(ARRAY(LONG AS level2$array.field.1, LONG AS level2$field.2) AS level1$field.1, LONG AS level2$field.1, LONG AS level2$field.2 AS level1$field.2, LONG AS level1$field.3, LONG AS level2$array.field.1, LONG AS level2$field.2)" ];
   7 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Nested Loop Join</td></tr><tr><td align="left">FLATMAP (q4._0.level1$field.1 AS level1$field.1, q4._0.level1$field.2 AS level1$field.2, q4._0.level1$field.3 AS level1$field.3, q6._0.level2$array.field.1 AS level2$array.field.1, q6._0.level2$field.2 AS level2$field.2)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(ARRAY(LONG AS level2$array.field.1, LONG AS level2$field.2) AS level1$field.1, LONG AS level2$field.1, LONG AS level2$field.2 AS level1$field.2, LONG AS level1$field.3, LONG AS level2$array.field.1, LONG AS level2$field.2)" ];
-  8 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Predicate Filter</td></tr><tr><td align="left">WHERE q6._0.level2$array.field.1 EQUALS promote(@c26 AS LONG)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS level2$array.field.1, LONG AS level2$field.2 AS _0, INT AS _1)" ];
-  9 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">TFUNC explode(q2.level0.field1)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(ARRAY(LONG AS level2$array.field.1, LONG AS level2$field.2) AS level1$field.1, LONG AS level2$field.1, LONG AS level2$field.2 AS level1$field.2, LONG AS level1$field.3 AS _0, INT AS _1)" ];
+  8 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">TFUNC explode(q2.level0.field1)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(ARRAY(LONG AS level2$array.field.1, LONG AS level2$field.2) AS level1$field.1, LONG AS level2$field.1, LONG AS level2$field.2 AS level1$field.2, LONG AS level1$field.3 AS _0, INT AS _1)" ];
+  9 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Predicate Filter</td></tr><tr><td align="left">WHERE q6._0.level2$array.field.1 EQUALS promote(@c26 AS LONG)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS level2$array.field.1, LONG AS level2$field.2 AS _0, INT AS _1)" ];
   10 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">TFUNC explode(q4._0.level1$field.1)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS level2$array.field.1, LONG AS level2$field.2 AS _0, INT AS _1)" ];
   3 -> 2 [ label=<&nbsp;q2> label="q2" color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   4 -> 2 [ label=<&nbsp;q10> label="q10" color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   5 -> 3 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   6 -> 4 [ label=<&nbsp;q10> label="q10" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   7 -> 6 [ label=<&nbsp;q10> label="q10" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
-  8 -> 7 [ label=<&nbsp;q6> label="q6" color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
-  9 -> 7 [ label=<&nbsp;q4> label="q4" color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
-  10 -> 8 [ label=<&nbsp;q6> label="q6" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  8 -> 7 [ label=<&nbsp;q4> label="q4" color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  9 -> 7 [ label=<&nbsp;q6> label="q6" color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  10 -> 9 [ label=<&nbsp;q6> label="q6" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   2 -> 1 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   {
-    9 -> 2 [ color="blue" style="dotted" arrowhead="none" tailport="nw" headport="s" constraint="false" ];
+    8 -> 2 [ color="blue" style="dotted" arrowhead="none" tailport="nw" headport="s" constraint="false" ];
   }
   {
     4 -> 2 [ color="blue" style="dotted" arrowhead="none" tailport="nw" headport="s" constraint="false" ];
@@ -63,17 +64,17 @@
     10 -> 7 [ color="blue" style="dotted" arrowhead="none" tailport="nw" headport="s" constraint="false" ];
   }
   {
-    8 -> 7 [ color="blue" style="dotted" arrowhead="none" tailport="nw" headport="s" constraint="false" ];
+    9 -> 7 [ color="blue" style="dotted" arrowhead="none" tailport="nw" headport="s" constraint="false" ];
   }
   {
     rank=same;
     rankDir=LR;
-    9 -> 8 [ color="red" style="invis" ];
+    8 -> 9 [ color="red" style="invis" ];
   }
 }◊
 r
 	all-testseEXPLAIN select "level0.field1"."level1$field.1"."level2$field.1" from "foo.table$nested" where id = 1‡
-¬æπÈp »Ü€("0ä∫,80@ÅSCAN([IS foo.table$nested, EQUALS promote(@c11 AS LONG)]) | MAP (_.level0.field1.level1$field.1.level2$field.1 AS level2$field.1)ædigraph G {
+¬˙ŸÁn Å¯∂("0ñ‰80@ÅSCAN([IS foo.table$nested, EQUALS promote(@c11 AS LONG)]) | MAP (_.level0.field1.level1$field.1.level2$field.1 AS level2$field.1)ædigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -85,8 +86,7 @@ r
 }˛
 Å
 	all-teststEXPLAIN select "foo.table$repeated".id from "foo.table$repeated" where 'foo' IN "foo.table$repeated"."field.1$array"˜
-Ò“ˇÇ
-x §Ï‘(0£ç8"@ëSCAN([IS foo.table$repeated]) | FLATMAP q0 -> { TF explode(arrayDistinct(q0.field.1$array)) | FILTER _._0 EQUALS @c7 AS q1 RETURN (q0.ID AS ID) }≈digraph G {
+Ò˘˛ªv ≥€ˆ(0à–8"@ëSCAN([IS foo.table$repeated]) | FLATMAP q0 -> { TF explode(arrayDistinct(q0.field.1$array)) | FILTER _._0 EQUALS @c7 AS q1 RETURN (q0.ID AS ID) }≈digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -113,7 +113,7 @@ r
 }è
 ¢
 	all-testsîEXPLAIN select "foo.table$repeated".id from "foo.table$repeated" where exists (select 1 from "foo.table$repeated"."field.1$array" r where r = 'foo')Á
-—˙âË	é ©î˙($0ÔÚ8,@ PCOVERING(foo.table$repeated.2 [EQUALS @c19] -> [ID: KEY:[2]]) | MAP (_.ID AS ID)ˆ
+—»ª‘ä œ˛°($0·ﬂ8,@ PCOVERING(foo.table$repeated.2 [EQUALS @c19] -> [ID: KEY:[2]]) | MAP (_.ID AS ID)ˆ
 digraph G {
   fontname=courier;
   rankdir=BT;
@@ -126,7 +126,7 @@ digraph G {
 }√
 i
 	all-tests\EXPLAIN select t."field.1$array" from "foo.table$repeated" as t where 3 IN t."field.0$array"’
-Ò˚…ƒ	x ûß˙(0ï◊8"@∏SCAN([IS foo.table$repeated]) | FLATMAP q0 -> { TF explode(arrayDistinct(q0.field.0$array)) | FILTER _._0 EQUALS promote(@c9 AS LONG) AS q1 RETURN (q0.field.1$array AS field.1$array) }¸digraph G {
+ÒÓá∑	v àñ∏(0°Ù8"@∏SCAN([IS foo.table$repeated]) | FLATMAP q0 -> { TF explode(arrayDistinct(q0.field.0$array)) | FILTER _._0 EQUALS promote(@c9 AS LONG) AS q1 RETURN (q0.field.1$array AS field.1$array) }¸digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -153,8 +153,7 @@ i
 }∏
 â
 	all-tests|EXPLAIN select t."field.1$array" from "foo.table$repeated" as t where exists (select 1 from t."field.0$array" r where r = 3)©
-µ’ıú
-ä ı∆ä("0⁄Ä8)@ cISCAN(foo.table$repeated.1 [EQUALS promote(@c21 AS LONG)]) | MAP (_.field.1$array AS field.1$array)•digraph G {
+µÁµØÜ ¶ïÔ("0πﬁ8)@ cISCAN(foo.table$repeated.1 [EQUALS promote(@c21 AS LONG)]) | MAP (_.field.1$array AS field.1$array)•digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -166,7 +165,7 @@ i
 }ä
 =
 	all-tests0EXPLAIN select "foo.tableA".* from "foo.tableA";»
-∂∑ÙˆX Œ–¡()0ƒã8@
+∂ÂöÉV ≥˙ú()0∏÷8@
 ISCAN(foo.tableA.idx3 <,>)édigraph G {
   fontname=courier;
   rankdir=BT;
@@ -177,7 +176,7 @@ i
 }˝
 0
 	all-tests#EXPLAIN select * from "foo.tableA";»
-∂˝˝¿X ¥Î∆()0˙¸8@
+∂ˇ¯¡V ‡˘∏()0ÇÀ8@
 ISCAN(foo.tableA.idx3 <,>)édigraph G {
   fontname=courier;
   rankdir=BT;
@@ -188,7 +187,7 @@ i
 }é
 A
 	all-tests4EXPLAIN select "_$$$".* from "foo.tableA" as "_$$$";»
-∂™≠ÀX ∫ÆÎ()0ˆÛ8@
+∂µÿ–V ¿«ò()0·Ì8@
 ISCAN(foo.tableA.idx3 <,>)édigraph G {
   fontname=courier;
   rankdir=BT;
@@ -199,7 +198,7 @@ A
 }ç
 m
 	all-tests`EXPLAIN select "foo.tableA.A2", sum("foo.tableA.A1") from "foo.tableA" group by "foo.tableA.A2";õ
-òØµ©y “∑®(,0óº8$@nAISCAN(foo.tableA.idx2 <,> BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS foo.tableA.A2, _._1 AS _1)çdigraph G {
+ò≥≥üu °∂π(,0Ú8$@nAISCAN(foo.tableA.idx2 <,> BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS foo.tableA.A2, _._1 AS _1)çdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -211,7 +210,8 @@ m
 }≈
 Ä
 	all-testssEXPLAIN select * from "foo.tableA", "foo.tableB" where "foo.tableA"."foo.tableA.A1" = "foo.tableB"."foo.tableB.B1";ø
-Â»ÈÛŒ ÃÛÍ(F0Áì38c@ΩISCAN(foo.tableA.idx3 <,>) | FLATMAP q0 -> { SCAN([IS foo.tableB, EQUALS q0.foo.tableA.A1]) AS q1 RETURN (q0.foo.tableA.A1 AS foo.tableA.A1, q0.foo.tableA.A2 AS foo.tableA.A2, q0.foo.tableA.A3 AS foo.tableA.A3, q1.foo.tableB.B1 AS foo.tableB.B1, q1.foo.tableB.B2 AS foo.tableB.B2, q1.foo.tableB.B3 AS foo.tableB.B3) }‡digraph G {
+Â≤ßßÃ Ñá¸
+(F0ê‰:8c@ΩISCAN(foo.tableA.idx3 <,>) | FLATMAP q0 -> { SCAN([IS foo.tableB, EQUALS q0.foo.tableA.A1]) AS q1 RETURN (q0.foo.tableA.A1 AS foo.tableA.A1, q0.foo.tableA.A2 AS foo.tableA.A2, q0.foo.tableA.A3 AS foo.tableA.A3, q1.foo.tableB.B1 AS foo.tableB.B1, q1.foo.tableB.B2 AS foo.tableB.B2, q1.foo.tableB.B3 AS foo.tableB.B3) }‡digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -235,7 +235,7 @@ m
 }ç
 m
 	all-tests`EXPLAIN select "foo$tableC$C2", sum("foo$tableC$C1") from "foo$tableC" group by "foo$tableC$C2";õ
-–ˇßÏ	j ©˜æ("0ı—8@nAISCAN(foo$tableC$idx2 <,> BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS foo$tableC$C2, _._1 AS _1)çdigraph G {
+–ÖÆ±	f ﬁ∫Ç("0ºø8@nAISCAN(foo$tableC$idx2 <,> BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._0 AS foo$tableC$C2, _._1 AS _1)çdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -247,8 +247,7 @@ m
 }¶
 C
 	all-tests6EXPLAIN select "__foo__tableD".* from "__foo__tableD";ﬁ
-Â…∑ıD óà∆(0˛ﬂ
-8@ISCAN(__foo__tableD$idx <,>)¢digraph G {
+Â‘˛ŸB î÷á(0…˙8@ISCAN(__foo__tableD$idx <,>)¢digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -258,7 +257,7 @@ C
 }†
 a
 	all-testsTEXPLAIN select "__foo__tableD".* from "__foo__tableD" where "__foo__tableD$D3" >= 2;∫
-¬˜ıøS üπŒ(!0ö›8#@ŒCOVERING(__foo__tableD$idx <,> -> [__foo__0tableD__1D1: KEY:[0], __foo__0tableD__1D2: KEY:[1], __foo__0tableD__1D3: KEY:[2]]) | FILTER _.__foo__tableD$D3 GREATER_THAN_OR_EQUALS promote(@c10 AS LONG) | FETCHÀdigraph G {
+¬ÚÉ©Q ±‰¬(!0√Ü8#@ŒCOVERING(__foo__tableD$idx <,> -> [__foo__0tableD__1D1: KEY:[0], __foo__0tableD__1D2: KEY:[1], __foo__0tableD__1D3: KEY:[2]]) | FILTER _.__foo__tableD$D3 GREATER_THAN_OR_EQUALS promote(@c10 AS LONG) | FETCHÀdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -272,7 +271,7 @@ a
 }…
 T
 	all-testsGEXPLAIN select "__foo__tableD"."__foo__tableD$D1" from "__foo__tableD";
-˘Áô©@ §ßó(0õı8@¨COVERING(__foo__tableD$idx <,> -> [__foo__0tableD__1D1: KEY:[0], __foo__0tableD__1D2: KEY:[1], __foo__0tableD__1D3: KEY:[2]]) | MAP (_.__foo__tableD$D1 AS __foo__tableD$D1)£digraph G {
+˘Íä≤> ÛÓ˚(0¬ÿ8@¨COVERING(__foo__tableD$idx <,> -> [__foo__0tableD__1D1: KEY:[0], __foo__0tableD__1D2: KEY:[1], __foo__0tableD__1D3: KEY:[2]]) | MAP (_.__foo__tableD$D1 AS __foo__tableD$D1)£digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -284,7 +283,7 @@ T
 }π
 D
 	all-tests7EXPLAIN select "__foo__tableD$D1" from "__foo__tableD";
-˘´ƒ´@ ÂÍ®(0ô—8@¨COVERING(__foo__tableD$idx <,> -> [__foo__0tableD__1D1: KEY:[0], __foo__0tableD__1D2: KEY:[1], __foo__0tableD__1D3: KEY:[2]]) | MAP (_.__foo__tableD$D1 AS __foo__tableD$D1)£digraph G {
+˘ íô> È◊©(0€•8@¨COVERING(__foo__tableD$idx <,> -> [__foo__0tableD__1D1: KEY:[0], __foo__0tableD__1D2: KEY:[1], __foo__0tableD__1D3: KEY:[2]]) | MAP (_.__foo__tableD$D1 AS __foo__tableD$D1)£digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -296,7 +295,7 @@ D
 }º
 }
 	all-testspEXPLAIN select "__foo__tableD".* from "__foo__tableD" where "__foo__tableD$D3" >= 2 order by "__foo__tableD$D1";∫
- ç€≥U ÒÀÚ(!0ä£8$@ŒCOVERING(__foo__tableD$idx <,> -> [__foo__0tableD__1D1: KEY:[0], __foo__0tableD__1D2: KEY:[1], __foo__0tableD__1D3: KEY:[2]]) | FILTER _.__foo__tableD$D3 GREATER_THAN_OR_EQUALS promote(@c10 AS LONG) | FETCHÀdigraph G {
+ Ø°÷S ªë÷(!0›ò8$@ŒCOVERING(__foo__tableD$idx <,> -> [__foo__0tableD__1D1: KEY:[0], __foo__0tableD__1D2: KEY:[1], __foo__0tableD__1D3: KEY:[2]]) | FILTER _.__foo__tableD$D3 GREATER_THAN_OR_EQUALS promote(@c10 AS LONG) | FETCHÀdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -307,10 +306,10 @@ D
   3 -> 2 [ label=<&nbsp;q47> label="q47" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   4 -> 3 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   2 -> 1 [ label=<&nbsp;q49> label="q49" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
-}›
+}‹
 ó
-	all-testsâEXPLAIN select "Œ≤ŒÆœÑŒ±__f"("f__e"."foo.tableE.E3") AS "___h.1" from "foo.tableE" as "f__e" where "alpha__f"("f__e"."foo.tableE.E3") = 5¿
-ŒÑ¥Õ= Œ¶à(0ûœ8@sSCAN([IS foo.tableE]) | FILTER _.foo.tableE.E3.S1 EQUALS promote(@c21 AS LONG) | MAP (_.foo.tableE.E3.S2 AS ___h.1)≠digraph G {
+	all-testsâEXPLAIN select "Œ≤ŒÆœÑŒ±__f"("f__e"."foo.tableE.E3") AS "___h.1" from "foo.tableE" as "f__e" where "alpha__f"("f__e"."foo.tableE.E3") = 5ø
+Œ›≥Û; ¢á`(0†Ñ	8@sSCAN([IS foo.tableE]) | FILTER _.foo.tableE.E3.S1 EQUALS promote(@c21 AS LONG) | MAP (_.foo.tableE.E3.S2 AS ___h.1)≠digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -321,10 +320,10 @@ D
   3 -> 2 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   4 -> 3 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   2 -> 1 [ label=<&nbsp;q22> label="q22" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
-}Ä
+}ˇ
 ô
-	all-testsãEXPLAIN select "alpha__f"("f__e"."foo.tableE.E3") AS "___h.1" from "foo.tableE" as "f__e" where "Œ≤ŒÆœÑŒ±__f"("f__e"."foo.tableE.E3") >= 50·
-Œ„∞Ë= ë≈é(0Ä°8@ÉSCAN([IS foo.tableE]) | FILTER _.foo.tableE.E3.S2 GREATER_THAN_OR_EQUALS promote(@c22 AS LONG) | MAP (_.foo.tableE.E3.S1 AS ___h.1)Ωdigraph G {
+	all-testsãEXPLAIN select "alpha__f"("f__e"."foo.tableE.E3") AS "___h.1" from "foo.tableE" as "f__e" where "Œ≤ŒÆœÑŒ±__f"("f__e"."foo.tableE.E3") >= 50‡
+Œî·◊; ´à(0≤À8@ÉSCAN([IS foo.tableE]) | FILTER _.foo.tableE.E3.S2 GREATER_THAN_OR_EQUALS promote(@c22 AS LONG) | MAP (_.foo.tableE.E3.S1 AS ___h.1)Ωdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -338,7 +337,7 @@ D
 }¢
 8
 	all-tests+EXPLAIN select * from "__$func3"(10, 1, 1);Â
-üœäÓ@û ¸‚¶(u0ÓÑ£8ó@êSCAN([IS my$adjacency$list, EQUALS promote(@c7 AS LONG)]) | FLATMAP q0 -> { SCAN([IS my$adjacency$list, [LESS_THAN promote(@c5 AS LONG)]]) | FILTER _.my__parent EQUALS promote(@c7 AS LONG) AS q1 RETURN (q1.me AS _0, q1.my__parent AS _1, q0.me AS _2, q0.my__parent AS _3) }±digraph G {
+ü»Óƒ=∏ ∫Å´(u0¬ì˛8ó@êSCAN([IS my$adjacency$list, EQUALS promote(@c7 AS LONG)]) | FLATMAP q0 -> { SCAN([IS my$adjacency$list, [LESS_THAN promote(@c5 AS LONG)]]) | FILTER _.my__parent EQUALS promote(@c7 AS LONG) AS q1 RETURN (q1.me AS _0, q1.my__parent AS _1, q0.me AS _2, q0.my__parent AS _3) }±digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -364,7 +363,7 @@ D
 }Ì
 -
 	all-tests EXPLAIN select * from "$yay"(5);ª
-‰ãÙÙk ≥œ˚(0Ë∆8/@oSCAN([IS foo.tableE]) | FILTER _.foo.tableE.E3.S1 EQUALS promote(@c5 AS LONG) | MAP (_.foo.tableE.E1 AS _$x.id)¨digraph G {
+‰àæ°	Y ®ÊÍ(0ãù8/@oSCAN([IS foo.tableE]) | FILTER _.foo.tableE.E3.S1 EQUALS promote(@c5 AS LONG) | MAP (_.foo.tableE.E1 AS _$x.id)¨digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -378,7 +377,8 @@ D
 }Ô
 /
 	all-tests"EXPLAIN select * from "__2yay"(6);ª
-‰ı¶Õk ‹ñÃ(0ñï8/@oSCAN([IS foo.tableE]) | FILTER _.foo.tableE.E3.S1 EQUALS promote(@c5 AS LONG) | MAP (_.foo.tableE.E1 AS _$y.id)¨digraph G {
+‰Êˆç
+Y óºÉ(0ù†%8/@oSCAN([IS foo.tableE]) | FILTER _.foo.tableE.E3.S1 EQUALS promote(@c5 AS LONG) | MAP (_.foo.tableE.E1 AS _$y.id)¨digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -392,7 +392,7 @@ D
 }¯
 8
 	all-tests+EXPLAIN select * from "‡§®‡§Æ‡§∏‡•ç‡§§"(4);ª
-‰Æ†˛k Ìãâ(0¨®8/@oSCAN([IS foo.tableE]) | FILTER _.foo.tableE.E3.S1 EQUALS promote(@c5 AS LONG) | MAP (_.foo.tableE.E1 AS _$z.id)¨digraph G {
+‰˝◊éY ±ë (0¨≠8/@oSCAN([IS foo.tableE]) | FILTER _.foo.tableE.E3.S1 EQUALS promote(@c5 AS LONG) | MAP (_.foo.tableE.E1 AS _$z.id)¨digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -406,7 +406,7 @@ D
 }«
 0
 	all-tests#EXPLAIN select * from "$yay__view";í
-™åäØT õ¬é(0⁄¢8@\SCAN([IS foo.tableE]) | FILTER _.foo.tableE.E3.S1 EQUALS 4 | MAP (_.foo.tableE.E1 AS _$x.id)ñdigraph G {
+™Î∆≠P ÙÔá(0ø8@\SCAN([IS foo.tableE]) | FILTER _.foo.tableE.E3.S1 EQUALS 4 | MAP (_.foo.tableE.E1 AS _$x.id)ñdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -417,10 +417,10 @@ D
   3 -> 2 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   4 -> 3 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   2 -> 1 [ label=<&nbsp;q30> label="q30" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
-}…
+}»
 2
-	all-tests%EXPLAIN select * from "__2yay__view";í
-™ÖçœT ö‘à(0¢ç8@\SCAN([IS foo.tableE]) | FILTER _.foo.tableE.E3.S1 EQUALS 5 | MAP (_.foo.tableE.E1 AS _$y.id)ñdigraph G {
+	all-tests%EXPLAIN select * from "__2yay__view";ë
+™ è¢P Ÿøg(0Ãü8@\SCAN([IS foo.tableE]) | FILTER _.foo.tableE.E3.S1 EQUALS 5 | MAP (_.foo.tableE.E1 AS _$y.id)ñdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -434,7 +434,7 @@ D
 }“
 ;
 	all-tests.EXPLAIN select * from "‡Æµ‡Æ£‡Æï‡Øç‡Æï‡ÆÆ‡Øç";í
-™¢ƒìT ©∫Ö(0Å”8@\SCAN([IS foo.tableE]) | FILTER _.foo.tableE.E3.S1 EQUALS 6 | MAP (_.foo.tableE.E1 AS _$z.id)ñdigraph G {
+™°ÉéP ›æö(0ƒ£8@\SCAN([IS foo.tableE]) | FILTER _.foo.tableE.E3.S1 EQUALS 6 | MAP (_.foo.tableE.E1 AS _$z.id)ñdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -448,7 +448,7 @@ D
 }∑	
 ^
 	all-testsQEXPLAIN select * from values (1, 2, 3), (4, 5, 6) as "_$$$$"("_$$$", "_$$", "_$")‘
-t“å∂ ≤Ô(0™È8	@ kTF explode(array((@c5 AS _$$$, @c7 AS _$$, @c9 AS _$), (@c13 AS _$$$, @c15 AS _$$, @c17 AS _$))) | MAP _._0Àdigraph G {
+t™ÑÄ ‚À(0ßﬂ8	@ kTF explode(array((@c5 AS _$$$, @c7 AS _$$, @c9 AS _$), (@c13 AS _$$$, @c15 AS _$$, @c17 AS _$))) | MAP _._0Àdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -458,7 +458,7 @@ D
 }ñ
 n
 	all-testsaEXPLAIN select struct "x$$" ("foo.tableA.A1", "foo.tableA.A2", "foo.tableA.A3") from "foo.tableA"£
-Û≠Ó™ä ±›¥(20ˆ¨!83@%SCAN([IS foo.tableA]) | MAP (_ AS _0)›digraph G {
+Û°É∏à ÿç›(20∞$83@%SCAN([IS foo.tableA]) | MAP (_ AS _0)›digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -470,7 +470,7 @@ n
 }«
 K
 	all-tests>EXPLAIN select struct "x$$" ("foo.tableA".*) from "foo.tableA"˜
-†˙ùéL ›∏Æ(%0Ùú!8 @2ISCAN(foo.tableA.idx3 <,>) | MAP (_ AS foo.tableA)•digraph G {
+†´œëJ î§â(%0¨ñ8 @2ISCAN(foo.tableA.idx3 <,>) | MAP (_ AS foo.tableA)•digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -482,7 +482,7 @@ K
 }Ú
 j
 	all-tests]EXPLAIN select struct "x$$" ("foo.tableA.A2" + "foo.tableA.A1" as "__$$__") from "foo.tableA"É
-†∏Ê“	J øòÙ(%0Ç«$8 @VISCAN(foo.tableA.idx3 <,>) | MAP ((_.foo.tableA.A2 + _.foo.tableA.A1 AS __$$__) AS _0)çdigraph G {
+†ÚÒÈH ÷ıÖ(%0Ì⁄8 @VISCAN(foo.tableA.idx3 <,>) | MAP ((_.foo.tableA.A2 + _.foo.tableA.A1 AS __$$__) AS _0)çdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -494,7 +494,7 @@ j
 }÷	
 3
 	all-tests&EXPLAIN select * from "foo.enum.type";û	
-›ºœ®@ ˛‰‚(0íˇ8@ ISCAN(foo.enum.type$enum__1 <,>)ﬁdigraph G {
+›„ŸÖ> †ÍÊ(0ç«8@ ISCAN(foo.enum.type$enum__1 <,>)ﬁdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -506,7 +506,7 @@ j
 U
 	all-testsHEXPLAIN select * from "foo.enum.type" where "enum_type.enum__1" = 'B$C';¢
 
-∑èóîM —µõ(0—¥8@cISCAN(foo.enum.type$enum__1 [EQUALS promote(@c7 AS ENUM<A(0), B$C(1), C.D(2), E__F(3), __G$H(4)>)])ü	digraph G {
+∑éÃ”K ¬Å€(0˝√8@cISCAN(foo.enum.type$enum__1 [EQUALS promote(@c7 AS ENUM<A(0), B$C(1), C.D(2), E__F(3), __G$H(4)>)])ü	digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -518,7 +518,7 @@ U
 U
 	all-testsHEXPLAIN select * from "foo.enum.type" where "enum_type.enum__1" = 'C.D';¢
 
-∑èóîM —µõ(0—¥8@cISCAN(foo.enum.type$enum__1 [EQUALS promote(@c7 AS ENUM<A(0), B$C(1), C.D(2), E__F(3), __G$H(4)>)])ü	digraph G {
+∑éÃ”K ¬Å€(0˝√8@cISCAN(foo.enum.type$enum__1 [EQUALS promote(@c7 AS ENUM<A(0), B$C(1), C.D(2), E__F(3), __G$H(4)>)])ü	digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -530,7 +530,7 @@ U
 S
 	all-testsFEXPLAIN select * from "foo.enum.type" where "enum_type.enum__1" = 'A';¢
 
-∑èóîM —µõ(0—¥8@cISCAN(foo.enum.type$enum__1 [EQUALS promote(@c7 AS ENUM<A(0), B$C(1), C.D(2), E__F(3), __G$H(4)>)])ü	digraph G {
+∑éÃ”K ¬Å€(0˝√8@cISCAN(foo.enum.type$enum__1 [EQUALS promote(@c7 AS ENUM<A(0), B$C(1), C.D(2), E__F(3), __G$H(4)>)])ü	digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -540,7 +540,7 @@ S
 }ó
 U
 	all-testsHEXPLAIN select * from "foo.enum.type" where "enum_type.enum__2" = 'B$C';Ω
-ìåàÔJ é–ï(0§Å8@ÇISCAN(foo.enum.type$enum__1 <,>) | FILTER _.enum_type.enum__2 EQUALS promote(@c7 AS ENUM<A(0), B$C(1), C.D(2), E__F(3), __G$H(4)>)ödigraph G {
+ìê∫◊H ”˚∫(0ºñ8@ÇISCAN(foo.enum.type$enum__1 <,>) | FILTER _.enum_type.enum__2 EQUALS promote(@c7 AS ENUM<A(0), B$C(1), C.D(2), E__F(3), __G$H(4)>)ödigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -552,7 +552,7 @@ U
 }ó
 U
 	all-testsHEXPLAIN select * from "foo.enum.type" where "enum_type.enum__2" = 'C.D';Ω
-ìåàÔJ é–ï(0§Å8@ÇISCAN(foo.enum.type$enum__1 <,>) | FILTER _.enum_type.enum__2 EQUALS promote(@c7 AS ENUM<A(0), B$C(1), C.D(2), E__F(3), __G$H(4)>)ödigraph G {
+ìê∫◊H ”˚∫(0ºñ8@ÇISCAN(foo.enum.type$enum__1 <,>) | FILTER _.enum_type.enum__2 EQUALS promote(@c7 AS ENUM<A(0), B$C(1), C.D(2), E__F(3), __G$H(4)>)ödigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -564,7 +564,7 @@ U
 }ï
 S
 	all-testsFEXPLAIN select * from "foo.enum.type" where "enum_type.enum__2" = 'A';Ω
-ìåàÔJ é–ï(0§Å8@ÇISCAN(foo.enum.type$enum__1 <,>) | FILTER _.enum_type.enum__2 EQUALS promote(@c7 AS ENUM<A(0), B$C(1), C.D(2), E__F(3), __G$H(4)>)ödigraph G {
+ìê∫◊H ”˚∫(0ºñ8@ÇISCAN(foo.enum.type$enum__1 <,>) | FILTER _.enum_type.enum__2 EQUALS promote(@c7 AS ENUM<A(0), B$C(1), C.D(2), E__F(3), __G$H(4)>)ödigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -576,7 +576,7 @@ S
 }Î
 k
 update-delete-statementsOEXPLAIN UPDATE "foo.tableA" SET "foo.tableA.A2" = 100 WHERE "foo.tableA.A1" = 1˚
-≈≠∂ﬁè â∑ú(90∫Ø8S@ªCOVERING(foo.tableA.idx [EQUALS promote(@c9 AS LONG)] -> [foo__2tableA__2A1: KEY:[0], foo__2tableA__2A2: KEY:[1], foo__2tableA__2A3: KEY:[2]]) | DISTINCT BY PK | FETCH | UPDATE foo.tableAûdigraph G {
+≈í–Éç Âò∏(90À¢8S@ªCOVERING(foo.tableA.idx [EQUALS promote(@c9 AS LONG)] -> [foo__2tableA__2A1: KEY:[0], foo__2tableA__2A2: KEY:[1], foo__2tableA__2A3: KEY:[2]]) | DISTINCT BY PK | FETCH | UPDATE foo.tableAûdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -599,7 +599,7 @@ k
 }π
 ã
 update-delete-statementsoEXPLAIN UPDATE "foo.tableA" SET "foo.tableA.A2" = 100 WHERE "foo.tableA.A1" > 1 RETURNING "new"."foo.tableA.A1"®
-˛≥¨Íü û“±(90œ¢8W@COVERING(foo.tableA.idx [[GREATER_THAN promote(@c9 AS LONG)]] -> [foo__2tableA__2A1: KEY:[0], foo__2tableA__2A2: KEY:[1], foo__2tableA__2A3: KEY:[2]]) | DISTINCT BY PK | FETCH | UPDATE foo.tableA | MAP (_.new.foo.tableA.A1 AS foo.tableA.A1)ñdigraph G {
+˛¨†¯õ ïﬁ¥(90”Ú8W@COVERING(foo.tableA.idx [[GREATER_THAN promote(@c9 AS LONG)]] -> [foo__2tableA__2A1: KEY:[0], foo__2tableA__2A2: KEY:[1], foo__2tableA__2A3: KEY:[2]]) | DISTINCT BY PK | FETCH | UPDATE foo.tableA | MAP (_.new.foo.tableA.A1 AS foo.tableA.A1)ñdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -624,7 +624,7 @@ k
 }¡
 î
 update-delete-statementsxEXPLAIN DELETE FROM "foo.tableA" WHERE "foo.tableA.A1" = 1 RETURNING "foo.tableA.A1" + "foo.tableA.A2" + "foo.tableA.A3"ß
-¥®¬°Ö ªÑï(50“Ï8D@~ISCAN(foo.tableA.idx [EQUALS promote(@c6 AS LONG)]) | DELETE | MAP (_.foo.tableA.A1 + _.foo.tableA.A2 + _.foo.tableA.A3 AS _0)àdigraph G {
+¥ìß∏Å ©ñü(50§Ë8D@~ISCAN(foo.tableA.idx [EQUALS promote(@c6 AS LONG)]) | DELETE | MAP (_.foo.tableA.A1 + _.foo.tableA.A2 + _.foo.tableA.A3 AS _0)àdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -645,7 +645,7 @@ k
 }«
 X
 update-delete-statements<EXPLAIN DELETE FROM "foo.tableA" WHERE "foo.tableA.A2" = 100Í
-À¶ŒÂp –è´(/0µÃ8;@=ISCAN(foo.tableA.idx3 [EQUALS promote(@c6 AS LONG)]) | DELETEçdigraph G {
+Àú´Çn ¬¨û(/0à…8;@=ISCAN(foo.tableA.idx3 [EQUALS promote(@c6 AS LONG)]) | DELETEçdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -665,7 +665,7 @@ X
 &
 
 unnamed-12EXPLAIN SELECT * FROM T1¡
-åÜü⁄, îña(0ƒÇ8
+å ¡í* ö«0(0…Õ8
 @SCAN([IS T1])ïdigraph G {
   fontname=courier;
   rankdir=BT;
@@ -677,7 +677,7 @@ unnamed-12EXPLAIN SELECT * FROM T1¡
 :
 
 unnamed-12,EXPLAIN SELECT * FROM T1 WHERE "T1.COL2" > 3É
-£È¬÷0 Ûëk(0ì∏8@BSCAN([IS T1]) | FILTER _.T1.COL2 GREATER_THAN promote(@c7 AS LONG)¢digraph G {
+£ìÃˆ. ïÂY(0§Í8@BSCAN([IS T1]) | FILTER _.T1.COL2 GREATER_THAN promote(@c7 AS LONG)¢digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -686,11 +686,11 @@ unnamed-12,EXPLAIN SELECT * FROM T1 WHERE "T1.COL2" > 3É
   3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Primary Storage</td></tr><tr><td align="left">record types: [T4, T5__UNESCAPED, __T3, T1, T2, ___T6__2__UNESCAPED]</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS ID, LONG AS T1.COL1, LONG AS T1.COL2)" ];
   3 -> 2 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   2 -> 1 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
-}≈
+}ƒ
 B
 
-unnamed-124EXPLAIN SELECT "T1.COL2" FROM T1 WHERE "T1.COL2" > 3˛
-ŒùÌë= Ò„å(0¢Ÿ8@_SCAN([IS T1]) | FILTER _.T1.COL2 GREATER_THAN promote(@c7 AS LONG) | MAP (_.T1.COL2 AS T1.COL2)ˇdigraph G {
+unnamed-124EXPLAIN SELECT "T1.COL2" FROM T1 WHERE "T1.COL2" > 3˝
+ŒøÈÀ; ˙£M(0ü¿8@_SCAN([IS T1]) | FILTER _.T1.COL2 GREATER_THAN promote(@c7 AS LONG) | MAP (_.T1.COL2 AS T1.COL2)ˇdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -701,11 +701,11 @@ unnamed-124EXPLAIN SELECT "T1.COL2" FROM T1 WHERE "T1.COL2" > 3˛
   3 -> 2 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   4 -> 3 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   2 -> 1 [ label=<&nbsp;q22> label="q22" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
-}ª
+}∫
 &
 
-unnamed-12EXPLAIN SELECT * FROM T2ê
-›È˛œ@ Ωä‚(0¸‰8@ISCAN(T2$T2.COL1 <,>)€digraph G {
+unnamed-12EXPLAIN SELECT * FROM T2è
+›»¡”> ÍõV(0˙∆8@ISCAN(T2$T2.COL1 <,>)€digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -716,7 +716,7 @@ unnamed-12EXPLAIN SELECT * FROM T2ê
 :
 
 unnamed-12,EXPLAIN SELECT * FROM T2 WHERE "T2$COL2" > 8“
-ìùŒ–J ©í™(0‡‡8@JISCAN(T2$T2.COL1 <,>) | FILTER _.T2$COL2 GREATER_THAN promote(@c7 AS LONG)Ë
+ìÑ’ÜH ﬂ÷Ô(0Û¬8@JISCAN(T2$T2.COL1 <,>) | FILTER _.T2$COL2 GREATER_THAN promote(@c7 AS LONG)Ë
 digraph G {
   fontname=courier;
   rankdir=BT;
@@ -730,7 +730,7 @@ digraph G {
 B
 
 unnamed-124EXPLAIN SELECT "T2$COL2" FROM T2 WHERE "T2$COL2" > 8Ã
-ﬂ˚®èb ˆûê(0π≈8$@gISCAN(T2$T2.COL1 <,>) | FILTER _.T2$COL2 GREATER_THAN promote(@c7 AS LONG) | MAP (_.T2$COL2 AS T2$COL2)≈digraph G {
+ﬂÈÄß` ∏˝ó(0≈ˇ8$@gISCAN(T2$T2.COL1 <,>) | FILTER _.T2$COL2 GREATER_THAN promote(@c7 AS LONG) | MAP (_.T2$COL2 AS T2$COL2)≈digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -745,7 +745,7 @@ unnamed-124EXPLAIN SELECT "T2$COL2" FROM T2 WHERE "T2$COL2" > 8Ã
 *
 
 unnamed-12EXPLAIN SELECT * FROM "__T3"¡
-å•‚Õ, ê™V(0˝÷8
+åÖû√* ≈›r(0éÈ8
 @SCAN([IS __T3])ìdigraph G {
   fontname=courier;
   rankdir=BT;
@@ -757,7 +757,7 @@ unnamed-12EXPLAIN SELECT * FROM "__T3"¡
 A
 
 unnamed-123EXPLAIN SELECT * FROM "__T3" WHERE "__T3$COL2" > 13∆
-£∑Ùπ0 §ºÜ(0Ââ	8@FSCAN([IS __T3]) | FILTER _.__T3$COL2 GREATER_THAN promote(@c7 AS LONG)‡digraph G {
+£çÚ±. ª’â(0áö	8@FSCAN([IS __T3]) | FILTER _.__T3$COL2 GREATER_THAN promote(@c7 AS LONG)‡digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -770,7 +770,7 @@ unnamed-123EXPLAIN SELECT * FROM "__T3" WHERE "__T3$COL2" > 13∆
 K
 
 unnamed-12=EXPLAIN SELECT "__T3$COL2" FROM "__T3" WHERE "__T3$COL2" > 13…
-Œóˇ“= ¯ÆI(0∏÷8@gSCAN([IS __T3]) | FILTER _.__T3$COL2 GREATER_THAN promote(@c7 AS LONG) | MAP (_.__T3$COL2 AS __T3$COL2)√digraph G {
+Œ•«Ï; ŒÏU(0É÷8@gSCAN([IS __T3]) | FILTER _.__T3$COL2 GREATER_THAN promote(@c7 AS LONG) | MAP (_.__T3$COL2 AS __T3$COL2)√digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -785,7 +785,7 @@ unnamed-12=EXPLAIN SELECT "__T3$COL2" FROM "__T3" WHERE "__T3$COL2" > 13…
 9
 
 unnamed-12+EXPLAIN SELECT * FROM "__func__T3$col2"(13)ç
-‰Œ—ºk ¬´≠(0π‡8/@oSCAN([IS __T3]) | FILTER _.__T3$COL2 EQUALS promote(@c5 AS LONG) | MAP (_.__T3$COL1 AS c.1, _.__T3$COL3 AS c.2)˛digraph G {
+‰˙∂ΩY ï„ñ(0Ûª8/@oSCAN([IS __T3]) | FILTER _.__T3$COL2 EQUALS promote(@c5 AS LONG) | MAP (_.__T3$COL1 AS c.1, _.__T3$COL3 AS c.2)˛digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -800,7 +800,7 @@ unnamed-12+EXPLAIN SELECT * FROM "__func__T3$col2"(13)ç
 &
 
 unnamed-12EXPLAIN SELECT * FROM T4á
-å“∑«, ¢≈=(0”Ê8
+å∞õˇ* µÖG(0€ç8
 @SCAN([IS T4])€digraph G {
   fontname=courier;
   rankdir=BT;
@@ -808,11 +808,11 @@ unnamed-12EXPLAIN SELECT * FROM T4á
   1 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Scan</td></tr><tr><td align="left">comparisons: [IS T4]</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS ID, LONG AS a, LONG AS b AS ___hidden, LONG AS T4.COL1, LONG AS T4.COL2)" ];
   2 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Primary Storage</td></tr><tr><td align="left">record types: [T4, T5__UNESCAPED, __T3, T1, T2, ___T6__2__UNESCAPED]</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS ID, LONG AS a, LONG AS b AS ___hidden, LONG AS T4.COL1, LONG AS T4.COL2)" ];
   2 -> 1 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
-}≠
+}¨
 ;
 
-unnamed-12-EXPLAIN SELECT * FROM T4 WHERE "T4.COL2" > 18Ì
-£äŒŸ0 ‡ïê(0ﬂ∆8@BSCAN([IS T4]) | FILTER _.T4.COL2 GREATER_THAN promote(@c7 AS LONG)ãdigraph G {
+unnamed-12-EXPLAIN SELECT * FROM T4 WHERE "T4.COL2" > 18Ï
+£≠É¡. ñıF(0∏È8@BSCAN([IS T4]) | FILTER _.T4.COL2 GREATER_THAN promote(@c7 AS LONG)ãdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -821,11 +821,12 @@ unnamed-12-EXPLAIN SELECT * FROM T4 WHERE "T4.COL2" > 18Ì
   3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Primary Storage</td></tr><tr><td align="left">record types: [T4, T5__UNESCAPED, __T3, T1, T2, ___T6__2__UNESCAPED]</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS ID, LONG AS a, LONG AS b AS ___hidden, LONG AS T4.COL1, LONG AS T4.COL2)" ];
   3 -> 2 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   2 -> 1 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
-}Æ
+}Ø
 C
 
-unnamed-125EXPLAIN SELECT "T4.COL2" FROM T4 WHERE "T4.COL2" > 18Ê
-Œ°Ûë= •ºn(0 ∂8@_SCAN([IS T4]) | FILTER _.T4.COL2 GREATER_THAN promote(@c7 AS LONG) | MAP (_.T4.COL2 AS T4.COL2)Ëdigraph G {
+unnamed-125EXPLAIN SELECT "T4.COL2" FROM T4 WHERE "T4.COL2" > 18Á
+ŒíæÁ; ÙíÜ(0À‚
+8@_SCAN([IS T4]) | FILTER _.T4.COL2 GREATER_THAN promote(@c7 AS LONG) | MAP (_.T4.COL2 AS T4.COL2)Ëdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -840,7 +841,7 @@ unnamed-125EXPLAIN SELECT "T4.COL2" FROM T4 WHERE "T4.COL2" > 18Ê
 -
 
 unnamed-12EXPLAIN SELECT * FROM "T4$view"©
-™âﬁÊT ›ïÉ(0π¨8@ySCAN([IS T4]) | FILTER _.T4.COL1 GREATER_THAN 0 AND _.T4.COL2 GREATER_THAN 0 | MAP (_.T4.COL1 AS c__1, _.T4.COL2 AS c__2)êdigraph G {
+™¿»∑P ã¨Ö(0Â†8@ySCAN([IS T4]) | FILTER _.T4.COL1 GREATER_THAN 0 AND _.T4.COL2 GREATER_THAN 0 | MAP (_.T4.COL1 AS c__1, _.T4.COL2 AS c__2)êdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -855,7 +856,7 @@ unnamed-12EXPLAIN SELECT * FROM "T4$view"©
 4
 
 unnamed-12&EXPLAIN SELECT "___hidden"."a" FROM T4Ù
-íÉ¡£* øÔH(0˜â8@(SCAN([IS T4]) | MAP (_.___hidden.a AS a)≠digraph G {
+í°Óç( â’;(0øÀ8@(SCAN([IS T4]) | MAP (_.___hidden.a AS a)≠digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -868,7 +869,7 @@ unnamed-12&EXPLAIN SELECT "___hidden"."a" FROM T4Ù
 1
 
 unnamed-12#EXPLAIN SELECT * FROM T5__UNESCAPEDﬂ
-å∫Ÿá, ¢òC(0√±8
+å◊‹Ú* íÂY(0‡Œ8
 @SCAN([IS T5__UNESCAPED])®digraph G {
   fontname=courier;
   rankdir=BT;
@@ -876,11 +877,11 @@ unnamed-12#EXPLAIN SELECT * FROM T5__UNESCAPEDﬂ
   1 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Scan</td></tr><tr><td align="left">comparisons: [IS T5__UNESCAPED]</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS ID, LONG AS T5__COL1, LONG AS __T5__COL2)" ];
   2 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Primary Storage</td></tr><tr><td align="left">record types: [T4, T5__UNESCAPED, __T3, T1, T2, ___T6__2__UNESCAPED]</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS ID, LONG AS T5__COL1, LONG AS __T5__COL2)" ];
   2 -> 1 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
-}Â
+}Ê
 E
 
-unnamed-127EXPLAIN SELECT * FROM T5__UNESCAPED WHERE T5__COL1 = 10õ
-£’ò0 ≈éG(0ææ8@HSCAN([IS T5__UNESCAPED]) | FILTER _.T5__COL1 EQUALS promote(@c7 AS LONG)¥digraph G {
+unnamed-127EXPLAIN SELECT * FROM T5__UNESCAPED WHERE T5__COL1 = 10ú
+£˝ÔØ. ˜œà(0ë∂8@HSCAN([IS T5__UNESCAPED]) | FILTER _.T5__COL1 EQUALS promote(@c7 AS LONG)¥digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -889,11 +890,11 @@ unnamed-127EXPLAIN SELECT * FROM T5__UNESCAPED WHERE T5__COL1 = 10õ
   3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Primary Storage</td></tr><tr><td align="left">record types: [T4, T5__UNESCAPED, __T3, T1, T2, ___T6__2__UNESCAPED]</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS ID, LONG AS T5__COL1, LONG AS __T5__COL2)" ];
   3 -> 2 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   2 -> 1 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
-}•
+}§
 T
 
-unnamed-12FEXPLAIN SELECT ID, "__T5__COL2" FROM T5__UNESCAPED WHERE T5__COL1 = 10Ã
-ŒæÒê= ÷©∞(0ıÂ¬8@wSCAN([IS T5__UNESCAPED]) | FILTER _.T5__COL1 EQUALS promote(@c9 AS LONG) | MAP (_.ID AS ID, _.__T5__COL2 AS __T5__COL2)¥digraph G {
+unnamed-12FEXPLAIN SELECT ID, "__T5__COL2" FROM T5__UNESCAPED WHERE T5__COL1 = 10À
+Œ¯Ô—; âéÀ(0∏ì8@wSCAN([IS T5__UNESCAPED]) | FILTER _.T5__COL1 EQUALS promote(@c9 AS LONG) | MAP (_.ID AS ID, _.__T5__COL2 AS __T5__COL2)¥digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -908,7 +909,7 @@ unnamed-12FEXPLAIN SELECT ID, "__T5__COL2" FROM T5__UNESCAPED WHERE T5__COL1 = 
 I
 
 unnamed-12;EXPLAIN SELECT * FROM T5__UNESCAPED WHERE "__T5__COL2" < 10•
-£ﬁˇ°0 ∫äI(0ºÆ8@MSCAN([IS T5__UNESCAPED]) | FILTER _.__T5__COL2 LESS_THAN promote(@c7 AS LONG)πdigraph G {
+£ùù±. ÿ¶F(0ç§8@MSCAN([IS T5__UNESCAPED]) | FILTER _.__T5__COL2 LESS_THAN promote(@c7 AS LONG)πdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -921,7 +922,7 @@ unnamed-12;EXPLAIN SELECT * FROM T5__UNESCAPED WHERE "__T5__COL2" < 10•
 X
 
 unnamed-12JEXPLAIN SELECT ID, "__T5__COL2" FROM T5__UNESCAPED WHERE "__T5__COL2" < 10’
-ŒÖïø= ˚ê´(0¿Ú8@|SCAN([IS T5__UNESCAPED]) | FILTER _.__T5__COL2 LESS_THAN promote(@c9 AS LONG) | MAP (_.ID AS ID, _.__T5__COL2 AS __T5__COL2)πdigraph G {
+Œ√€¢; ‚ˇÆ(0€∫8@|SCAN([IS T5__UNESCAPED]) | FILTER _.__T5__COL2 LESS_THAN promote(@c9 AS LONG) | MAP (_.ID AS ID, _.__T5__COL2 AS __T5__COL2)πdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -936,7 +937,7 @@ unnamed-12JEXPLAIN SELECT ID, "__T5__COL2" FROM T5__UNESCAPED WHERE "__T5__COL2
 7
 
 unnamed-12)EXPLAIN SELECT * FROM "___T6.__UNESCAPED"ñ	
-ÆªêúT ◊≤˚(%0û˛8@
+Æà¨µR ˙¢ê(%0Ìå8@
 ISCAN(T6$ENUM2 <,>)„digraph G {
   fontname=courier;
   rankdir=BT;
@@ -948,7 +949,7 @@ unnamed-12)EXPLAIN SELECT * FROM "___T6.__UNESCAPED"ñ
 P
 
 unnamed-12BEXPLAIN SELECT * FROM "___T6.__UNESCAPED" WHERE "T6$__COL1__" = 10Ÿ
-Éµ∏ád ≤æ˙((0‚Î8,@FISCAN(T6$ENUM2 <,>) | FILTER _.T6$__COL1__ EQUALS promote(@c7 AS LONG)Ûdigraph G {
+ÉÑ‡”b ∆Ìø((0Ëâ8,@FISCAN(T6$ENUM2 <,>) | FILTER _.T6$__COL1__ EQUALS promote(@c7 AS LONG)Ûdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -961,7 +962,7 @@ unnamed-12BEXPLAIN SELECT * FROM "___T6.__UNESCAPED" WHERE "T6$__COL1__" = 10Ÿ
 e
 
 unnamed-12WEXPLAIN SELECT ID, "__T6.COL2__VALUE" FROM "___T6.__UNESCAPED" WHERE "T6$__COL1__" = 10¶
-ó•Óâ …∞ﬁ()0ÀÚ 86@ÄISCAN(T6$COL2 <,>) | FILTER _.T6$__COL1__ EQUALS promote(@c9 AS LONG) | MAP (_.ID AS ID, _.__T6.COL2__VALUE AS __T6.COL2__VALUE)Ñdigraph G {
+∆Ë≠á ¿Éå()0≈¶,86@ÄISCAN(T6$COL2 <,>) | FILTER _.T6$__COL1__ EQUALS promote(@c9 AS LONG) | MAP (_.ID AS ID, _.__T6.COL2__VALUE AS __T6.COL2__VALUE)Ñdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -977,7 +978,7 @@ unnamed-12WEXPLAIN SELECT ID, "__T6.COL2__VALUE" FROM "___T6.__UNESCAPED" WHERE
 U
 
 unnamed-12GEXPLAIN SELECT * FROM "___T6.__UNESCAPED" WHERE "__T6.COL2__VALUE" < 10 	
-ßäƒ‡h Â∞é(+0Üë8.@1ISCAN(T6$COL2 [[LESS_THAN promote(@c7 AS LONG)]])˘digraph G {
+ßÖºâf ˝úõ(+0µæ8.@1ISCAN(T6$COL2 [[LESS_THAN promote(@c7 AS LONG)]])˘digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -988,7 +989,7 @@ unnamed-12GEXPLAIN SELECT * FROM "___T6.__UNESCAPED" WHERE "__T6.COL2__VALUE" <
 j
 
 unnamed-12\EXPLAIN SELECT ID, "__T6.COL2__VALUE" FROM "___T6.__UNESCAPED" WHERE "__T6.COL2__VALUE" < 10”
-»à¯êî ‘ô√(/0Ô»8?@ùCOVERING(T6$COL2 [[LESS_THAN promote(@c9 AS LONG)]] -> [ID: KEY:[2], __T6__2COL2__VALUE: KEY:[0]]) | MAP (_.ID AS ID, _.__T6.COL2__VALUE AS __T6.COL2__VALUE)îdigraph G {
+»«“˝í âß’(/0◊§"8?@ùCOVERING(T6$COL2 [[LESS_THAN promote(@c9 AS LONG)]] -> [ID: KEY:[2], __T6__2COL2__VALUE: KEY:[0]]) | MAP (_.ID AS ID, _.__T6.COL2__VALUE AS __T6.COL2__VALUE)îdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -1001,7 +1002,7 @@ unnamed-12\EXPLAIN SELECT ID, "__T6.COL2__VALUE" FROM "___T6.__UNESCAPED" WHERE
 V
 
 unnamed-12HEXPLAIN SELECT * FROM "___T6.__UNESCAPED" WHERE "T6$__ENUM_1" = '__D.__'°
-É˜è…d ’¶≠((0áÿ8,@gISCAN(T6$ENUM2 <,>) | FILTER _.T6$__ENUM_1 EQUALS promote(@c7 AS ENUM<A(0), B__(1), C__(2), __D.__(3)>)ödigraph G {
+É∞ìÃb œ°º((0£’8,@gISCAN(T6$ENUM2 <,>) | FILTER _.T6$__ENUM_1 EQUALS promote(@c7 AS ENUM<A(0), B__(1), C__(2), __D.__(3)>)ödigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -1014,7 +1015,7 @@ unnamed-12HEXPLAIN SELECT * FROM "___T6.__UNESCAPED" WHERE "T6$__ENUM_1" = '__D
 f
 
 unnamed-12XEXPLAIN SELECT ID, "T6$__ENUM_2" FROM "___T6.__UNESCAPED" WHERE "T6$__ENUM_1" = '__D.__'¸
-≠◊£â ®◊˝()0°È(86@óISCAN(T6$COL2 <,>) | FILTER _.T6$__ENUM_1 EQUALS promote(@c9 AS ENUM<A(0), B__(1), C__(2), __D.__(3)>) | MAP (_.ID AS ID, _.T6$__ENUM_2 AS T6$__ENUM_2)√digraph G {
+õÄÆá ∂å£()0ﬂ¬%86@óISCAN(T6$COL2 <,>) | FILTER _.T6$__ENUM_1 EQUALS promote(@c9 AS ENUM<A(0), B__(1), C__(2), __D.__(3)>) | MAP (_.ID AS ID, _.T6$__ENUM_2 AS T6$__ENUM_2)√digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -1031,7 +1032,7 @@ V
 
 unnamed-12HEXPLAIN SELECT * FROM "___T6.__UNESCAPED" WHERE "T6$__ENUM_2" = '__D.__'ä
 
-ßÉÆïg Õêˆ(+0»å8.@NISCAN(T6$ENUM2 [EQUALS promote(@c7 AS ENUM<A(0), B__(1), C__(2), __D.__(3)>)])ú	digraph G {
+ßø“âe Ñ‡ü(+0≈Ö8.@NISCAN(T6$ENUM2 [EQUALS promote(@c7 AS ENUM<A(0), B__(1), C__(2), __D.__(3)>)])ú	digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -1042,7 +1043,7 @@ unnamed-12HEXPLAIN SELECT * FROM "___T6.__UNESCAPED" WHERE "T6$__ENUM_2" = '__D
 f
 
 unnamed-12XEXPLAIN SELECT ID, "T6$__ENUM_1" FROM "___T6.__UNESCAPED" WHERE "T6$__ENUM_2" = '__D.__'‚
-ç∂˘–	å “¿í(+0âˇ#88@ISCAN(T6$ENUM2 [EQUALS promote(@c9 AS ENUM<A(0), B__(1), C__(2), __D.__(3)>)]) | MAP (_.ID AS ID, _.T6$__ENUM_1 AS T6$__ENUM_1)¬digraph G {
+çïµáä ¥≤√(+0Õ©88@ISCAN(T6$ENUM2 [EQUALS promote(@c9 AS ENUM<A(0), B__(1), C__(2), __D.__(3)>)]) | MAP (_.ID AS ID, _.T6$__ENUM_1 AS T6$__ENUM_1)¬digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;

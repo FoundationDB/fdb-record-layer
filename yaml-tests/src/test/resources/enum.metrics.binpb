@@ -2,7 +2,7 @@
 E
 
 enum-tests7EXPLAIN SELECT * From TABLE_A where "mood" = 'CONFUSED'±
-£§‘„0 öÅ¢(0Àü 8@öSCAN([IS TABLE_A]) | FILTER _.mood EQUALS promote(@c7 AS ENUM<JOYFUL(0), HAPPY(1), RELAXED(2), INDIFFERENT(3), CONFUSED(4), SAD(5), ANXIOUS(6), ANGRY(7)>)ˆdigraph G {
+£„¶…. ¯áÚ(0ù˚8@öSCAN([IS TABLE_A]) | FILTER _.mood EQUALS promote(@c7 AS ENUM<JOYFUL(0), HAPPY(1), RELAXED(2), INDIFFERENT(3), CONFUSED(4), SAD(5), ANXIOUS(6), ANGRY(7)>)ˆdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -15,7 +15,7 @@ enum-tests7EXPLAIN SELECT * From TABLE_A where "mood" = 'CONFUSED'±
 H
 
 enum-tests:EXPLAIN SELECT * From TABLE_A where "mood" > 'INDIFFERENT'Ω
-£§‘Ê0 ìÜì(0¸Ò 8@†SCAN([IS TABLE_A]) | FILTER _.mood GREATER_THAN promote(@c7 AS ENUM<JOYFUL(0), HAPPY(1), RELAXED(2), INDIFFERENT(3), CONFUSED(4), SAD(5), ANXIOUS(6), ANGRY(7)>)¸digraph G {
+£±êû. áì˛(0û‡"8@†SCAN([IS TABLE_A]) | FILTER _.mood GREATER_THAN promote(@c7 AS ENUM<JOYFUL(0), HAPPY(1), RELAXED(2), INDIFFERENT(3), CONFUSED(4), SAD(5), ANXIOUS(6), ANGRY(7)>)¸digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -28,7 +28,7 @@ enum-tests:EXPLAIN SELECT * From TABLE_A where "mood" > 'INDIFFERENT'Ω
 I
 
 enum-tests;EXPLAIN SELECT * From TABLE_A where "mood" >= 'INDIFFERENT'—
-£∑Ωú0 ‰† (0∂é(8@™SCAN([IS TABLE_A]) | FILTER _.mood GREATER_THAN_OR_EQUALS promote(@c8 AS ENUM<JOYFUL(0), HAPPY(1), RELAXED(2), INDIFFERENT(3), CONFUSED(4), SAD(5), ANXIOUS(6), ANGRY(7)>)Üdigraph G {
+£Ôì∂. Ùî±(0´¬!8@™SCAN([IS TABLE_A]) | FILTER _.mood GREATER_THAN_OR_EQUALS promote(@c8 AS ENUM<JOYFUL(0), HAPPY(1), RELAXED(2), INDIFFERENT(3), CONFUSED(4), SAD(5), ANXIOUS(6), ANGRY(7)>)Üdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -41,7 +41,7 @@ enum-tests;EXPLAIN SELECT * From TABLE_A where "mood" >= 'INDIFFERENT'—
 A
 
 enum-tests3EXPLAIN SELECT * From TABLE_A where "mood" < "mood"›
-£ˇõ≤0 Ãπ…(0∏¯8@3SCAN([IS TABLE_A]) | FILTER _.mood LESS_THAN _.moodädigraph G {
+£˙Ëõ. ùﬂÆ(0”†8@3SCAN([IS TABLE_A]) | FILTER _.mood LESS_THAN _.moodädigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -56,7 +56,7 @@ E
 
 enum-tests7EXPLAIN SELECT * From TABLE_B where "mood" = 'CONFUSED'Ø
 
-∑Ó¢¡M †ßî(0ˇ…M8@áISCAN(B$MOOD [EQUALS promote(@c7 AS ENUM<JOYFUL(0), HAPPY(1), RELAXED(2), INDIFFERENT(3), CONFUSED(4), SAD(5), ANXIOUS(6), ANGRY(7)>)])á	digraph G {
+∑ü®œK ºë≤(0õöv8@áISCAN(B$MOOD [EQUALS promote(@c7 AS ENUM<JOYFUL(0), HAPPY(1), RELAXED(2), INDIFFERENT(3), CONFUSED(4), SAD(5), ANXIOUS(6), ANGRY(7)>)])á	digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -68,7 +68,7 @@ H
 
 enum-tests:EXPLAIN SELECT * From TABLE_B where "mood" > 'INDIFFERENT'ø
 
-∑é’ÄN Ô˛Å(0”∞d8@èISCAN(B$MOOD [[GREATER_THAN promote(@c7 AS ENUM<JOYFUL(0), HAPPY(1), RELAXED(2), INDIFFERENT(3), CONFUSED(4), SAD(5), ANXIOUS(6), ANGRY(7)>)]])è	digraph G {
+∑áò˚L ¸Ü€(0ä∫H8@èISCAN(B$MOOD [[GREATER_THAN promote(@c7 AS ENUM<JOYFUL(0), HAPPY(1), RELAXED(2), INDIFFERENT(3), CONFUSED(4), SAD(5), ANXIOUS(6), ANGRY(7)>)]])è	digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -79,7 +79,7 @@ enum-tests:EXPLAIN SELECT * From TABLE_B where "mood" > 'INDIFFERENT'ø
 I
 
 enum-tests;EXPLAIN SELECT * From TABLE_A where "mood" != 'INDIFFERENT'π
-£§ÇÍ0 É∫©(0≤˝$8@ûSCAN([IS TABLE_A]) | FILTER _.mood NOT_EQUALS promote(@c8 AS ENUM<JOYFUL(0), HAPPY(1), RELAXED(2), INDIFFERENT(3), CONFUSED(4), SAD(5), ANXIOUS(6), ANGRY(7)>)˙digraph G {
+£±¸Â. ˘ÀÈ(0¬∫Y8@ûSCAN([IS TABLE_A]) | FILTER _.mood NOT_EQUALS promote(@c8 AS ENUM<JOYFUL(0), HAPPY(1), RELAXED(2), INDIFFERENT(3), CONFUSED(4), SAD(5), ANXIOUS(6), ANGRY(7)>)˙digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;

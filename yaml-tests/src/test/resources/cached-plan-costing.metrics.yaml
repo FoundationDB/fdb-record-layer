@@ -5,7 +5,7 @@ cached-plan-costing-tests:
         x: KEY:[0]]) | MAP (_.x AS x)'
     task_count: 325
     task_total_time_ms: 4
-    transform_count: 96
+    transform_count: 92
     transform_time_ms: 1
     transform_yield_count: 27
     insert_time_ms: 0
@@ -17,7 +17,7 @@ cached-plan-costing-tests:
         AS x)
     task_count: 226
     task_total_time_ms: 2
-    transform_count: 70
+    transform_count: 66
     transform_time_ms: 1
     transform_yield_count: 19
     insert_time_ms: 0
@@ -29,7 +29,7 @@ cached-plan-costing-tests:
         x: KEY:[0]]) | MAP (_.x AS x)'
     task_count: 325
     task_total_time_ms: 4
-    transform_count: 96
+    transform_count: 92
     transform_time_ms: 1
     transform_yield_count: 27
     insert_time_ms: 0
@@ -41,7 +41,7 @@ cached-plan-costing-tests:
         AS x)
     task_count: 226
     task_total_time_ms: 2
-    transform_count: 70
+    transform_count: 66
     transform_time_ms: 1
     transform_yield_count: 19
     insert_time_ms: 0
@@ -53,7 +53,7 @@ cached-plan-costing-tests:
         x: KEY:[0]]) | MAP (_.x AS x)'
     task_count: 325
     task_total_time_ms: 4
-    transform_count: 96
+    transform_count: 92
     transform_time_ms: 1
     transform_yield_count: 27
     insert_time_ms: 0

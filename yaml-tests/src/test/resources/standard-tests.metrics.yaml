@@ -5,11 +5,11 @@ standard-tests:
     explain: ISCAN(I1 <,>) | MAP (_.ID AS ID, pick(ConditionSelector(_.COL1 equals
         @c7, _.COL2 IN promote(@c13 AS ARRAY(LONG)), TRUE), @c9, @c23, @c25) AS NEWCOL)
     task_count: 213
-    task_total_time_ms: 128
-    transform_count: 57
-    transform_time_ms: 89
+    task_total_time_ms: 28
+    transform_count: 55
+    transform_time_ms: 9
     transform_yield_count: 23
-    insert_time_ms: 2
+    insert_time_ms: 3
     insert_new_count: 22
     insert_reused_count: 4
 -   query: EXPLAIN select id, case when col1 = 10 then 100 when col2 in (6,7,8,9)
@@ -18,22 +18,22 @@ standard-tests:
     explain: ISCAN(I1 <,>) | MAP (_.ID AS ID, pick(ConditionSelector(_.COL1 equals
         @c7, _.COL2 IN promote(@c13 AS ARRAY(LONG))), @c9, @c23) AS NEWCOL)
     task_count: 213
-    task_total_time_ms: 128
-    transform_count: 57
-    transform_time_ms: 88
+    task_total_time_ms: 24
+    transform_count: 55
+    transform_time_ms: 9
     transform_yield_count: 23
-    insert_time_ms: 2
+    insert_time_ms: 3
     insert_new_count: 22
     insert_reused_count: 4
 -   query: EXPLAIN select * from T1 where COL1 = 20
     ref: standard-tests.yamsql:84
     explain: ISCAN(I1 [EQUALS promote(@c7 AS LONG)])
     task_count: 311
-    task_total_time_ms: 129
-    transform_count: 77
-    transform_time_ms: 88
+    task_total_time_ms: 20
+    transform_count: 75
+    transform_time_ms: 8
     transform_yield_count: 30
-    insert_time_ms: 2
+    insert_time_ms: 0
     insert_new_count: 31
     insert_reused_count: 4
 -   query: EXPLAIN select * from T1 where COL1 >= 10 OR COL1 <= 20
@@ -42,11 +42,11 @@ standard-tests:
         KEY:[0], ID: KEY:[2]]) ∪ COVERING(I1 [[LESS_THAN_OR_EQUALS promote(@c13 AS
         LONG)]] -> [COL1: KEY:[0], ID: KEY:[2]]) COMPARE BY (_.COL1, _.ID) | FETCH'
     task_count: 1493
-    task_total_time_ms: 256
-    transform_count: 290
-    transform_time_ms: 121
+    task_total_time_ms: 94
+    transform_count: 288
+    transform_time_ms: 31
     transform_yield_count: 87
-    insert_time_ms: 12
+    insert_time_ms: 6
     insert_new_count: 179
     insert_reused_count: 22
 -   query: EXPLAIN select * from T1 where COL1 >= 10 OR COL1 <= 20 ORDER BY COL1
@@ -55,9 +55,9 @@ standard-tests:
         KEY:[0], ID: KEY:[2]]) ∪ COVERING(I1 [[LESS_THAN_OR_EQUALS promote(@c13 AS
         LONG)]] -> [COL1: KEY:[0], ID: KEY:[2]]) COMPARE BY (_.COL1, _.ID) | FETCH'
     task_count: 1288
-    task_total_time_ms: 113
-    transform_count: 254
-    transform_time_ms: 33
+    task_total_time_ms: 79
+    transform_count: 252
+    transform_time_ms: 25
     transform_yield_count: 70
     insert_time_ms: 6
     insert_new_count: 145
@@ -67,11 +67,11 @@ standard-tests:
     explain: ISCAN(I1 [[GREATER_THAN_OR_EQUALS promote(@c8 AS LONG) && LESS_THAN_OR_EQUALS
         promote(@c13 AS LONG)]])
     task_count: 311
-    task_total_time_ms: 35
-    transform_count: 78
-    transform_time_ms: 14
+    task_total_time_ms: 21
+    transform_count: 76
+    transform_time_ms: 9
     transform_yield_count: 30
-    insert_time_ms: 1
+    insert_time_ms: 0
     insert_new_count: 31
     insert_reused_count: 4
 -   query: EXPLAIN select * from T1 where COL1 >= 10 AND COL1 <= 20 ORDER BY COL1
@@ -79,9 +79,9 @@ standard-tests:
     explain: ISCAN(I1 [[GREATER_THAN_OR_EQUALS promote(@c8 AS LONG) && LESS_THAN_OR_EQUALS
         promote(@c13 AS LONG)]])
     task_count: 263
-    task_total_time_ms: 25
-    transform_count: 67
-    transform_time_ms: 9
+    task_total_time_ms: 26
+    transform_count: 65
+    transform_time_ms: 13
     transform_yield_count: 26
     insert_time_ms: 0
     insert_new_count: 24
@@ -90,31 +90,31 @@ standard-tests:
     ref: standard-tests.yamsql:170
     explain: ISCAN(I1 [EQUALS promote(@c7 AS LONG)])
     task_count: 327
-    task_total_time_ms: 23
-    transform_count: 84
-    transform_time_ms: 11
+    task_total_time_ms: 33
+    transform_count: 80
+    transform_time_ms: 10
     transform_yield_count: 32
-    insert_time_ms: 1
+    insert_time_ms: 0
     insert_new_count: 35
     insert_reused_count: 4
 -   query: EXPLAIN select * from T1 where COL1 = 20 OR COL1 = 20 ORDER BY COL1
     ref: standard-tests.yamsql:183
     explain: ISCAN(I1 [EQUALS promote(@c7 AS LONG)])
     task_count: 279
-    task_total_time_ms: 37
-    transform_count: 74
-    transform_time_ms: 12
+    task_total_time_ms: 13
+    transform_count: 70
+    transform_time_ms: 6
     transform_yield_count: 28
-    insert_time_ms: 1
+    insert_time_ms: 0
     insert_new_count: 28
     insert_reused_count: 2
 -   query: EXPLAIN select * from T1 where COL1 = 20 AND COL1 = 20
     ref: standard-tests.yamsql:196
     explain: ISCAN(I1 [EQUALS promote(@c7 AS LONG)])
     task_count: 311
-    task_total_time_ms: 29
-    transform_count: 77
-    transform_time_ms: 11
+    task_total_time_ms: 27
+    transform_count: 75
+    transform_time_ms: 12
     transform_yield_count: 30
     insert_time_ms: 1
     insert_new_count: 31
@@ -126,11 +126,11 @@ standard-tests:
         ∪ COVERING(I1 [EQUALS promote(@c12 AS LONG)] -> [COL1: KEY:[0], ID: KEY:[2]])
         COMPARE BY (_.COL1, _.ID) | FETCH'
     task_count: 1509
-    task_total_time_ms: 114
-    transform_count: 297
-    transform_time_ms: 36
+    task_total_time_ms: 47
+    transform_count: 293
+    transform_time_ms: 18
     transform_yield_count: 89
-    insert_time_ms: 7
+    insert_time_ms: 4
     insert_new_count: 183
     insert_reused_count: 22
 -   query: EXPLAIN select * from T1 where (COL1 = 20 OR COL1 = 10) AND (COL1 = 20
@@ -140,9 +140,9 @@ standard-tests:
         ∪ COVERING(I1 [EQUALS promote(@c12 AS LONG)] -> [COL1: KEY:[0], ID: KEY:[2]])
         COMPARE BY (_.COL1, _.ID) | FETCH'
     task_count: 1400
-    task_total_time_ms: 131
-    transform_count: 273
-    transform_time_ms: 39
+    task_total_time_ms: 132
+    transform_count: 269
+    transform_time_ms: 61
     transform_yield_count: 72
     insert_time_ms: 6
     insert_new_count: 152
@@ -153,11 +153,11 @@ standard-tests:
     explain: ISCAN(I1 [[GREATER_THAN_OR_EQUALS promote(@c9 AS LONG) && LESS_THAN_OR_EQUALS
         promote(@c14 AS LONG)]])
     task_count: 327
-    task_total_time_ms: 129
-    transform_count: 85
-    transform_time_ms: 87
+    task_total_time_ms: 21
+    transform_count: 81
+    transform_time_ms: 9
     transform_yield_count: 32
-    insert_time_ms: 2
+    insert_time_ms: 1
     insert_new_count: 35
     insert_reused_count: 4
 -   query: EXPLAIN select * from T1 where (COL1 >= 10 AND COL1 <= 20) OR (COL1 >=
@@ -166,11 +166,11 @@ standard-tests:
     explain: ISCAN(I1 [[GREATER_THAN_OR_EQUALS promote(@c9 AS LONG) && LESS_THAN_OR_EQUALS
         promote(@c14 AS LONG)]])
     task_count: 279
-    task_total_time_ms: 32
-    transform_count: 74
-    transform_time_ms: 12
+    task_total_time_ms: 18
+    transform_count: 70
+    transform_time_ms: 7
     transform_yield_count: 28
-    insert_time_ms: 1
+    insert_time_ms: 0
     insert_new_count: 28
     insert_reused_count: 2
 -   query: EXPLAIN select * from (select * from (select * from T1) as x where ID =
@@ -178,11 +178,11 @@ standard-tests:
     ref: standard-tests.yamsql:285
     explain: SCAN([IS T1, EQUALS promote(@c18 AS LONG)])
     task_count: 363
-    task_total_time_ms: 38
-    transform_count: 94
-    transform_time_ms: 12
+    task_total_time_ms: 26
+    transform_count: 86
+    transform_time_ms: 9
     transform_yield_count: 34
-    insert_time_ms: 1
+    insert_time_ms: 2
     insert_new_count: 42
     insert_reused_count: 3
 -   query: EXPLAIN select * from (select * from (select * from T1) as x) as y where
@@ -190,11 +190,11 @@ standard-tests:
     ref: standard-tests.yamsql:289
     explain: SCAN([IS T1, EQUALS promote(@c21 AS LONG)])
     task_count: 363
-    task_total_time_ms: 130
-    transform_count: 94
-    transform_time_ms: 80
+    task_total_time_ms: 32
+    transform_count: 86
+    transform_time_ms: 15
     transform_yield_count: 34
-    insert_time_ms: 5
+    insert_time_ms: 2
     insert_new_count: 42
     insert_reused_count: 3
 -   query: EXPLAIN select count(*) from (select * from (select * from (select * from
@@ -203,11 +203,11 @@ standard-tests:
     explain: SCAN([IS T1, EQUALS promote(@c22 AS LONG)]) | MAP (_ AS _0) | AGG (count_star(*)
         AS _0) GROUP BY () | ON EMPTY NULL | MAP (coalesce_long(_._0._0, 0l) AS _0)
     task_count: 593
-    task_total_time_ms: 144
-    transform_count: 154
-    transform_time_ms: 78
+    task_total_time_ms: 55
+    transform_count: 141
+    transform_time_ms: 16
     transform_yield_count: 41
-    insert_time_ms: 3
+    insert_time_ms: 2
     insert_new_count: 66
     insert_reused_count: 2
 -   query: EXPLAIN select * from (select * from (select * from (select * from T1  where
@@ -215,9 +215,9 @@ standard-tests:
     ref: standard-tests.yamsql:297
     explain: SCAN([IS T1, [GREATER_THAN promote(@c19 AS LONG)]])
     task_count: 389
-    task_total_time_ms: 44
-    transform_count: 102
-    transform_time_ms: 15
+    task_total_time_ms: 27
+    transform_count: 91
+    transform_time_ms: 10
     transform_yield_count: 36
     insert_time_ms: 1
     insert_new_count: 46

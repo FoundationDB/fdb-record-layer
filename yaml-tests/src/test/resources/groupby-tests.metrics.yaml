@@ -5,8 +5,8 @@ group-by-tests:
     explain: ISCAN(I1 <,>) | MAP ((_.COL1 AS COL1, _.COL2 AS COL2) AS _0) | AGG (avg_l(_._0.COL2)
         AS _0) GROUP BY (_._0.COL1 AS _0) | MAP (_._1._0 AS _0)
     task_count: 299
-    task_total_time_ms: 11
-    transform_count: 82
+    task_total_time_ms: 13
+    transform_count: 75
     transform_time_ms: 4
     transform_yield_count: 26
     insert_time_ms: 0
@@ -19,9 +19,9 @@ group-by-tests:
         AS _0, count(_._0.COL2) AS _1, avg_l(_._0.COL2) AS _2) GROUP BY (_._0.COL1
         AS _0) | MAP (_._1._0 / _._1._1 AS _0, _._1._2 AS _1)
     task_count: 299
-    task_total_time_ms: 14
-    transform_count: 82
-    transform_time_ms: 5
+    task_total_time_ms: 16
+    transform_count: 75
+    transform_time_ms: 4
     transform_yield_count: 26
     insert_time_ms: 0
     insert_new_count: 29
@@ -31,9 +31,9 @@ group-by-tests:
     explain: ISCAN(I1 <,>) | MAP ((_.COL1 AS COL1, _.COL2 AS COL2) AS _0) | AGG (max_l(_._0.COL2)
         AS _0) GROUP BY () | ON EMPTY NULL | MAP (_._0._0 AS _0)
     task_count: 345
-    task_total_time_ms: 15
-    transform_count: 88
-    transform_time_ms: 4
+    task_total_time_ms: 13
+    transform_count: 81
+    transform_time_ms: 3
     transform_yield_count: 29
     insert_time_ms: 0
     insert_new_count: 37
@@ -43,8 +43,8 @@ group-by-tests:
     explain: ISCAN(I1 <,>) | MAP ((_.COL1 AS COL1, _.COL2 AS COL2) AS _0) | AGG (min_l(_._0.COL2)
         AS _0) GROUP BY () | ON EMPTY NULL | MAP (_._0._0 AS _0)
     task_count: 345
-    task_total_time_ms: 13
-    transform_count: 88
+    task_total_time_ms: 15
+    transform_count: 81
     transform_time_ms: 3
     transform_yield_count: 29
     insert_time_ms: 0
@@ -55,8 +55,8 @@ group-by-tests:
     explain: ISCAN(I1 <,>) | MAP ((_.COL1 AS COL1, _.COL2 AS COL2) AS _0) | AGG (count(_._0.COL2)
         AS _0) GROUP BY () | ON EMPTY NULL | MAP (coalesce_long(_._0._0, 0l) AS _0)
     task_count: 345
-    task_total_time_ms: 11
-    transform_count: 88
+    task_total_time_ms: 13
+    transform_count: 81
     transform_time_ms: 3
     transform_yield_count: 29
     insert_time_ms: 0
@@ -67,9 +67,9 @@ group-by-tests:
     explain: ISCAN(I1 <,>) | MAP ((_.COL1 AS COL1, _.COL2 AS COL2) AS _0) | AGG (avg_l(_._0.COL2)
         AS _0) GROUP BY () | ON EMPTY NULL | MAP (_._0._0 AS _0)
     task_count: 345
-    task_total_time_ms: 13
-    transform_count: 88
-    transform_time_ms: 4
+    task_total_time_ms: 17
+    transform_count: 81
+    transform_time_ms: 3
     transform_yield_count: 29
     insert_time_ms: 0
     insert_new_count: 37
@@ -79,9 +79,9 @@ group-by-tests:
     explain: ISCAN(I1 <,>) | MAP (_ AS _0) | AGG (count_star(*) AS _0) GROUP BY ()
         | ON EMPTY NULL | MAP (coalesce_long(_._0._0, 0l) AS _0)
     task_count: 319
-    task_total_time_ms: 15
-    transform_count: 80
-    transform_time_ms: 4
+    task_total_time_ms: 14
+    transform_count: 76
+    transform_time_ms: 3
     transform_yield_count: 27
     insert_time_ms: 0
     insert_new_count: 33
@@ -91,9 +91,9 @@ group-by-tests:
     explain: ISCAN(I1 <,>) | MAP (_ AS _0) | AGG (count(_._0.COL1) AS _0) GROUP BY
         () | ON EMPTY NULL | MAP (coalesce_long(_._0._0, 0l) AS _0)
     task_count: 319
-    task_total_time_ms: 7
-    transform_count: 80
-    transform_time_ms: 2
+    task_total_time_ms: 8
+    transform_count: 76
+    transform_time_ms: 1
     transform_yield_count: 27
     insert_time_ms: 0
     insert_new_count: 33
@@ -104,9 +104,9 @@ group-by-tests:
         EQUALS promote(@c14 AS LONG) | MAP (_ AS _0) | AGG (count_star(*) AS _0) GROUP
         BY () | ON EMPTY NULL | MAP (coalesce_long(_._0._0, 0l) AS _0)
     task_count: 1075
-    task_total_time_ms: 36
-    transform_count: 264
-    transform_time_ms: 13
+    task_total_time_ms: 52
+    transform_count: 260
+    transform_time_ms: 14
     transform_yield_count: 71
     insert_time_ms: 1
     insert_new_count: 146
@@ -117,9 +117,9 @@ group-by-tests:
         EQUALS promote(@c14 AS LONG) | MAP (_ AS _0) | AGG (count_star(*) AS _0) GROUP
         BY () | ON EMPTY NULL | MAP (coalesce_long(_._0._0, 0l) AS _0)
     task_count: 1075
-    task_total_time_ms: 36
-    transform_count: 264
-    transform_time_ms: 13
+    task_total_time_ms: 52
+    transform_count: 260
+    transform_time_ms: 14
     transform_yield_count: 71
     insert_time_ms: 1
     insert_new_count: 146

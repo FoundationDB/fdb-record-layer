@@ -5,8 +5,8 @@ where-boolean-operand:
     explain: SCAN([[GREATER_THAN promote(@c13 AS LONG)]]) | TFILTER RESTAURANT_RECORD
         | MAP (_.NAME AS NAMENEW, _.REST_NO AS RESTNONEW)
     task_count: 506
-    task_total_time_ms: 6
-    transform_count: 129
+    task_total_time_ms: 5
+    transform_count: 125
     transform_time_ms: 2
     transform_yield_count: 44
     insert_time_ms: 0
@@ -20,7 +20,7 @@ where-boolean-operand-non-boolean-value:
         (_.REST_NO AS REST_NO)
     task_count: 506
     task_total_time_ms: 5
-    transform_count: 128
+    transform_count: 124
     transform_time_ms: 2
     transform_yield_count: 44
     insert_time_ms: 0
@@ -32,8 +32,8 @@ where-boolean-operand-non-boolean-value:
     explain: SCAN([EQUALS promote(@c15 AS LONG)]) | TFILTER RESTAURANT_RECORD | MAP
         (_.REST_NO AS REST_NO)
     task_count: 506
-    task_total_time_ms: 5
-    transform_count: 128
+    task_total_time_ms: 8
+    transform_count: 124
     transform_time_ms: 2
     transform_yield_count: 44
     insert_time_ms: 0
@@ -45,8 +45,8 @@ where-boolean-operand-non-boolean-value:
         | MAP (_.REST_NO AS REST_NO)'
     task_count: 430
     task_total_time_ms: 4
-    transform_count: 122
-    transform_time_ms: 2
+    transform_count: 118
+    transform_time_ms: 1
     transform_yield_count: 42
     insert_time_ms: 0
     insert_new_count: 45
@@ -56,9 +56,9 @@ where-boolean-operand-non-boolean-value:
     explain: SCAN([[GREATER_THAN promote(@c7 AS LONG)]]) | TFILTER RESTAURANT_RECORD
         | MAP (_.REST_NO AS REST_NO)
     task_count: 506
-    task_total_time_ms: 5
-    transform_count: 129
-    transform_time_ms: 2
+    task_total_time_ms: 4
+    transform_count: 125
+    transform_time_ms: 1
     transform_yield_count: 44
     insert_time_ms: 0
     insert_new_count: 55
@@ -69,9 +69,9 @@ where-boolean-operand-non-boolean-value:
     explain: SCAN([[GREATER_THAN promote(@c9 AS LONG)]]) | TFILTER RESTAURANT_RECORD
         | MAP (_.REST_NO AS REST_NO)
     task_count: 506
-    task_total_time_ms: 5
-    transform_count: 129
-    transform_time_ms: 2
+    task_total_time_ms: 4
+    transform_count: 125
+    transform_time_ms: 1
     transform_yield_count: 44
     insert_time_ms: 0
     insert_new_count: 55
@@ -84,11 +84,11 @@ where-boolean-operand-non-boolean-value:
         KEY:[1]]) | FILTER _.REST_NO EQUALS promote(@c15 AS LONG) | FETCH COMPARE
         BY (_.REST_NO) | MAP (_.REST_NO AS REST_NO)'
     task_count: 4931
-    task_total_time_ms: 47
-    transform_count: 901
-    transform_time_ms: 15
+    task_total_time_ms: 48
+    transform_count: 899
+    transform_time_ms: 13
     transform_yield_count: 266
-    insert_time_ms: 5
+    insert_time_ms: 7
     insert_new_count: 655
     insert_reused_count: 59
 -   query: EXPLAIN select rest_no from restaurant_record where not (rest_no > 1001
@@ -99,8 +99,8 @@ where-boolean-operand-non-boolean-value:
         MAP (_.REST_NO AS REST_NO)'
     task_count: 1370
     task_total_time_ms: 13
-    transform_count: 300
-    transform_time_ms: 5
+    transform_count: 296
+    transform_time_ms: 4
     transform_yield_count: 90
     insert_time_ms: 1
     insert_new_count: 174
@@ -112,7 +112,7 @@ where-boolean-operand-non-boolean-value:
         AS REST_NO)'
     task_count: 1354
     task_total_time_ms: 12
-    transform_count: 292
+    transform_count: 290
     transform_time_ms: 4
     transform_yield_count: 88
     insert_time_ms: 1
@@ -127,10 +127,10 @@ where-boolean-operand-non-boolean-value:
         COMPARE BY (_.REST_NO) | MAP (_.REST_NO AS REST_NO)'
     task_count: 4947
     task_total_time_ms: 47
-    transform_count: 910
-    transform_time_ms: 16
+    transform_count: 906
+    transform_time_ms: 13
     transform_yield_count: 268
-    insert_time_ms: 3
+    insert_time_ms: 7
     insert_new_count: 659
     insert_reused_count: 59
 -   query: EXPLAIN select rest_no from restaurant_record where not true or rest_no
@@ -140,9 +140,9 @@ where-boolean-operand-non-boolean-value:
         | FILTER NOT true OR _.REST_NO EQUALS promote(@c10 AS LONG) | MAP (_.REST_NO
         AS REST_NO)'
     task_count: 1390
-    task_total_time_ms: 15
-    transform_count: 302
-    transform_time_ms: 6
+    task_total_time_ms: 13
+    transform_count: 298
+    transform_time_ms: 4
     transform_yield_count: 91
     insert_time_ms: 1
     insert_new_count: 181
@@ -152,9 +152,9 @@ where-boolean-operand-non-boolean-value:
     explain: 'COVERING(RESTAURANT_RECORD_NAME <,> -> [NAME: KEY:[0], REST_NO: KEY:[1]])
         | FILTER NOT false | MAP (_.REST_NO AS REST_NO)'
     task_count: 506
-    task_total_time_ms: 6
-    transform_count: 132
-    transform_time_ms: 2
+    task_total_time_ms: 5
+    transform_count: 128
+    transform_time_ms: 1
     transform_yield_count: 43
     insert_time_ms: 0
     insert_new_count: 56
@@ -166,9 +166,9 @@ where-boolean-operand-non-boolean-value:
         | FILTER null OR _.REST_NO EQUALS promote(@c12 AS LONG) | MAP (_.REST_NO AS
         REST_NO)'
     task_count: 1374
-    task_total_time_ms: 14
-    transform_count: 294
-    transform_time_ms: 5
+    task_total_time_ms: 12
+    transform_count: 292
+    transform_time_ms: 4
     transform_yield_count: 89
     insert_time_ms: 0
     insert_new_count: 177
@@ -179,8 +179,8 @@ where-boolean-operand-non-boolean-value:
     explain: SCAN([[GREATER_THAN promote(@c7 AS LONG)]]) | TFILTER RESTAURANT_RECORD
         | FILTER NOT false | MAP (_.REST_NO AS REST_NO)
     task_count: 526
-    task_total_time_ms: 7
-    transform_count: 134
+    task_total_time_ms: 5
+    transform_count: 130
     transform_time_ms: 2
     transform_yield_count: 45
     insert_time_ms: 0
@@ -193,9 +193,9 @@ where-boolean-operand-non-boolean-value:
         | FILTER NOT _.REST_NO GREATER_THAN promote(@c9 AS LONG) OR NOT @c11 EQUALS
         true | MAP (_.REST_NO AS REST_NO)'
     task_count: 1687
-    task_total_time_ms: 16
-    transform_count: 378
-    transform_time_ms: 6
+    task_total_time_ms: 15
+    transform_count: 374
+    transform_time_ms: 5
     transform_yield_count: 109
     insert_time_ms: 1
     insert_new_count: 213
@@ -207,8 +207,8 @@ where-boolean-operand-non-boolean-value:
         | MAP (_.REST_NO AS REST_NO)
     task_count: 506
     task_total_time_ms: 5
-    transform_count: 129
-    transform_time_ms: 2
+    transform_count: 125
+    transform_time_ms: 1
     transform_yield_count: 44
     insert_time_ms: 0
     insert_new_count: 55
@@ -220,9 +220,9 @@ where-boolean-operand-parameter:
     explain: SCAN([[GREATER_THAN promote(@c7 AS LONG)]]) | TFILTER RESTAURANT_RECORD
         | MAP (_.REST_NO AS REST_NO)
     task_count: 506
-    task_total_time_ms: 5
-    transform_count: 129
-    transform_time_ms: 2
+    task_total_time_ms: 4
+    transform_count: 125
+    transform_time_ms: 1
     transform_yield_count: 44
     insert_time_ms: 0
     insert_new_count: 55
@@ -234,7 +234,7 @@ where-boolean-operand-parameter:
         (_.REST_NO AS REST_NO)
     task_count: 506
     task_total_time_ms: 5
-    transform_count: 128
+    transform_count: 124
     transform_time_ms: 2
     transform_yield_count: 44
     insert_time_ms: 0
@@ -248,11 +248,11 @@ where-boolean-operand-parameter:
         KEY:[1]]) | FILTER _.REST_NO EQUALS promote(@c15 AS LONG) | FETCH COMPARE
         BY (_.REST_NO) | MAP (_.REST_NO AS REST_NO)'
     task_count: 4931
-    task_total_time_ms: 49
-    transform_count: 901
-    transform_time_ms: 16
+    task_total_time_ms: 43
+    transform_count: 899
+    transform_time_ms: 11
     transform_yield_count: 266
-    insert_time_ms: 4
+    insert_time_ms: 3
     insert_new_count: 655
     insert_reused_count: 59
 -   query: EXPLAIN select rest_no from restaurant_record where rest_no > 1001 or ?
@@ -261,9 +261,9 @@ where-boolean-operand-parameter:
         | FILTER _.REST_NO GREATER_THAN promote(@c7 AS LONG) OR null | MAP (_.REST_NO
         AS REST_NO)'
     task_count: 1354
-    task_total_time_ms: 13
-    transform_count: 292
-    transform_time_ms: 5
+    task_total_time_ms: 11
+    transform_count: 290
+    transform_time_ms: 3
     transform_yield_count: 88
     insert_time_ms: 0
     insert_new_count: 170

@@ -4,7 +4,7 @@ unnamed-3:
     explain: SCAN([IS B]) | FILTER coalesce_long(@c9, @c5) EQUALS @c5
     task_count: 163
     task_total_time_ms: 4
-    transform_count: 48
+    transform_count: 46
     transform_time_ms: 2
     transform_yield_count: 14
     insert_time_ms: 0
@@ -14,9 +14,9 @@ unnamed-3:
     ref: literal-tests.yamsql:43
     explain: SCAN([IS B]) | FILTER coalesce_int(@c9, @c5) EQUALS @c5
     task_count: 163
-    task_total_time_ms: 4
-    transform_count: 48
-    transform_time_ms: 2
+    task_total_time_ms: 3
+    transform_count: 46
+    transform_time_ms: 1
     transform_yield_count: 14
     insert_time_ms: 0
     insert_new_count: 14
@@ -27,7 +27,7 @@ unnamed-4:
     explain: SCAN([IS B]) | FILTER coalesce_long(@c9, @c5) EQUALS @c5
     task_count: 163
     task_total_time_ms: 4
-    transform_count: 48
+    transform_count: 46
     transform_time_ms: 2
     transform_yield_count: 14
     insert_time_ms: 0
@@ -38,8 +38,8 @@ unnamed-4:
     explain: SCAN([IS B]) | FILTER promote(coalesce_int(@c9, @c11) AS LONG) EQUALS
         @c5
     task_count: 163
-    task_total_time_ms: 8
-    transform_count: 48
+    task_total_time_ms: 7
+    transform_count: 46
     transform_time_ms: 3
     transform_yield_count: 14
     insert_time_ms: 0
@@ -50,9 +50,9 @@ unnamed-4:
     explain: SCAN([IS B]) | FILTER promote(coalesce_int(@c9, @c11) AS LONG) EQUALS
         @c5
     task_count: 163
-    task_total_time_ms: 7
-    transform_count: 48
-    transform_time_ms: 3
+    task_total_time_ms: 6
+    transform_count: 46
+    transform_time_ms: 2
     transform_yield_count: 14
     insert_time_ms: 0
     insert_new_count: 14
@@ -62,9 +62,9 @@ unnamed-4:
     explain: SCAN([IS B]) | FILTER coalesce_long(@c9, promote(@c5 AS LONG)) EQUALS
         promote(@c5 AS LONG)
     task_count: 163
-    task_total_time_ms: 8
-    transform_count: 48
-    transform_time_ms: 3
+    task_total_time_ms: 6
+    transform_count: 46
+    transform_time_ms: 2
     transform_yield_count: 14
     insert_time_ms: 0
     insert_new_count: 14
@@ -74,9 +74,9 @@ unnamed-4:
     explain: SCAN([IS B]) | FILTER coalesce_long(@c9, promote(@c5 AS LONG)) EQUALS
         promote(@c5 AS LONG)
     task_count: 163
-    task_total_time_ms: 8
-    transform_count: 48
-    transform_time_ms: 3
+    task_total_time_ms: 6
+    transform_count: 46
+    transform_time_ms: 2
     transform_yield_count: 14
     insert_time_ms: 0
     insert_new_count: 14
@@ -87,7 +87,7 @@ unnamed-4:
         promote(@c5 AS LONG)
     task_count: 163
     task_total_time_ms: 7
-    transform_count: 48
+    transform_count: 46
     transform_time_ms: 3
     transform_yield_count: 14
     insert_time_ms: 0
@@ -97,9 +97,9 @@ unnamed-4:
     ref: literal-tests.yamsql:80
     explain: SCAN([IS B]) | FILTER coalesce_int(@c9, @c5) EQUALS @c5
     task_count: 163
-    task_total_time_ms: 4
-    transform_count: 48
-    transform_time_ms: 2
+    task_total_time_ms: 3
+    transform_count: 46
+    transform_time_ms: 1
     transform_yield_count: 14
     insert_time_ms: 0
     insert_new_count: 14

@@ -6,8 +6,8 @@ standard-tests-metadata:
         (count_star(*) AS _0) GROUP BY () | ON EMPTY NULL | MAP (coalesce_long(_._0._0,
         0l) AS _0)
     task_count: 399
-    task_total_time_ms: 15
-    transform_count: 108
+    task_total_time_ms: 16
+    transform_count: 95
     transform_time_ms: 2
     transform_yield_count: 25
     insert_time_ms: 0

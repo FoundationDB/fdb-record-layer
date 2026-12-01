@@ -1,21 +1,21 @@
 Ñ
 F
 !enum-distinct-from-function-tests!EXPLAIN SELECT * FROM NOT_HAPPY()π
-‘•§ùW ©èê(0˛â8'@éCOVERING(T_M_IDX <,> -> [ID: KEY:[1], M: KEY:[0]]) | FILTER _.M IS_DISTINCT_FROM promote('HAPPY' AS ENUM<JOYFUL(0), HAPPY(1), SAD(2)>) | FETCHädigraph G {
+‘ﬂÂﬁR ¡˛¶(0õ™8'@éCOVERING(T_M_IDX <,> -> [ID: KEY:[1], M: KEY:[0]]) | FILTER _.M IS_DISTINCT_FROM promote('HAPPY' AS ENUM<JOYFUL(0), HAPPY(1), SAD(2)>) | FETCHädigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
   1 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Fetch Records</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="12" tooltip="RELATION(LONG AS ID, ENUM&lt;JOYFUL(0), HAPPY(1), SAD(2)&gt; AS M)" ];
-  2 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Predicate Filter</td></tr><tr><td align="left">WHERE q42.M IS_DISTINCT_FROM promote(&#39;HAPPY&#39; AS ENUM&lt;JOYFUL(0), HAPPY(1), SAD(2)&gt;)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS ID, ENUM&lt;JOYFUL(0), HAPPY(1), SAD(2)&gt; AS M)" ];
+  2 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Predicate Filter</td></tr><tr><td align="left">WHERE q46.M IS_DISTINCT_FROM promote(&#39;HAPPY&#39; AS ENUM&lt;JOYFUL(0), HAPPY(1), SAD(2)&gt;)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS ID, ENUM&lt;JOYFUL(0), HAPPY(1), SAD(2)&gt; AS M)" ];
   3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Covering Index Scan</td></tr><tr><td align="left">range: &lt;-‚àû, ‚àû&gt;</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS ID, ENUM&lt;JOYFUL(0), HAPPY(1), SAD(2)&gt; AS M)" ];
   4 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index</td></tr><tr><td align="left">T_M_IDX</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS ID, ENUM&lt;JOYFUL(0), HAPPY(1), SAD(2)&gt; AS M)" ];
-  3 -> 2 [ label=<&nbsp;q42> label="q42" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  3 -> 2 [ label=<&nbsp;q46> label="q46" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   4 -> 3 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
-  2 -> 1 [ label=<&nbsp;q44> label="q44" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  2 -> 1 [ label=<&nbsp;q48> label="q48" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
 }˚
 B
 !enum-distinct-from-function-testsEXPLAIN SELECT * FROM HAPPY()¥
-—‡‰ U ìÎï( 0õó8#@XISCAN(T_M_IDX [NOT_DISTINCT_FROM promote('HAPPY' AS ENUM<JOYFUL(0), HAPPY(1), SAD(2)>)])ºdigraph G {
+—´√¡P ∆“°( 0˜¿8#@XISCAN(T_M_IDX [NOT_DISTINCT_FROM promote('HAPPY' AS ENUM<JOYFUL(0), HAPPY(1), SAD(2)>)])ºdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -25,21 +25,21 @@ B
 }¯
 F
 !enum-distinct-from-function-tests!EXPLAIN SELECT * FROM NEQ_HAPPY()≠
-‘ÈÊÈW ∞ê¶(0ëÜ8'@àCOVERING(T_M_IDX <,> -> [ID: KEY:[1], M: KEY:[0]]) | FILTER _.M NOT_EQUALS promote('HAPPY' AS ENUM<JOYFUL(0), HAPPY(1), SAD(2)>) | FETCHÑdigraph G {
+‘¡¬÷R –¿ú(0À∫8'@àCOVERING(T_M_IDX <,> -> [ID: KEY:[1], M: KEY:[0]]) | FILTER _.M NOT_EQUALS promote('HAPPY' AS ENUM<JOYFUL(0), HAPPY(1), SAD(2)>) | FETCHÑdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
   1 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Fetch Records</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="12" tooltip="RELATION(LONG AS ID, ENUM&lt;JOYFUL(0), HAPPY(1), SAD(2)&gt; AS M)" ];
-  2 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Predicate Filter</td></tr><tr><td align="left">WHERE q42.M NOT_EQUALS promote(&#39;HAPPY&#39; AS ENUM&lt;JOYFUL(0), HAPPY(1), SAD(2)&gt;)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS ID, ENUM&lt;JOYFUL(0), HAPPY(1), SAD(2)&gt; AS M)" ];
+  2 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Predicate Filter</td></tr><tr><td align="left">WHERE q46.M NOT_EQUALS promote(&#39;HAPPY&#39; AS ENUM&lt;JOYFUL(0), HAPPY(1), SAD(2)&gt;)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS ID, ENUM&lt;JOYFUL(0), HAPPY(1), SAD(2)&gt; AS M)" ];
   3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Covering Index Scan</td></tr><tr><td align="left">range: &lt;-‚àû, ‚àû&gt;</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS ID, ENUM&lt;JOYFUL(0), HAPPY(1), SAD(2)&gt; AS M)" ];
   4 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index</td></tr><tr><td align="left">T_M_IDX</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS ID, ENUM&lt;JOYFUL(0), HAPPY(1), SAD(2)&gt; AS M)" ];
-  3 -> 2 [ label=<&nbsp;q42> label="q42" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  3 -> 2 [ label=<&nbsp;q46> label="q46" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   4 -> 3 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
-  2 -> 1 [ label=<&nbsp;q44> label="q44" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  2 -> 1 [ label=<&nbsp;q48> label="q48" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
 }Ë
 E
 !enum-distinct-from-function-tests EXPLAIN SELECT * FROM EQ_HAPPY()û
-—ﬁﬁ◊U œ∫ë( 0±´8#@MISCAN(T_M_IDX [EQUALS promote('HAPPY' AS ENUM<JOYFUL(0), HAPPY(1), SAD(2)>)])±digraph G {
+—•ﬂ¡P å◊ù( 0Â—8#@MISCAN(T_M_IDX [EQUALS promote('HAPPY' AS ENUM<JOYFUL(0), HAPPY(1), SAD(2)>)])±digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -49,21 +49,21 @@ E
 }∫
 P
 !enum-distinct-from-function-tests+EXPLAIN SELECT * FROM NOT_HAPPY_OR_LOW_ID()Â
-ªîëÕÈ ùÌ‹(I0àÃU8ç@¢COVERING(T_M_IDX <,> -> [ID: KEY:[1], M: KEY:[0]]) | FILTER _.ID LESS_THAN 2 OR _.M IS_DISTINCT_FROM promote('HAPPY' AS ENUM<JOYFUL(0), HAPPY(1), SAD(2)>) | FETCH†digraph G {
+ª„‹”‰ ¥Â§(I0Á ]8ç@¢COVERING(T_M_IDX <,> -> [ID: KEY:[1], M: KEY:[0]]) | FILTER _.ID LESS_THAN 2 OR _.M IS_DISTINCT_FROM promote('HAPPY' AS ENUM<JOYFUL(0), HAPPY(1), SAD(2)>) | FETCH†digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
   1 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Fetch Records</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="12" tooltip="RELATION(LONG AS ID, ENUM&lt;JOYFUL(0), HAPPY(1), SAD(2)&gt; AS M)" ];
-  2 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Predicate Filter</td></tr><tr><td align="left">WHERE q42.ID LESS_THAN 2 OR q42.M IS_DISTINCT_FROM promote(&#39;HAPPY&#39; AS ENUM&lt;JOYFUL(0), HAPPY(1), SAD(2)&gt;)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS ID, ENUM&lt;JOYFUL(0), HAPPY(1), SAD(2)&gt; AS M)" ];
+  2 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Predicate Filter</td></tr><tr><td align="left">WHERE q46.ID LESS_THAN 2 OR q46.M IS_DISTINCT_FROM promote(&#39;HAPPY&#39; AS ENUM&lt;JOYFUL(0), HAPPY(1), SAD(2)&gt;)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS ID, ENUM&lt;JOYFUL(0), HAPPY(1), SAD(2)&gt; AS M)" ];
   3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Covering Index Scan</td></tr><tr><td align="left">range: &lt;-‚àû, ‚àû&gt;</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS ID, ENUM&lt;JOYFUL(0), HAPPY(1), SAD(2)&gt; AS M)" ];
   4 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index</td></tr><tr><td align="left">T_M_IDX</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS ID, ENUM&lt;JOYFUL(0), HAPPY(1), SAD(2)&gt; AS M)" ];
-  3 -> 2 [ label=<&nbsp;q42> label="q42" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  3 -> 2 [ label=<&nbsp;q46> label="q46" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   4 -> 3 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
-  2 -> 1 [ label=<&nbsp;q44> label="q44" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  2 -> 1 [ label=<&nbsp;q48> label="q48" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
 }˙
 L
 !enum-distinct-from-function-tests'EXPLAIN SELECT * FROM NOT_MOOD('HAPPY')©
-–¶®⁄	} ›˝È(*0ﬂŸ&8@@äCOVERING(T_M_IDX <,> -> [ID: KEY:[1], M: KEY:[0]]) | FILTER _.M IS_DISTINCT_FROM promote(@c5 AS ENUM<JOYFUL(0), HAPPY(1), SAD(2)>) | FETCH˛digraph G {
+–ÜÁÜk ƒ⁄“(*0é®$8@@äCOVERING(T_M_IDX <,> -> [ID: KEY:[1], M: KEY:[0]]) | FILTER _.M IS_DISTINCT_FROM promote(@c5 AS ENUM<JOYFUL(0), HAPPY(1), SAD(2)>) | FETCH˛digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -77,7 +77,7 @@ L
 }¯
 J
 !enum-distinct-from-function-tests%EXPLAIN SELECT * FROM NOT_MOOD('SAD')©
-–¶®⁄	} ›˝È(*0ﬂŸ&8@@äCOVERING(T_M_IDX <,> -> [ID: KEY:[1], M: KEY:[0]]) | FILTER _.M IS_DISTINCT_FROM promote(@c5 AS ENUM<JOYFUL(0), HAPPY(1), SAD(2)>) | FETCH˛digraph G {
+–ÜÁÜk ƒ⁄“(*0é®$8@@äCOVERING(T_M_IDX <,> -> [ID: KEY:[1], M: KEY:[0]]) | FILTER _.M IS_DISTINCT_FROM promote(@c5 AS ENUM<JOYFUL(0), HAPPY(1), SAD(2)>) | FETCH˛digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -91,19 +91,19 @@ J
 }‚
 S
 !enum-distinct-from-function-tests.EXPLAIN SELECT * FROM NOT_HAPPY() WHERE ID > 2ä
-ËåÌ¢Z ÛÛﬂ(!0Èõ8)@ÖSCAN([IS T, [GREATER_THAN promote(@c9 AS LONG)]]) | FILTER _.M IS_DISTINCT_FROM promote('HAPPY' AS ENUM<JOYFUL(0), HAPPY(1), SAD(2)>)‰digraph G {
+ËŒÔ¯U ≥Æ∏(!0Ø‚8)@ÖSCAN([IS T, [GREATER_THAN promote(@c9 AS LONG)]]) | FILTER _.M IS_DISTINCT_FROM promote('HAPPY' AS ENUM<JOYFUL(0), HAPPY(1), SAD(2)>)‰digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
-  1 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Predicate Filter</td></tr><tr><td align="left">WHERE q2.M IS_DISTINCT_FROM promote(&#39;HAPPY&#39; AS ENUM&lt;JOYFUL(0), HAPPY(1), SAD(2)&gt;)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS ID, ENUM&lt;JOYFUL(0), HAPPY(1), SAD(2)&gt; AS M)" ];
+  1 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Predicate Filter</td></tr><tr><td align="left">WHERE q8.M IS_DISTINCT_FROM promote(&#39;HAPPY&#39; AS ENUM&lt;JOYFUL(0), HAPPY(1), SAD(2)&gt;)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS ID, ENUM&lt;JOYFUL(0), HAPPY(1), SAD(2)&gt; AS M)" ];
   2 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Scan</td></tr><tr><td align="left">comparisons: [IS T, [GREATER_THAN promote(@c9 AS LONG)]]</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS ID, ENUM&lt;JOYFUL(0), HAPPY(1), SAD(2)&gt; AS M)" ];
   3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Primary Storage</td></tr><tr><td align="left">record types: [T]</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS ID, ENUM&lt;JOYFUL(0), HAPPY(1), SAD(2)&gt; AS M)" ];
   3 -> 2 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
-  2 -> 1 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  2 -> 1 [ label=<&nbsp;q8> label="q8" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
 }ã
 ]
 !enum-distinct-from-function-tests8EXPLAIN SELECT * FROM T WHERE M IS DISTINCT FROM 'HAPPY'©
-∫ò˚∂O Ø≥¨(0Ô£8#@äCOVERING(T_M_IDX <,> -> [ID: KEY:[1], M: KEY:[0]]) | FILTER _.M IS_DISTINCT_FROM promote(@c9 AS ENUM<JOYFUL(0), HAPPY(1), SAD(2)>) | FETCH˛digraph G {
+∫ÿ·≤M Çó≠(0√±8#@äCOVERING(T_M_IDX <,> -> [ID: KEY:[1], M: KEY:[0]]) | FILTER _.M IS_DISTINCT_FROM promote(@c9 AS ENUM<JOYFUL(0), HAPPY(1), SAD(2)>) | FETCH˛digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -117,7 +117,7 @@ S
 }å	
 a
 !enum-distinct-from-function-tests<EXPLAIN SELECT * FROM T WHERE M IS NOT DISTINCT FROM 'HAPPY'¶
-∑ÌØ¥M ã›®(0¢ª8@UISCAN(T_M_IDX [NOT_DISTINCT_FROM promote(@c10 AS ENUM<JOYFUL(0), HAPPY(1), SAD(2)>)])±digraph G {
+∑ÇÕÉK Áç¯(0±À8@UISCAN(T_M_IDX [NOT_DISTINCT_FROM promote(@c10 AS ENUM<JOYFUL(0), HAPPY(1), SAD(2)>)])±digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;

@@ -4,7 +4,7 @@ arrays-cardinality-tests:
     explain: SCAN([IS tab1_nn]) | MAP (cardinality(_.int_arr) AS _0)
     task_count: 146
     task_total_time_ms: 1
-    transform_count: 42
+    transform_count: 40
     transform_time_ms: 0
     transform_yield_count: 13
     insert_time_ms: 0
@@ -15,7 +15,7 @@ arrays-cardinality-tests:
     explain: SCAN([IS tab1]) | MAP (cardinality(_.int_arr) AS _0)
     task_count: 146
     task_total_time_ms: 1
-    transform_count: 42
+    transform_count: 40
     transform_time_ms: 0
     transform_yield_count: 13
     insert_time_ms: 0
@@ -26,8 +26,8 @@ arrays-cardinality-index-tests:
     ref: arrays-cardinality.yamsql:109
     explain: SCAN([IS tab1])
     task_count: 140
-    task_total_time_ms: 0
-    transform_count: 44
+    task_total_time_ms: 1
+    transform_count: 42
     transform_time_ms: 0
     transform_yield_count: 13
     insert_time_ms: 0
@@ -38,7 +38,7 @@ arrays-cardinality-index-tests:
     explain: ISCAN(tab1_indexed_nn_index <,>)
     task_count: 221
     task_total_time_ms: 2
-    transform_count: 64
+    transform_count: 62
     transform_time_ms: 1
     transform_yield_count: 25
     insert_time_ms: 0
@@ -49,7 +49,7 @@ arrays-cardinality-index-tests:
     explain: ISCAN(tab1_indexed_index <,>)
     task_count: 221
     task_total_time_ms: 2
-    transform_count: 64
+    transform_count: 62
     transform_time_ms: 1
     transform_yield_count: 25
     insert_time_ms: 0
@@ -61,7 +61,7 @@ arrays-cardinality-index-tests:
         id)'
     task_count: 241
     task_total_time_ms: 2
-    transform_count: 61
+    transform_count: 59
     transform_time_ms: 1
     transform_yield_count: 25
     insert_time_ms: 0
@@ -72,7 +72,7 @@ arrays-cardinality-index-tests:
     explain: 'COVERING(tab1_indexed_index <,> -> [id: KEY:[2]]) | MAP (_.id AS id)'
     task_count: 241
     task_total_time_ms: 2
-    transform_count: 61
+    transform_count: 59
     transform_time_ms: 1
     transform_yield_count: 25
     insert_time_ms: 0
@@ -84,7 +84,7 @@ arrays-cardinality-index-tests:
         AS card)
     task_count: 213
     task_total_time_ms: 2
-    transform_count: 57
+    transform_count: 55
     transform_time_ms: 1
     transform_yield_count: 23
     insert_time_ms: 0
@@ -96,7 +96,7 @@ arrays-cardinality-index-tests:
         AS card)
     task_count: 213
     task_total_time_ms: 2
-    transform_count: 57
+    transform_count: 55
     transform_time_ms: 1
     transform_yield_count: 23
     insert_time_ms: 0
@@ -107,8 +107,8 @@ arrays-cardinality-index-tests:
     explain: SCAN([IS tab1_indexed_nn]) | MAP (_.id AS id)
     task_count: 158
     task_total_time_ms: 1
-    transform_count: 46
-    transform_time_ms: 1
+    transform_count: 44
+    transform_time_ms: 0
     transform_yield_count: 19
     insert_time_ms: 0
     insert_new_count: 12
@@ -118,7 +118,7 @@ arrays-cardinality-index-tests:
     explain: SCAN([IS tab1_indexed]) | MAP (_.id AS id)
     task_count: 158
     task_total_time_ms: 1
-    transform_count: 46
+    transform_count: 44
     transform_time_ms: 0
     transform_yield_count: 19
     insert_time_ms: 0
@@ -131,7 +131,7 @@ arrays-cardinality-index-tests:
         AS _1) | MAP (_.id AS id)
     task_count: 244
     task_total_time_ms: 2
-    transform_count: 69
+    transform_count: 65
     transform_time_ms: 1
     transform_yield_count: 22
     insert_time_ms: 0
@@ -144,7 +144,7 @@ arrays-cardinality-index-tests:
         AS _1) | MAP (_.id AS id)
     task_count: 244
     task_total_time_ms: 2
-    transform_count: 69
+    transform_count: 65
     transform_time_ms: 1
     transform_yield_count: 22
     insert_time_ms: 0
@@ -157,7 +157,7 @@ arrays-cardinality-index-tests:
         _.id AS id)
     task_count: 182
     task_total_time_ms: 2
-    transform_count: 51
+    transform_count: 49
     transform_time_ms: 1
     transform_yield_count: 20
     insert_time_ms: 0
@@ -170,8 +170,8 @@ arrays-cardinality-index-tests:
         _.id AS id)
     task_count: 182
     task_total_time_ms: 2
-    transform_count: 51
-    transform_time_ms: 1
+    transform_count: 49
+    transform_time_ms: 0
     transform_yield_count: 20
     insert_time_ms: 0
     insert_new_count: 17
@@ -182,9 +182,9 @@ arrays-cardinality-index-tests:
     explain: 'COVERING(tab1_indexed_nn_index [EQUALS promote(@c10 AS INT)] -> [id:
         KEY:[2]]) | MAP (_.id AS id)'
     task_count: 395
-    task_total_time_ms: 5
-    transform_count: 108
-    transform_time_ms: 2
+    task_total_time_ms: 4
+    transform_count: 104
+    transform_time_ms: 1
     transform_yield_count: 33
     insert_time_ms: 0
     insert_new_count: 42
@@ -195,9 +195,9 @@ arrays-cardinality-index-tests:
     explain: 'COVERING(tab1_indexed_index [EQUALS promote(@c10 AS INT)] -> [id: KEY:[2]])
         | MAP (_.id AS id)'
     task_count: 395
-    task_total_time_ms: 5
-    transform_count: 108
-    transform_time_ms: 2
+    task_total_time_ms: 4
+    transform_count: 104
+    transform_time_ms: 1
     transform_yield_count: 33
     insert_time_ms: 0
     insert_new_count: 42
@@ -208,9 +208,9 @@ arrays-cardinality-index-tests:
     explain: 'COVERING(tab1_indexed_index [[null],[null]] -> [id: KEY:[2]]) | MAP
         (_.id AS id)'
     task_count: 379
-    task_total_time_ms: 5
-    transform_count: 101
-    transform_time_ms: 2
+    task_total_time_ms: 4
+    transform_count: 99
+    transform_time_ms: 1
     transform_yield_count: 31
     insert_time_ms: 0
     insert_new_count: 38
@@ -221,9 +221,9 @@ arrays-cardinality-index-tests:
     explain: 'COVERING(tab1_indexed_index ([null],> -> [id: KEY:[2]]) | MAP (_.id
         AS id)'
     task_count: 379
-    task_total_time_ms: 8
-    transform_count: 101
-    transform_time_ms: 2
+    task_total_time_ms: 4
+    transform_count: 99
+    transform_time_ms: 1
     transform_yield_count: 31
     insert_time_ms: 0
     insert_new_count: 38
@@ -235,7 +235,7 @@ arrays-cardinality-index-tests:
         (_.id AS id)'
     task_count: 379
     task_total_time_ms: 4
-    transform_count: 101
+    transform_count: 99
     transform_time_ms: 1
     transform_yield_count: 31
     insert_time_ms: 0
@@ -247,9 +247,9 @@ arrays-cardinality-index-tests:
     explain: 'COVERING(tab1_indexed_nn_index ([null],> -> [id: KEY:[2]]) | MAP (_.id
         AS id)'
     task_count: 379
-    task_total_time_ms: 5
-    transform_count: 101
-    transform_time_ms: 2
+    task_total_time_ms: 4
+    transform_count: 99
+    transform_time_ms: 1
     transform_yield_count: 31
     insert_time_ms: 0
     insert_new_count: 38
@@ -259,8 +259,8 @@ arrays-cardinality-index-tests:
     explain: SCAN([IS tab1]) | FILTER null | MAP (_.id AS id)
     task_count: 222
     task_total_time_ms: 2
-    transform_count: 68
-    transform_time_ms: 1
+    transform_count: 64
+    transform_time_ms: 0
     transform_yield_count: 17
     insert_time_ms: 0
     insert_new_count: 22
@@ -269,8 +269,8 @@ arrays-cardinality-index-tests:
     ref: arrays-cardinality.yamsql:184
     explain: SCAN([IS tab1_nn]) | FILTER null | MAP (_.id AS id)
     task_count: 222
-    task_total_time_ms: 2
-    transform_count: 68
+    task_total_time_ms: 1
+    transform_count: 64
     transform_time_ms: 0
     transform_yield_count: 17
     insert_time_ms: 0
@@ -283,7 +283,7 @@ arrays-cardinality-index-tests:
         AS id)'
     task_count: 395
     task_total_time_ms: 4
-    transform_count: 108
+    transform_count: 104
     transform_time_ms: 1
     transform_yield_count: 33
     insert_time_ms: 0
@@ -296,7 +296,7 @@ arrays-cardinality-index-tests:
         (_.id AS id)'
     task_count: 395
     task_total_time_ms: 4
-    transform_count: 108
+    transform_count: 104
     transform_time_ms: 1
     transform_yield_count: 33
     insert_time_ms: 0
@@ -309,7 +309,7 @@ arrays-cardinality-index-tests:
         AS card, _.id AS id)
     task_count: 276
     task_total_time_ms: 3
-    transform_count: 81
+    transform_count: 77
     transform_time_ms: 1
     transform_yield_count: 26
     insert_time_ms: 0
@@ -322,7 +322,7 @@ arrays-cardinality-index-tests:
         AS card, _.id AS id)
     task_count: 276
     task_total_time_ms: 3
-    transform_count: 81
+    transform_count: 77
     transform_time_ms: 1
     transform_yield_count: 26
     insert_time_ms: 0

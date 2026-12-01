@@ -9,8 +9,8 @@ union-tests:
         0l) AS B) | MAP (_ AS _0) | AGG (sum_l(_._0.A) AS _0, sum_l(_._0.B) AS _1)
         GROUP BY () | ON EMPTY NULL | MAP (_._0._0 AS A, _._0._1 AS B)
     task_count: 739
-    task_total_time_ms: 28
-    transform_count: 192
+    task_total_time_ms: 35
+    transform_count: 180
     transform_time_ms: 6
     transform_yield_count: 53
     insert_time_ms: 0
@@ -25,8 +25,8 @@ union-tests:
         AS LONG) AS _0) | MAP (_ AS _0) | AGG (sum_l(_._0.Y) AS _0) GROUP BY () |
         ON EMPTY NULL | MAP (_._0._0 AS S)'
     task_count: 786
-    task_total_time_ms: 33
-    transform_count: 229
+    task_total_time_ms: 40
+    transform_count: 211
     transform_time_ms: 13
     transform_yield_count: 57
     insert_time_ms: 0
@@ -42,11 +42,11 @@ union-tests:
         _0) | AGG (sum_l(_._0.Y) AS _0) GROUP BY () | ON EMPTY NULL | MAP (_._0._0
         AS S)'
     task_count: 849
-    task_total_time_ms: 37
-    transform_count: 226
+    task_total_time_ms: 35
+    transform_count: 211
     transform_time_ms: 11
     transform_yield_count: 65
-    insert_time_ms: 1
+    insert_time_ms: 0
     insert_new_count: 82
     insert_reused_count: 7
 -   query: EXPLAIN select sum(Y) as S from (select count(*) as Y from t6 union all
@@ -58,9 +58,9 @@ union-tests:
         0l) AS _0) | MAP (_ AS _0) | AGG (sum_l(_._0.Y) AS _0) GROUP BY () | ON EMPTY
         NULL | MAP (_._0._0 AS S)'
     task_count: 831
-    task_total_time_ms: 34
-    transform_count: 234
-    transform_time_ms: 12
+    task_total_time_ms: 38
+    transform_count: 219
+    transform_time_ms: 11
     transform_yield_count: 62
     insert_time_ms: 0
     insert_new_count: 74

@@ -5,8 +5,8 @@ arrays-tests:
         AS INT)] AS INT AS X, DOUBLE AS Y, ARRAY(INT) AS Z)) AS ARR_1, array(promote(_.PK
         AS INT)) AS ARR_2)
     task_count: 222
-    task_total_time_ms: 3
-    transform_count: 66
+    task_total_time_ms: 4
+    transform_count: 62
     transform_time_ms: 1
     transform_yield_count: 18
     insert_time_ms: 0

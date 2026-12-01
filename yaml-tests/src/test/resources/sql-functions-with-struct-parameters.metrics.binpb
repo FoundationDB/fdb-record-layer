@@ -1,7 +1,7 @@
 ¯
 N
 $sql-functions-with-struct-parameters&EXPLAIN select * from f1((10, '100'));•
-‰ëÌçk ßò™(0À·!8/@’SCAN([IS NESTED]) | FILTER _.R.V.Y EQUALS promote((@c6 AS _0, @c8 AS _1) AS LONG AS Y, STRING AS Z).Y AND _.R.V.Z EQUALS promote((@c6 AS _0, @c8 AS _1) AS LONG AS Y, STRING AS Z).Z | MAP (_.ID AS ID, _.R.V.Y AS Y)Ødigraph G {
+‰∞íÈY ¶™ß(0ôü&8/@’SCAN([IS NESTED]) | FILTER _.R.V.Y EQUALS promote((@c6 AS _0, @c8 AS _1) AS LONG AS Y, STRING AS Z).Y AND _.R.V.Z EQUALS promote((@c6 AS _0, @c8 AS _1) AS LONG AS Y, STRING AS Z).Z | MAP (_.ID AS ID, _.R.V.Y AS Y)Ødigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -15,8 +15,7 @@ $sql-functions-with-struct-parameters&EXPLAIN select * from f1((10, '100'));•
 }é
 „
 $sql-functions-with-struct-parameters+EXPLAIN select * from temp_f1((10, '100'));çcreate temporary function temp_f1 ( in a type st1 ) on commit drop function as select id, r.v.y from nested where r.v.y = a.y and r.v.z = a.z•
-‰Â›ø
-k ©ˇõ(0ç˘%8/@’SCAN([IS NESTED]) | FILTER _.R.V.Y EQUALS promote((@c6 AS _0, @c8 AS _1) AS LONG AS Y, STRING AS Z).Y AND _.R.V.Z EQUALS promote((@c6 AS _0, @c8 AS _1) AS LONG AS Y, STRING AS Z).Z | MAP (_.ID AS ID, _.R.V.Y AS Y)Ødigraph G {
+‰¬∏ÔY ¨Äô(0ˇô*8/@’SCAN([IS NESTED]) | FILTER _.R.V.Y EQUALS promote((@c6 AS _0, @c8 AS _1) AS LONG AS Y, STRING AS Z).Y AND _.R.V.Z EQUALS promote((@c6 AS _0, @c8 AS _1) AS LONG AS Y, STRING AS Z).Z | MAP (_.ID AS ID, _.R.V.Y AS Y)Ødigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -30,7 +29,7 @@ $sql-functions-with-struct-parameters+EXPLAIN select * from temp_f1((10, '100')
 }ˇ
 G
 $sql-functions-with-struct-parametersEXPLAIN select * from f2('red')≥
-ûó‘¨S æ√i(0Â√;8,@gTF range(0l, promote(1l AS LONG), STEP 1l) | MAP (promote(@c5 AS ENUM<red(0), green(1), blue(2)>) AS A)≠digraph G {
+ûËÂÌ> ≤™|(0√À%8,@gTF range(0l, promote(1l AS LONG), STEP 1l) | MAP (promote(@c5 AS ENUM<red(0), green(1), blue(2)>) AS A)≠digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -40,7 +39,7 @@ $sql-functions-with-struct-parametersEXPLAIN select * from f2('red')≥
 }ß
 J
 $sql-functions-with-struct-parameters"EXPLAIN select * from f3('green');ÿ
-π’É^ Ùˇ÷(0∏€8+@WSCAN([IS COLORFUL]) | FILTER _.X EQUALS promote(@c5 AS ENUM<red(0), green(1), blue(2)>)·digraph G {
+πêÊﬂ	L œ∏ç(0î !8+@WSCAN([IS COLORFUL]) | FILTER _.X EQUALS promote(@c5 AS ENUM<red(0), green(1), blue(2)>)·digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -52,7 +51,7 @@ $sql-functions-with-struct-parameters"EXPLAIN select * from f3('green');ÿ
 }°
 H
 $sql-functions-with-struct-parameters EXPLAIN select y from non_green;‘
-ˇı¸≈G ¥∞≤(0¨‡8@vSCAN([IS COLORFUL]) | FILTER _.X IS_DISTINCT_FROM promote('green' AS ENUM<red(0), green(1), blue(2)>) | MAP (_.Y AS Y)ædigraph G {
+ˇ˚ô∑C ºÙ£(0∆‡8@vSCAN([IS COLORFUL]) | FILTER _.X IS_DISTINCT_FROM promote('green' AS ENUM<red(0), green(1), blue(2)>) | MAP (_.Y AS Y)ædigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
