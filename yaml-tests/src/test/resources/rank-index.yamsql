@@ -84,6 +84,14 @@ test_block:
       - explain: "ISCAN(MV1 [EQUALS promote(@c22 AS STRING)]+rank BY_RANK) | MAP (_.NAME AS NAME, _._3 AS RNK)"
       - result: [{NAME: 'menelaus', RNK: 1}, {NAME: 'paris', RNK: 1}, {NAME: 'hector', RNK: 3}]
     -
+      # mv1 ranks by score, so it cannot answer a window ordered by another column
+      - query: select name, rank() over (partition by team order by name) as rnk from player where team = 'trojans'
+      - error: UNABLE_TO_PLAN
+    -
+      # nor one ordered by score and then by more
+      - query: select name, rank() over (partition by team order by score, name) as rnk from player where team = 'trojans'
+      - error: UNABLE_TO_PLAN
+    -
       # nothing binds the group, so BY_VALUE across every partition, in entry key order (team, score, name)
       - query: select name, team, rank() over (partition by team order by score) as rnk from player
       - explain: "ISCAN(MV1 <,>+rank) | MAP (_.NAME AS NAME, _.TEAM AS TEAM, _._3 AS RNK)"
@@ -104,6 +112,121 @@ test_block:
       - query: select rnk from (select name, rank() over (partition by team order by score) as rnk from player where team = 'greeks') as t where rnk < 2
       - explain: "ISCAN(MV1 [EQUALS promote(@c26 AS STRING), [LESS_THAN promote(@c33 AS LONG)]]+rank BY_RANK) | MAP (_._3 AS RNK)"
       - result: [{RNK: 1}]
+---
+# ORDER BY over a window scan. The plan's rows have the post-window shape (partitioning columns, then the other
+# columns in entry key order, then the rank), so the ordering the scan provides has to be stated over that shape
+# and not over the base record's: a mix-up makes an ORDER BY read as satisfied when it is not, or refused when
+# it could be.
+test_block:
+  name: rank-index-order-by
+  preset: single_repetition_ordered
+  tests:
+    -
+      # the scan is in score order, so ordering by score needs no sort
+      - query: select name, rank() over (partition by team order by score) as rnk from player where team = 'greeks'
+               order by score
+      - explain: "ISCAN(MV1 [EQUALS promote(@c22 AS STRING)]+rank BY_RANK) | MAP (_.NAME AS NAME, _._3 AS RNK, _.SCORE AS SCORE) | MAP (_.NAME AS NAME, _.RNK AS RNK)"
+      - result: [{NAME: 'odysseus', RNK: 1}, {NAME: 'patroclus', RNK: 2}, {NAME: 'achilles', RNK: 3}]
+    -
+      - query: select name, rank() over (partition by team order by score) as rnk from player where team = 'greeks'
+               order by score desc
+      - explain: "ISCAN(MV1 [EQUALS promote(@c22 AS STRING)]+rank BY_RANK REVERSE) | MAP (_.NAME AS NAME, _._3 AS RNK, _.SCORE AS SCORE) | MAP (_.NAME AS NAME, _.RNK AS RNK)"
+      - result: [{NAME: 'achilles', RNK: 3}, {NAME: 'patroclus', RNK: 2}, {NAME: 'odysseus', RNK: 1}]
+    -
+      # NAME is not what the scan is ordered by
+      - query: select name, rank() over (partition by team order by score) as rnk from player where team = 'greeks'
+               order by name
+      - error: UNABLE_TO_PLAN
+    -
+      - query: select name, rank() over (partition by team order by score) as rnk from player where team = 'greeks'
+               order by name desc
+      - error: UNABLE_TO_PLAN
+    -
+      # the primary key columns after the score are not sargable, but they still order the entries
+      - query: select name, rank() over (partition by team order by score) as rnk from player where team = 'greeks'
+               order by score, name
+      - explain: "ISCAN(MV1 [EQUALS promote(@c22 AS STRING)]+rank BY_RANK) | MAP (_.NAME AS NAME, _._3 AS RNK, _.SCORE AS SCORE) | MAP (_.NAME AS NAME, _.RNK AS RNK)"
+      - result: [{NAME: 'odysseus', RNK: 1}, {NAME: 'patroclus', RNK: 2}, {NAME: 'achilles', RNK: 3}]
+    -
+      - query: select name, rank() over (partition by team order by score) as rnk from player
+               order by team, score, name
+      - explain: "ISCAN(MV1 <,>+rank) | MAP (_.NAME AS NAME, _._3 AS RNK, _.TEAM AS TEAM, _.SCORE AS SCORE) | MAP (_.NAME AS NAME, _.RNK AS RNK)"
+      - result: [{NAME: 'odysseus', RNK: 1}, {NAME: 'patroclus', RNK: 2}, {NAME: 'achilles', RNK: 3},
+                 {NAME: 'menelaus', RNK: 1}, {NAME: 'paris', RNK: 1}, {NAME: 'hector', RNK: 3}]
+    -
+      - query: select name, rank() over (partition by team order by score) as rnk from player
+               order by team desc, score desc, name desc
+      - explain: "ISCAN(MV1 <,>+rank REVERSE) | MAP (_.NAME AS NAME, _._3 AS RNK, _.TEAM AS TEAM, _.SCORE AS SCORE) | MAP (_.NAME AS NAME, _.RNK AS RNK)"
+      - result: [{NAME: 'hector', RNK: 3}, {NAME: 'paris', RNK: 1}, {NAME: 'menelaus', RNK: 1},
+                 {NAME: 'achilles', RNK: 3}, {NAME: 'patroclus', RNK: 2}, {NAME: 'odysseus', RNK: 1}]
+    -
+      # the scan has to run one way: score ascending and name descending cannot both hold
+      - query: select name, rank() over (partition by team order by score) as rnk from player where team = 'trojans'
+               order by score, name desc
+      - error: UNABLE_TO_PLAN
+    -
+      # a rank range fixes the score only within a tie; the name orders the tie
+      - query: select name, rank() over (partition by team order by score) as rnk from player where team = 'trojans'
+               qualify rank() over (partition by team order by score) = 1
+               order by name
+      - explain: "ISCAN(MV1 [EQUALS promote(@c22 AS STRING), EQUALS promote(@c37 AS LONG)]+rank BY_RANK) | MAP (_.NAME AS NAME, _._3 AS RNK)"
+      - result: [{NAME: 'menelaus', RNK: 1}, {NAME: 'paris', RNK: 1}]
+    -
+      # nothing binds the group, so the scan is in (team, score) order, not score order
+      - query: select team, score, rank() over (partition by team order by score) as rnk from player order by score
+      - error: UNABLE_TO_PLAN
+    -
+      - query: select team, score, rank() over (partition by team order by score) as rnk from player order by team, score
+      - explain: "ISCAN(MV1 <,>+rank) | MAP (_.TEAM AS TEAM, _.SCORE AS SCORE, _._3 AS RNK)"
+      - result: [{TEAM: 'greeks', SCORE: 60, RNK: 1}, {TEAM: 'greeks', SCORE: 80, RNK: 2}, {TEAM: 'greeks', SCORE: 100, RNK: 3},
+                 {TEAM: 'trojans', SCORE: 70, RNK: 1}, {TEAM: 'trojans', SCORE: 70, RNK: 1}, {TEAM: 'trojans', SCORE: 90, RNK: 3}]
+    -
+      - query: select team, score, rank() over (partition by team order by score) as rnk from player
+               order by team desc, score desc
+      - explain: "ISCAN(MV1 <,>+rank REVERSE) | MAP (_.TEAM AS TEAM, _.SCORE AS SCORE, _._3 AS RNK)"
+      - result: [{TEAM: 'trojans', SCORE: 90, RNK: 3}, {TEAM: 'trojans', SCORE: 70, RNK: 1}, {TEAM: 'trojans', SCORE: 70, RNK: 1},
+                 {TEAM: 'greeks', SCORE: 100, RNK: 3}, {TEAM: 'greeks', SCORE: 80, RNK: 2}, {TEAM: 'greeks', SCORE: 60, RNK: 1}]
+    -
+      # within one partition the scan's score order is rank order too
+      - query: select name, rank() over (partition by team order by score) as rnk from player where team = 'greeks'
+               order by rnk
+      - explain: "ISCAN(MV1 [EQUALS promote(@c22 AS STRING)]+rank BY_RANK) | MAP (_.NAME AS NAME, _._3 AS RNK)"
+      - result: [{NAME: 'odysseus', RNK: 1}, {NAME: 'patroclus', RNK: 2}, {NAME: 'achilles', RNK: 3}]
+    -
+      - query: select name, rank() over (partition by team order by score) as rnk from player where team = 'greeks'
+               order by rnk desc
+      - explain: "ISCAN(MV1 [EQUALS promote(@c22 AS STRING)]+rank BY_RANK REVERSE) | MAP (_.NAME AS NAME, _._3 AS RNK)"
+      - result: [{NAME: 'achilles', RNK: 3}, {NAME: 'patroclus', RNK: 2}, {NAME: 'odysseus', RNK: 1}]
+    -
+      # the rank and the score can come in either order, and the primary key after both
+      - query: select name, rank() over (partition by team order by score) as rnk from player where team = 'trojans'
+               order by rnk, score, name
+      - explain: "ISCAN(MV1 [EQUALS promote(@c22 AS STRING)]+rank BY_RANK) | MAP (_.NAME AS NAME, _._3 AS RNK, _.SCORE AS SCORE) | MAP (_.NAME AS NAME, _.RNK AS RNK)"
+      - result: [{NAME: 'menelaus', RNK: 1}, {NAME: 'paris', RNK: 1}, {NAME: 'hector', RNK: 3}]
+    -
+      - query: select name, rank() over (partition by team order by score) as rnk from player where team = 'trojans'
+               order by score, rnk, name
+      - explain: "ISCAN(MV1 [EQUALS promote(@c22 AS STRING)]+rank BY_RANK) | MAP (_.NAME AS NAME, _._3 AS RNK, _.SCORE AS SCORE) | MAP (_.NAME AS NAME, _.RNK AS RNK)"
+      - result: [{NAME: 'menelaus', RNK: 1}, {NAME: 'paris', RNK: 1}, {NAME: 'hector', RNK: 3}]
+    -
+      # across partitions the rank is only ordered within each
+      - query: select team, rank() over (partition by team order by score) as rnk from player order by team, rnk
+      - explain: "ISCAN(MV1 <,>+rank) | MAP (_.TEAM AS TEAM, _._3 AS RNK)"
+      - result: [{TEAM: 'greeks', RNK: 1}, {TEAM: 'greeks', RNK: 2}, {TEAM: 'greeks', RNK: 3},
+                 {TEAM: 'trojans', RNK: 1}, {TEAM: 'trojans', RNK: 1}, {TEAM: 'trojans', RNK: 3}]
+    -
+      - query: select team, rank() over (partition by team order by score) as rnk from player order by rnk
+      - error: UNABLE_TO_PLAN
+    -
+      # t2 flows (b, c, a, d, rank) and its entry key is (b, c, recordTypeKey, a): c sits at a different ordinal
+      # in each, and in neither at the one it has in the table
+      - query: select a, rank() over (partition by b order by c) as r from t2 where b = 100 order by c
+      - explain: "ISCAN(I2 [EQUALS promote(@c22 AS LONG)]+rank BY_RANK) | MAP (_.A AS A, _._4 AS R, _.C AS C) | MAP (_.A AS A, _.R AS R)"
+      - result: [{A: 1, R: 1}, {A: 2, R: 2}, {A: 3, R: 3}]
+    -
+      # nothing binds b, so the scan is not in c order
+      - query: select a, rank() over (partition by b order by c) as r from t2 order by c
+      - error: UNABLE_TO_PLAN
 ---
 # QUALIFY filters on a window function, which WHERE cannot. Every bound probe here must put the rank in the
 # BY_RANK range rather than in a filter above the scan.

@@ -21,6 +21,7 @@
 package com.apple.foundationdb.record.query.plan.cascades;
 
 import com.apple.foundationdb.record.EvaluationContext;
+import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
 
 import com.apple.foundationdb.record.query.plan.ScanComparisons;
 import com.apple.foundationdb.record.query.plan.cascades.Ordering.Binding;
@@ -38,12 +39,30 @@ import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * Trait to implement some default logic for {@link MatchCandidate}s that are defined over value index-like
  * data structures such as {@link PrimaryScanMatchCandidate} and {@link ValueIndexScanMatchCandidate}.
  */
 public interface ValueIndexLikeMatchCandidate extends MatchCandidate, WithBaseQuantifierMatchCandidate {
+    /**
+     * A normalized column of this candidate's full key as a value over {@link Quantifier#current()}, in the shape of
+     * the rows the plans built from this candidate produce. That shape is the base type's here, so the column is
+     * translated over it; a candidate whose plans produce another shape has to state the column in that one, because
+     * a {@link com.apple.foundationdb.record.query.plan.cascades.values.FieldValue} names a field by its ordinal.
+     *
+     * @param normalizedKeyExpression a normalized column of {@link #getFullKeyExpression()}
+     *
+     * @return the column as a value over the rows the plans built from this candidate produce, or
+     *         {@code Optional.empty()} if those rows do not carry it
+     */
+    @Nonnull
+    default Optional<Value> computeOrderingValueMaybe(@Nonnull final KeyExpression normalizedKeyExpression) {
+        return Optional.of(new ScalarTranslationVisitor(normalizedKeyExpression).toResultValue(Quantifier.current(),
+                getBaseType()));
+    }
+
     /**
      * This synthesizes a list of {@link MatchedOrderingPart}s from the partial match and the ordering information
      * passed in. Using a list of parameter ids, each {@link MatchedOrderingPart} links together the
@@ -98,9 +117,11 @@ public interface ValueIndexLikeMatchCandidate extends MatchCandidate, WithBaseQu
             //
             // Compute a Value for this normalized key.
             //
-            final var value =
-                    new ScalarTranslationVisitor(normalizedKeyExpression).toResultValue(Quantifier.current(),
-                            getBaseType());
+            final var valueOptional = computeOrderingValueMaybe(normalizedKeyExpression);
+            if (valueOptional.isEmpty()) {
+                break;
+            }
+            final var value = valueOptional.get();
             if (!normalizedValues.contains(value)) {
                 final var matchedOrderingPart =
                         value.<MatchedSortOrder, MatchedOrderingPart>deriveOrderingPart(EvaluationContext.empty(),
@@ -138,9 +159,11 @@ public interface ValueIndexLikeMatchCandidate extends MatchCandidate, WithBaseQu
                 continue;
             }
 
-            final var normalizedValue =
-                    new ScalarTranslationVisitor(normalizedKeyExpression).toResultValue(Quantifier.current(),
-                            getBaseType());
+            final var normalizedValueOptional = computeOrderingValueMaybe(normalizedKeyExpression);
+            if (normalizedValueOptional.isEmpty()) {
+                continue;
+            }
+            final var normalizedValue = normalizedValueOptional.get();
 
             final var simplifiedComparisonPairOptional =
                     MatchCandidate.simplifyComparisonMaybe(normalizedValue, comparison);
@@ -177,9 +200,11 @@ public interface ValueIndexLikeMatchCandidate extends MatchCandidate, WithBaseQu
             // expression. We used to refuse to compute the sort order in the presence of repeats, however,
             // I think that restriction can be relaxed.
             //
-            final var normalizedValue =
-                    new ScalarTranslationVisitor(normalizedKeyExpression).toResultValue(Quantifier.current(),
-                            getBaseType());
+            final var normalizedValueOptional = computeOrderingValueMaybe(normalizedKeyExpression);
+            if (normalizedValueOptional.isEmpty()) {
+                break;
+            }
+            final var normalizedValue = normalizedValueOptional.get();
 
             final var providedOrderingPart =
                     normalizedValue.deriveOrderingPart(EvaluationContext.empty(), AliasMap.emptyMap(),

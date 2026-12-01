@@ -32,6 +32,7 @@ import com.google.common.base.Suppliers;
 import com.google.common.base.Verify;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Iterables;
 import com.google.common.collect.Streams;
 
@@ -41,6 +42,7 @@ import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Supplier;
 
 /**
@@ -640,20 +642,27 @@ public class OrderingPart<S extends OrderingPart.SortOrder> {
         @Nonnull
         private final ComparisonRange comparisonRange;
 
+        @Nonnull
+        private final Set<Value> equivalentlyOrderedValues;
+
         /**
          * Constructor.
          *
          * @param parameterId the unique identifier of this part in the match candidate
          * @param orderByValue value that defines what to order by
          * @param comparisonRange comparison used to match this ordering part
+         * @param equivalentlyOrderedValues values ordered exactly like {@code orderByValue}, see
+         *        {@link #getEquivalentlyOrderedValues()}
          */
         private MatchedOrderingPart(@Nonnull final CorrelationIdentifier parameterId,
                                     @Nonnull final Value orderByValue,
                                     @Nonnull final ComparisonRange comparisonRange,
-                                    @Nonnull final MatchedSortOrder matchedSortOrder) {
+                                    @Nonnull final MatchedSortOrder matchedSortOrder,
+                                    @Nonnull final Set<Value> equivalentlyOrderedValues) {
             super(orderByValue, matchedSortOrder);
             this.parameterId = parameterId;
             this.comparisonRange = comparisonRange;
+            this.equivalentlyOrderedValues = ImmutableSet.copyOf(equivalentlyOrderedValues);
         }
 
         @Nonnull
@@ -671,6 +680,38 @@ public class OrderingPart<S extends OrderingPart.SortOrder> {
             return comparisonRange.getRangeType();
         }
 
+        /**
+         * Values that are ordered exactly like this part's value: the records are sorted by one of them, in this
+         * part's direction, if and only if they are sorted by the value, and each of them is constant within a run of
+         * records sharing the value (and vice versa). Such a value can stand in for this part's value in a requested
+         * ordering, and once this part has been used to satisfy a requested ordering, the value imposes no further
+         * order. A {@code RANK()} and the score it ranks over within one partition are an example: the rank never
+         * decreases as the score increases, and two records share a rank if and only if they share a score.
+         *
+         * @return the values ordered exactly like this part's value, usually none
+         */
+        @Nonnull
+        public Set<Value> getEquivalentlyOrderedValues() {
+            return equivalentlyOrderedValues;
+        }
+
+        /**
+         * Whether the given value is this part's value or one ordered exactly like it.
+         *
+         * @param value a value
+         *
+         * @return {@code true} if ordering by {@code value} is ordering by this part
+         */
+        public boolean isOrderedBy(@Nonnull final Value value) {
+            return getValue().equals(value) || equivalentlyOrderedValues.contains(value);
+        }
+
+        @Nonnull
+        public MatchedOrderingPart withEquivalentlyOrderedValues(@Nonnull final Set<Value> equivalentlyOrderedValues) {
+            return new MatchedOrderingPart(getParameterId(), getValue(), getComparisonRange(), getSortOrder(),
+                    equivalentlyOrderedValues);
+        }
+
         @Override
         public boolean equals(final Object o) {
             if (this == o) {
@@ -683,18 +724,20 @@ public class OrderingPart<S extends OrderingPart.SortOrder> {
                 return false;
             }
             final MatchedOrderingPart that = (MatchedOrderingPart)o;
-            return Objects.equals(parameterId, that.parameterId) && Objects.equals(comparisonRange, that.comparisonRange);
+            return Objects.equals(parameterId, that.parameterId) && Objects.equals(comparisonRange, that.comparisonRange) &&
+                    Objects.equals(equivalentlyOrderedValues, that.equivalentlyOrderedValues);
         }
 
         @Override
         public int hashCode() {
-            return Objects.hash(super.hashCode(), parameterId, comparisonRange);
+            return Objects.hash(super.hashCode(), parameterId, comparisonRange, equivalentlyOrderedValues);
         }
 
         @Nonnull
         public MatchedOrderingPart demote() {
             Verify.verify(getComparisonRange().isEquality());
-            return new MatchedOrderingPart(getParameterId(), getValue(), ComparisonRange.EMPTY, getSortOrder());
+            return new MatchedOrderingPart(getParameterId(), getValue(), ComparisonRange.EMPTY, getSortOrder(),
+                    equivalentlyOrderedValues);
         }
 
         @Nonnull
@@ -703,7 +746,8 @@ public class OrderingPart<S extends OrderingPart.SortOrder> {
                                              @Nullable final ComparisonRange comparisonRange,
                                              @Nonnull final MatchedSortOrder matchedSortOrder) {
             return new MatchedOrderingPart(parameterId, orderByValue,
-                    comparisonRange == null ? ComparisonRange.EMPTY : comparisonRange, matchedSortOrder);
+                    comparisonRange == null ? ComparisonRange.EMPTY : comparisonRange, matchedSortOrder,
+                    ImmutableSet.of());
         }
 
         @Nonnull

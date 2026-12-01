@@ -794,14 +794,21 @@ public abstract class AbstractDataAccessRule extends AbstractCascadesRule<MatchP
                 orderingParts
                         .stream()
                         .filter(orderingPart -> orderingPart.getComparisonRangeType() == ComparisonRange.Type.EQUALITY)
-                        .map(MatchedOrderingPart::getValue)
+                        .flatMap(orderingPart -> Stream.concat(Stream.of(orderingPart.getValue()),
+                                orderingPart.getEquivalentlyOrderedValues().stream()))
                         .collect(ImmutableSet.toImmutableSet());
 
         final var orderingPartIterator = orderingParts.iterator();
+        @Nullable MatchedOrderingPart lastUsedOrderingPart = null;
         for (final var requestedOrderingPart : requestedOrdering.getOrderingParts()) {
             final var requestedOrderingValue = requestedOrderingPart.getValue();
 
             if (equalityBoundKeys.contains(requestedOrderingValue)) {
+                continue;
+            }
+
+            // a value ordered exactly like the part used last is constant within each run of it, so it is satisfied
+            if (lastUsedOrderingPart != null && lastUsedOrderingPart.isOrderedBy(requestedOrderingValue)) {
                 continue;
             }
 
@@ -813,8 +820,8 @@ public abstract class AbstractDataAccessRule extends AbstractCascadesRule<MatchP
                     continue;
                 }
 
-                final var orderingValue = orderingPart.getValue();
-                if (requestedOrderingValue.equals(orderingValue)) {
+                if (orderingPart.isOrderedBy(requestedOrderingValue)) {
+                    lastUsedOrderingPart = orderingPart;
                     // resolve scan direction for this value
                     final ScanDirection scanDirectionForPart;
                     final var requestedSortOrder = requestedOrderingPart.getSortOrder();

@@ -28,11 +28,15 @@ import com.apple.foundationdb.record.metadata.RecordType;
 import com.apple.foundationdb.record.metadata.expressions.GroupingKeyExpression;
 import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
 import com.apple.foundationdb.record.provider.foundationdb.RankScanComparisons;
+import com.apple.foundationdb.record.query.combinatorics.PartiallyOrderedSet;
 import com.apple.foundationdb.record.query.expressions.Comparisons;
 import com.apple.foundationdb.record.query.plan.IndexKeyValueToPartialRecord;
 import com.apple.foundationdb.record.query.plan.ScanComparisons;
 import com.apple.foundationdb.record.query.plan.cascades.Ordering.Binding;
+import com.apple.foundationdb.record.query.plan.cascades.OrderingPart.MatchedOrderingPart;
+import com.apple.foundationdb.record.query.plan.cascades.OrderingPart.MatchedSortOrder;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
+import com.apple.foundationdb.record.query.plan.cascades.values.FieldValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.QuantifiedObjectValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.Value;
 import com.apple.foundationdb.record.query.plan.cascades.values.Values;
@@ -40,6 +44,7 @@ import com.apple.foundationdb.record.query.plan.cascades.values.simplification.O
 import com.apple.foundationdb.record.query.plan.plans.RecordQueryFetchFromPartialRecordPlan;
 import com.apple.foundationdb.record.query.plan.plans.RecordQueryIndexPlan;
 import com.apple.foundationdb.record.query.plan.plans.RecordQueryPlan;
+import com.apple.foundationdb.record.util.pair.NonnullPair;
 
 import com.google.common.base.Suppliers;
 import com.google.common.base.Verify;
@@ -54,6 +59,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Supplier;
+import java.util.stream.IntStream;
 
 /**
  * Case class to represent a match candidate that is backed by a windowed index such as a rank index.
@@ -114,6 +120,13 @@ public class WindowIndexScanMatchCandidate implements ScanWithFetchMatchCandidat
     @Nonnull
     private final Value defaultRecord;
 
+    /**
+     * Parameters for the entry key columns after the score, which order the entries but are not sargable; see
+     * {@link #computeMatchedOrderingParts}. Nothing ever binds them.
+     */
+    @Nonnull
+    private final List<CorrelationIdentifier> orderingOnlyAliases;
+
     @Nonnull
     private final Supplier<Optional<List<Value>>> primaryKeyValuesSupplier;
 
@@ -142,6 +155,10 @@ public class WindowIndexScanMatchCandidate implements ScanWithFetchMatchCandidat
         this.postWindowResultValue = postWindowResultValue;
         this.defaultRecord = defaultRecord;
         this.indexKeyValues = ImmutableList.copyOf(indexKeyValues);
+        this.orderingOnlyAliases = IntStream.range(0, Math.max(0,
+                        fullKeyExpression.normalizeKeyForPositions().size() - this.parameters.size()))
+                .mapToObj(ignored -> CorrelationIdentifier.uniqueId(WindowIndexScanMatchCandidate.class))
+                .collect(ImmutableList.toImmutableList());
         this.primaryKeyValuesSupplier = Suppliers.memoize(() -> MatchCandidate.computePrimaryKeyValuesMaybe(primaryKey, baseType));
         this.indexEntryToLogicalRecordOptionalSupplier =
                 Suppliers.memoize(() -> ScanWithFetchMatchCandidate.computeIndexEntryToLogicalRecord(queriedRecordTypes,
@@ -259,14 +276,22 @@ public class WindowIndexScanMatchCandidate implements ScanWithFetchMatchCandidat
                 continue;
             }
 
-            final var normalizedValue =
-                    new ScalarTranslationVisitor(normalizedKeyExpression).toResultValue(Quantifier.current(),
-                            getBaseType());
+            final var normalizedValueOptional = computeOrderingValueMaybe(normalizedKeyExpression);
+            if (normalizedValueOptional.isEmpty()) {
+                continue;
+            }
+            final var normalizedValue = normalizedValueOptional.get();
 
             seenValues.add(normalizedValue);
             if (i == scoreOrdinal) {
+                //
+                // The comparison at the score's ordinal is the one on the rank, which a BY_RANK scan turns into a score
+                // range. Equality on the rank fixes the score too, as one rank is held by one score, but to a value
+                // only the ranked set knows.
+                //
                 bindingMapBuilder.put(normalizedValue, Binding.fixed(new Comparisons.OpaqueEqualityComparison()));
-                seenValues.add(normalizedValue);
+                bindingMapBuilder.put(getWindowValue(), Binding.fixed(comparison));
+                seenValues.add(getWindowValue());
             } else {
                 final var simplifiedComparisonPairOptional =
                         MatchCandidate.simplifyComparisonMaybe(normalizedValue, comparison);
@@ -280,6 +305,8 @@ public class WindowIndexScanMatchCandidate implements ScanWithFetchMatchCandidat
         }
 
         final var orderingSequenceBuilder = ImmutableList.<Value>builder();
+        @Nullable Binding scoreBinding = null;
+        int scorePosition = -1;
         for (int i = scanComparisons.getEqualitySize(); i < normalizedKeyExpressions.size(); i++) {
             final KeyExpression normalizedKeyExpression = normalizedKeyExpressions.get(i);
 
@@ -293,9 +320,14 @@ public class WindowIndexScanMatchCandidate implements ScanWithFetchMatchCandidat
             // expression. We used to refuse to compute the sort order in the presence of repeats, however,
             // I think that restriction can be relaxed.
             //
-            final var normalizedValue =
-                    new ScalarTranslationVisitor(normalizedKeyExpression).toResultValue(Quantifier.current(),
-                            getBaseType());
+            // A key column the post-window shape does not carry -- the record type key -- orders the entries, but
+            // nothing the plan's rows hold can say so, and the columns after it are only ordered within it.
+            //
+            final var normalizedValueOptional = computeOrderingValueMaybe(normalizedKeyExpression);
+            if (normalizedValueOptional.isEmpty()) {
+                break;
+            }
+            final var normalizedValue = normalizedValueOptional.get();
 
             final var providedOrderingPart =
                     normalizedValue.deriveOrderingPart(EvaluationContext.empty(), AliasMap.emptyMap(),
@@ -305,14 +337,162 @@ public class WindowIndexScanMatchCandidate implements ScanWithFetchMatchCandidat
             final var providedOrderingValue = providedOrderingPart.getValue();
             if (!seenValues.contains(providedOrderingValue)) {
                 seenValues.add(providedOrderingValue);
-                bindingMapBuilder.put(providedOrderingValue,
-                        Binding.sorted(providedOrderingPart.getSortOrder()
-                                .flipIfReverse(isReverse)));
+                final var binding = Binding.sorted(providedOrderingPart.getSortOrder().flipIfReverse(isReverse));
+                bindingMapBuilder.put(providedOrderingValue, binding);
                 orderingSequenceBuilder.add(providedOrderingValue);
+                if (i == scoreOrdinal) {
+                    scoreBinding = binding;
+                    scorePosition = orderingSequenceBuilder.build().size() - 1;
+                }
             }
         }
 
-        return Ordering.ofOrderingSequence(bindingMapBuilder.build(), orderingSequenceBuilder.build(), isDistinct);
+        final var orderingSequence = orderingSequenceBuilder.build();
+        if (scoreBinding == null) {
+            return Ordering.ofOrderingSequence(bindingMapBuilder.build(), orderingSequence, isDistinct);
+        }
+
+        //
+        // The scan is in score order within each partition, and so in rank order: the rank never decreases as the
+        // score increases, and two entries share a rank if and only if they share a score. So the rank is sorted
+        // wherever the score is -- after the partitioning columns -- and in the same direction. What follows the
+        // score only depends on the score, not on the rank, because the rank is constant within a run of a score:
+        // the stream is ordered by (partitioning, score, rest), (partitioning, rank, score, rest) and
+        // (partitioning, score, rank, rest) alike, which this partially-ordered set encodes. This holds for RANK
+        // and DENSE_RANK, the two a rank index can compute; a ROW_NUMBER would not be constant within a tie.
+        //
+        bindingMapBuilder.put(getWindowValue(), scoreBinding);
+        final var bindingMap = bindingMapBuilder.build();
+        final var orderingSetBuilder = PartiallyOrderedSet.<Value>builder()
+                .addAll(bindingMap.keySet())
+                .addListWithDependencies(orderingSequence);
+        if (scorePosition > 0) {
+            orderingSetBuilder.addDependency(getWindowValue(), orderingSequence.get(scorePosition - 1));
+        }
+        return Ordering.ofOrderingSet(bindingMap, orderingSetBuilder.build(), isDistinct);
+    }
+
+    /**
+     * The window value as the plan built from this candidate produces it: the last column of the post-window shape.
+     */
+    @Nonnull
+    private Value getWindowValue() {
+        final var postWindowResultType = (Type.Record)postWindowResultValue.getResultType();
+        return FieldValue.ofOrdinalNumber(QuantifiedObjectValue.of(Quantifier.current(), postWindowResultType),
+                postWindowResultType.getFields().size() - 1);
+    }
+
+    /**
+     * The order the scan of a match produces, as far as matching can know it. The sort parameters are the
+     * partitioning columns and the rank, which a rank index orders by the score it ranks over: so the score is matched
+     * at the rank's position, and the rank goes with it as a value ordered exactly like it (see
+     * {@link MatchedOrderingPart#getEquivalentlyOrderedValues()}).
+     *
+     * <p>The entry key goes on past the score, over the primary key columns the index key does not already cover.
+     * They are not sort parameters, because they are not sargable -- a {@code BY_RANK} scan's range ends at the rank --
+     * but they do order the entries within a run of a score, so they are listed after it, unbound, under parameters of
+     * their own that no predicate ever binds.
+     */
+    @Nonnull
+    @Override
+    public List<MatchedOrderingPart> computeMatchedOrderingParts(@Nonnull final MatchInfo matchInfo,
+                                                                 @Nonnull final List<CorrelationIdentifier> sortParameterIds,
+                                                                 final boolean isReverse) {
+        final var parameterBindingMap = matchInfo.getRegularMatchInfo().getParameterBindingMap();
+        final var normalizedKeyExpressions = getFullKeyExpression().normalizeKeyForPositions();
+        final var scoreOrdinal = ((GroupingKeyExpression)index.getRootExpression()).getGroupingCount();
+        final var candidateParameterIds = getOrderingAliases();
+
+        final var positionsAndParameterIds = ImmutableList.<NonnullPair<Integer, CorrelationIdentifier>>builder();
+        int nextPosition = 0;
+        for (final var parameterId : sortParameterIds) {
+            final var position = candidateParameterIds.indexOf(parameterId);
+            Verify.verify(position >= 0);
+            positionsAndParameterIds.add(NonnullPair.of(position, parameterId));
+            nextPosition = position + 1;
+        }
+        if (nextPosition == candidateParameterIds.size()) {
+            for (int position = nextPosition; position < normalizedKeyExpressions.size(); position++) {
+                positionsAndParameterIds.add(NonnullPair.of(position, orderingOnlyAliases.get(position - nextPosition)));
+            }
+        }
+
+        final var builder = ImmutableList.<MatchedOrderingPart>builder();
+        final var seenValues = Sets.newHashSetWithExpectedSize(normalizedKeyExpressions.size());
+        for (final var positionAndParameterId : positionsAndParameterIds.build()) {
+            final int position = positionAndParameterId.getLeft();
+            final var parameterId = positionAndParameterId.getRight();
+            final var normalizedKeyExpression = normalizedKeyExpressions.get(position);
+            @Nullable final var comparisonRange = parameterBindingMap.get(parameterId);
+
+            if (normalizedKeyExpression.createsDuplicates()) {
+                if (comparisonRange != null && comparisonRange.getRangeType() == ComparisonRange.Type.EQUALITY) {
+                    continue;
+                }
+                break;
+            }
+
+            final var valueOptional = computeOrderingValueMaybe(normalizedKeyExpression);
+            if (valueOptional.isEmpty()) {
+                break;
+            }
+            final var value = valueOptional.get();
+            if (seenValues.contains(value)) {
+                continue;
+            }
+            var matchedOrderingPart =
+                    value.<MatchedSortOrder, MatchedOrderingPart>deriveOrderingPart(EvaluationContext.empty(),
+                            AliasMap.emptyMap(), ImmutableSet.of(),
+                            (v, sortOrder) -> MatchedOrderingPart.of(parameterId, v, comparisonRange, sortOrder),
+                            OrderingValueComputationRuleSet.usingMatchedOrderingParts());
+            if (position == scoreOrdinal) {
+                matchedOrderingPart = matchedOrderingPart.withEquivalentlyOrderedValues(ImmutableSet.of(getWindowValue()));
+            }
+            if (seenValues.add(matchedOrderingPart.getValue())) {
+                builder.add(matchedOrderingPart);
+            }
+        }
+        return builder.build();
+    }
+
+    /**
+     * The given entry key column as a field of the rows the plan built from this candidate produces. Those rows have
+     * the post-window shape, which orders the columns differently from the base record -- partitioning columns first,
+     * then the others in entry key order, then the window value -- so a value over the base record names whatever
+     * post-window column happens to sit at its ordinal, not the column it is. The column is found by matching it
+     * against what each post-window column is computed from, and may sit inside one: a nested field of the base
+     * record is flowed whole.
+     *
+     * @param normalizedKeyExpression a normalized column of the entry key
+     *
+     * @return the column over {@link Quantifier#current()} in the post-window shape, or {@code Optional.empty()} if
+     *         the post-window shape does not carry it
+     */
+    @Nonnull
+    @Override
+    public Optional<Value> computeOrderingValueMaybe(@Nonnull final KeyExpression normalizedKeyExpression) {
+        final var valueOverBaseRecord =
+                new ScalarTranslationVisitor(normalizedKeyExpression).toResultValue(Quantifier.current(), getBaseType());
+        final var postWindowResultType = (Type.Record)postWindowResultValue.getResultType();
+        final var fields = postWindowResultType.getFields();
+        final var columnsOverBaseRecord = Values.deconstructRecord(defaultRecord);
+        final var toBaseRecord = AliasMap.ofAliases(Quantifier.current(), IndexEntryToRecordValueHelper.baseRecordAlias());
+
+        // the last column is the window value, which is computed rather than read from the base record
+        for (int ordinal = 0; ordinal < fields.size() - 1; ordinal++) {
+            final var relativeFieldNames =
+                    WindowIndexExpansionVisitor.relativeFieldNamesOf(valueOverBaseRecord,
+                            columnsOverBaseRecord.get(ordinal), toBaseRecord);
+            if (relativeFieldNames.isPresent()) {
+                final var fieldNames = ImmutableList.<String>builder()
+                        .add(fields.get(ordinal).getFieldName())
+                        .addAll(relativeFieldNames.get())
+                        .build();
+                return Optional.of(FieldValue.ofFieldNames(
+                        QuantifiedObjectValue.of(Quantifier.current(), postWindowResultType), fieldNames));
+            }
+        }
+        return Optional.empty();
     }
 
     @Nonnull
