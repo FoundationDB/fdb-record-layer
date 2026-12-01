@@ -3,7 +3,7 @@
  *
  * This source file is part of the FoundationDB open source project
  *
- * Copyright 2021-2025 Apple Inc. and the FoundationDB project authors
+ * Copyright 2021-2026 Apple Inc. and the FoundationDB project authors
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -21,7 +21,11 @@
 package com.apple.foundationdb.relational.recordlayer.catalog;
 
 import com.apple.foundationdb.record.provider.foundationdb.FDBDatabase;
+import com.apple.foundationdb.record.provider.foundationdb.FDBRecordContext;
+import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStore;
+import com.apple.foundationdb.record.provider.foundationdb.FDBStoreTimer;
 import com.apple.foundationdb.record.provider.foundationdb.keyspace.KeySpace;
+import com.apple.foundationdb.record.provider.foundationdb.keyspace.KeySpacePath;
 import com.apple.foundationdb.relational.api.Continuation;
 import com.apple.foundationdb.relational.api.RelationalResultSet;
 import com.apple.foundationdb.relational.api.Transaction;
@@ -39,6 +43,7 @@ import com.apple.foundationdb.relational.recordlayer.metadata.RecordLayerSchema;
 import com.apple.foundationdb.relational.recordlayer.metadata.RecordLayerSchemaTemplate;
 import com.apple.foundationdb.relational.recordlayer.metadata.RecordLayerTable;
 import com.apple.foundationdb.relational.recordlayer.metadata.RecordLayerView;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -47,6 +52,7 @@ import java.net.URI;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 public abstract class RecordLayerStoreCatalogTestBase {
@@ -60,6 +66,77 @@ public abstract class RecordLayerStoreCatalogTestBase {
         final RelationalKeyspaceProvider keyspaceProvider = RelationalKeyspaceProvider.instance();
         keyspaceProvider.registerDomainIfNotExists("TEST");
         keySpace = keyspaceProvider.getKeySpace();
+    }
+
+    /**
+     * {@code AfterEach} action that deletes the stores of all the schemas listed in the catalog, and then the catalog
+     * store itself. Since the tests save into the real catalog of the cluster and expect to find it
+     * empty, each test has to clean up behind itself for the next test. Technically it’d be sufficient to delete
+     * only the catalog store, but that would leave the stores of the databases behind and then cause “Schema «TEST»
+     * already exists” errors in later {@code CREATE SCHEMA} commands of the same name.
+     */
+    @AfterEach
+    void deleteCatalogAndStores() throws RelationalException, SQLException {
+        try (Transaction txn = new RecordContextTransaction(fdb.openContext())) {
+            final FDBRecordContext context = txn.unwrap(FDBRecordContext.class);
+            final List<ListedSchema> schemas = new ArrayList<>();
+            Continuation continuation = ContinuationImpl.BEGIN;
+            do {
+                try (RelationalResultSet result = storeCatalog.listSchemas(txn, continuation)) {
+                    while (result.next()) {
+                        final URI databaseUri = URI.create(result.getString("DATABASE_ID"));
+                        final String databasePath = databaseUri.getPath();
+                        if (databasePath.equals("/__SYS")) {
+                            // the catalog is deleted last, below
+                            continue;
+                        }
+                        final String domainName = databasePath.split("/")[1];
+                        final String schemaName = result.getString("SCHEMA_NAME");
+                        schemas.add(new ListedSchema(databaseUri, domainName, schemaName));
+                    }
+                    continuation = result.getContinuation();
+                }
+            } while (!continuation.atEnd());
+            // the domains of the databases that other tests created may not be registered in this key space yet
+            schemas.stream()
+                    .map(ListedSchema::domainName)
+                    .distinct()
+                    .forEach(RelationalKeyspaceProvider.instance()::registerDomainIfNotExists);
+            for (final ListedSchema schema : schemas) {
+                deleteStore(context, schemaPath(schema));
+            }
+            deleteCatalog(context);
+            txn.commit();
+        }
+    }
+
+    /**
+     * Deletes the store of the catalog, i.e. the schema {@code CATALOG} of the database {@code /__SYS}.
+     */
+    private void deleteCatalog(FDBRecordContext context) throws RelationalException {
+        final RelationalKeyspaceProvider.RelationalSchemaPath catalogPath =
+                RelationalKeyspaceProvider.toDatabasePath(URI.create("/__SYS"), keySpace).schemaPath("CATALOG");
+        deleteStore(context, catalogPath);
+    }
+
+    /**
+     * Deletes the record store at the given path, synchronously.
+     */
+    private static void deleteStore(FDBRecordContext context, KeySpacePath storePath) {
+        context.asyncToSync(FDBStoreTimer.Waits.WAIT_DELETE_STORE, FDBRecordStore.deleteStoreAsync(context, storePath));
+    }
+
+    /**
+     * A schema listed in the catalog, with the name of the domain of its database.
+     */
+    private record ListedSchema(URI databaseUri, String domainName, String schemaName) {
+    }
+
+    /**
+     * Returns the path of the store of a schema listed in the catalog.
+     */
+    private KeySpacePath schemaPath(ListedSchema schema) throws RelationalException {
+        return RelationalKeyspaceProvider.toDatabasePath(schema.databaseUri(), keySpace).schemaPath(schema.schemaName());
     }
 
     @Test
