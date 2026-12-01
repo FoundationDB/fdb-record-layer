@@ -96,10 +96,6 @@ final class RecordLayerUnnestedSyntheticTableGenerator implements SyntheticTable
      */
     private static final String POSITIONS_TYPE_NAME = "Positions";
 
-    private static final String SCALAR_ELEMENT_PREDICATE_MESSAGE =
-            "Unsupported index definition, a predicate on an index over an unnested synthetic table cannot reference " +
-                    "an element of a scalar array";
-
     /**
      * Every unnesting the plan performs, composed from what {@link QuantifierValues} recorded, keyed by marker.
      */
@@ -559,7 +555,8 @@ final class RecordLayerUnnestedSyntheticTableGenerator implements SyntheticTable
         // only the entries of that element.
         final var predicate = spec.predicate();
         Assert.thatUnchecked(predicate == null || !readsScalarElement(predicate), ErrorCode.UNSUPPORTED_OPERATION,
-                SCALAR_ELEMENT_PREDICATE_MESSAGE);
+                "Unsupported index definition, a predicate on an index over an unnested synthetic table cannot " +
+                        "reference an element of a scalar array");
     }
 
     /**
