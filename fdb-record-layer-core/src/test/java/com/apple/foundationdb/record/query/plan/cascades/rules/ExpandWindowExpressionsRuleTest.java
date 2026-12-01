@@ -21,6 +21,7 @@
 package com.apple.foundationdb.record.query.plan.cascades.rules;
 
 import com.apple.foundationdb.record.query.expressions.Comparisons;
+import com.apple.foundationdb.record.query.plan.RecordQueryPlannerConfiguration;
 import com.apple.foundationdb.record.query.plan.cascades.AliasMap;
 import com.apple.foundationdb.record.query.plan.cascades.OrderingPart;
 import com.apple.foundationdb.record.query.plan.cascades.PlannerPhase;
@@ -33,6 +34,7 @@ import com.apple.foundationdb.record.query.plan.cascades.expressions.LogicalType
 import com.apple.foundationdb.record.query.plan.cascades.expressions.RelationalExpression;
 import com.apple.foundationdb.record.query.plan.cascades.expressions.SelectExpression;
 import com.apple.foundationdb.record.query.plan.cascades.expressions.WindowExpression;
+import com.apple.foundationdb.record.query.plan.cascades.matching.structure.PlannerBindings;
 import com.apple.foundationdb.record.query.plan.cascades.predicates.PredicateWithValue;
 import com.apple.foundationdb.record.query.plan.cascades.predicates.QueryPredicate;
 import com.apple.foundationdb.record.query.plan.cascades.predicates.ValuePredicate;
@@ -262,11 +264,41 @@ class ExpandWindowExpressionsRuleTest {
     }
 
     @Test
-    void selectWithoutAWindowValueIsLeftAlone() {
+    void selectWithoutAWindowValueIsNotMatched() {
         final var base = RuleTestHelper.baseT();
         final var original = select(base, ImmutableList.of(field(base, "a"), field(base, "b")));
 
-        testHelper.assertYieldsNothing(original, true);
+        testHelper.assertYieldsNothing(original, false);
+    }
+
+    @Test
+    void windowValuesInTheResultAndInSeveralPredicatesBindOnce() {
+        final var base = RuleTestHelper.baseT();
+        final var rank = rankOverPartitionByB(base);
+        final var original = new SelectExpression(RecordConstructorValue.ofUnnamed(ImmutableList.of(rank, field(base, "b"))),
+                ImmutableList.of(base),
+                ImmutableList.of(new ValuePredicate(rank, new Comparisons.SimpleComparison(Comparisons.Type.GREATER_THAN, 1L)),
+                        new ValuePredicate(rank, new Comparisons.SimpleComparison(Comparisons.Type.LESS_THAN, 5L))));
+
+        assertThat(bindingsOf(original)).hasSize(1);
+    }
+
+    @Test
+    void windowValueOnlyInAPredicateBindsOnce() {
+        final var base = RuleTestHelper.baseT();
+        final var original = new SelectExpression(RecordConstructorValue.ofUnnamed(ImmutableList.of(field(base, "b"))),
+                ImmutableList.of(base),
+                ImmutableList.of(new ValuePredicate(rankOverPartitionByB(base),
+                        new Comparisons.SimpleComparison(Comparisons.Type.EQUALS, 1L))));
+
+        assertThat(bindingsOf(original)).hasSize(1);
+    }
+
+    @Nonnull
+    private static List<PlannerBindings> bindingsOf(@Nonnull final SelectExpression select) {
+        return rule.getMatcher()
+                .bindMatches(RecordQueryPlannerConfiguration.defaultPlannerConfiguration(), PlannerBindings.empty(), select)
+                .collect(ImmutableList.toImmutableList());
     }
 
     @Test

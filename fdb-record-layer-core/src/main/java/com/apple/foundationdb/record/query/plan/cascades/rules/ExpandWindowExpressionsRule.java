@@ -24,6 +24,7 @@ import com.apple.foundationdb.annotation.API;
 import com.apple.foundationdb.record.RecordCoreException;
 import com.apple.foundationdb.record.query.plan.cascades.AbstractCascadesRule;
 import com.apple.foundationdb.record.query.plan.cascades.AliasMap;
+import com.apple.foundationdb.record.query.plan.cascades.Correlated;
 import com.apple.foundationdb.record.query.plan.cascades.CorrelationIdentifier;
 import com.apple.foundationdb.record.query.plan.cascades.ImplementationCascadesRule;
 import com.apple.foundationdb.record.query.plan.cascades.ImplementationCascadesRuleCall;
@@ -33,6 +34,7 @@ import com.apple.foundationdb.record.query.plan.cascades.WithValue;
 import com.apple.foundationdb.record.query.plan.cascades.expressions.SelectExpression;
 import com.apple.foundationdb.record.query.plan.cascades.expressions.WindowExpression;
 import com.apple.foundationdb.record.query.plan.cascades.matching.structure.BindingMatcher;
+import com.apple.foundationdb.record.query.plan.cascades.matching.structure.PrimitiveMatchers;
 import com.apple.foundationdb.record.query.plan.cascades.predicates.PredicateWithValue;
 import com.apple.foundationdb.record.query.plan.cascades.predicates.QueryPredicate;
 import com.apple.foundationdb.record.query.plan.cascades.values.CompileTimeWindowValue;
@@ -55,7 +57,8 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
 
-import static com.apple.foundationdb.record.query.plan.cascades.matching.structure.RelationalExpressionMatchers.selectExpression;
+import static com.apple.foundationdb.record.query.plan.cascades.matching.structure.MultiMatcher.atLeastOne;
+import static com.apple.foundationdb.record.query.plan.cascades.matching.structure.RelationalExpressionMatchers.selectExpressionWithResultValueAndPredicates;
 
 /**
  * Rewrites a {@link SelectExpression} whose result or predicates contain a {@link CompileTimeWindowValue} into the
@@ -87,7 +90,9 @@ import static com.apple.foundationdb.record.query.plan.cascades.matching.structu
 public class ExpandWindowExpressionsRule extends AbstractCascadesRule<SelectExpression>
         implements ImplementationCascadesRule<SelectExpression> {
     @Nonnull
-    private static final BindingMatcher<SelectExpression> root = selectExpression();
+    private static final BindingMatcher<SelectExpression> root =
+            selectExpressionWithResultValueAndPredicates(
+                    atLeastOne(PrimitiveMatchers.<Correlated<?>>satisfies(ExpandWindowExpressionsRule::containsCompileTimeWindowValue)));
 
     public ExpandWindowExpressionsRule() {
         super(root);
@@ -97,8 +102,8 @@ public class ExpandWindowExpressionsRule extends AbstractCascadesRule<SelectExpr
     public void onMatch(@Nonnull final ImplementationCascadesRuleCall call) {
         final var select = call.get(root);
 
-        // there is no matcher for "a select that contains a window value", so the check happens here; a select without
-        // one is the common case and is left alone
+        // the matcher only lets through a select whose result value or predicates contain a window value; what is not
+        // supported yet is more than one distinct window function in a select
         final var windowValues = collectCompileTimeWindowValues(select);
         if (windowValues.size() != 1) {
             return;
@@ -247,6 +252,17 @@ public class ExpandWindowExpressionsRule extends AbstractCascadesRule<SelectExpr
                 .map(nestedPredicate -> (WithValue<?>)nestedPredicate)
                 .map(WithValue::getValue)
                 .filter(Objects::nonNull);
+    }
+
+    /**
+     * Whether the given result value or predicate of a select contains a window value; see
+     * {@link com.apple.foundationdb.record.query.plan.cascades.matching.structure.RelationalExpressionMatchers#selectExpressionWithResultValueAndPredicates}.
+     */
+    private static boolean containsCompileTimeWindowValue(@Nonnull final Correlated<?> valueOrPredicate) {
+        if (valueOrPredicate instanceof Value value) {
+            return containsCompileTimeWindowValue(value);
+        }
+        return containsCompileTimeWindowValue((QueryPredicate)valueOrPredicate);
     }
 
     /**

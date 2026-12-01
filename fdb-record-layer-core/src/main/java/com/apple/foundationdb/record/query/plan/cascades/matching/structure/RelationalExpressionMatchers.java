@@ -21,6 +21,7 @@
 package com.apple.foundationdb.record.query.plan.cascades.matching.structure;
 
 import com.apple.foundationdb.annotation.API;
+import com.apple.foundationdb.record.query.plan.cascades.Correlated;
 import com.apple.foundationdb.record.query.plan.cascades.Quantifier;
 import com.apple.foundationdb.record.query.plan.cascades.Reference;
 import com.apple.foundationdb.record.query.plan.cascades.expressions.DeleteExpression;
@@ -51,6 +52,7 @@ import com.google.common.collect.ImmutableList;
 
 import javax.annotation.Nonnull;
 import java.util.Collection;
+import java.util.List;
 
 import static com.apple.foundationdb.record.query.plan.cascades.matching.structure.AnyMatcher.any;
 import static com.apple.foundationdb.record.query.plan.cascades.matching.structure.ListMatcher.only;
@@ -253,6 +255,34 @@ public class RelationalExpressionMatchers {
     public static BindingMatcher<SelectExpression> selectExpression(@Nonnull final CollectionMatcher<? extends QueryPredicate> downstreamPredicates,
                                                                     @Nonnull final CollectionMatcher<? extends Quantifier> downstreamQuantifiers) {
         return ofTypeWithPredicatesAndOwning(SelectExpression.class, downstreamPredicates, downstreamQuantifiers);
+    }
+
+    /**
+     * Matches a {@link SelectExpression} by its result value and its predicates taken together, as a single collection
+     * holding the result value first and then the predicates in their order. This lets a downstream look for something
+     * that may sit in either: e.g. {@link MultiMatcher#atLeastOne} over a predicate on the elements binds once if any
+     * of them satisfies it, however many do, which a matcher over the result value and another over the predicates,
+     * combined with {@link AnyOfMatcher}, would not.
+     *
+     * @param downstream a matcher over the result value and the predicates of the select
+     * @param <C> the type of collection the downstream matches
+     *
+     * @return a matcher matching a select whose result value and predicates match {@code downstream}
+     */
+    @Nonnull
+    public static <C extends Collection<? extends Correlated<?>>> BindingMatcher<SelectExpression> selectExpressionWithResultValueAndPredicates(@Nonnull final BindingMatcher<C> downstream) {
+        return typedWithDownstream(SelectExpression.class,
+                Extractor.of(RelationalExpressionMatchers::resultValueAndPredicates,
+                        name -> "resultValueAndPredicates(" + name + ")"),
+                downstream);
+    }
+
+    @Nonnull
+    private static List<Correlated<?>> resultValueAndPredicates(@Nonnull final SelectExpression selectExpression) {
+        return ImmutableList.<Correlated<?>>builder()
+                .add(selectExpression.getResultValue())
+                .addAll(selectExpression.getPredicates())
+                .build();
     }
 
     @Nonnull
