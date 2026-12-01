@@ -21,6 +21,8 @@
 package com.apple.foundationdb.record.query.plan.cascades.values;
 
 import com.apple.foundationdb.annotation.API;
+import com.apple.foundationdb.record.ObjectPlanHash;
+import com.apple.foundationdb.record.PlanHashable;
 import com.apple.foundationdb.record.PlanSerializationContext;
 import com.apple.foundationdb.record.RecordCoreArgumentException;
 import com.apple.foundationdb.record.RecordCoreException;
@@ -37,11 +39,40 @@ import javax.annotation.Nonnull;
  * @param frameType the type of frame (ROW, RANGE, or GROUPS)
  * @param left the left (start) boundary of the frame
  * @param right the right (end) boundary of the frame
+ * <p>The specification is {@link PlanHashable}, and its {@link #hashCode()} is its plan hash. A record of enums would
+ * otherwise hash by the enums' identity hash codes, which differ from one JVM to the next: the window values that
+ * carry a frame fold it into their plan hash and their semantic hash code, so the planner's choices that break ties by
+ * semantic hash code -- e.g. the rewriting cost model's -- would differ from run to run.
+ *
  * @param exclusion the exclusion mode for the frame
  */
 @API(API.Status.EXPERIMENTAL)
 public record WindowFrameSpecification(@Nonnull FrameType frameType, @Nonnull FrameBoundary left,
-                                       @Nonnull FrameBoundary right, @Nonnull Exclusion exclusion) {
+                                       @Nonnull FrameBoundary right, @Nonnull Exclusion exclusion) implements PlanHashable {
+    @Nonnull
+    private static final ObjectPlanHash BASE_HASH = new ObjectPlanHash("Window-Frame-Specification");
+
+    @Override
+    public int planHash(@Nonnull final PlanHashMode mode) {
+        return PlanHashable.objectsPlanHash(mode, BASE_HASH, frameType, left, right, exclusion);
+    }
+
+    @Override
+    public int hashCode() {
+        return planHash(PlanHashable.CURRENT_FOR_CONTINUATION);
+    }
+
+    @Override
+    public boolean equals(final Object o) {
+        if (this == o) {
+            return true;
+        }
+        if (!(o instanceof WindowFrameSpecification that)) {
+            return false;
+        }
+        return frameType == that.frameType && left.equals(that.left) && right.equals(that.right) &&
+                exclusion == that.exclusion;
+    }
 
     @Nonnull
     public PWindowFrameSpecification toProto(@Nonnull final PlanSerializationContext serializationContext) {
@@ -219,14 +250,19 @@ public record WindowFrameSpecification(@Nonnull FrameType frameType, @Nonnull Fr
     /**
      * One end of a window frame.
      */
-    public sealed interface FrameBoundary permits Unbounded, Bounded, CurrentRow {
+    public sealed interface FrameBoundary extends PlanHashable permits Unbounded, Bounded, CurrentRow {
     }
 
     /**
      * A boundary extending to the start or the end of the partition.
      */
     public enum Unbounded implements FrameBoundary {
-        INSTANCE
+        INSTANCE;
+
+        @Override
+        public int planHash(@Nonnull final PlanHashMode mode) {
+            return name().hashCode();
+        }
     }
 
     /**
@@ -235,10 +271,28 @@ public record WindowFrameSpecification(@Nonnull FrameType frameType, @Nonnull Fr
      * @param limit the offset from the current row; must be constant
      */
     public record Bounded(@Nonnull Value limit) implements FrameBoundary {
+        @Nonnull
+        private static final ObjectPlanHash BASE_HASH = new ObjectPlanHash("Bounded-Frame-Boundary");
+
         public Bounded {
             if (!limit.isConstant()) {
                 throw new RecordCoreArgumentException("window frame boundary limit must be a constant value");
             }
+        }
+
+        @Override
+        public int planHash(@Nonnull final PlanHashMode mode) {
+            return PlanHashable.objectsPlanHash(mode, BASE_HASH, limit);
+        }
+
+        @Override
+        public int hashCode() {
+            return planHash(PlanHashable.CURRENT_FOR_CONTINUATION);
+        }
+
+        @Override
+        public boolean equals(final Object o) {
+            return this == o || (o instanceof Bounded that && limit.equals(that.limit));
         }
     }
 
@@ -246,6 +300,23 @@ public record WindowFrameSpecification(@Nonnull FrameType frameType, @Nonnull Fr
      * A boundary at the current row.
      */
     public record CurrentRow() implements FrameBoundary {
+        @Nonnull
+        private static final ObjectPlanHash BASE_HASH = new ObjectPlanHash("Current-Row-Frame-Boundary");
+
+        @Override
+        public int planHash(@Nonnull final PlanHashMode mode) {
+            return BASE_HASH.planHash(mode);
+        }
+
+        @Override
+        public int hashCode() {
+            return planHash(PlanHashable.CURRENT_FOR_CONTINUATION);
+        }
+
+        @Override
+        public boolean equals(final Object o) {
+            return o instanceof CurrentRow;
+        }
     }
 
     /**
