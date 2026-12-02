@@ -21,7 +21,7 @@
 package com.apple.foundationdb.record.ir;
 
 import com.apple.foundationdb.record.ir.fragments.IFunctionDeclarationFragment;
-import com.apple.foundationdb.record.ir.fragments.IOperatorBlockFragment;
+import com.apple.foundationdb.record.ir.fragments.IModuleBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.ITypeDeclarationFragment;
 import org.junit.jupiter.api.Test;
@@ -37,7 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Tests for {@link JavaCoordinates}: the package of a program locates its extern declarations in Java, the operator of
+ * Tests for {@link JavaCoordinates}: the package of a program locates its extern declarations in Java, the module of
  * an extern function names its class, and the {@code @java} annotation of a declaration overrides what they state.
  */
 class JavaCoordinatesTest {
@@ -76,7 +76,7 @@ class JavaCoordinatesTest {
                 @java(class: "com.apple.foundationdb.record.Scans") extern func scan(range: range) -> bigint
                 @java(method: "lookUp") extern func lookup(key: bigint) -> bigint
                 @java(class: "a.Keys", method: "next") extern func successor(key: bigint) -> bigint
-                @swift(module: "RecordLayerIR") extern func other()""").statements();
+                @swift(`module`: "RecordLayerIR") extern func other()""").statements();
         assertThat(JavaCoordinates.typeClass(typeDeclaration(statements, "range")))
                 .contains("com.apple.foundationdb.record.TupleRange");
         // what the annotation leaves out follows from the package
@@ -107,29 +107,29 @@ class JavaCoordinatesTest {
         // a method needs a class
         assertThat(JavaCoordinates.function(functionDeclaration(statements, "lookup"))).isEmpty();
         // a package without a @java annotation does not locate anything in Java
-        final List<IStatementFragment> swiftOnly = parseProgram("@swift(module: \"RecordLayerIR\") package abc\n"
+        final List<IStatementFragment> swiftOnly = parseProgram("@swift(`module`: \"RecordLayerIR\") package abc\n"
                 + "extern type range").statements();
         assertThat(JavaCoordinates.typeClass(typeDeclaration(swiftOnly, "range"))).isEmpty();
     }
 
     @Test
-    void coordinatesOfMemberOfOperatorFollowFromOperator() {
+    void coordinatesOfMemberOfModuleFollowFromModule() {
         final List<IStatementFragment> statements = parseProgram(PACKAGE + """
-                operator scans {
+                module scans {
                     extern type range
                     extern func scan(range: range) -> bigint
                     @java(class: "a.Others") extern func other()
                 }
-                @java(class: "com.apple.foundationdb.record.ir.Lookups") operator lookups
+                @java(class: "com.apple.foundationdb.record.ir.Lookups") module lookups
                 extern func lookups.lookup(key: bigint) -> bigint
                 @java(method: "next") extern func lookups.successor(key: bigint) -> bigint""").statements();
-        // a type of an operator is located as a type of the package
+        // a type of a module is located as a type of the package
         assertThat(JavaCoordinates.typeClass(typeDeclaration(statements, "range")))
                 .contains("com.apple.foundationdb.record.ir.range");
-        // a function of an operator is a static method of the class named after the operator
+        // a function of a module is a static method of the class named after the module
         assertThat(JavaCoordinates.function(functionDeclaration(statements, "scan")))
                 .contains(new JavaCoordinates.Method("com.apple.foundationdb.record.ir.scans", "scan"));
-        // the annotation of the function comes first, then the annotation of the operator
+        // the annotation of the function comes first, then the annotation of the module
         assertThat(JavaCoordinates.function(functionDeclaration(statements, "other")))
                 .contains(new JavaCoordinates.Method("a.Others", "other"));
         assertThat(JavaCoordinates.function(functionDeclaration(statements, "lookup")))
@@ -139,12 +139,12 @@ class JavaCoordinatesTest {
     }
 
     @Test
-    void coordinatesOfMemberWithoutPackageNeedAnnotationOfOperator() {
+    void coordinatesOfMemberWithoutPackageNeedAnnotationOfModule() {
         final List<IStatementFragment> statements = parseProgram("""
-                @java(class: "a.Scans") operator scans {
+                @java(class: "a.Scans") module scans {
                     extern func scan() -> bigint
                 }
-                operator lookups {
+                module lookups {
                     extern func lookup(key: bigint) -> bigint
                 }""").statements();
         assertThat(JavaCoordinates.function(functionDeclaration(statements, "scan")))
@@ -171,13 +171,13 @@ class JavaCoordinatesTest {
     @ParameterizedTest
     @ValueSource(strings = {
             PACKAGE + "@java(\"a.B\") extern func f()",
-            PACKAGE + "@java(module: \"M\") extern func f()",
+            PACKAGE + "@java(`module`: \"M\") extern func f()",
             PACKAGE + "@java(method: \"g\", method: \"h\") extern func f()",
             "@java(name: \"a\") package abc\nextern func f()",
-            // the @java annotation of an operator states the class at most
-            PACKAGE + "@java(\"a.B\") operator scans {\n    extern func f()\n}",
-            PACKAGE + "@java(method: \"g\") operator scans {\n    extern func f()\n}",
-            PACKAGE + "@java(class: \"a.B\") @java(class: \"a.C\") operator scans {\n    extern func f()\n}",
+            // the @java annotation of a module states the class at most
+            PACKAGE + "@java(\"a.B\") module scans {\n    extern func f()\n}",
+            PACKAGE + "@java(method: \"g\") module scans {\n    extern func f()\n}",
+            PACKAGE + "@java(class: \"a.B\") @java(class: \"a.C\") module scans {\n    extern func f()\n}",
     })
     void functionMalformedAnnotationFails(@Nonnull final String text) {
         final IFunctionDeclarationFragment f = functionDeclaration(parseProgram(text).statements(), "f");
@@ -207,11 +207,11 @@ class JavaCoordinatesTest {
     }
 
     /**
-     * Returns the statements of a program, with the members of each operator block in place of the block.
+     * Returns the statements of a program, with the members of each module block in place of the block.
      */
     @Nonnull
     private static Stream<IStatementFragment> declarations(@Nonnull final List<IStatementFragment> statements) {
-        return statements.stream().flatMap(statement -> statement instanceof IOperatorBlockFragment block
+        return statements.stream().flatMap(statement -> statement instanceof IModuleBlockFragment block
                 ? block.members().stream()
                 : Stream.of(statement));
     }

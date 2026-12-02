@@ -88,6 +88,12 @@ configurations.named('api') { Configuration api ->
 sourceSets {
     main {
         java.srcDir ".out/generated/sources/annotationProcessor/java/main/"
+        // the runtime library of FRL-IR, whose .frlir files ship in the jar
+        resources.srcDir 'src/main/frlir'
+    }
+    test {
+        // the FRL-IR scripts that use the runtime library, which FrlIrRuntimeLibraryTest checks against it
+        resources.srcDir 'src/run/frlir'
     }
 }
 

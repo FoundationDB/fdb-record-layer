@@ -26,15 +26,16 @@ import javax.annotation.Nonnull;
 
 /**
  * An expression: a literal, a reference to a variable or a function, a call, a field access, a record constructor, an
- * array constructor, a meta constructor, a closure, or a stream block. Every expression has a type, and the fragments
- * are typed when they are built: the type of a literal is the one inferred from its context, and the type of a
- * reference to a generic function is the one for its inferred type arguments. Every expression is also a statement.
+ * array constructor, a meta constructor, a nullable conversion, a closure, or a stream block. Every expression has a
+ * type, and the fragments are typed when they are built: the type of a literal is the one inferred from its context,
+ * and the type of a reference to a generic function is the one for its inferred type arguments. Every expression is
+ * also a statement.
  */
 @API(API.Status.EXPERIMENTAL)
 public sealed interface IExpressionFragment extends IStatementFragment
         permits ILiteralFragment, IVariableReferenceFragment, IFunctionReferenceFragment, IFunctionCallFragment,
                 IFieldAccessFragment, IRecordConstructorFragment, IArrayConstructorFragment, IMetaConstructorFragment,
-                IClosureFragment, IStreamBlockFragment {
+                INullableFragment, IClosureFragment, IStreamBlockFragment {
 
     /**
      * Returns the type of the value of this expression.

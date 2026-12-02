@@ -36,8 +36,8 @@ import java.util.function.Supplier;
  * take and return. FRL-IR knows nothing about such a type but its name, and the type has no type parameters. Every use
  * of the type, an {@link IExternType}, refers back to this declaration, so that a target can find out from the
  * annotations, and from those of the {@linkplain #packageStatement() package}, what the type is outside FRL-IR. A type
- * can be a member of an operator, so two types of the same name in two operators are two types, see
- * {@link #operator()}.
+ * can be a member of a module, so two types of the same name in two modules are two types, see
+ * {@link #module()}.
  */
 @API(API.Status.EXPERIMENTAL)
 public final class ITypeDeclarationFragment implements IStatementFragment {
@@ -48,12 +48,12 @@ public final class ITypeDeclarationFragment implements IStatementFragment {
     @Nullable
     private final IPackageStatementFragment packageStatement;
     @Nullable
-    private final IOperatorFragment operator;
+    private final IModuleFragment module;
     @Nonnull
     private final Supplier<Integer> hashCodeSupplier = Suppliers.memoize(this::computeHashCode);
 
     /**
-     * Creates a type declaration that is not a member of an operator.
+     * Creates a type declaration that is not a member of a module.
      *
      * @param name the name of the type
      * @param annotations the annotations of the declaration, in order
@@ -72,15 +72,15 @@ public final class ITypeDeclarationFragment implements IStatementFragment {
      * @param annotations the annotations of the declaration, in order
      * @param packageStatement the package of the program that declares the type, or {@code null} if the program has
      *        none
-     * @param operator the operator that the type is a member of, or {@code null} if it is none
+     * @param module the module that the type is a member of, or {@code null} if it is none
      */
     public ITypeDeclarationFragment(@Nonnull final String name, @Nonnull final List<IAnnotationFragment> annotations,
                                     @Nullable final IPackageStatementFragment packageStatement,
-                                    @Nullable final IOperatorFragment operator) {
+                                    @Nullable final IModuleFragment module) {
         this.name = Objects.requireNonNull(name);
         this.annotations = ImmutableList.copyOf(annotations);
         this.packageStatement = packageStatement;
-        this.operator = operator;
+        this.module = module;
         ParserHelpers.checkWritableName(name);
     }
 
@@ -109,11 +109,11 @@ public final class ITypeDeclarationFragment implements IStatementFragment {
     }
 
     /**
-     * {@return the operator that the type is a member of, or empty if it is none}
+     * {@return the module that the type is a member of, or empty if it is none}
      */
     @Nonnull
-    public Optional<IOperatorFragment> operator() {
-        return Optional.ofNullable(operator);
+    public Optional<IModuleFragment> module() {
+        return Optional.ofNullable(module);
     }
 
     @Override
@@ -123,7 +123,7 @@ public final class ITypeDeclarationFragment implements IStatementFragment {
         }
         return other instanceof ITypeDeclarationFragment that && name.equals(that.name)
                 && annotations.equals(that.annotations) && Objects.equals(packageStatement, that.packageStatement)
-                && Objects.equals(operator, that.operator);
+                && Objects.equals(module, that.module);
     }
 
     @Override
@@ -132,13 +132,13 @@ public final class ITypeDeclarationFragment implements IStatementFragment {
     }
 
     private int computeHashCode() {
-        return Objects.hash("type declaration", name, annotations, packageStatement, operator);
+        return Objects.hash("type declaration", name, annotations, packageStatement, module);
     }
 
     @Nonnull
     @Override
     public String toString() {
         return "ITypeDeclarationFragment[name=" + name + ", annotations=" + annotations + ", packageStatement="
-                + packageStatement + ", operator=" + operator + "]";
+                + packageStatement + ", module=" + module + "]";
     }
 }

@@ -38,8 +38,8 @@ import java.util.function.Supplier;
  * An overloaded function, {@code overloaded func add<A, B>(a: A, b: B)}: a name whose variants are functions of their
  * own, one for each key of concrete type arguments. The declaration states what all variants have in common: the type
  * parameters and the parameters, with their labels. It has no body and no result type, because each variant has its
- * own implementation and its own result type, see {@link Variant}. An overloaded function can be a member of an
- * operator, and its variants are members of the same operator, see {@link #operator()}.
+ * own implementation and its own result type, see {@link Variant}. An overloaded function can be a member of a
+ * module, and its variants are members of the same module, see {@link #module()}.
  *
  * <p>A call of an overloaded function calls one of its variants. The parser selects the variant from the types of the
  * arguments and the type that the context of the call requires, so a reference to the function, an
@@ -56,12 +56,12 @@ public final class IOverloadedFunctionFragment implements IStatementFragment {
     @Nonnull
     private final ImmutableList<IAnnotationFragment> annotations;
     @Nullable
-    private final IOperatorFragment operator;
+    private final IModuleFragment module;
     @Nonnull
     private final Supplier<Integer> hashCodeSupplier = Suppliers.memoize(this::computeHashCode);
 
     /**
-     * Creates an overloaded function that is not a member of an operator.
+     * Creates an overloaded function that is not a member of a module.
      *
      * @param name the name of the function and of its variants
      * @param typeParameters the type parameters, in order; there is at least one, because the type arguments of a
@@ -83,17 +83,17 @@ public final class IOverloadedFunctionFragment implements IStatementFragment {
      *        variant are its key
      * @param parameters the parameters of every variant, in order, with distinct names
      * @param annotations the annotations of the declaration, in order
-     * @param operator the operator that the function and its variants are members of, or {@code null} if it is none
+     * @param module the module that the function and its variants are members of, or {@code null} if it is none
      */
     public IOverloadedFunctionFragment(@Nonnull final String name, @Nonnull final List<IGenericType> typeParameters,
                                        @Nonnull final List<IFunctionDefinitionFragment.Parameter> parameters,
                                        @Nonnull final List<IAnnotationFragment> annotations,
-                                       @Nullable final IOperatorFragment operator) {
+                                       @Nullable final IModuleFragment module) {
         this.name = Objects.requireNonNull(name);
         this.typeParameters = ImmutableList.copyOf(typeParameters);
         this.parameters = ImmutableList.copyOf(parameters);
         this.annotations = ImmutableList.copyOf(annotations);
-        this.operator = operator;
+        this.module = module;
         Preconditions.checkArgument(!this.typeParameters.isEmpty(), "an overloaded function must have type parameters");
         Preconditions.checkArgument(this.parameters.stream()
                         .map(IFunctionDefinitionFragment.Parameter::name)
@@ -135,11 +135,11 @@ public final class IOverloadedFunctionFragment implements IStatementFragment {
     }
 
     /**
-     * {@return the operator that the function and its variants are members of, or empty if it is none}
+     * {@return the module that the function and its variants are members of, or empty if it is none}
      */
     @Nonnull
-    public Optional<IOperatorFragment> operator() {
-        return Optional.ofNullable(operator);
+    public Optional<IModuleFragment> module() {
+        return Optional.ofNullable(module);
     }
 
     /**
@@ -240,7 +240,7 @@ public final class IOverloadedFunctionFragment implements IStatementFragment {
         }
         return other instanceof IOverloadedFunctionFragment that && name.equals(that.name)
                 && typeParameters.equals(that.typeParameters) && parameters.equals(that.parameters)
-                && annotations.equals(that.annotations) && Objects.equals(operator, that.operator);
+                && annotations.equals(that.annotations) && Objects.equals(module, that.module);
     }
 
     @Override
@@ -249,14 +249,14 @@ public final class IOverloadedFunctionFragment implements IStatementFragment {
     }
 
     private int computeHashCode() {
-        return Objects.hash("overloaded function", name, typeParameters, parameters, annotations, operator);
+        return Objects.hash("overloaded function", name, typeParameters, parameters, annotations, module);
     }
 
     @Nonnull
     @Override
     public String toString() {
         return "IOverloadedFunctionFragment[name=" + name + ", typeParameters=" + typeParameters + ", parameters="
-                + parameters + ", annotations=" + annotations + ", operator=" + operator + "]";
+                + parameters + ", annotations=" + annotations + ", module=" + module + "]";
     }
 
     /**
@@ -284,7 +284,8 @@ public final class IOverloadedFunctionFragment implements IStatementFragment {
          *
          * @param overloadedFunction the overloaded function that the function is a variant of
          * @param typeArguments the key of the variant: one concrete type for each type parameter of the overloaded
-         *        function, in order
+         *        function, in order; a type parameter that occurs as {@code A?} in the parameters of the overloaded
+         *        function cannot have a nullable one, see {@link IGenericType#checkNotNullableTwice}
          */
         public Variant(@Nonnull final IOverloadedFunctionFragment overloadedFunction,
                        @Nonnull final List<IType> typeArguments) {
@@ -295,6 +296,11 @@ public final class IOverloadedFunctionFragment implements IStatementFragment {
             Preconditions.checkArgument(this.typeArguments.stream()
                             .noneMatch(typeArgument -> typeArgument.isVoid() || hasTypeParameter(typeArgument)),
                     "the type arguments of a variant are concrete types that are not void");
+            IGenericType.checkNotNullableTwice(overloadedFunction.typeParameters(), this.typeArguments,
+                    overloadedFunction.parameters()
+                            .stream()
+                            .map(IFunctionDefinitionFragment.Parameter::type)
+                            .collect(ImmutableList.toImmutableList()));
         }
 
         /**
@@ -332,14 +338,14 @@ public final class IOverloadedFunctionFragment implements IStatementFragment {
         }
 
         /**
-         * Checks that a function that is this variant is a member of the operator of the overloaded function, or of no
-         * operator if the overloaded function is not a member of one.
+         * Checks that a function that is this variant is a member of the module of the overloaded function, or of no
+         * module if the overloaded function is not a member of one.
          *
-         * @param operator the operator that the function is a member of, or {@code null} if it is none
+         * @param module the module that the function is a member of, or {@code null} if it is none
          */
-        void checkOperator(@Nullable final IOperatorFragment operator) {
-            Preconditions.checkArgument(Objects.equals(operator, overloadedFunction.operator),
-                    "a variant is a member of the operator of its overloaded function");
+        void checkModule(@Nullable final IModuleFragment module) {
+            Preconditions.checkArgument(Objects.equals(module, overloadedFunction.module),
+                    "a variant is a member of the module of its overloaded function");
         }
 
         @Override

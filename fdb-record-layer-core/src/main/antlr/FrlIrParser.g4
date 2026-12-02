@@ -61,7 +61,9 @@ program
 // Types
 //
 // FRL-IR is strictly and statically typed: there is no type promotion and there are no subtypes, so the type system has
-// no placeholder types such as unknown, null, or none.
+// no placeholder types such as unknown, null, or none. A value of a type that is not nullable becomes a value of the
+// nullable version of the type only explicitly: by `#nullable(x)`, see `nullableConstructor`, or as an argument of a
+// call that writes its type arguments, see `typeArguments`.
 //
 
 type
@@ -172,11 +174,11 @@ voidType
 
 // A type that has a name: a type parameter of an enclosing generic function, `T` in `func id<T>(x: T) -> T`, an extern
 // type, `range` after `extern type range`, or a type alias, `row` after `typealias row = record<id: bigint>`, which
-// stands for its type. FRL-IR declares the alias `stopReason` itself (see `yieldBreak`). A type that is a member of an
-// operator also has a qualified name: `scan.range` for the member `range` of the operator `scan`, and
-// `com.apple.scan.range` with the name of the package, see `operatorDeclaration`. Outside the operator, only a
-// qualified name names the member. The first part of a qualified name is an operator or the first part of the name of
-// the package, never a type: a type has no members, so a type of the same name does not hide the operator. What a name
+// stands for its type. FRL-IR declares the alias `stopReason` itself (see `yieldBreak`). A type that is a member of a
+// module also has a qualified name: `scan.range` for the member `range` of the module `scan`, and
+// `com.apple.scan.range` with the name of the package, see `moduleDeclaration`. Outside the module, only a
+// qualified name names the member. The first part of a qualified name is a module or the first part of the name of
+// the package, never a type: a type has no members, so a type of the same name does not hide the module. What a name
 // stands for is decided after parsing: a name that is none of these in scope is not a type.
 namedType
     : qualifiedName
@@ -236,15 +238,19 @@ functionSignature
 // `overloaded func add<A, B>(a: A, b: B)` declares an overloaded function: a name with variants, each of which is a
 // function of its own for concrete type arguments, see `variantDefinition`. The declaration states the type parameters
 // and the parameters of all variants, with their labels. It has no body and no result type, because each variant has
-// its own. It must come before its variants, which must be in the same scope. So the variants of a member of an
-// operator are members of the same operator: `variant func scan.add<int, int>(…)` is a variant of `scan.add`.
+// its own. It must come before its variants, which must be in the same scope. So the variants of a member of a
+// module are members of the same module: `variant func scan.add<int, int>(…)` is a variant of `scan.add`.
 //
 // A call of the function, `add(a: x, b: y)`, calls the variant whose type arguments fit the types of the arguments and
-// the type that the context requires. The variants that the call sees are those declared before it. Exactly one of them
-// must fit: there is no ranking, and the default type of a literal does not count. A literal fits every variant whose
-// parameter type it can have, so `1 + 2` fails as soon as two variants can take two literals. Type arguments select a
-// variant explicitly: `add<int, bigint>(a: x, b: y)`. A reference to the function without a call, as in
-// `fold(xs, add)`, selects a variant in the same way, from the type that its context requires.
+// the type that the context requires. The variants that the call sees are those declared before it. A literal fits
+// every variant whose parameter type it can have. If more than one variant fits at the end of the statement, the
+// default types of the literals decide: the call takes the one variant that fits when each literal in it has its
+// default type, such as int for an integer literal. So with the variants `add<int, int>` and `add<bigint, bigint>`,
+// `1 + 2` calls the first one. There is no other ranking, so the call fails if no variant fits, or if more than one
+// variant fits also then. Type arguments select a variant explicitly: `add<int, bigint>(a: x, b: y)`. Then an argument
+// of a type that is not nullable can also stand for a parameter of the nullable version of that type, see
+// `typeArguments`: `x <<int?, int?> y` calls `lt<int?, int?>` also with `x: int`. A reference to the function without
+// a call, as in `fold(xs, add)`, selects a variant in the same way, from the type that its context requires.
 overloadedFunctionDeclaration
     : (annotation NL*)* OVERLOADED NL* functionSignature
     ;
@@ -257,7 +263,9 @@ overloadedFunctionDeclaration
 // a parameter that has no type parameter in its type is the same in every variant. A variant adds its result type and
 // its implementation. Because the key identifies a variant, a type parameter that no parameter uses lets the result
 // type tell variants apart: after `overloaded func convert<A, R>(x: A)`, the variants `convert<int, double>` and
-// `convert<int, float>` take the same argument, and the context selects one of them.
+// `convert<int, float>` take the same argument, and the context selects one of them. A type parameter that occurs as
+// `A?` in the parameters of the overloaded function cannot have a nullable type in the key, see `typeArguments`: after
+// `overloaded func pick<A>(_ v: A?)`, the key of `variant func pick<int?>(…)` would make `v` nullable twice.
 variantDefinition
     : (annotation NL*)* VARIANT NL* variantSignature (NL* ARROW NL* type)? NL* block
     ;
@@ -295,59 +303,70 @@ packageDeclaration
     ;
 
 // A name of one or more parts with a dot between two parts, `com.apple.abc`. A part is a name, so it may be any text
-// between backticks, as in ``com.`scan-operator` ``. A line break cannot be part of a qualified name.
+// between backticks, as in ``com.`scan-module` ``. A part after a dot can also be a keyword, see `nameAfterDot`, so
+// `com.apple.foundationdb.record` is a qualified name. A line break cannot be part of a qualified name.
 qualifiedName
-    : identifier (DOT identifier)*
+    : identifier (DOT nameAfterDot)*
     ;
 
-// `operator scan { extern type range; extern func scan(…) -> stream<int> }` declares the operator `scan` of the
-// runtime: a name for a group of declarations and definitions of types and functions, its members, as a class is in
-// Java. The name of a member has the name of the operator as a part. In `package com.apple`, the member `range` of
-// `scan` is `com.apple.scan.range`, and in that package also `scan.range`. In the block, a member has its simple name:
-// it is in scope by that name from the next statement on, as at the top level, so a member cannot refer to a member
-// that comes after it. Outside of the block, a member has its qualified name, in a type (see `namedType`) and in an
-// expression (see `postfix`). The block also sees the declarations of the program before it. A block contains only
+// `module scan { extern type range; extern func scan(…) -> stream<int> }` declares the module `scan`: a name for a
+// group of declarations and definitions of types and functions, its members, as a class is in Java. The name of a
+// member has the name of the module as a part. In `package com.apple`, the member `range` of `scan` is
+// `com.apple.scan.range`, and in the program that declares or imports `scan` also `scan.range`. A module is the one
+// declaration that other files of a library can import, see `importDeclaration`. In the block, a member has its simple
+// name: it is in scope by that name from the next statement on, as at the top level, so a member cannot refer to a
+// member that comes after it. Outside of the block, a member has its qualified name, in a type (see `namedType`) and in
+// an expression (see `postfix`). The block also sees the declarations of the program before it. A block contains only
 // declarations and definitions of types and functions: no assignment, no expression, and no other statement.
 //
-// An operator is a statement of a program, so it cannot be in an operator, a function, or a block. A program declares
-// an operator once. At the top level, an operator and a type, a function, or a variable cannot have the same name, so
-// that a name there has one meaning. In a function, and in an operator, a declaration can have the name of an operator.
-// Without a block, `operator scan` declares an operator without members, which can then have annotations:
-// `@java(class: "com.apple.foundationdb.record.ir.Scans") operator scan`. A declaration with a qualified name adds a
-// member to an operator, see `declarationName`, so the members need not be in the block. The `{` stays on the line of
-// the name, because `operator scan` alone is a complete statement.
-operatorDeclaration
-    : (annotation NL*)* OPERATOR NL* identifier (LBRACE statements RBRACE)?
+// A module is a statement of a program, so it cannot be in a module, a function, or a block. A program declares a
+// module once, and in a library, only one file declares it. At the top level of a file, a module and a type, a
+// function, or a variable cannot have the same name, so that a name there has one meaning. In a function, and in a
+// module, a declaration can have the name of a module. Without a block, `module scan` declares a module without
+// members, which can then have annotations: `@java(class: "com.apple.foundationdb.record.ir.Scans") module scan`. A
+// declaration with a qualified name adds a member to a module, see `declarationName`, so the members need not be in the
+// block. The `{` stays on the line of the name, because `module scan` alone is a complete statement.
+moduleDeclaration
+    : (annotation NL*)* MODULE NL* identifier (LBRACE statements RBRACE)?
     ;
 
 // The name of a declaration or a definition of a type or a function. As a statement of a program, a declaration can
-// have a name of two parts, `extern func scan.foo()`, which declares the member `foo` of the operator `scan`, as
-// `operator scan { extern func foo() }` does. The declaration is then in the scope of the operator, as in its block:
-// it sees the members before it by their simple names. If no statement before it declares the operator, the
-// declaration declares it, without annotations. The package of a member is the package of the program, so the name
-// does not state it. In a block, and in a function, a declaration has a name of one part. The rule accepts a name of
-// any number of parts, so that the error for a name of more than two parts can say why the name is wrong.
+// have a name of two parts, `extern func scan.foo()`, which declares the member `foo` of the module `scan`, as
+// `module scan { extern func foo() }` does. The declaration is then in the scope of the module, as in its block: it
+// sees the members before it by their simple names. If no statement before it declares the module, the declaration
+// declares it, without annotations. The module must be a module of the program: a module of another file of a library
+// belongs to that file, so a declaration cannot add a member to it, also after an import of it. The package of a member
+// is the package of the program, so the name does not state it. In a block, and in a function, a declaration has a name
+// of one part. The rule accepts a name of any number of parts, so that the error for a name of more than two parts can
+// say why the name is wrong.
 declarationName
     : qualifiedName
     ;
 
-// `import com.apple.scan.range` makes the members of the operator `scan` that have the name `range` available by their
-// simple name: the type `range` and the function `range`, where the operator has them, and the symbolic operators of
-// the function. `import com.apple.scan.*` does so for every member that the operator has at the import; a member that
-// a declaration with a qualified name adds later is not imported. `import com.apple.scan` names the operator itself,
-// which changes nothing, because the program declares the operator. As in Kotlin, the keyword `as` gives what an
-// import names another name: `import com.apple.scan.range as interval`, or `import com.apple.scan as s`, after which
-// `s.range` names a member of `scan`. The symbolic operators keep their symbols, and an import of every member cannot
-// rename.
+// `import com.apple.scan.range` makes the members of the module `scan` that have the name `range` available by their
+// simple name: the type `range` and the function `range`, where the module has them, and the symbolic operators of the
+// function. `import com.apple.scan.*` does so for every member that the module has at the import; a member that a
+// declaration with a qualified name adds later is not imported. `import com.apple.scan` names the module itself: a
+// module of another file is then available by its name, `scan.range`, and for a module that the program declares, the
+// import changes nothing. As in Kotlin, the keyword `as` gives what an import names another name:
+// `import com.apple.scan.range as interval`, or `import com.apple.scan as s`, after which `s.range` names a member of
+// `scan`. The symbolic operators keep their symbols, and an import of every member cannot rename. Each import also
+// makes the module available by its fully qualified name, `com.apple.scan.range`, which a program can use only for a
+// module that it declares or imports.
 //
-// The name of an import is fully qualified: the name of the package, if the program has one, and then the name of an
-// operator that the program declares before the import. An import is a statement of a program, so it cannot be in an
-// operator, a function, or a block. It is in effect from the next statement on, so the blocks of operators after it
-// see what it imports. An imported name is a name of the top level: it cannot be the name of a declaration of the top
-// level, of another import, or of an operator. Only a fully qualified name names an operator by its own name, so
-// `com.apple.s.range` does not name the member, and only the own name of an operator can name it in a declaration with
-// a qualified name. `as` gives another name to resolve a clash, but two imports of the same symbolic operator always
-// clash. The name of an import cannot contain a line break, and `as` stays on the line of the name.
+// The name of an import is fully qualified: the name of the package of the module, if it has one, then the name of the
+// module, and then the name of a member or `*`. The module is a module that the program declares before the import, or,
+// in a library, a module of another file. Nothing of another file is available without an import, also in the same
+// package, and the declarations of a file outside of its modules are available only in the file. A library checks a
+// file after the files whose modules it imports, so the imports of the files cannot form a cycle. A library does not
+// let a module and a package have the same name, so the modules decide what the name of an import names: the module of
+// the whole name, or else a member of the module of the name without its last part. An import is a statement of a
+// program, so it cannot be in a module, a function, or a block. It is in effect from the next statement on, so the
+// blocks of modules after it see what it imports. An imported name is a name of the top level: it cannot be the name of
+// a declaration of the top level, of another import, or of a module. Only a fully qualified name names a module by its
+// own name, so `com.apple.s.range` does not name the member, and only the own name of a module can name it in a
+// declaration with a qualified name. `as` gives another name to resolve a clash, but two imports of the same symbolic
+// operator always clash. The name of an import cannot contain a line break, and `as` stays on the line of the name.
 importDeclaration
     : IMPORT NL* qualifiedName (DOT STAR)? (AS NL* alias=identifier)?
     ;
@@ -376,6 +395,24 @@ typeParameters
 
 // The type arguments of a generic or an overloaded function, one type for each type parameter: in a variant,
 // `variant func add<int, int>(…)`, at a reference or a call, `id<bigint>(42)`, and at an operator, `a +<int, int> b`.
+// A type argument cannot be nullable where its type parameter occurs as `T?` in the types of the function: for
+// `func foo<T>(x: T?, y: T)`, `foo<int?>` is an error, since the type of `x` would be nullable twice, as `(int?)?`
+// would be. This is the rule of a type alias, see `typeAlias`. It holds for the type arguments that a reference or a
+// call writes, for those that the inference finds, as in `foo(nil, y)` with `y: int?`, and for the key of a variant,
+// see `variantDefinition`. A type parameter that occurs without the `?`, as in `id<T>(x: T)` or `[T]?`, can take a
+// nullable type argument: `id<int?>`.
+//
+// A call that writes its type arguments fixes its function, and so the types of the parameters, before its arguments
+// are inferred. So an argument of a type that is not nullable can stand for a parameter of the nullable version of
+// that type: with `x: int` and `y: int?`, `x <<int?, int?> y` passes `x` as `#nullable(x)`, see `nullableConstructor`.
+// This is the only substitution of FRL-IR, and it has three limits. It applies only to the arguments of such a call,
+// the operand of a dot call included, as in `x.lt<int?, int?>(y)`. It applies only to the nullability of the type
+// itself, so an `[int]` cannot stand for an `[int?]`. And it applies only to an argument that has a type of its own: a
+// name, a call, a field access, an operation, or `#nullable(x)`. Such an argument is inferred without the parameter as
+// its context, so in `i + j <<int?, int?> n`, the sum takes its variant from `i` and `j`, and then stands for the
+// `int?` parameter. A literal, `nil`, an enum value, and a record or an array constructor take their type from the
+// parameter, so they become nullable themselves where it is nullable. A closure also takes its type from the
+// parameter, but a closure is never nullable, so a nullable parameter needs `#nullable({ … })`.
 typeArguments
     : LT NL* type (NL* COMMA NL* type)* NL* GT
     ;
@@ -443,7 +480,7 @@ statement
     | typeDeclaration                  # typeDeclarationStatement
     | typeAlias                        # typeAliasStatement
     | packageDeclaration               # packageStatement
-    | operatorDeclaration              # operatorStatement
+    | moduleDeclaration              # moduleStatement
     | importDeclaration                # importStatement
     | assignment                       # assignmentStatement
     | yieldValue                       # yieldStatement
@@ -526,7 +563,7 @@ consumeLoop
     ;
 
 consumeCase
-    : CASE NL* DOT kind=identifier (LPAREN NL* binding=identifier NL* RPAREN)? NL* COLON statements
+    : CASE NL* DOT kind=nameAfterDot (LPAREN NL* binding=identifier NL* RPAREN)? NL* COLON statements
     ;
 
 // `switch c { case .RED, .GREEN: … case .BLUE: … default: … }` runs the statements of the case that names the value
@@ -541,7 +578,7 @@ enumSwitch
     ;
 
 switchCase
-    : CASE NL* DOT identifier (NL* COMMA NL* DOT identifier)* NL* COLON statements
+    : CASE NL* DOT nameAfterDot (NL* COMMA NL* DOT nameAfterDot)* NL* COLON statements
     ;
 
 defaultCase
@@ -555,7 +592,8 @@ defaultCase
 // and in `f(42)` for `func f(x: bigint)`, `42` is a bigint. A literal without such a context has a default type: an
 // integer literal is an int, a floating-point literal a double. The type arguments of a generic function are inferred
 // in the same way. There is no promotion: the type of an argument is the type of its parameter, and a value of type int
-// is not one of type int?.
+// is not one of type int?, unless the call writes its type arguments, see `typeArguments`. Elsewhere, `#nullable(x)`
+// makes a value nullable, see `nullableConstructor`.
 //
 // A symbolic operator is a shorter way to write a call: `a + b` calls the function that an `@infix("+")` annotation
 // in scope gives to `+`, with the arguments `a` and `b` in this order and without labels. The operators bind as in
@@ -604,8 +642,8 @@ prefixOperator
 // A name is a variable, a parameter, or a function. The name of a generic or an overloaded function can take type
 // arguments, `id<bigint>`. As in C# and Swift, `<` after a name starts type arguments if the text that follows can be
 // type arguments, so `f(a < b, c > (d))` passes one argument, `a<b, c>(d)`, not two comparisons. A name followed by a
-// field access or a dot call can also start a qualified name of a function of an operator, `scan.f(1)`, see
-// `postfix`. An operator alone is not a value.
+// field access or a dot call can also start a qualified name of a function of a module, `scan.f(1)`, see
+// `postfix`. A module alone is not a value.
 //
 // Parentheses group an expression, `(a + b) * c`, and nothing else: `(e)` has the type of `e`, and the context of
 // `(e)` is the context of `e`. So the postfixes and the operators around it apply to the value of `e`, as in
@@ -624,6 +662,7 @@ primaryExpression
     | recordConstructor                      # recordExpression
     | arrayConstructor                       # arrayExpression
     | metaConstructor                        # metaExpression
+    | nullableConstructor                    # nullableExpression
     ;
 
 // `stream { yield 1; yield 2 }` is a stream block, an expression of type `stream<T>` whose elements are the values that
@@ -692,6 +731,18 @@ metaConstructor
     : HASH_META typeArguments? LPAREN NL* RPAREN
     ;
 
+// `#nullable(x)` is the value of `x`, and its type is the type of `x` made nullable: with `x: int`, it is an `int?`.
+// FRL-IR has no type promotion, so this is how a value of a type that is not nullable becomes a value of a nullable
+// type where a context requires one, as in `let y: int? = #nullable(x)` and in `h(#nullable(x))` for
+// `extern func h(_ a: int?)`. The only other way is the argument of a call that writes its type arguments, see
+// `typeArguments`. The context gives the value its type without the nullability, so in
+// `let y: int? = #nullable(5)`, the literal is an int. The type of the value must not be nullable, and it must be a
+// type that can be nullable, which void, a stream type, and a meta type are not. Like `#record` and `#meta`,
+// `#nullable` is a construct that FRL-IR provides, not a function. As in a call, no line break comes before the `(`.
+nullableConstructor
+    : HASH_NULLABLE LPAREN NL* expression NL* RPAREN
+    ;
+
 // The postfixes of an expression apply from left to right, each to the expression before it.
 // - A call, `f(1)`. Anything of a function type can be called, `f(1)(2)` and `{ (x: int) in x }(1)` included.
 // - A dot call: `x.f(1)` calls the function `f` with `x` as its first argument. The first argument has no label, also
@@ -706,19 +757,20 @@ metaConstructor
 // call and a trailing closure stay on the line of what they call. The sign of a literal belongs to the literal, so
 // `-1.f()` is `f(-1)`, unlike in Swift. A dot call can take type arguments, `x.f<int>(1)`.
 //
-// After the name of an operator, the postfixes spell out a qualified name instead: `scan.f(1)` calls the function `f`
-// of the operator `scan` with the argument `1`, so it is not a dot call, and `scan.f` refers to that function. After
-// the first part of the name of the package, the postfixes spell out the rest of that name first:
-// `com.apple.scan.f(1)`. The first name decides, as in Java: a variable hides an operator, an operator hides a
-// package, and a function hides neither. The postfixes after the function apply as usual, so in `scan.first().f()`,
-// `.f()` is a dot call. A dot call names its function by a simple name only, so in `y.scan.f()` with a variable `y`,
-// `.scan` is a field access. A field access takes no type arguments, so a reference to a function of an operator
-// takes its types from the context, `let g: (int) -> int = scan.id`, while a call can take type arguments,
-// `scan.id<int>(1)`.
+// After the name of a module, the postfixes spell out a qualified name instead: `scan.f(1)` calls the function `f` of
+// the module `scan` with the argument `1`, so it is not a dot call, and `scan.f` refers to that function. After the
+// first part of the fully qualified name of a module that the program declares or imports, the postfixes spell out the
+// rest of that name first: `com.apple.scan.f(1)`. The first name decides, as in Java: a variable hides a module, a
+// module hides a package, and a function hides neither. The postfixes after the function apply as usual, so in
+// `scan.first().f()`, `.f()` is a dot call. A dot call names its function by a simple name only, so in `y.scan.f()`
+// with a variable `y`, `.scan` is a field access. A field access takes no type arguments, so a reference to a function
+// of a module takes its types from the context, `let g: (int) -> int = scan.id`, while a call can take type arguments,
+// `scan.id<int>(1)`. As in Swift, the name after the `.` can be a keyword, see `nameAfterDot`: `x.default` accesses the
+// field `default`.
 postfix
     : callArguments                                         # callPostfix
-    | NL* DOT identifier typeArguments? callArguments       # dotCallPostfix
-    | NL* DOT identifier                                    # fieldPostfix
+    | NL* DOT nameAfterDot typeArguments? callArguments     # dotCallPostfix
+    | NL* DOT nameAfterDot                                  # fieldPostfix
     | NL* DOT INTEGER_LITERAL                               # ordinalPostfix
     | NL* DOT FLOATING_LITERAL                              # ordinalPairPostfix
     ;
@@ -761,8 +813,8 @@ conditionExpression
 
 conditionPostfix
     : arguments                                         # conditionCallPostfix
-    | NL* DOT identifier typeArguments? arguments       # conditionDotCallPostfix
-    | NL* DOT identifier                                # conditionFieldPostfix
+    | NL* DOT nameAfterDot typeArguments? arguments     # conditionDotCallPostfix
+    | NL* DOT nameAfterDot                              # conditionFieldPostfix
     | NL* DOT INTEGER_LITERAL                           # conditionOrdinalPostfix
     | NL* DOT FLOATING_LITERAL                          # conditionOrdinalPairPostfix
     ;
@@ -785,7 +837,7 @@ literal
     | TRUE                       # trueLiteral
     | FALSE                      # falseLiteral
     | NIL                        # nilLiteral
-    | DOT identifier             # enumLiteral
+    | DOT nameAfterDot           # enumLiteral
     ;
 
 //
@@ -793,8 +845,28 @@ literal
 //
 
 // A name is an identifier or, as in Swift, any text between backticks: `version` or `first name`. The backticks are not
-// part of the name, so `ID` and ID are the same name.
+// part of the name, so `ID` and ID are the same name. After a dot, a keyword is a name too, see `nameAfterDot`.
 identifier
     : IDENTIFIER
     | ESCAPED_IDENTIFIER
+    ;
+
+// The name after a dot: a name, or a keyword without backticks, as in Swift. The dot says that a name follows, so a
+// keyword there has no other meaning. This holds for the parts of a qualified name after the first,
+// `com.apple.foundationdb.record`, for a field access and a dot call, `x.default` and `x.in(y)`, for an enum value,
+// `.default`, and for the cases of a switch and a consume. Elsewhere, a keyword is not a name: the first part of a
+// qualified name, a declaration, a variable, a parameter, and a label need backticks for a keyword, as in
+// `` `record` ``.
+nameAfterDot
+    : identifier
+    | keyword
+    ;
+
+// The keywords of the lexer, which are names after a dot, see `nameAfterDot`.
+keyword
+    : BOOLEAN | INT | BIGINT | HALF | FLOAT | DOUBLE | STRING | BYTES | UUID | VERSION | VOID
+    | RECORD | ARRAY | STREAM | META | VECTOR | ENUM | FUNCTION
+    | FUNC | EXTERN | TYPE | TYPEALIAS | PACKAGE | IN | LET | YIELD | BREAK | RETURN | IF | ELSE | FOR | SWITCH
+    | DEFAULT | CONSUME | CASE | OVERLOADED | VARIANT | MODULE | IMPORT | AS
+    | TRUE | FALSE | NIL
     ;

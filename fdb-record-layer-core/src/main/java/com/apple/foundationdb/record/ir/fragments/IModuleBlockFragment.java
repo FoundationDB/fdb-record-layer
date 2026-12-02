@@ -1,5 +1,5 @@
 /*
- * IOperatorBlockFragment.java
+ * IModuleBlockFragment.java
  *
  * This source file is part of the FoundationDB open source project
  *
@@ -32,67 +32,67 @@ import java.util.Objects;
 import java.util.function.Supplier;
 
 /**
- * An operator with its members, {@code operator scan { extern type range; extern func scan(r: range) -> bigint }}: a
- * statement at the top level of a program that declares an operator and its members. The members are declarations and
- * definitions of types and functions. The block is a shorter way to write the statement {@code operator scan} followed
- * by its members with qualified names, {@code extern type scan.range}, so every member records the operator, see
- * {@link IOperatorFragment}.
+ * A module with its members, {@code module scan { extern type range; extern func scan(r: range) -> bigint }}: a
+ * statement at the top level of a program that declares a module and its members. The members are declarations and
+ * definitions of types and functions. The block is a shorter way to write the statement {@code module scan} followed
+ * by its members with qualified names, {@code extern type scan.range}, so every member records the module, see
+ * {@link IModuleFragment}.
  */
 @API(API.Status.EXPERIMENTAL)
-public final class IOperatorBlockFragment implements IStatementFragment {
+public final class IModuleBlockFragment implements IStatementFragment {
     @Nonnull
-    private final IOperatorFragment operator;
+    private final IModuleFragment module;
     @Nonnull
     private final ImmutableList<IStatementFragment> members;
     @Nonnull
     private final Supplier<Integer> hashCodeSupplier = Suppliers.memoize(this::computeHashCode);
 
     /**
-     * Creates an operator with its members.
+     * Creates a module with its members.
      *
-     * @param operator the operator
+     * @param module the module
      * @param members the members in order: declarations and definitions of types and functions, each of which records
-     *        the operator
+     *        the module
      */
-    public IOperatorBlockFragment(@Nonnull final IOperatorFragment operator,
+    public IModuleBlockFragment(@Nonnull final IModuleFragment module,
                                   @Nonnull final List<IStatementFragment> members) {
-        this.operator = Objects.requireNonNull(operator);
+        this.module = Objects.requireNonNull(module);
         this.members = ImmutableList.copyOf(members);
-        Preconditions.checkArgument(this.members.stream().allMatch(member -> operator.equals(operatorOf(member))),
-                "the members of an operator are declarations and definitions of types and functions of the operator");
+        Preconditions.checkArgument(this.members.stream().allMatch(member -> module.equals(operatorOf(member))),
+                "the members of a module are declarations and definitions of types and functions of the module");
     }
 
     /**
-     * Returns the operator that a statement records as a member, or {@code null} if the statement records none or
+     * Returns the module that a statement records as a member, or {@code null} if the statement records none or
      * cannot be a member.
      */
     @Nullable
-    private static IOperatorFragment operatorOf(@Nonnull final IStatementFragment statement) {
+    private static IModuleFragment operatorOf(@Nonnull final IStatementFragment statement) {
         if (statement instanceof IFunctionFragment function) {
-            return function.operator().orElse(null);
+            return function.module().orElse(null);
         }
         if (statement instanceof IOverloadedFunctionFragment function) {
-            return function.operator().orElse(null);
+            return function.module().orElse(null);
         }
         if (statement instanceof ITypeDeclarationFragment declaration) {
-            return declaration.operator().orElse(null);
+            return declaration.module().orElse(null);
         }
         if (statement instanceof ITypeAliasFragment alias) {
-            return alias.operator().orElse(null);
+            return alias.module().orElse(null);
         }
         return null;
     }
 
     /**
-     * {@return the operator}
+     * {@return the module}
      */
     @Nonnull
-    public IOperatorFragment operator() {
-        return operator;
+    public IModuleFragment module() {
+        return module;
     }
 
     /**
-     * {@return the members of the operator, in order}
+     * {@return the members of the module, in order}
      */
     @Nonnull
     public List<IStatementFragment> members() {
@@ -104,7 +104,7 @@ public final class IOperatorBlockFragment implements IStatementFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IOperatorBlockFragment that && operator.equals(that.operator)
+        return other instanceof IModuleBlockFragment that && module.equals(that.module)
                 && members.equals(that.members);
     }
 
@@ -114,12 +114,12 @@ public final class IOperatorBlockFragment implements IStatementFragment {
     }
 
     private int computeHashCode() {
-        return Objects.hash("operator block", operator, members);
+        return Objects.hash("module block", module, members);
     }
 
     @Nonnull
     @Override
     public String toString() {
-        return "IOperatorBlockFragment[operator=" + operator + ", members=" + members + "]";
+        return "IModuleBlockFragment[module=" + module + ", members=" + members + "]";
     }
 }

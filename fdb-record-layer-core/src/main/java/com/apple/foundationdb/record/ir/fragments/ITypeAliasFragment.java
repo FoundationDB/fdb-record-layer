@@ -33,8 +33,8 @@ import java.util.function.Supplier;
  * A type alias, {@code typealias row = record<id: bigint>}: a name for a type, as in Swift. The alias is not a type of
  * its own: a type that names the alias is parsed as the type that the alias stands for, so no type of a fragment refers
  * to an alias, and a value of type {@code row} is a value of the record type. The alias remains a statement of the
- * block that declares it, as in the text of the program. An alias can be a member of an operator, see
- * {@link #operator()}.
+ * block that declares it, as in the text of the program. An alias can be a member of a module, see
+ * {@link #module()}.
  */
 @API(API.Status.EXPERIMENTAL)
 public final class ITypeAliasFragment implements IStatementFragment {
@@ -43,12 +43,12 @@ public final class ITypeAliasFragment implements IStatementFragment {
     @Nonnull
     private final IType type;
     @Nullable
-    private final IOperatorFragment operator;
+    private final IModuleFragment module;
     @Nonnull
     private final Supplier<Integer> hashCodeSupplier = Suppliers.memoize(this::computeHashCode);
 
     /**
-     * Creates a type alias that is not a member of an operator.
+     * Creates a type alias that is not a member of a module.
      *
      * @param name the name of the alias
      * @param type the type that the alias stands for
@@ -62,13 +62,13 @@ public final class ITypeAliasFragment implements IStatementFragment {
      *
      * @param name the name of the alias
      * @param type the type that the alias stands for
-     * @param operator the operator that the alias is a member of, or {@code null} if it is none
+     * @param module the module that the alias is a member of, or {@code null} if it is none
      */
     public ITypeAliasFragment(@Nonnull final String name, @Nonnull final IType type,
-                              @Nullable final IOperatorFragment operator) {
+                              @Nullable final IModuleFragment module) {
         this.name = Objects.requireNonNull(name);
         this.type = Objects.requireNonNull(type);
-        this.operator = operator;
+        this.module = module;
         ParserHelpers.checkWritableName(name);
     }
 
@@ -89,11 +89,11 @@ public final class ITypeAliasFragment implements IStatementFragment {
     }
 
     /**
-     * {@return the operator that the alias is a member of, or empty if it is none}
+     * {@return the module that the alias is a member of, or empty if it is none}
      */
     @Nonnull
-    public Optional<IOperatorFragment> operator() {
-        return Optional.ofNullable(operator);
+    public Optional<IModuleFragment> module() {
+        return Optional.ofNullable(module);
     }
 
     @Override
@@ -102,7 +102,7 @@ public final class ITypeAliasFragment implements IStatementFragment {
             return true;
         }
         return other instanceof ITypeAliasFragment that && name.equals(that.name) && type.equals(that.type)
-                && Objects.equals(operator, that.operator);
+                && Objects.equals(module, that.module);
     }
 
     @Override
@@ -111,12 +111,12 @@ public final class ITypeAliasFragment implements IStatementFragment {
     }
 
     private int computeHashCode() {
-        return Objects.hash("type alias", name, type, operator);
+        return Objects.hash("type alias", name, type, module);
     }
 
     @Nonnull
     @Override
     public String toString() {
-        return "ITypeAliasFragment[name=" + name + ", type=" + type + ", operator=" + operator + "]";
+        return "ITypeAliasFragment[name=" + name + ", type=" + type + ", module=" + module + "]";
     }
 }

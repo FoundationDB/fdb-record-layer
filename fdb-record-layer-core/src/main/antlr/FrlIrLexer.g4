@@ -26,8 +26,9 @@ lexer grammar FrlIrLexer;
 // The grammar contains no target-language code: the same grammar also generates the Swift parser. Turning parse trees
 // into Record Layer objects is the job of visitors written for each target.
 //
-// Keywords are hard keywords and case-sensitive: `int` is a type, while `Int` is an identifier and `int` can never be a
-// name.
+// Keywords are hard keywords and case-sensitive: `int` is a type, while `Int` is an identifier. A keyword is a name
+// only after a dot, as in `x.int` or `com.apple.foundationdb.record` (see `nameAfterDot` in FrlIrParser); elsewhere it
+// needs backticks, `` `int` ``.
 //
 
 // Primitive types, named as in the Record Layer's SQL dialect. `half`, `float`, and `double` are the 16-bit, 32-bit,
@@ -55,18 +56,20 @@ ENUM     : 'enum';
 FUNCTION : 'function';
 
 // The constructs that FRL-IR provides and that are not functions, marked with a `#` as in Swift: `#record(…)`
-// constructs a record, and `#meta<T>()` makes a type token. Each is one token, so `# record` is not valid.
-HASH_RECORD : '#record';
-HASH_META   : '#meta';
+// constructs a record, `#meta<T>()` makes a type token, and `#nullable(x)` makes a value nullable. Each is one token,
+// so `# record` is not valid.
+HASH_RECORD   : '#record';
+HASH_META     : '#meta';
+HASH_NULLABLE : '#nullable';
 
 // Definitions and statements. `extern` declares a function or a type that the runtime provides, `typealias` names
 // a type, `package` names the package that a program belongs to, and `yield` adds a value to the stream of a stream
 // block, `stream { … }`, which `yield break` ends or stops. `return` leaves a function or a closure. `if`, `for`,
 // `switch`, and `consume` are the statements of control flow; `switch` picks a `case` by an enum value, or its
 // `default`, and `consume` pulls the elements of a stream, one `case` for each way a stream can answer. `overloaded`
-// declares an overloaded function, and `variant` defines or declares one of its variants. `operator` declares an
-// operator of the runtime, a name for a group of types and functions, `import` makes members of an operator available
-// by their simple names, and `as` gives what an import names another name.
+// declares an overloaded function, and `variant` defines or declares one of its variants. `module` declares a module,
+// a named group of types and functions in a package, `import` makes a module or its members available, and `as`
+// gives what an import names another name.
 FUNC       : 'func';
 EXTERN     : 'extern';
 TYPE       : 'type';
@@ -86,7 +89,7 @@ CONSUME    : 'consume';
 CASE       : 'case';
 OVERLOADED : 'overloaded';
 VARIANT    : 'variant';
-OPERATOR   : 'operator';
+MODULE     : 'module';
 IMPORT     : 'import';
 AS         : 'as';
 

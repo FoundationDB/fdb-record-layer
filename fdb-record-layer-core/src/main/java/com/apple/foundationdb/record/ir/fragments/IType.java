@@ -26,7 +26,8 @@ import javax.annotation.Nonnull;
 
 /**
  * A type of FRL-IR. FRL-IR is strictly typed: there is no type promotion and there are no subtypes, so two types are
- * interchangeable exactly when they are equal.
+ * interchangeable exactly when they are equal. A value becomes a value of the nullable version of its type only by an
+ * explicit conversion, an {@link INullableFragment}.
  *
  * <p>Types are immutable values. {@link Object#toString() toString()} renders a type in FRL-IR syntax, and parsing that
  * text yields an equal type, provided the type parameters ({@link IGenericType}) and the extern types

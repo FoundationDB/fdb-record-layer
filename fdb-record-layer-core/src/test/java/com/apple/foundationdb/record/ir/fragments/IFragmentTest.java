@@ -116,6 +116,8 @@ class IFragmentTest {
                 pinned(IFragmentTest::recordConstructor, -272755463),
                 pinned(() -> new IRecordConstructorFragment(false, ImmutableList.of()), -1464006122),
                 pinned(() -> new IMetaConstructorFragment(intType()), 1892578938),
+                pinned(() -> new INullableFragment(literal42()), -1172091192),
+                pinned(() -> new INullableFragment(new IVariableReferenceFragment("x", intType())), 1851188274),
                 pinned(() -> new IYieldFragment(literal42()), 467444080),
                 pinned(() -> new IStreamBlockFragment(intType(),
                         new IBlockFragment(ImmutableList.of(new IYieldFragment(literal42())))), 1105828874),
@@ -139,27 +141,27 @@ class IFragmentTest {
                         1057297529),
                 pinned(IFragmentTest::colorSwitch, -1550038976),
                 pinned(() -> new ILiteralFragment(new IEnumType.Value("RED", 0), colorType()), 49938601),
-                pinned(IFragmentTest::scanOperator, -1897867987),
-                pinned(() -> new IOperatorFragment("scan", ImmutableList.of(), null), -772040775),
-                pinned(() -> new IOperatorFragment("scan", ImmutableList.of(new IAnnotationFragment("java",
+                pinned(IFragmentTest::scanModule, 709698149),
+                pinned(() -> new IModuleFragment("scan", ImmutableList.of(), null), 1835525361),
+                pinned(() -> new IModuleFragment("scan", ImmutableList.of(new IAnnotationFragment("java",
                         ImmutableList.of(new IAnnotationFragment.Argument("class",
-                                "com.apple.foundationdb.record.ir.Scans")))), abcPackage()), -153727363),
-                pinned(IFragmentTest::rangeOfScan, 1248183248),
-                pinned(() -> new ITypeAliasFragment("key", intType(), scanOperator()), -855273749),
-                pinned(IFragmentTest::countOfScan, -1374004991),
-                pinned(() -> new IOperatorBlockFragment(scanOperator(), ImmutableList.of(rangeOfScan(), countOfScan())),
-                        -1109455467),
-                pinned(() -> new IOperatorBlockFragment(scanOperator(), ImmutableList.of()), 225573540),
-                pinned(IFragmentTest::overloadedIdentityOfScan, -1536088090),
+                                "com.apple.foundationdb.record.ir.Scans")))), abcPackage()), -1841128523),
+                pinned(IFragmentTest::rangeOfScan, -439217912),
+                pinned(() -> new ITypeAliasFragment("key", intType(), scanModule()), 1752292387),
+                pinned(IFragmentTest::countOfScan, 1981950321),
+                pinned(() -> new IModuleBlockFragment(scanModule(), ImmutableList.of(rangeOfScan(), countOfScan())),
+                        -1762867363),
+                pinned(() -> new IModuleBlockFragment(scanModule(), ImmutableList.of()), 1281002036),
+                pinned(IFragmentTest::overloadedIdentityOfScan, 1071478046),
                 pinned(() -> new IFunctionDefinitionFragment("id", ImmutableList.of(),
                         ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", intType())), intType(),
                         new IBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x", intType()))),
                         ImmutableList.of(), new IOverloadedFunctionFragment.Variant(overloadedIdentityOfScan(),
-                                ImmutableList.of(intType())), scanOperator()), -133035420),
-                pinned(() -> new IImportFragment(scanOperator(), "range", false, null), -1601379009),
-                pinned(() -> new IImportFragment(scanOperator(), null, true, null), 1715603080),
-                pinned(() -> new IImportFragment(scanOperator(), null, false, "s"), 1715603381),
-                pinned(() -> new IImportFragment(scanOperator(), "range", false, "interval"), -1030960636),
+                                ImmutableList.of(intType())), scanModule()), 84686548),
+                pinned(() -> new IImportFragment(scanModule(), "range", false, null), 1622863111),
+                pinned(() -> new IImportFragment(scanModule(), null, true, null), 644877904),
+                pinned(() -> new IImportFragment(scanModule(), null, false, "s"), 644878205),
+                pinned(() -> new IImportFragment(scanModule(), "range", false, "interval"), -2101685812),
                 pinned(() -> new IArrayConstructorFragment(new IArrayType(false, intType()),
                         ImmutableList.of(literal42())), 73591978),
                 pinned(() -> new IArrayConstructorFragment(new IArrayType(true, stringType()), ImmutableList.of()),
@@ -221,7 +223,7 @@ class IFragmentTest {
         final IOverloadedFunctionFragment overloaded = overloadedIdentity();
         final IOverloadedFunctionFragment.Variant variant = intVariant();
         final IFunctionDefinitionFragment variantDefinition = intVariantDefinition();
-        final IOperatorFragment operator = scanOperator();
+        final IModuleFragment module = scanModule();
         return Stream.of(
                 // primitive types: the kind, the nullability
                 Arguments.of(intType, bigintType),
@@ -263,6 +265,9 @@ class IFragmentTest {
                 Arguments.of(new IMetaType(intType), new IMetaType(bigintType)),
                 // meta constructors: the type argument
                 Arguments.of(new IMetaConstructorFragment(intType), new IMetaConstructorFragment(bigintType)),
+                // nullable conversions: the expression
+                Arguments.of(new INullableFragment(new ILiteralFragment(42, intType)),
+                        new INullableFragment(new ILiteralFragment(42L, bigintType))),
                 // generic types: the name, the nullability
                 Arguments.of(t, typeParameter("U")),
                 Arguments.of(t, t.withNullability(true)),
@@ -333,47 +338,47 @@ class IFragmentTest {
                 Arguments.of(abc, new IPackageStatementFragment(ImmutableList.of("def"), abc.annotations())),
                 Arguments.of(abc, new IPackageStatementFragment(ImmutableList.of("com", "abc"), abc.annotations())),
                 Arguments.of(abc, new IPackageStatementFragment(ImmutableList.of("abc"), ImmutableList.of())),
-                // operators: the name, the annotations, the package
-                Arguments.of(operator,
-                        new IOperatorFragment("scans", operator.annotations(), operator.packageStatement())),
-                Arguments.of(operator,
-                        new IOperatorFragment("scan", ImmutableList.of(annotation), operator.packageStatement())),
-                Arguments.of(operator, new IOperatorFragment("scan", operator.annotations(), null)),
-                // operator blocks: the operator, the members
-                Arguments.of(new IOperatorBlockFragment(operator, ImmutableList.of()), new IOperatorBlockFragment(
-                        new IOperatorFragment("scans", ImmutableList.of(), abc), ImmutableList.of())),
-                Arguments.of(new IOperatorBlockFragment(operator, ImmutableList.of()),
-                        new IOperatorBlockFragment(operator, ImmutableList.of(rangeOfScan()))),
-                // a declaration as a member of an operator and outside of it: the operator; so two members of the same
-                // name in two operators differ
+                // modules: the name, the annotations, the package
+                Arguments.of(module,
+                        new IModuleFragment("scans", module.annotations(), module.packageStatement())),
+                Arguments.of(module,
+                        new IModuleFragment("scan", ImmutableList.of(annotation), module.packageStatement())),
+                Arguments.of(module, new IModuleFragment("scan", module.annotations(), null)),
+                // module blocks: the module, the members
+                Arguments.of(new IModuleBlockFragment(module, ImmutableList.of()), new IModuleBlockFragment(
+                        new IModuleFragment("scans", ImmutableList.of(), abc), ImmutableList.of())),
+                Arguments.of(new IModuleBlockFragment(module, ImmutableList.of()),
+                        new IModuleBlockFragment(module, ImmutableList.of(rangeOfScan()))),
+                // a declaration as a member of a module and outside of it: the module; so two members of the same
+                // name in two modules differ
                 Arguments.of(id, new IFunctionDefinitionFragment("id", id.typeParameters(), id.parameters(),
-                        id.resultType(), id.body(), id.annotations(), null, operator)),
+                        id.resultType(), id.body(), id.annotations(), null, module)),
                 Arguments.of(declaration, new IFunctionDeclarationFragment("lookup", declaration.typeParameters(),
-                        declaration.parameters(), declaration.resultType(), ImmutableList.of(), null, null, operator)),
+                        declaration.parameters(), declaration.resultType(), ImmutableList.of(), null, null, module)),
                 Arguments.of(overloaded, new IOverloadedFunctionFragment("id", overloaded.typeParameters(),
-                        overloaded.parameters(), overloaded.annotations(), operator)),
+                        overloaded.parameters(), overloaded.annotations(), module)),
                 Arguments.of(new ITypeDeclarationFragment("range", ImmutableList.of(), abc), rangeOfScan()),
                 Arguments.of(rangeOfScan(), new ITypeDeclarationFragment("range", ImmutableList.of(), abc,
-                        new IOperatorFragment("scans", ImmutableList.of(), abc))),
+                        new IModuleFragment("scans", ImmutableList.of(), abc))),
                 Arguments.of(new ITypeAliasFragment("id", bigintType), new ITypeAliasFragment("id", bigintType,
-                        operator)),
+                        module)),
                 // array constructors: the type, the elements
                 Arguments.of(new IArrayConstructorFragment(new IArrayType(false, intType), ImmutableList.of()),
                         new IArrayConstructorFragment(new IArrayType(true, intType), ImmutableList.of())),
                 Arguments.of(new IArrayConstructorFragment(new IArrayType(false, intType), ImmutableList.of(literal)),
                         new IArrayConstructorFragment(new IArrayType(false, intType),
                                 ImmutableList.of(new ILiteralFragment(43, intType)))),
-                // imports: the operator, the member, whether they import every member, the other name
-                Arguments.of(new IImportFragment(operator, "range", false, null), new IImportFragment(
-                        new IOperatorFragment("scans", ImmutableList.of(), abc), "range", false, null)),
-                Arguments.of(new IImportFragment(operator, "range", false, null),
-                        new IImportFragment(operator, "count", false, null)),
-                Arguments.of(new IImportFragment(operator, "range", false, null),
-                        new IImportFragment(operator, null, false, null)),
-                Arguments.of(new IImportFragment(operator, null, false, null),
-                        new IImportFragment(operator, null, true, null)),
-                Arguments.of(new IImportFragment(operator, "range", false, null),
-                        new IImportFragment(operator, "range", false, "interval")),
+                // imports: the module, the member, whether they import every member, the other name
+                Arguments.of(new IImportFragment(module, "range", false, null), new IImportFragment(
+                        new IModuleFragment("scans", ImmutableList.of(), abc), "range", false, null)),
+                Arguments.of(new IImportFragment(module, "range", false, null),
+                        new IImportFragment(module, "count", false, null)),
+                Arguments.of(new IImportFragment(module, "range", false, null),
+                        new IImportFragment(module, null, false, null)),
+                Arguments.of(new IImportFragment(module, null, false, null),
+                        new IImportFragment(module, null, true, null)),
+                Arguments.of(new IImportFragment(module, "range", false, null),
+                        new IImportFragment(module, "range", false, "interval")),
                 // type declarations: the name, the annotations, the package
                 Arguments.of(range,
                         new ITypeDeclarationFragment("interval", range.annotations(), range.packageStatement())),
@@ -496,7 +501,7 @@ class IFragmentTest {
                         new IExternType(new ITypeDeclarationFragment("range", ImmutableList.of(), null), false)),
                 Arguments.of(new IPackageStatementFragment(ImmutableList.of("range"), ImmutableList.of()),
                         new ITypeDeclarationFragment("range", ImmutableList.of(), null)),
-                Arguments.of(new IOperatorFragment("range", ImmutableList.of(), null),
+                Arguments.of(new IModuleFragment("range", ImmutableList.of(), null),
                         new ITypeDeclarationFragment("range", ImmutableList.of(), null)),
                 Arguments.of(new ITypeAliasFragment("x", intType), new IVariableReferenceFragment("x", intType)));
     }
@@ -918,37 +923,37 @@ class IFragmentTest {
     }
 
     @Test
-    void constructorIllFormedOperatorOrMemberFails() {
-        // the name of an operator is a name
-        assertThatThrownBy(() -> new IOperatorFragment("", ImmutableList.of(), null))
+    void constructorIllFormedModuleOrMemberFails() {
+        // the name of a module is a name
+        assertThatThrownBy(() -> new IModuleFragment("", ImmutableList.of(), null))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new IOperatorFragment("a`b", ImmutableList.of(), null))
+        assertThatThrownBy(() -> new IModuleFragment("a`b", ImmutableList.of(), null))
                 .isInstanceOf(IllegalArgumentException.class);
-        // the members of a block are declarations and definitions of types and functions that record its operator
-        assertThatThrownBy(() -> new IOperatorBlockFragment(scanOperator(), ImmutableList.of(rangeDeclaration())))
+        // the members of a block are declarations and definitions of types and functions that record its module
+        assertThatThrownBy(() -> new IModuleBlockFragment(scanModule(), ImmutableList.of(rangeDeclaration())))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new IOperatorBlockFragment(
-                new IOperatorFragment("scans", ImmutableList.of(), abcPackage()), ImmutableList.of(rangeOfScan())))
+        assertThatThrownBy(() -> new IModuleBlockFragment(
+                new IModuleFragment("scans", ImmutableList.of(), abcPackage()), ImmutableList.of(rangeOfScan())))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new IOperatorBlockFragment(scanOperator(),
+        assertThatThrownBy(() -> new IModuleBlockFragment(scanModule(),
                 ImmutableList.of(new IAssignmentFragment("x", literal42()))))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new IOperatorBlockFragment(scanOperator(), ImmutableList.of(scanOperator())))
+        assertThatThrownBy(() -> new IModuleBlockFragment(scanModule(), ImmutableList.of(scanModule())))
                 .isInstanceOf(IllegalArgumentException.class);
-        // a variant is a member of the operator of its overloaded function
+        // a variant is a member of the module of its overloaded function
         final IFunctionDefinitionFragment.Parameter xOfInt = new IFunctionDefinitionFragment.Parameter("x", intType());
         final IOverloadedFunctionFragment.Variant variantOfScan =
                 new IOverloadedFunctionFragment.Variant(overloadedIdentityOfScan(), ImmutableList.of(intType()));
         assertThatThrownBy(() -> new IFunctionDeclarationFragment("id", ImmutableList.of(), ImmutableList.of(xOfInt),
-                intType(), ImmutableList.of(), null, intVariant(), scanOperator()))
+                intType(), ImmutableList.of(), null, intVariant(), scanModule()))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new IFunctionDeclarationFragment("id", ImmutableList.of(), ImmutableList.of(xOfInt),
                 intType(), ImmutableList.of(), null, variantOfScan)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new IFunctionDefinitionFragment("id", ImmutableList.of(), ImmutableList.of(xOfInt),
                 intType(), new IBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x", intType()))),
-                ImmutableList.of(), intVariant(), scanOperator())).isInstanceOf(IllegalArgumentException.class);
+                ImmutableList.of(), intVariant(), scanModule())).isInstanceOf(IllegalArgumentException.class);
         assertThat(new IFunctionDeclarationFragment("id", ImmutableList.of(), ImmutableList.of(xOfInt), intType(),
-                ImmutableList.of(), null, variantOfScan, scanOperator()).operator()).contains(scanOperator());
+                ImmutableList.of(), null, variantOfScan, scanModule()).module()).contains(scanModule());
     }
 
     @Test
@@ -965,32 +970,32 @@ class IFragmentTest {
     @Test
     void constructorIllFormedImportFails() {
         // an import of every member names no member and gives no other name, and the names are names
-        assertThatThrownBy(() -> new IImportFragment(scanOperator(), "range", true, null))
+        assertThatThrownBy(() -> new IImportFragment(scanModule(), "range", true, null))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new IImportFragment(scanOperator(), null, true, "s"))
+        assertThatThrownBy(() -> new IImportFragment(scanModule(), null, true, "s"))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new IImportFragment(scanOperator(), "", false, null))
+        assertThatThrownBy(() -> new IImportFragment(scanModule(), "", false, null))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new IImportFragment(scanOperator(), "range", false, "a`b"))
+        assertThatThrownBy(() -> new IImportFragment(scanModule(), "range", false, "a`b"))
                 .isInstanceOf(IllegalArgumentException.class);
-        final IImportFragment renamed = new IImportFragment(scanOperator(), "range", false, "interval");
-        assertThat(renamed.operator()).isEqualTo(scanOperator());
+        final IImportFragment renamed = new IImportFragment(scanModule(), "range", false, "interval");
+        assertThat(renamed.module()).isEqualTo(scanModule());
         assertThat(renamed.member()).contains("range");
         assertThat(renamed.alias()).contains("interval");
         assertThat(renamed.importsAllMembers()).isFalse();
     }
 
     @Test
-    void membersOfOperatorBlockAreItsStatements() {
-        final IOperatorBlockFragment block = new IOperatorBlockFragment(scanOperator(),
-                ImmutableList.of(rangeOfScan(), new ITypeAliasFragment("key", intType(), scanOperator()),
+    void membersOfModuleBlockAreItsStatements() {
+        final IModuleBlockFragment block = new IModuleBlockFragment(scanModule(),
+                ImmutableList.of(rangeOfScan(), new ITypeAliasFragment("key", intType(), scanModule()),
                         countOfScan(), overloadedIdentityOfScan()));
-        assertThat(block.operator()).isEqualTo(scanOperator());
+        assertThat(block.module()).isEqualTo(scanModule());
         assertThat(block.members()).containsExactly(rangeOfScan(),
-                new ITypeAliasFragment("key", intType(), scanOperator()), countOfScan(), overloadedIdentityOfScan());
-        // a declaration that is not a member records no operator
-        assertThat(rangeDeclaration().operator()).isEmpty();
-        assertThat(rangeOfScan().operator()).contains(scanOperator());
+                new ITypeAliasFragment("key", intType(), scanModule()), countOfScan(), overloadedIdentityOfScan());
+        // a declaration that is not a member records no module
+        assertThat(rangeDeclaration().module()).isEmpty();
+        assertThat(rangeOfScan().module()).contains(scanModule());
     }
 
     @Test
@@ -1107,6 +1112,66 @@ class IFragmentTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new IMetaType(voidType())).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new IMetaConstructorFragment(voidType())).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void typeOfNullableConversionIsTypeOfItsExpressionMadeNullable() {
+        final IVariableReferenceFragment x = new IVariableReferenceFragment("x", intType());
+        final INullableFragment conversion = new INullableFragment(x);
+        assertThat(conversion.expression()).isEqualTo(x);
+        assertThat(conversion.type()).isEqualTo(intType().withNullability(true));
+        final IRecordConstructorFragment record = new IRecordConstructorFragment(false,
+                ImmutableList.of(IRecordConstructorFragment.Field.of(literal42(), "id")));
+        assertThat(new INullableFragment(record).type()).isEqualTo(record.type().withNullability(true));
+        // the value is not nullable already, and its type can be nullable
+        assertThatThrownBy(() -> new INullableFragment(new IVariableReferenceFragment("n", intType().withNullability(
+                true)))).isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("a nullable conversion needs a value whose type is not nullable");
+        assertThatThrownBy(() -> new INullableFragment(recordConstructor()))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new INullableFragment(new IFunctionCallFragment(new IVariableReferenceFragment("g",
+                new IFunctionType(false, ImmutableList.of(), voidType())), ImmutableList.of())))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new INullableFragment(new IStreamBlockFragment(intType(),
+                new IBlockFragment(ImmutableList.of(new IYieldFragment(literal42()))))))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new INullableFragment(new IMetaConstructorFragment(intType())))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("a nullable conversion needs a value of a type that can be nullable, which void, a stream "
+                        + "type, and a meta type cannot be");
+    }
+
+    @Test
+    void typeArgumentThatMakesTypeNullableTwiceFails() {
+        final IGenericType t = typeParameter("T");
+        final IType nullableInt = intType().withNullability(true);
+        final String nullableTwice = "a type argument cannot be nullable where its type parameter occurs as T? in "
+                + "the types of the function, since that type would be nullable twice";
+        // a reference to func foo<T>(x: T?) -> boolean: T can be an int, but not an int?
+        final IFunctionDeclarationFragment foo = new IFunctionDeclarationFragment("foo", ImmutableList.of(t),
+                ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", t.withNullability(true))),
+                booleanType());
+        assertThat(new IFunctionReferenceFragment(foo, ImmutableList.of(intType()),
+                new IFunctionType(false, ImmutableList.of(nullableInt), booleanType())).typeArguments())
+                .containsExactly(intType());
+        assertThatThrownBy(() -> new IFunctionReferenceFragment(foo, ImmutableList.of(nullableInt),
+                new IFunctionType(false, ImmutableList.of(nullableInt), booleanType())))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(nullableTwice);
+        // the key of a variant of overloaded func pick<T>(v: T?), and of overloaded func id<T>(v: T), which can be
+        // nullable
+        final IOverloadedFunctionFragment pick = new IOverloadedFunctionFragment("pick", ImmutableList.of(t),
+                ImmutableList.of(new IFunctionDefinitionFragment.Parameter("v", t.withNullability(true))),
+                ImmutableList.of());
+        assertThat(new IOverloadedFunctionFragment.Variant(pick, ImmutableList.of(intType())).typeArguments())
+                .containsExactly(intType());
+        assertThatThrownBy(() -> new IOverloadedFunctionFragment.Variant(pick, ImmutableList.of(nullableInt)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(nullableTwice);
+        final IOverloadedFunctionFragment id = new IOverloadedFunctionFragment("id", ImmutableList.of(t),
+                ImmutableList.of(new IFunctionDefinitionFragment.Parameter("v", t)), ImmutableList.of());
+        assertThat(new IOverloadedFunctionFragment.Variant(id, ImmutableList.of(nullableInt)).typeArguments())
+                .containsExactly(nullableInt);
     }
 
     @Test
@@ -1384,40 +1449,40 @@ class IFragmentTest {
     }
 
     /**
-     * Returns {@code operator scan} in the package {@code abc}.
+     * Returns {@code module scan} in the package {@code abc}.
      */
     @Nonnull
-    private static IOperatorFragment scanOperator() {
-        return new IOperatorFragment("scan", ImmutableList.of(), abcPackage());
+    private static IModuleFragment scanModule() {
+        return new IModuleFragment("scan", ImmutableList.of(), abcPackage());
     }
 
     /**
-     * Returns {@code extern type range} as a member of {@link #scanOperator()}.
+     * Returns {@code extern type range} as a member of {@link #scanModule()}.
      */
     @Nonnull
     private static ITypeDeclarationFragment rangeOfScan() {
-        return new ITypeDeclarationFragment("range", ImmutableList.of(), abcPackage(), scanOperator());
+        return new ITypeDeclarationFragment("range", ImmutableList.of(), abcPackage(), scanModule());
     }
 
     /**
-     * Returns {@code extern func count(r: range) -> bigint} as a member of {@link #scanOperator()}, for the member
+     * Returns {@code extern func count(r: range) -> bigint} as a member of {@link #scanModule()}, for the member
      * {@link #rangeOfScan()}.
      */
     @Nonnull
     private static IFunctionDeclarationFragment countOfScan() {
         return new IFunctionDeclarationFragment("count", ImmutableList.of(),
                 ImmutableList.of(new IFunctionDefinitionFragment.Parameter("r", new IExternType(rangeOfScan(), false))),
-                bigintType(), ImmutableList.of(), abcPackage(), null, scanOperator());
+                bigintType(), ImmutableList.of(), abcPackage(), null, scanModule());
     }
 
     /**
-     * Returns {@code overloaded func id<T>(x: T)} as a member of {@link #scanOperator()}.
+     * Returns {@code overloaded func id<T>(x: T)} as a member of {@link #scanModule()}.
      */
     @Nonnull
     private static IOverloadedFunctionFragment overloadedIdentityOfScan() {
         return new IOverloadedFunctionFragment("id", ImmutableList.of(typeParameter("T")),
                 ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", typeParameter("T"))),
-                ImmutableList.of(), scanOperator());
+                ImmutableList.of(), scanModule());
     }
 
     @Nonnull

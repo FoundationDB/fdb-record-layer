@@ -38,7 +38,7 @@ import java.util.function.Supplier;
  * one; it just has no body. Its annotations, and those of its {@linkplain #packageStatement() package}, tell a target
  * what to call. A declaration can be a variant of an overloaded function, as
  * {@code extern variant func add<int, int>(a: int, b: int) -> int} is, see {@link #variant()}, and it can be a member
- * of an operator, see {@link #operator()}.
+ * of a module, see {@link #module()}.
  */
 @API(API.Status.EXPERIMENTAL)
 public final class IFunctionDeclarationFragment implements IFunctionFragment {
@@ -57,7 +57,7 @@ public final class IFunctionDeclarationFragment implements IFunctionFragment {
     @Nullable
     private final IOverloadedFunctionFragment.Variant variant;
     @Nullable
-    private final IOperatorFragment operator;
+    private final IModuleFragment module;
     @Nonnull
     private final Supplier<Integer> hashCodeSupplier = Suppliers.memoize(this::computeHashCode);
 
@@ -95,7 +95,7 @@ public final class IFunctionDeclarationFragment implements IFunctionFragment {
     }
 
     /**
-     * Creates a function declaration that is not a member of an operator.
+     * Creates a function declaration that is not a member of a module.
      *
      * @param name the name of the function
      * @param typeParameters the type parameters of a generic function, in order, and empty otherwise
@@ -130,8 +130,8 @@ public final class IFunctionDeclarationFragment implements IFunctionFragment {
      * @param variant the overloaded function that the function is a variant of, with its key, or {@code null} if the
      *        function is not a variant; the signature must be that of the variant, see
      *        {@link IOverloadedFunctionFragment.Variant}
-     * @param operator the operator that the function is a member of, or {@code null} if it is none; a variant is a
-     *        member of the operator of its overloaded function
+     * @param module the module that the function is a member of, or {@code null} if it is none; a variant is a
+     *        member of the module of its overloaded function
      */
     public IFunctionDeclarationFragment(@Nonnull final String name, @Nonnull final List<IGenericType> typeParameters,
                                         @Nonnull final List<IFunctionDefinitionFragment.Parameter> parameters,
@@ -139,7 +139,7 @@ public final class IFunctionDeclarationFragment implements IFunctionFragment {
                                         @Nonnull final List<IAnnotationFragment> annotations,
                                         @Nullable final IPackageStatementFragment packageStatement,
                                         @Nullable final IOverloadedFunctionFragment.Variant variant,
-                                        @Nullable final IOperatorFragment operator) {
+                                        @Nullable final IModuleFragment module) {
         this.name = Objects.requireNonNull(name);
         this.typeParameters = ImmutableList.copyOf(typeParameters);
         this.parameters = ImmutableList.copyOf(parameters);
@@ -147,7 +147,7 @@ public final class IFunctionDeclarationFragment implements IFunctionFragment {
         this.annotations = ImmutableList.copyOf(annotations);
         this.packageStatement = packageStatement;
         this.variant = variant;
-        this.operator = operator;
+        this.module = module;
         Preconditions.checkArgument(this.parameters.stream()
                         .map(IFunctionDefinitionFragment.Parameter::name)
                         .distinct()
@@ -155,7 +155,7 @@ public final class IFunctionDeclarationFragment implements IFunctionFragment {
                 "the parameters of a function must have distinct names");
         if (variant != null) {
             variant.checkSignature(name, this.typeParameters, this.parameters);
-            variant.checkOperator(operator);
+            variant.checkModule(module);
         }
     }
 
@@ -222,12 +222,12 @@ public final class IFunctionDeclarationFragment implements IFunctionFragment {
     }
 
     /**
-     * {@return the operator that the function is a member of, or empty if it is none}
+     * {@return the module that the function is a member of, or empty if it is none}
      */
     @Nonnull
     @Override
-    public Optional<IOperatorFragment> operator() {
-        return Optional.ofNullable(operator);
+    public Optional<IModuleFragment> module() {
+        return Optional.ofNullable(module);
     }
 
     @Override
@@ -239,7 +239,7 @@ public final class IFunctionDeclarationFragment implements IFunctionFragment {
                 && typeParameters.equals(that.typeParameters) && parameters.equals(that.parameters)
                 && resultType.equals(that.resultType) && annotations.equals(that.annotations)
                 && Objects.equals(packageStatement, that.packageStatement) && Objects.equals(variant, that.variant)
-                && Objects.equals(operator, that.operator);
+                && Objects.equals(module, that.module);
     }
 
     @Override
@@ -249,7 +249,7 @@ public final class IFunctionDeclarationFragment implements IFunctionFragment {
 
     private int computeHashCode() {
         return Objects.hash("function declaration", name, typeParameters, parameters, resultType, annotations,
-                packageStatement, variant, operator);
+                packageStatement, variant, module);
     }
 
     @Nonnull
@@ -257,6 +257,6 @@ public final class IFunctionDeclarationFragment implements IFunctionFragment {
     public String toString() {
         return "IFunctionDeclarationFragment[name=" + name + ", typeParameters=" + typeParameters + ", parameters="
                 + parameters + ", resultType=" + resultType + ", annotations=" + annotations + ", packageStatement="
-                + packageStatement + ", variant=" + variant + ", operator=" + operator + "]";
+                + packageStatement + ", variant=" + variant + ", module=" + module + "]";
     }
 }

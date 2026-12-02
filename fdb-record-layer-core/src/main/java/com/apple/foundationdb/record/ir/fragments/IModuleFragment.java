@@ -1,5 +1,5 @@
 /*
- * IOperatorFragment.java
+ * IModuleFragment.java
  *
  * This source file is part of the FoundationDB open source project
  *
@@ -31,17 +31,17 @@ import java.util.Objects;
 import java.util.function.Supplier;
 
 /**
- * An operator of the runtime, {@code @java(class: "com.apple.foundationdb.record.ir.Scans") operator scan}: a name for
+ * A module of the runtime, {@code @java(class: "com.apple.foundationdb.record.ir.Scans") module scan}: a name for
  * a group of declarations and definitions of types and functions, as a class is in Java. The name of a member has the
- * name of the operator as a part: in {@code package com.apple}, the function {@code foo} of the operator {@code scan}
- * is {@code com.apple.scan.foo}. Every member records its operator, so two members of the same name in two operators
- * are different. The operator is also the statement {@code operator scan}, which declares an operator without
- * members. A block, {@code operator scan { … }}, declares an operator with members, see
- * {@link IOperatorBlockFragment}. A member with a qualified name, {@code extern func scan.foo()}, declares its
- * operator, without annotations, if no statement before it does.
+ * name of the module as a part: in {@code package com.apple}, the function {@code foo} of the module {@code scan}
+ * is {@code com.apple.scan.foo}. Every member records its module, so two members of the same name in two modules
+ * are different. The module is also the statement {@code module scan}, which declares a module without
+ * members. A block, {@code module scan { … }}, declares a module with members, see
+ * {@link IModuleBlockFragment}. A member with a qualified name, {@code extern func scan.foo()}, declares its
+ * module, without annotations, if no statement before it does.
  */
 @API(API.Status.EXPERIMENTAL)
-public final class IOperatorFragment implements IStatementFragment {
+public final class IModuleFragment implements IStatementFragment {
     @Nonnull
     private final String name;
     @Nonnull
@@ -52,14 +52,14 @@ public final class IOperatorFragment implements IStatementFragment {
     private final Supplier<Integer> hashCodeSupplier = Suppliers.memoize(this::computeHashCode);
 
     /**
-     * Creates an operator.
+     * Creates a module.
      *
-     * @param name the name of the operator
-     * @param annotations the annotations of the operator, in order
-     * @param packageStatement the package of the program that declares the operator, or {@code null} if the program
+     * @param name the name of the module
+     * @param annotations the annotations of the module, in order
+     * @param packageStatement the package of the program that declares the module, or {@code null} if the program
      *        has none
      */
-    public IOperatorFragment(@Nonnull final String name, @Nonnull final List<IAnnotationFragment> annotations,
+    public IModuleFragment(@Nonnull final String name, @Nonnull final List<IAnnotationFragment> annotations,
                              @Nullable final IPackageStatementFragment packageStatement) {
         this.name = Objects.requireNonNull(name);
         this.annotations = ImmutableList.copyOf(annotations);
@@ -68,7 +68,7 @@ public final class IOperatorFragment implements IStatementFragment {
     }
 
     /**
-     * {@return the name of the operator}
+     * {@return the name of the module}
      */
     @Nonnull
     public String name() {
@@ -76,7 +76,7 @@ public final class IOperatorFragment implements IStatementFragment {
     }
 
     /**
-     * {@return the annotations of the operator, in order}
+     * {@return the annotations of the module, in order}
      */
     @Nonnull
     public List<IAnnotationFragment> annotations() {
@@ -84,11 +84,25 @@ public final class IOperatorFragment implements IStatementFragment {
     }
 
     /**
-     * {@return the package of the program that declares the operator, or {@code null} if the program has none}
+     * {@return the package of the program that declares the module, or {@code null} if the program has none}
      */
     @Nullable
     public IPackageStatementFragment packageStatement() {
         return packageStatement;
+    }
+
+    /**
+     * Returns the fully qualified name of the module: the parts of the name of its package, and then its name. An
+     * import names a module by this name, also in another file, as {@code import com.apple.scan} does.
+     *
+     * @return the parts of the name, in order; only the name of the module if its program has no package
+     */
+    @Nonnull
+    public ImmutableList<String> fullyQualifiedName() {
+        if (packageStatement == null) {
+            return ImmutableList.of(name);
+        }
+        return ImmutableList.<String>builder().addAll(packageStatement.name()).add(name).build();
     }
 
     @Override
@@ -96,7 +110,7 @@ public final class IOperatorFragment implements IStatementFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IOperatorFragment that && name.equals(that.name)
+        return other instanceof IModuleFragment that && name.equals(that.name)
                 && annotations.equals(that.annotations) && Objects.equals(packageStatement, that.packageStatement);
     }
 
@@ -106,13 +120,13 @@ public final class IOperatorFragment implements IStatementFragment {
     }
 
     private int computeHashCode() {
-        return Objects.hash("operator", name, annotations, packageStatement);
+        return Objects.hash("module", name, annotations, packageStatement);
     }
 
     @Nonnull
     @Override
     public String toString() {
-        return "IOperatorFragment[name=" + name + ", annotations=" + annotations + ", packageStatement="
+        return "IModuleFragment[name=" + name + ", annotations=" + annotations + ", packageStatement="
                 + packageStatement + "]";
     }
 }

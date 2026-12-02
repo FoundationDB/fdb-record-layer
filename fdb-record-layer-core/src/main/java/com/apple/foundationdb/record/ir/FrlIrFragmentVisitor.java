@@ -46,8 +46,9 @@ import com.apple.foundationdb.record.ir.fragments.IImportFragment;
 import com.apple.foundationdb.record.ir.fragments.ILiteralFragment;
 import com.apple.foundationdb.record.ir.fragments.IMetaConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.IMetaType;
-import com.apple.foundationdb.record.ir.fragments.IOperatorBlockFragment;
-import com.apple.foundationdb.record.ir.fragments.IOperatorFragment;
+import com.apple.foundationdb.record.ir.fragments.INullableFragment;
+import com.apple.foundationdb.record.ir.fragments.IModuleBlockFragment;
+import com.apple.foundationdb.record.ir.fragments.IModuleFragment;
 import com.apple.foundationdb.record.ir.fragments.IOverloadedFunctionFragment;
 import com.apple.foundationdb.record.ir.fragments.IPackageStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
@@ -71,12 +72,15 @@ import com.apple.foundationdb.record.ir.generated.FrlIrParser;
 import com.apple.foundationdb.record.ir.generated.FrlIrParserBaseVisitor;
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
 import org.antlr.v4.runtime.Token;
 import org.antlr.v4.runtime.tree.ParseTree;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.BiFunction;
@@ -117,13 +121,14 @@ import java.util.regex.Pattern;
  * overloaded function refers to one of its variants, which the inference chooses from the types of the arguments and
  * the context, see {@code TypeInference.choose}.</p>
  *
- * <p>An operator of the runtime, {@code operator scan { … }}, groups declarations and definitions of types and
- * functions. The visitor reads its members in the scope of the operator, so each member records the operator and is
+ * <p>A module of the runtime, {@code module scan { … }}, groups declarations and definitions of types and
+ * functions. The visitor reads its members in the scope of the module, so each member records the module and is
  * in scope there by its simple name. A declaration with a qualified name, {@code extern func scan.foo()}, is read in
  * the same scope, so it declares the same member as the declaration {@code extern func foo()} in the block. Outside of
- * the operator, a qualified name names a member: a type in a type, {@code scan.range}, and a function in an
+ * the module, a qualified name names a member: a type in a type, {@code scan.range}, and a function in an
  * expression, {@code scan.foo(x)}, see {@code memberName}. An import, {@code import com.apple.scan.foo}, makes members
- * available at the top level by their simple names, see {@code importStatement}.</p>
+ * available at the top level by their simple names, see {@code importStatement}. In a library, see
+ * {@link FrlIrLibrary}, an import can also name a module of another file, which the library checks first.</p>
  */
 @API(API.Status.EXPERIMENTAL)
 public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
@@ -134,6 +139,13 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     @Nonnull
     private static final String ARGUMENT_MISMATCH =
             "a call must call a function that is not nullable with arguments of the types of its parameters";
+
+    /**
+     * The message of the exception if the value of {@code #nullable} does not have the type of its context.
+     */
+    @Nonnull
+    private static final String NULLABLE_VALUE =
+            "the value of #nullable must have the type that its context requires, without the nullability";
 
     /**
      * The message of the exception if an argument of a call of a declared function does not have the label of its
@@ -227,85 +239,92 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             "a symbolic operator needs a function in scope that an @infix or @prefix annotation gives to it";
 
     /**
-     * The message of the exception if an operator is not a statement of a program.
+     * The message of the exception if a module is not a statement of a program.
      */
     @Nonnull
-    private static final String OPERATOR_PLACE =
-            "an operator can only be a statement of a program, not of an operator, a function, or a block";
+    private static final String MODULE_PLACE =
+            "a module can only be a statement of a program, not of a module, a function, or a block";
 
     /**
-     * The message of the exception if a statement in the block of an operator is not a declaration or a definition of
+     * The message of the exception if a statement in the block of a module is not a declaration or a definition of
      * a type or a function.
      */
     @Nonnull
-    private static final String OPERATOR_MEMBERS =
-            "the members of an operator are declarations and definitions of types and functions";
+    private static final String MODULE_MEMBERS =
+            "the members of a module are declarations and definitions of types and functions";
 
     /**
      * The message of the exception if a declaration with a qualified name is not a statement of a program.
      */
     @Nonnull
     private static final String QUALIFIED_DECLARATION_PLACE = "only a statement of a program can declare a member of "
-            + "an operator by a qualified name; in the block of an operator, a member has a simple name";
+            + "a module by a qualified name; in the block of a module, a member has a simple name";
 
     /**
      * The message of the exception if the name of a declaration has more than two parts, as in
      * {@code extern func com.apple.scan.foo()}.
      */
     @Nonnull
-    private static final String DECLARATION_NAME_PARTS = "a declaration has a name of one or two parts, the operator "
+    private static final String DECLARATION_NAME_PARTS = "a declaration has a name of one or two parts, the module "
             + "and the member; the package comes from the package statement";
 
     /**
-     * The message of the exception if an expression uses an operator as a value, as in {@code let x = scan}.
+     * The message of the exception if an expression uses a module as a value, as in {@code let x = scan}.
      */
     @Nonnull
-    private static final String OPERATOR_NOT_VALUE = "an operator is not a value; an expression names a function of an "
-            + "operator by a qualified name, operator.function";
+    private static final String MODULE_NOT_VALUE = "a module is not a value; an expression names a function of an "
+            + "module by a qualified name, module.function";
 
     /**
-     * The message of the exception if a qualified name in an expression names no function of its operator.
+     * The message of the exception if a qualified name in an expression names no function of its module.
      */
     @Nonnull
-    private static final String NO_SUCH_MEMBER = "the operator of a qualified name has no function of this name";
+    private static final String NO_SUCH_MEMBER = "the module of a qualified name has no function of this name";
 
     /**
-     * The message of the exception if a qualified name that starts with the first part of the name of the package does
-     * not continue with the rest of that name and an operator of the program.
+     * The message of the exception if a qualified name that starts with the first part of the fully qualified name of
+     * a module does not continue with the rest of that name and one of its functions.
      */
     @Nonnull
-    private static final String QUALIFIED_NAME = "a qualified name that starts with the name of the package continues "
-            + "with the rest of the name of the package, then names an operator of the program and one of its "
-            + "functions";
+    private static final String QUALIFIED_NAME = "a qualified name that starts with the first part of the name of a "
+            + "package continues with the rest of the name of the package, then names a module that the program "
+            + "declares or imports, and one of its functions";
 
     /**
-     * The message of the exception if a declaration with a qualified name names its operator by a name that an import
-     * gives the operator.
+     * The message of the exception if a declaration with a qualified name names its module by a name that an import
+     * gives the module.
      */
     @Nonnull
-    private static final String IMPORTED_OPERATOR_NAME = "a declaration with a qualified name names its operator by "
-            + "the name of the operator, not by a name that an import gives it";
+    private static final String IMPORTED_MODULE_NAME = "a declaration with a qualified name names its module by "
+            + "the name of the module, not by a name that an import gives it";
+
+    /**
+     * The message of the exception if a declaration with a qualified name names a module of another file.
+     */
+    @Nonnull
+    private static final String OTHER_FILE_MODULE = "a declaration with a qualified name adds a member only to a "
+            + "module of its own file, not to a module of another file that an import makes available";
 
     /**
      * The message of the exception if an import is not a statement of a program.
      */
     @Nonnull
     private static final String IMPORT_PLACE =
-            "an import can only be a statement of a program, not of an operator, a function, or a block";
+            "an import can only be a statement of a program, not of a module, a function, or a block";
 
     /**
-     * The message of the exception if the name of an import does not name an operator by its fully qualified name.
+     * The message of the exception if the name of an import does not name a module by its fully qualified name.
      */
     @Nonnull
-    private static final String IMPORT_NAME = "an import names an operator that the program declares before it by its "
-            + "fully qualified name, the name of the package and then the name of the operator, and then a member of "
-            + "it or *";
+    private static final String IMPORT_NAME = "an import names a module by its fully qualified name, the name of "
+            + "the package and then the name of the module, and then a member of it or *; the module is a module "
+            + "that the program declares before the import, or a module of another file of the library";
 
     /**
-     * The message of the exception if an import of every member of an operator gives another name.
+     * The message of the exception if an import of every member of a module gives another name.
      */
     @Nonnull
-    private static final String IMPORT_RENAME = "an import of every member of an operator cannot give other names";
+    private static final String IMPORT_RENAME = "an import of every member of a module cannot give other names";
 
     /**
      * The message of the exception if a comparison is an operand of another comparison without parentheses, as in
@@ -354,7 +373,24 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             "the elements of an array constructor have one type, the element type of the array";
 
     @Nonnull
-    private Scope scope = prelude();
+    private Scope scope;
+
+    /**
+     * Creates a visitor for a program on its own, whose imports can name only the modules that the program declares.
+     */
+    public FrlIrFragmentVisitor() {
+        this(ImmutableMap.of());
+    }
+
+    /**
+     * Creates a visitor for a file of a library, see {@link FrlIrLibrary}, whose imports can also name the modules of
+     * the files that the library checks before it.
+     *
+     * @param libraryModules the modules of these files, by their fully qualified names
+     */
+    FrlIrFragmentVisitor(@Nonnull final Map<List<String>, Scope.ModuleBinding> libraryModules) {
+        this.scope = prelude(libraryModules);
+    }
 
     //
     // Programs and statements
@@ -367,13 +403,26 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     }
 
     /**
+     * Returns the modules that the program declares, once {@link #visitProgram} has built it. A library gives them to
+     * the files that it checks after this one, whose imports can then name them.
+     *
+     * @return the modules, by their fully qualified names
+     */
+    @Nonnull
+    ImmutableMap<List<String>, Scope.ModuleBinding> declaredModules() {
+        return scope.declaredModules();
+    }
+
+    /**
      * Returns the outermost scope, in which FRL-IR declares the types that it provides itself, rather than a program:
      * the alias {@code stopReason} of the enum of the reasons why a stream stops, see
      * {@link IConsumeFragment#STOP_REASON_TYPE}.
+     *
+     * @param libraryModules the modules of other files that the imports of the program can name
      */
     @Nonnull
-    private static Scope prelude() {
-        final Scope root = Scope.root();
+    private static Scope prelude(@Nonnull final Map<List<String>, Scope.ModuleBinding> libraryModules) {
+        final Scope root = Scope.root(libraryModules);
         root.declareTypeAlias(IConsumeFragment.STOP_REASON_ALIAS);
         return root;
     }
@@ -437,7 +486,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         return function(ctx.functionSignature(), ctx.type(), signature ->
                 new IFunctionDefinitionFragment(signature.name(), signature.typeParameters(), signature.parameters(),
                         signature.resultType(), functionBody(signature, ctx.block()), annotations, null,
-                        signature.operator()));
+                        signature.module()));
     }
 
     /**
@@ -450,7 +499,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         final ImmutableList<IAnnotationFragment> annotations = annotations(ctx.annotation());
         return function(ctx.functionSignature(), ctx.type(), signature ->
                 new IFunctionDeclarationFragment(signature.name(), signature.typeParameters(), signature.parameters(),
-                        signature.resultType(), annotations, scope.packageStatement(), null, signature.operator()));
+                        signature.resultType(), annotations, scope.packageStatement(), null, signature.module()));
     }
 
     /**
@@ -458,8 +507,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      * are declared in a scope of the function, in which the signature is read and the function is built. The function
      * is declared in the enclosing scope once it is built, so that a reference to it refers to the definition; a body
      * therefore cannot call its own function, and FRL-IR has no recursion. An {@code @infix} or a {@code @prefix}
-     * annotation of the function declares its operator there too. A function with a qualified name is a member of an
-     * operator, see {@link #declaration}.
+     * annotation of the function declares its operator there too. A function with a qualified name is a member of a
+     * module, see {@link #declaration}.
      *
      * @param resultType the result type of the function, or {@code null} if it returns {@code void}
      * @param builder builds the function, in the scope of the function, from the signature
@@ -473,7 +522,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             final Scope enclosingScope = scope;
             return inScope(scope.enterFunction(typeParameters), () -> {
                 final F function = builder.apply(new Signature(name, typeParameters, parameters(ctx.parameter()),
-                        resultType == null ? voidType() : type(resultType), enclosingScope.declaringOperator()));
+                        resultType == null ? voidType() : type(resultType), enclosingScope.declaringModule()));
                 declareSymbolicOperators(enclosingScope, function.annotations(),
                         enclosingScope.declareFunction(function), function.parameters().size());
                 return function;
@@ -512,7 +561,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             final Scope enclosingScope = scope;
             return inScope(scope.enterFunction(typeParameters), () -> {
                 final IOverloadedFunctionFragment function = new IOverloadedFunctionFragment(name, typeParameters,
-                        parameters(signature.parameter()), annotations, enclosingScope.declaringOperator());
+                        parameters(signature.parameter()), annotations, enclosingScope.declaringModule());
                 declareSymbolicOperators(enclosingScope, annotations,
                         enclosingScope.declareOverloadedFunction(function), function.parameters().size());
                 return function;
@@ -529,7 +578,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         return variant(ctx.variantSignature(), ctx.type(), annotations, (signature, variant) ->
                 new IFunctionDefinitionFragment(signature.name(), signature.typeParameters(), signature.parameters(),
                         signature.resultType(), functionBody(signature, ctx.block()), annotations, variant,
-                        signature.operator()));
+                        signature.module()));
     }
 
     /**
@@ -541,15 +590,15 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         final ImmutableList<IAnnotationFragment> annotations = annotations(ctx.annotation());
         return variant(ctx.variantSignature(), ctx.type(), annotations, (signature, variant) ->
                 new IFunctionDeclarationFragment(signature.name(), signature.typeParameters(), signature.parameters(),
-                        signature.resultType(), annotations, scope.packageStatement(), variant, signature.operator()));
+                        signature.resultType(), annotations, scope.packageStatement(), variant, signature.module()));
     }
 
     /**
      * Builds a variant of an overloaded function. The overloaded function must be declared in the current scope, before
      * the variant. The variant has no type parameters of its own, so its scope declares none, and the fragment checks
      * that its signature is that of the overloaded function for its type arguments. The variant is added to the
-     * overloaded function once it is built, so that its body cannot call it. A variant of a member of an operator is
-     * declared in the scope of the operator, so it is a member of the same operator.
+     * overloaded function once it is built, so that its body cannot call it. A variant of a member of a module is
+     * declared in the scope of the module, so it is a member of the same module.
      *
      * @param resultType the result type of the variant, or {@code null} if it returns {@code void}
      * @param annotations the annotations of the variant, which cannot make it the function of an operator: the
@@ -570,7 +619,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             final Scope enclosingScope = scope;
             return inScope(scope.enterFunction(ImmutableList.of()), () -> {
                 final F function = builder.apply(new Signature(name, ImmutableList.of(), parameters(ctx.parameter()),
-                        resultType == null ? voidType() : type(resultType), enclosingScope.declaringOperator()),
+                        resultType == null ? voidType() : type(resultType), enclosingScope.declaringModule()),
                         variant);
                 enclosingScope.declareVariant(function);
                 return function;
@@ -640,7 +689,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         checkNoSymbolicOperator(annotations);
         return declaration(ctx.declarationName(), name -> {
             final ITypeDeclarationFragment declaration = new ITypeDeclarationFragment(name, annotations,
-                    scope.packageStatement(), scope.declaringOperator());
+                    scope.packageStatement(), scope.declaringModule());
             scope.declareExternType(declaration);
             return declaration;
         });
@@ -653,7 +702,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     @Nonnull
     private ITypeAliasFragment typeAlias(@Nonnull final FrlIrParser.TypeAliasContext ctx) {
         return declaration(ctx.declarationName(), name -> {
-            final ITypeAliasFragment alias = new ITypeAliasFragment(name, type(ctx.type()), scope.declaringOperator());
+            final ITypeAliasFragment alias = new ITypeAliasFragment(name, type(ctx.type()), scope.declaringModule());
             scope.declareTypeAlias(alias);
             return alias;
         });
@@ -661,15 +710,17 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
 
     /**
      * Runs the step that builds and declares a declaration or a definition of a type or a function, with the name that
-     * the declaration states. A name of one part declares in the current scope, which is the scope of an operator in
-     * the block of the operator. A name of two parts, {@code scan.foo}, declares the member {@code foo} of the operator
-     * {@code scan}: the step runs in the scope of the operator, as in the block of the operator. So the declaration
-     * records the operator, and it sees the members before it by their simple names. Such a declaration is a statement
-     * of a program, and it declares the operator, without annotations, if no statement before it does. A name of more
-     * parts is an error, because the package of a member is the package of the program.
+     * the declaration states. A name of one part declares in the current scope, which is the scope of a module in
+     * the block of the module. A name of two parts, {@code scan.foo}, declares the member {@code foo} of the module
+     * {@code scan}: the step runs in the scope of the module, as in the block of the module. So the declaration
+     * records the module, and it sees the members before it by their simple names. Such a declaration is a statement
+     * of a program, and it declares the module, without annotations, if no statement before it does. The module
+     * must be a module of the program: a module of another file belongs to that file, so an import of it does not
+     * let the program add members. A name of more parts is an error, because the package of a member is the package
+     * of the program.
      *
      * <p>Example: {@code extern func scan.foo()} declares the same member as
-     * {@code operator scan { extern func foo() }}.</p>
+     * {@code module scan { extern func foo() }}.</p>
      *
      * @param step builds and declares the declaration, in its scope, from its simple name
      */
@@ -682,48 +733,51 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         }
         Preconditions.checkArgument(scope.isTopLevel(), QUALIFIED_DECLARATION_PLACE);
         Preconditions.checkArgument(parts.size() == 2, DECLARATION_NAME_PARTS);
-        final String operatorName = parts.get(0);
-        Preconditions.checkArgument(scope.lookupOperator(operatorName)
-                .map(named -> named.operator().name().equals(operatorName))
-                .orElse(true), IMPORTED_OPERATOR_NAME);
-        final Scope.OperatorBinding operator = scope.lookupDeclaredOperator(operatorName).orElseGet(() ->
-                scope.declareOperator(
-                        new IOperatorFragment(operatorName, ImmutableList.of(), scope.packageStatement())));
-        return inScope(scope.enterOperator(operator), () -> step.apply(parts.get(1)));
+        final String moduleName = parts.get(0);
+        final Optional<Scope.ModuleBinding> declared = scope.lookupDeclaredModule(moduleName);
+        // a name that an import gives a module names no module that a declaration can add a member to
+        final Optional<Scope.ModuleBinding> imported =
+                declared.isPresent() ? Optional.empty() : scope.lookupModule(moduleName);
+        Preconditions.checkArgument(imported.map(scope::declaresModule).orElse(true), OTHER_FILE_MODULE);
+        Preconditions.checkArgument(imported.isEmpty(), IMPORTED_MODULE_NAME);
+        final Scope.ModuleBinding module = declared.orElseGet(() ->
+                scope.declareModule(
+                        new IModuleFragment(moduleName, ImmutableList.of(), scope.packageStatement())));
+        return inScope(scope.enterModule(module), () -> step.apply(parts.get(1)));
     }
 
     /**
-     * Builds an operator and declares it in the outermost scope: without a block, the operator itself, and with a
-     * block, the operator with its members. The members are inferred one by one in the scope of the operator, so each
-     * member records the operator, and it is in scope by its simple name from the next member on.
+     * Builds a module and declares it in the outermost scope: without a block, the module itself, and with a
+     * block, the module with its members. The members are inferred one by one in the scope of the module, so each
+     * member records the module, and it is in scope by its simple name from the next member on.
      */
     @Nonnull
-    private IStatementFragment operator(@Nonnull final FrlIrParser.OperatorDeclarationContext ctx) {
-        Preconditions.checkArgument(scope.isTopLevel(), OPERATOR_PLACE);
+    private IStatementFragment module(@Nonnull final FrlIrParser.ModuleDeclarationContext ctx) {
+        Preconditions.checkArgument(scope.isTopLevel(), MODULE_PLACE);
         final ImmutableList<IAnnotationFragment> annotations = annotations(ctx.annotation());
         checkNoSymbolicOperator(annotations);
-        final IOperatorFragment operator =
-                new IOperatorFragment(name(ctx.identifier()), annotations, scope.packageStatement());
-        final Scope.OperatorBinding binding = scope.declareOperator(operator);
+        final IModuleFragment module =
+                new IModuleFragment(name(ctx.identifier()), annotations, scope.packageStatement());
+        final Scope.ModuleBinding binding = scope.declareModule(module);
         if (ctx.statements() == null) {
-            return operator;
+            return module;
         }
-        final ImmutableList<IStatementFragment> members = inScope(scope.enterOperator(binding), () -> {
+        final ImmutableList<IStatementFragment> members = inScope(scope.enterModule(binding), () -> {
             final ImmutableList.Builder<IStatementFragment> built = ImmutableList.builder();
             for (final FrlIrParser.StatementContext member : ctx.statements().statement()) {
-                Preconditions.checkArgument(isOperatorMember(member), OPERATOR_MEMBERS);
+                Preconditions.checkArgument(isModuleMember(member), MODULE_MEMBERS);
                 built.add(statement(member, null).builder().get());
             }
             return built.build();
         });
-        return new IOperatorBlockFragment(operator, members);
+        return new IModuleBlockFragment(module, members);
     }
 
     /**
-     * Returns whether a statement can be a member of an operator: a declaration or a definition of a type or a
+     * Returns whether a statement can be a member of a module: a declaration or a definition of a type or a
      * function, also of an overloaded function and of a variant.
      */
-    private static boolean isOperatorMember(@Nonnull final FrlIrParser.StatementContext ctx) {
+    static boolean isModuleMember(@Nonnull final FrlIrParser.StatementContext ctx) {
         return ctx instanceof FrlIrParser.FunctionDefinitionStatementContext
                 || ctx instanceof FrlIrParser.FunctionDeclarationStatementContext
                 || ctx instanceof FrlIrParser.OverloadedFunctionStatementContext
@@ -735,14 +789,21 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
 
     /**
      * Builds an import and adds what it imports to the outermost scope, see {@code Scope.importMember},
-     * {@code Scope.importAllMembers}, and {@code Scope.importOperator}. The name of the import is fully qualified: the
-     * parts of the name of the package come first, if the program has a package, then the name of an operator that
-     * the program declares, by its own name, and then the name of a member, or {@code *}. A program has one package,
-     * so an import names an operator of the program, which is in scope by its own name already: an import of the
-     * operator without another name changes nothing.
+     * {@code Scope.importAllMembers}, and {@code Scope.importModule}. The name of the import is fully qualified: the
+     * parts of the name of the package of the module come first, then the name of the module, and then the name of a
+     * member, or {@code *}. The module is a module that the program declares before the import, or, in a library, a
+     * module of another file, see {@link FrlIrLibrary}. A module of the program is in scope by its own name already,
+     * so an import of it without another name changes nothing, while the same import of a module of another file
+     * makes the module available by its own name. Each import also makes the module available by its fully qualified
+     * name.
+     *
+     * <p>The name alone does not say whether its last part is a module or a member, so the modules decide: if the
+     * whole name is the name of a module, the import names that module, and else the import names a member of the
+     * module of the name without its last part. A library does not let a module and a package have the same name, so
+     * at most one of the two is a module.</p>
      *
      * <p>Example: in {@code package com.apple}, {@code import com.apple.scan.range as interval} names the members
-     * {@code range} of the operator {@code scan}, which the outermost scope then holds by the name
+     * {@code range} of the module {@code scan}, which the outermost scope then holds by the name
      * {@code interval}.</p>
      */
     @Nonnull
@@ -752,24 +813,21 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         final String alias = ctx.alias == null ? null : name(ctx.alias);
         Preconditions.checkArgument(alias == null || !importsAllMembers, IMPORT_RENAME);
         final ImmutableList<String> name = qualifiedName(ctx.qualifiedName());
-        final IPackageStatementFragment packageStatement = scope.packageStatement();
-        final List<String> packageName = packageStatement == null ? ImmutableList.of() : packageStatement.name();
-        // after the name of the package, the name of the operator, and then the name of a member unless the import
-        // names every member
-        final int rest = name.size() - packageName.size();
-        Preconditions.checkArgument(rest >= 1 && rest <= (importsAllMembers ? 1 : 2)
-                && name.subList(0, packageName.size()).equals(packageName), IMPORT_NAME);
-        final Scope.OperatorBinding operator = scope.lookupDeclaredOperator(name.get(packageName.size()))
+        final Optional<Scope.ModuleBinding> named = scope.lookupImportableModule(name);
+        // an import of every member names the module, and another import names it or a member of it
+        Preconditions.checkArgument(named.isPresent() || !importsAllMembers, IMPORT_NAME);
+        final Scope.ModuleBinding module = named.or(() ->
+                        scope.lookupImportableModule(name.subList(0, name.size() - 1)))
                 .orElseThrow(() -> new IllegalArgumentException(IMPORT_NAME));
-        final String member = rest == 2 ? name.get(name.size() - 1) : null;
+        final String member = named.isPresent() ? null : name.get(name.size() - 1);
         if (importsAllMembers) {
-            scope.importAllMembers(operator);
+            scope.importAllMembers(module);
         } else if (member != null) {
-            scope.importMember(operator, member, alias == null ? member : alias);
+            scope.importMember(module, member, alias == null ? member : alias);
         } else {
-            scope.importOperator(operator, alias == null ? operator.operator().name() : alias);
+            scope.importModule(module, alias == null ? module.module().name() : alias);
         }
-        return new IImportFragment(operator.operator(), member, importsAllMembers, alias);
+        return new IImportFragment(module.module(), member, importsAllMembers, alias);
     }
 
     /**
@@ -796,11 +854,11 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      * Returns the parts of a qualified name, {@code com.apple.abc}, in order.
      */
     @Nonnull
-    private static ImmutableList<String> qualifiedName(@Nonnull final FrlIrParser.QualifiedNameContext ctx) {
-        return ctx.identifier()
-                .stream()
-                .map(FrlIrFragmentVisitor::name)
-                .collect(ImmutableList.toImmutableList());
+    static ImmutableList<String> qualifiedName(@Nonnull final FrlIrParser.QualifiedNameContext ctx) {
+        return ImmutableList.<String>builder()
+                .add(name(ctx.identifier()))
+                .addAll(ctx.nameAfterDot().stream().map(FrlIrFragmentVisitor::name).iterator())
+                .build();
     }
 
     @Nonnull
@@ -943,22 +1001,55 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     /**
      * Infers an operation, a call of the function that the symbolic operator has in scope, with the operands as the
      * arguments in order and without labels. Type arguments at the operator go to that function, as at a reference to
-     * it.
+     * it. Each operand is inferred with the type of its parameter as its context, as an argument of a call is.
      *
      * @param operator the symbolic operator and its type arguments
-     * @param operands infer the operands, each given the type of its parameter
+     * @param operands the operands, expressions or expressions in front of a block
      * @param expected the type that the context of the operation requires, or {@code null} if it requires none
      * @param mismatch the message of the exception if the operation cannot have the expected type
      */
     @Nonnull
     private Inferred operation(@Nonnull final SymbolicOperatorUse operator,
-                               @Nonnull final List<Function<TypeInference.Term, Inferred>> operands,
+                               @Nonnull final List<ParseTree> operands,
                                @Nullable final TypeInference.Term expected, @Nonnull final String mismatch) {
         final Scope.CalleeBinding function = scope.lookupSymbolicOperator(operator.operator())
                 .orElseThrow(() -> new IllegalArgumentException(NO_SYMBOLIC_OPERATOR_FUNCTION));
         return inferCall(reference(function, optionalTypeArguments(operator.typeArguments())), operands.stream()
-                .map(operand -> new CallArgument(null, false, operand))
+                .map(operand -> new CallArgument(null, false, hasOwnType(operand), parameterType ->
+                        new ExpressionInferenceVisitor(parameterType, ARGUMENT_MISMATCH).visit(operand)))
                 .collect(ImmutableList.toImmutableList()), expected, mismatch);
+    }
+
+    /**
+     * Returns whether an expression has a type of its own, which does not come from its context: a name, a call, a
+     * field access, an operation, or a nullable conversion. A literal, {@code nil}, an enum value, a closure, a stream
+     * block, and a record, an array, or a meta constructor take their type from their context, so a nullable context
+     * makes them nullable themselves where they can be. Parentheses do not change the expression in them.
+     *
+     * @param expression an expression or an expression in front of a block
+     * @return whether the expression has a type of its own
+     */
+    private static boolean hasOwnType(@Nonnull final ParseTree expression) {
+        final FrlIrParser.PrimaryExpressionContext primary;
+        if (expression instanceof FrlIrParser.PostfixExpressionContext postfixExpression) {
+            if (!postfixExpression.postfix().isEmpty()) {
+                return true;
+            }
+            primary = postfixExpression.primaryExpression();
+        } else if (expression instanceof FrlIrParser.ConditionPostfixExpressionContext conditionPostfixExpression) {
+            if (!conditionPostfixExpression.conditionPostfix().isEmpty()) {
+                return true;
+            }
+            primary = conditionPostfixExpression.primaryExpression();
+        } else {
+            // a prefix or a binary operation, which is a call
+            return true;
+        }
+        if (primary instanceof FrlIrParser.ParenthesizedExpressionContext parenthesized) {
+            return hasOwnType(parenthesized.expression());
+        }
+        return primary instanceof FrlIrParser.NameExpressionContext
+                || primary instanceof FrlIrParser.NullableExpressionContext;
     }
 
     @Nonnull
@@ -995,7 +1086,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      * expression before it: a call, a trailing closure, a dot call, or a field access. The expected type, if there is
      * one, is the context of the expression: the type stated for a variable, the type of a parameter, or the result
      * type of a body. It is the context of the last postfix, the one whose result the expression is. If the primary
-     * expression and the first postfixes are a qualified name of a function of an operator, {@code scan.foo(x)}, the
+     * expression and the first postfixes are a qualified name of a function of a module, {@code scan.foo(x)}, the
      * postfix that names the function calls it or refers to it, see {@link #memberName}.
      *
      * @param postfixes the postfixes, of the {@code postfix} or the {@code conditionPostfix} rule
@@ -1017,7 +1108,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             expression = new ExpressionInferenceVisitor(null, mismatch).visit(primary);
             next = 0;
         } else {
-            expression = new MemberInferenceVisitor(member.operator(), member.postfix() == last ? expected : null,
+            expression = new MemberInferenceVisitor(member.module(), member.postfix() == last ? expected : null,
                     mismatch).visit(postfixes.get(member.postfix()));
             next = member.postfix() + 1;
         }
@@ -1029,24 +1120,26 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     }
 
     /**
-     * Returns the function of an operator that a primary expression and its first postfixes name, if they are a
-     * qualified name: {@code scan.foo}, with the name of an operator of the program, or {@code com.apple.scan.foo},
-     * with the name of the package before it. The parser reads such a name as a name followed by field accesses and dot
-     * calls, so the visitor reclassifies the name, as Java does. The first name decides:
+     * Returns the function of a module that a primary expression and its first postfixes name, if they are a
+     * qualified name: {@code scan.foo}, with the name of a module in scope, or {@code com.apple.scan.foo}, with the
+     * fully qualified name of a module that the program declares or imports. The parser reads such a name as a name
+     * followed by field accesses and dot calls, so the visitor reclassifies the name, as Java does. The first name
+     * decides:
      * <ol>
-     *     <li>a variable of the name hides the operator and the package, so {@code x.foo} accesses a field of
+     *     <li>a variable of the name hides the module and the package, so {@code x.foo} accesses a field of
      *     {@code x};</li>
-     *     <li>else, an operator of the name hides a package of the name, so {@code scan.foo} names the function
-     *     {@code foo} of the operator {@code scan}; a function of the name hides neither;</li>
-     *     <li>else, if the name is the first part of the name of the package, the postfixes after it must spell out
-     *     the rest of the name of the package, then name an operator, and then one of its functions;</li>
+     *     <li>else, a module of the name hides a package of the name, so {@code scan.foo} names the function
+     *     {@code foo} of the module {@code scan}; a function of the name hides neither;</li>
+     *     <li>else, if the name is the first part of the fully qualified name of a module that the program declares
+     *     or imports, the postfixes after it must spell out the rest of the name of a package, then name a module
+     *     of that package, and then one of its functions;</li>
      *     <li>else, the expression has no qualified name: its first name is a function, or it is unknown.</li>
      * </ol>
-     * Only a name that a field access or a dot call follows can start a qualified name, since an operator is not a
+     * Only a name that a field access or a dot call follows can start a qualified name, since a module is not a
      * value. The postfix that names the function calls it, {@code .foo(x)}, which is not a dot call, or refers to it,
      * {@code .foo}.
      *
-     * @return the operator and the index of the postfix that names its function, or {@code null} if the expression does
+     * @return the module and the index of the postfix that names its function, or {@code null} if the expression does
      *         not start with a qualified name
      */
     @Nullable
@@ -1060,28 +1153,31 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         if (scope.lookupValue(first).orElse(null) instanceof Scope.VariableBinding) {
             return null;
         }
-        final Optional<Scope.OperatorBinding> operator = scope.lookupOperator(first);
-        if (operator.isPresent()) {
-            return new MemberName(operator.get(), 0);
+        final Optional<Scope.ModuleBinding> module = scope.lookupModule(first);
+        if (module.isPresent()) {
+            return new MemberName(module.get(), 0);
         }
-        final IPackageStatementFragment packageStatement = scope.packageStatement();
-        if (packageStatement == null || !packageStatement.name().get(0).equals(first)) {
+        final List<String> name = new ArrayList<>();
+        name.add(first);
+        if (!scope.startsQualifiedModuleName(name)) {
             return null;
         }
-        final List<String> packageName = packageStatement.name();
-        final int operatorPostfix = packageName.size() - 1;
-        for (int i = 0; i < operatorPostfix; i++) {
-            Preconditions.checkArgument(i < postfixes.size() && isFieldPostfix(postfixes.get(i))
-                    && packageName.get(i + 1).equals(postfixName(postfixes.get(i))), QUALIFIED_NAME);
+        for (int i = 0; i < postfixes.size(); i++) {
+            final ParseTree postfix = postfixes.get(i);
+            final String part = postfixName(postfix);
+            Preconditions.checkArgument(part != null, QUALIFIED_NAME);
+            name.add(part);
+            final Optional<Scope.ModuleBinding> named = scope.lookupQualifiedModule(name);
+            if (named.isPresent()) {
+                Preconditions.checkArgument(isFieldPostfix(postfix) && i + 1 < postfixes.size()
+                        && postfixName(postfixes.get(i + 1)) != null, MODULE_NOT_VALUE);
+                return new MemberName(named.get(), i + 1);
+            }
+            // a part of the name of a package is a field access
+            Preconditions.checkArgument(isFieldPostfix(postfix) && scope.startsQualifiedModuleName(name),
+                    QUALIFIED_NAME);
         }
-        Preconditions.checkArgument(operatorPostfix < postfixes.size(), QUALIFIED_NAME);
-        final Scope.OperatorBinding named = Optional.ofNullable(postfixName(postfixes.get(operatorPostfix)))
-                .flatMap(scope::lookupDeclaredOperator)
-                .orElseThrow(() -> new IllegalArgumentException(QUALIFIED_NAME));
-        Preconditions.checkArgument(isFieldPostfix(postfixes.get(operatorPostfix))
-                && operatorPostfix + 1 < postfixes.size()
-                && postfixName(postfixes.get(operatorPostfix + 1)) != null, OPERATOR_NOT_VALUE);
-        return new MemberName(named, operatorPostfix + 1);
+        throw new IllegalArgumentException(QUALIFIED_NAME);
     }
 
     /**
@@ -1091,16 +1187,16 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     @Nullable
     private static String postfixName(@Nonnull final ParseTree postfix) {
         if (postfix instanceof FrlIrParser.FieldPostfixContext field) {
-            return name(field.identifier());
+            return name(field.nameAfterDot());
         }
         if (postfix instanceof FrlIrParser.DotCallPostfixContext dotCall) {
-            return name(dotCall.identifier());
+            return name(dotCall.nameAfterDot());
         }
         if (postfix instanceof FrlIrParser.ConditionFieldPostfixContext field) {
-            return name(field.identifier());
+            return name(field.nameAfterDot());
         }
         if (postfix instanceof FrlIrParser.ConditionDotCallPostfixContext dotCall) {
-            return name(dotCall.identifier());
+            return name(dotCall.nameAfterDot());
         }
         return null;
     }
@@ -1127,6 +1223,10 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      * {@code (vP1, vP2) -> vR}. So the closure gets the expected type {@code vP1}, which stands for
      * {@code (vT) -> vU}, and {@code 42} gets {@code vP2}, which stands for the same type as {@code vT}.</p>
      *
+     * <p>If the callee writes its type arguments, as {@code lt<int?, int?>} does, the types of the parameters are known
+     * before the arguments. Then an argument with a type of its own can stand for a parameter of a nullable type by
+     * substitution, see {@link #substitutableArgument}.</p>
+     *
      * @param arguments the arguments in order, each of which is inferred given the type of its parameter
      */
     @Nonnull
@@ -1143,7 +1243,13 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         }
         final ImmutableList.Builder<Inferred> inferredArguments = ImmutableList.builder();
         for (int i = 0; i < parameterTypes.size(); i++) {
-            inferredArguments.add(arguments.get(i).inference().apply(parameterTypes.get(i)));
+            final CallArgument argument = arguments.get(i);
+            final TypeInference.Term parameterType = parameterTypes.get(i);
+            if (callee.writesTypeArguments() && argument.hasOwnType() && TypeInference.isNullableType(parameterType)) {
+                inferredArguments.add(substitutableArgument(argument, parameterType));
+            } else {
+                inferredArguments.add(argument.inference().apply(parameterType));
+            }
         }
         // the arguments can decide the variant of an overloaded function, which the code after the call can need
         inference.propagate();
@@ -1151,6 +1257,26 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         return new Inferred(resultType, () -> new IFunctionCallFragment(callee.builder().get(), builtArguments.stream()
                 .map(argument -> argument.builder().get())
                 .collect(ImmutableList.toImmutableList())));
+    }
+
+    /**
+     * Infers an argument of a call that writes its type arguments, for a parameter of a nullable type. The argument has
+     * a type of its own, so the method infers it without the parameter as its context. Its type then stands for the
+     * type of the parameter, either as that type or as that type without the nullability, see
+     * {@code TypeInference.substitute}. In the second case, the argument becomes a nullable conversion. So in
+     * {@code i + j <<int?, int?> n} with {@code i: int} and {@code j: int}, the sum takes its variant from {@code i}
+     * and {@code j}, as it would anywhere else, and the conversion makes the sum an {@code int?}.
+     */
+    @Nonnull
+    private Inferred substitutableArgument(@Nonnull final CallArgument argument,
+                                           @Nonnull final TypeInference.Term parameterType) {
+        final TypeInference inference = inference();
+        final TypeInference.Term ownType = inference.unknown();
+        final Inferred inferred = argument.inference().apply(ownType);
+        if (!inference.substitute(ownType, parameterType, ARGUMENT_MISMATCH)) {
+            return inferred;
+        }
+        return new Inferred(parameterType, () -> new INullableFragment(inferred.builder().get()));
     }
 
     /**
@@ -1198,7 +1324,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         }
         final FrlIrParser.ClosureContext trailingClosure = ctx.closure();
         if (trailingClosure != null) {
-            arguments.add(new CallArgument(null, true, parameterType ->
+            arguments.add(new CallArgument(null, true, false, parameterType ->
                     new ExpressionInferenceVisitor(parameterType, ARGUMENT_MISMATCH).inferClosure(trailingClosure)));
         }
         return arguments.build();
@@ -1216,6 +1342,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                 .map(argument -> {
                     Preconditions.checkArgument(argument.label == null || !isNoLabel(argument.label), ARGUMENT_LABELS);
                     return new CallArgument(argument.label == null ? null : name(argument.label), false,
+                            hasOwnType(argument.expression()),
                             parameterType -> infer(argument.expression(), parameterType, ARGUMENT_MISMATCH));
                 })
                 .collect(ImmutableList.toImmutableList());
@@ -1223,17 +1350,18 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
 
     /**
      * Returns the type of a reference to a function or an overloaded function, see {@link #functionReference} and
-     * {@link #overloadedReference}.
+     * {@link #overloadedReference}. A reference that gives type arguments is marked as such, so that a call of it can
+     * substitute its arguments, see {@link #inferCall}.
      *
      * @param typeArguments the type arguments that the reference gives, or {@code null} if it gives none
      */
     @Nonnull
     private Inferred reference(@Nonnull final Scope.CalleeBinding function,
                                @Nullable final List<IType> typeArguments) {
-        if (function instanceof Scope.OverloadedFunctionBinding overloadedFunction) {
-            return overloadedReference(overloadedFunction, typeArguments);
-        }
-        return functionReference((Scope.FunctionBinding)function, typeArguments);
+        final Inferred reference = function instanceof Scope.OverloadedFunctionBinding overloadedFunction
+                ? overloadedReference(overloadedFunction, typeArguments)
+                : functionReference((Scope.FunctionBinding)function, typeArguments);
+        return typeArguments == null ? reference : reference.withWrittenTypeArguments();
     }
 
     /**
@@ -1247,6 +1375,11 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     @Nonnull
     private Inferred functionReference(@Nonnull final Scope.FunctionBinding function,
                                        @Nullable final List<IType> typeArguments) {
+        if (typeArguments != null) {
+            // written type arguments fail here, before the inference; inferred ones fail when the fragment is built
+            IGenericType.checkNotNullableTwice(function.typeParameters(), typeArguments,
+                    ImmutableList.of(function.type()));
+        }
         final TypeInference.Instantiation instantiation =
                 inference().instantiate(function.typeParameters(), function.type());
         fixTypeArguments(instantiation, typeArguments);
@@ -1273,12 +1406,17 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                                          @Nullable final List<IType> typeArguments) {
         final TypeInference inference = inference();
         final IOverloadedFunctionFragment function = binding.function();
+        final ImmutableList<IType> parameterTypes = function.parameters()
+                .stream()
+                .map(IFunctionDefinitionFragment.Parameter::type)
+                .collect(ImmutableList.toImmutableList());
+        if (typeArguments != null) {
+            // no variant has a key that makes a type nullable twice, so such type arguments would select none
+            IGenericType.checkNotNullableTwice(function.typeParameters(), typeArguments, parameterTypes);
+        }
         final TypeInference.Term resultType = inference.unknown();
-        final TypeInference.Instantiation instantiation = inference.instantiate(function.typeParameters(),
-                function.parameters()
-                        .stream()
-                        .map(IFunctionDefinitionFragment.Parameter::type)
-                        .collect(ImmutableList.toImmutableList()), resultType);
+        final TypeInference.Instantiation instantiation =
+                inference.instantiate(function.typeParameters(), parameterTypes, resultType);
         fixTypeArguments(instantiation, typeArguments);
         final TypeInference.Choice choice =
                 inference.choose(instantiation.typeArguments(), resultType, binding.variants());
@@ -1434,7 +1572,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     /**
      * Resolves the name of a type: to the type parameter that the nearest enclosing function declares by that name, or
      * to the extern type or the type alias that the nearest enclosing scope declares by it; a type alias resolves to
-     * the type that it stands for. A name of several parts names a type that is a member of an operator, see
+     * the type that it stands for. A name of several parts names a type that is a member of a module, see
      * {@code Scope.lookupType}. Its nullability is applied by the {@code valueType} around it, which rejects the
      * {@code ?} after an alias of a nullable type.
      */
@@ -1675,8 +1813,17 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      * Returns the name that an identifier denotes, see {@link ParserHelpers#readName}.
      */
     @Nonnull
-    private static String name(@Nonnull final FrlIrParser.IdentifierContext ctx) {
+    static String name(@Nonnull final FrlIrParser.IdentifierContext ctx) {
         return ParserHelpers.readName(ctx.getText());
+    }
+
+    /**
+     * Returns the name that the name after a dot denotes: the name of its identifier, or its keyword, which is a name
+     * there without backticks.
+     */
+    @Nonnull
+    static String name(@Nonnull final FrlIrParser.NameAfterDotContext ctx) {
+        return ctx.identifier() == null ? ctx.keyword().getText() : name(ctx.identifier());
     }
 
     //
@@ -1772,8 +1919,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
 
         @Nonnull
         @Override
-        public PendingStatement visitOperatorStatement(@Nonnull final FrlIrParser.OperatorStatementContext ctx) {
-            return PendingStatement.built(operator(ctx.operatorDeclaration()));
+        public PendingStatement visitModuleStatement(@Nonnull final FrlIrParser.ModuleStatementContext ctx) {
+            return PendingStatement.built(module(ctx.moduleDeclaration()));
         }
 
         @Nonnull
@@ -1943,7 +2090,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             final ImmutableList.Builder<List<String>> names = ImmutableList.builder();
             final ImmutableList.Builder<Supplier<IBlockFragment>> bodies = ImmutableList.builder();
             for (final FrlIrParser.SwitchCaseContext switchCase : enumSwitch.switchCase()) {
-                names.add(switchCase.identifier()
+                names.add(switchCase.nameAfterDot()
                         .stream()
                         .map(FrlIrFragmentVisitor::name)
                         .collect(ImmutableList.toImmutableList()));
@@ -2196,8 +2343,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         @Nonnull
         private Inferred prefixOperation(@Nonnull final FrlIrParser.PrefixOperatorContext operator,
                                          @Nonnull final ParseTree operand) {
-            return operation(prefixSymbolicOperator(operator),
-                    ImmutableList.of(parameterType -> inferOperand(operand, parameterType)), expected, mismatch);
+            return operation(prefixSymbolicOperator(operator), ImmutableList.of(operand), expected, mismatch);
         }
 
         /**
@@ -2209,18 +2355,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                                          @Nullable final FrlIrParser.TypeArgumentsContext typeArguments,
                                          @Nonnull final ParseTree left, @Nonnull final ParseTree right) {
             return operation(new SymbolicOperatorUse(binarySymbolicOperator(symbol), typeArguments),
-                    ImmutableList.of(parameterType -> inferOperand(left, parameterType),
-                            parameterType -> inferOperand(right, parameterType)), expected, mismatch);
-        }
-
-        /**
-         * Infers an operand of an operation, an expression or the expression in front of a block, with the type of
-         * its parameter as its context, as an argument of a call is inferred.
-         */
-        @Nonnull
-        private Inferred inferOperand(@Nonnull final ParseTree operand,
-                                      @Nonnull final TypeInference.Term parameterType) {
-            return new ExpressionInferenceVisitor(parameterType, ARGUMENT_MISMATCH).visit(operand);
+                    ImmutableList.of(left, right), expected, mismatch);
         }
 
         @Nonnull
@@ -2290,7 +2425,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             final String name = name(ctx.identifier());
             final Scope.Binding binding = scope.lookupValue(name)
                     .orElseThrow(() -> new IllegalArgumentException(
-                            scope.lookupOperator(name).isPresent() ? OPERATOR_NOT_VALUE : "unknown name"));
+                            scope.lookupModule(name).isPresent() ? MODULE_NOT_VALUE : "unknown name"));
             if (binding instanceof Scope.VariableBinding variable) {
                 Preconditions.checkArgument(ctx.typeArguments() == null, TYPE_ARGUMENTS);
                 final TypeInference.Term type;
@@ -2467,6 +2602,25 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         }
 
         /**
+         * Infers the type of a nullable conversion, {@code #nullable(x)}: the type of {@code x} made nullable. The
+         * context gives the value its type without the nullability, so in {@code let y: int? = #nullable(5)}, the
+         * literal is an {@code int}, and a context of a type that is not nullable fails. The fragment checks that the
+         * type of the value is not nullable already and that it can be nullable.
+         */
+        @Nonnull
+        @Override
+        public Inferred visitNullableExpression(@Nonnull final FrlIrParser.NullableExpressionContext ctx) {
+            final TypeInference inference = inference();
+            final TypeInference.Term valueType = inference.unknown();
+            final TypeInference.Term type = TypeInference.nullable(valueType);
+            if (expected != null) {
+                inference.unify(type, expected, mismatch);
+            }
+            final Inferred value = infer(ctx.nullableConstructor().expression(), valueType, NULLABLE_VALUE);
+            return new Inferred(type, () -> new INullableFragment(value.builder().get()));
+        }
+
+        /**
          * Infers the type of an enum value, {@code .RED}: the enum type that the context requires. Enum types have no
          * names, so the value alone does not tell its type. The type must be known at this point, as the type of a
          * record must be known at a field access, and a nullable context makes the value nullable.
@@ -2483,7 +2637,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             if (!(TypeInference.resolve(expected) instanceof IEnumType enumType)) {
                 throw new IllegalArgumentException("an enum value needs an enum type as its context");
             }
-            final String name = name(ctx.identifier());
+            final String name = name(ctx.nameAfterDot());
             final IEnumType.Value value = enumValue(enumType, name);
             return new Inferred(TypeInference.known(enumType), () -> new ILiteralFragment(value, enumType));
         }
@@ -2626,13 +2780,13 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         @Nonnull
         @Override
         public Inferred visitDotCallPostfix(@Nonnull final FrlIrParser.DotCallPostfixContext ctx) {
-            return dotCall(ctx.identifier(), ctx.typeArguments(), callArguments(ctx.callArguments()));
+            return dotCall(ctx.nameAfterDot(), ctx.typeArguments(), callArguments(ctx.callArguments()));
         }
 
         @Nonnull
         @Override
         public Inferred visitFieldPostfix(@Nonnull final FrlIrParser.FieldPostfixContext ctx) {
-            return fieldByName(ctx.identifier());
+            return fieldByName(ctx.nameAfterDot());
         }
 
         @Nonnull
@@ -2656,13 +2810,13 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         @Nonnull
         @Override
         public Inferred visitConditionDotCallPostfix(@Nonnull final FrlIrParser.ConditionDotCallPostfixContext ctx) {
-            return dotCall(ctx.identifier(), ctx.typeArguments(), callArguments(ctx.arguments()));
+            return dotCall(ctx.nameAfterDot(), ctx.typeArguments(), callArguments(ctx.arguments()));
         }
 
         @Nonnull
         @Override
         public Inferred visitConditionFieldPostfix(@Nonnull final FrlIrParser.ConditionFieldPostfixContext ctx) {
-            return fieldByName(ctx.identifier());
+            return fieldByName(ctx.nameAfterDot());
         }
 
         @Nonnull
@@ -2683,7 +2837,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
          * {@code x}, and the fragment holds only that ordinal.
          */
         @Nonnull
-        private Inferred fieldByName(@Nonnull final FrlIrParser.IdentifierContext name) {
+        private Inferred fieldByName(@Nonnull final FrlIrParser.NameAfterDotContext name) {
             return fieldAccess(before, inference().fieldOrdinal(before.type(), name(name)), expected);
         }
 
@@ -2741,7 +2895,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
          * @param arguments the arguments after the first one, in order
          */
         @Nonnull
-        private Inferred dotCall(@Nonnull final FrlIrParser.IdentifierContext function,
+        private Inferred dotCall(@Nonnull final FrlIrParser.NameAfterDotContext function,
                                  @Nullable final FrlIrParser.TypeArgumentsContext typeArguments,
                                  @Nonnull final List<CallArgument> arguments) {
             final Scope.CalleeBinding binding = scope.lookupFunction(name(function))
@@ -2750,7 +2904,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             // a reference to a declared function has the parameters of the function
             final List<IFunctionDefinitionFragment.Parameter> parameters = Objects.requireNonNull(callee.parameters());
             checkLabels(parameters.isEmpty() ? parameters : parameters.subList(1, parameters.size()), arguments);
-            final CallArgument receiver = new CallArgument(null, false, parameterType -> {
+            // the receiver is inferred already, without a context, so its type is its own
+            final CallArgument receiver = new CallArgument(null, false, true, parameterType -> {
                 inference().unify(before.type(), parameterType, ARGUMENT_MISMATCH);
                 return before;
             });
@@ -2762,19 +2917,19 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     }
 
     /**
-     * Infers the postfix that names the function of an operator in a qualified name, see {@link #memberName}, with one
+     * Infers the postfix that names the function of a module in a qualified name, see {@link #memberName}, with one
      * method for each alternative of the {@code postfix} and the {@code conditionPostfix} rules that can name it. The
      * postfix is a call of the function, {@code scan.foo(x)}, or a reference to it, {@code scan.foo}. Unlike a dot
      * call, the call has no receiver: its arguments are those in the parentheses and a trailing closure, and they have
      * the labels of the parameters of the function. The reference refers to the function, so a reference to a function
-     * of another operator, or to a function of the program of the same name, is another reference.
+     * of another module, or to a function of the program of the same name, is another reference.
      */
     private final class MemberInferenceVisitor extends FrlIrParserBaseVisitor<Inferred> {
         /**
-         * The operator whose function the postfix names.
+         * The module whose function the postfix names.
          */
         @Nonnull
-        private final Scope.OperatorBinding operator;
+        private final Scope.ModuleBinding module;
         /**
          * The type that the context of the postfix requires, if any.
          */
@@ -2786,9 +2941,9 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         @Nonnull
         private final String mismatch;
 
-        private MemberInferenceVisitor(@Nonnull final Scope.OperatorBinding operator,
+        private MemberInferenceVisitor(@Nonnull final Scope.ModuleBinding module,
                                        @Nullable final TypeInference.Term expected, @Nonnull final String mismatch) {
-            this.operator = operator;
+            this.module = module;
             this.expected = expected;
             this.mismatch = mismatch;
         }
@@ -2796,33 +2951,33 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         @Nonnull
         @Override
         public Inferred visitFieldPostfix(@Nonnull final FrlIrParser.FieldPostfixContext ctx) {
-            return memberReference(ctx.identifier());
+            return memberReference(ctx.nameAfterDot());
         }
 
         @Nonnull
         @Override
         public Inferred visitDotCallPostfix(@Nonnull final FrlIrParser.DotCallPostfixContext ctx) {
-            return memberCall(ctx.identifier(), ctx.typeArguments(), callArguments(ctx.callArguments()));
+            return memberCall(ctx.nameAfterDot(), ctx.typeArguments(), callArguments(ctx.callArguments()));
         }
 
         @Nonnull
         @Override
         public Inferred visitConditionFieldPostfix(@Nonnull final FrlIrParser.ConditionFieldPostfixContext ctx) {
-            return memberReference(ctx.identifier());
+            return memberReference(ctx.nameAfterDot());
         }
 
         @Nonnull
         @Override
         public Inferred visitConditionDotCallPostfix(@Nonnull final FrlIrParser.ConditionDotCallPostfixContext ctx) {
-            return memberCall(ctx.identifier(), ctx.typeArguments(), callArguments(ctx.arguments()));
+            return memberCall(ctx.nameAfterDot(), ctx.typeArguments(), callArguments(ctx.arguments()));
         }
 
         /**
-         * Infers a reference to a function of the operator. If the context requires a type, the reference must have
+         * Infers a reference to a function of the module. If the context requires a type, the reference must have
          * it, as a reference by a simple name must.
          */
         @Nonnull
-        private Inferred memberReference(@Nonnull final FrlIrParser.IdentifierContext name) {
+        private Inferred memberReference(@Nonnull final FrlIrParser.NameAfterDotContext name) {
             final Inferred reference = reference(member(name), null);
             if (expected != null) {
                 inference().unify(reference.type(), expected, mismatch);
@@ -2831,13 +2986,13 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         }
 
         /**
-         * Infers a call of a function of the operator, as a call of a function by a simple name.
+         * Infers a call of a function of the module, as a call of a function by a simple name.
          *
          * @param typeArguments the type arguments after the name of the function, or {@code null} if there are none
          * @param arguments the arguments, in order
          */
         @Nonnull
-        private Inferred memberCall(@Nonnull final FrlIrParser.IdentifierContext name,
+        private Inferred memberCall(@Nonnull final FrlIrParser.NameAfterDotContext name,
                                     @Nullable final FrlIrParser.TypeArgumentsContext typeArguments,
                                     @Nonnull final List<CallArgument> arguments) {
             final Inferred callee = reference(member(name), optionalTypeArguments(typeArguments));
@@ -2846,8 +3001,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         }
 
         @Nonnull
-        private Scope.CalleeBinding member(@Nonnull final FrlIrParser.IdentifierContext name) {
-            return operator.memberFunction(name(name)).orElseThrow(() -> new IllegalArgumentException(NO_SUCH_MEMBER));
+        private Scope.CalleeBinding member(@Nonnull final FrlIrParser.NameAfterDotContext name) {
+            return module.memberFunction(name(name)).orElseThrow(() -> new IllegalArgumentException(NO_SUCH_MEMBER));
         }
     }
 
@@ -2895,9 +3050,13 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      * @param parameters the parameters of the declared function that the expression names, also of an overloaded
      *        one, or {@code null} if the expression does not name one. A call of the expression checks its arguments
      *        against the labels of these parameters.
+     * @param writesTypeArguments whether the expression names a function with type arguments, as {@code id<int>}
+     *        does. A call of such an expression fixes the types of its parameters before its arguments, so an
+     *        argument can stand for a nullable parameter by substitution, see {@code TypeInference.substitute}.
      */
     private record Inferred(@Nonnull TypeInference.Term type, @Nonnull Supplier<IExpressionFragment> builder,
-                            @Nullable List<IFunctionDefinitionFragment.Parameter> parameters) {
+                            @Nullable List<IFunctionDefinitionFragment.Parameter> parameters,
+                            boolean writesTypeArguments) {
         /**
          * Creates an expression that does not name a declared function.
          *
@@ -2905,7 +3064,27 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
          * @param builder builds the expression; call it only after the inference is solved
          */
         private Inferred(@Nonnull final TypeInference.Term type, @Nonnull final Supplier<IExpressionFragment> builder) {
-            this(type, builder, null);
+            this(type, builder, null, false);
+        }
+
+        /**
+         * Creates an expression that names a declared function, without type arguments.
+         *
+         * @param type the term of the type of the expression
+         * @param builder builds the expression; call it only after the inference is solved
+         * @param parameters the parameters of the function
+         */
+        private Inferred(@Nonnull final TypeInference.Term type, @Nonnull final Supplier<IExpressionFragment> builder,
+                         @Nullable final List<IFunctionDefinitionFragment.Parameter> parameters) {
+            this(type, builder, parameters, false);
+        }
+
+        /**
+         * Returns this expression as one that writes the type arguments of the function it names.
+         */
+        @Nonnull
+        private Inferred withWrittenTypeArguments() {
+            return new Inferred(type, builder, parameters, true);
         }
     }
 
@@ -2926,19 +3105,21 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      *
      * @param label the label before the argument, or {@code null} if the call writes none
      * @param isTrailingClosure whether the argument is a trailing closure, which has no label
+     * @param hasOwnType whether the argument has a type of its own, which does not come from its context, see
+     *        {@link FrlIrFragmentVisitor#hasOwnType(ParseTree)}
      * @param inference infers the argument, given the term of the type of its parameter
      */
-    private record CallArgument(@Nullable String label, boolean isTrailingClosure,
+    private record CallArgument(@Nullable String label, boolean isTrailingClosure, boolean hasOwnType,
                                 @Nonnull Function<TypeInference.Term, Inferred> inference) {
     }
 
     /**
-     * The function of an operator that a qualified name in an expression names, see {@link #memberName}.
+     * The function of a module that a qualified name in an expression names, see {@link #memberName}.
      *
-     * @param operator the operator
+     * @param module the module
      * @param postfix the index of the postfix that names the function among the postfixes of the expression
      */
-    private record MemberName(@Nonnull Scope.OperatorBinding operator, int postfix) {
+    private record MemberName(@Nonnull Scope.ModuleBinding module, int postfix) {
     }
 
     /**
@@ -2981,11 +3162,11 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      * @param typeParameters the type parameters of the function, in order
      * @param parameters the parameters of the function, in order
      * @param resultType the result type of the function, {@code void} if it states none
-     * @param operator the operator that the function is a member of, or {@code null} if it is none
+     * @param module the module that the function is a member of, or {@code null} if it is none
      */
     private record Signature(@Nonnull String name, @Nonnull ImmutableList<IGenericType> typeParameters,
                              @Nonnull ImmutableList<IFunctionDefinitionFragment.Parameter> parameters,
-                             @Nonnull IType resultType, @Nullable IOperatorFragment operator) {
+                             @Nonnull IType resultType, @Nullable IModuleFragment module) {
     }
 
     /**

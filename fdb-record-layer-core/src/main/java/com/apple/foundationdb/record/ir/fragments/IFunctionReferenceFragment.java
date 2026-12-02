@@ -37,7 +37,7 @@ import java.util.function.Supplier;
  * declaration that says what to call. A reference to a generic function fixes its type arguments, which are inferred
  * from where the reference is used: in {@code id(42)} for {@code func id<T>(x: T) -> T}, the reference is to
  * {@code id} with the type argument {@code int}, and its type is {@code (int) -> int}. A reference to an overloaded
- * function, also as the function of an operator, refers to the variant that the parser selected, which has no type
+ * function, also as the function of a symbolic operator, refers to the variant that the parser selected, which has no type
  * parameters.
  */
 @API(API.Status.EXPERIMENTAL)
@@ -56,7 +56,8 @@ public final class IFunctionReferenceFragment implements IExpressionFragment {
      *
      * @param function the function that the reference refers to
      * @param typeArguments the types for the type parameters of the function, in order, and empty if the function is not
-     *        generic
+     *        generic; a type parameter that occurs as {@code T?} in the type of the function cannot have a nullable
+     *        one, see {@link IGenericType#checkNotNullableTwice}
      * @param type the type of the function for these type arguments
      */
     public IFunctionReferenceFragment(@Nonnull final IFunctionFragment function,
@@ -67,6 +68,8 @@ public final class IFunctionReferenceFragment implements IExpressionFragment {
         this.type = Objects.requireNonNull(type);
         Preconditions.checkArgument(this.typeArguments.size() == function.typeParameters().size(),
                 "a reference to a function has a type argument for each type parameter of the function");
+        IGenericType.checkNotNullableTwice(function.typeParameters(), this.typeArguments,
+                ImmutableList.of(function.type()));
     }
 
     /**

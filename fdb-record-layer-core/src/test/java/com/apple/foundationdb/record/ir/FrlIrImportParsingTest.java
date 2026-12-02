@@ -30,8 +30,8 @@ import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionType;
 import com.apple.foundationdb.record.ir.fragments.IImportFragment;
 import com.apple.foundationdb.record.ir.fragments.ILiteralFragment;
-import com.apple.foundationdb.record.ir.fragments.IOperatorBlockFragment;
-import com.apple.foundationdb.record.ir.fragments.IOperatorFragment;
+import com.apple.foundationdb.record.ir.fragments.IModuleBlockFragment;
+import com.apple.foundationdb.record.ir.fragments.IModuleFragment;
 import com.apple.foundationdb.record.ir.fragments.IPackageStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
 import com.apple.foundationdb.record.ir.fragments.IReturnFragment;
@@ -52,23 +52,23 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Tests for parsing the imports of FRL-IR programs, which make the members of an operator available by their simple
- * names, and the fragments that {@link FrlIrFragmentVisitor} builds from them. The operators themselves are tested in
- * {@link FrlIrOperatorParsingTest}.
+ * Tests for parsing the imports of FRL-IR programs, which make the members of a module available by their simple
+ * names, and the fragments that {@link FrlIrFragmentVisitor} builds from them. The modules themselves are tested in
+ * {@link FrlIrModuleParsingTest}.
  */
 class FrlIrImportParsingTest {
     private static final IType INT = new IPrimitiveType(IPrimitiveType.Kind.INT, false);
     private static final IPackageStatementFragment APPLE =
             new IPackageStatementFragment(ImmutableList.of("com", "apple"), ImmutableList.of());
-    private static final IOperatorFragment SCAN_OPERATOR = new IOperatorFragment("scan", ImmutableList.of(), APPLE);
+    private static final IModuleFragment SCAN_MODULE = new IModuleFragment("scan", ImmutableList.of(), APPLE);
 
     /**
-     * An operator in {@code package com.apple} with a type and a function of the same name, another function, and a
+     * A module in {@code package com.apple} with a type and a function of the same name, another function, and a
      * function with a symbolic operator. The next statement of a program that starts with it has the index 2.
      */
     private static final String SCAN = """
             package com.apple
-            operator scan {
+            module scan {
                 extern type range
                 extern func range(low: int, high: int) -> range
                 extern func count(r: range) -> int
@@ -83,7 +83,7 @@ class FrlIrImportParsingTest {
                 extern func first(r: range) -> range
                 let r = range(low: 1, high: 2)""").statements();
         final IExternType range = rangeType(statements);
-        assertThat(statements.get(2)).isEqualTo(new IImportFragment(SCAN_OPERATOR, "range", false, null));
+        assertThat(statements.get(2)).isEqualTo(new IImportFragment(SCAN_MODULE, "range", false, null));
         // the simple name is the type in a type, and the function in an expression
         assertThat(((IFunctionFragment)statements.get(3)).type())
                 .isEqualTo(new IFunctionType(false, ImmutableList.of(range), range));
@@ -97,7 +97,7 @@ class FrlIrImportParsingTest {
                 extern func first(r: interval) -> interval
                 let r = interval(low: 1, high: 2)""").statements();
         final IExternType range = rangeType(statements);
-        assertThat(statements.get(2)).isEqualTo(new IImportFragment(SCAN_OPERATOR, "range", false, "interval"));
+        assertThat(statements.get(2)).isEqualTo(new IImportFragment(SCAN_MODULE, "range", false, "interval"));
         // the other name names the same members
         assertThat(((IFunctionFragment)statements.get(3)).type())
                 .isEqualTo(new IFunctionType(false, ImmutableList.of(range), range));
@@ -111,7 +111,7 @@ class FrlIrImportParsingTest {
                 import com.apple.scan.range as
                     `as`
                 let r = `as`(low: 1, high: 2)""").statements();
-        assertThat(statements.get(2)).isEqualTo(new IImportFragment(SCAN_OPERATOR, "range", false, "as"));
+        assertThat(statements.get(2)).isEqualTo(new IImportFragment(SCAN_MODULE, "range", false, "as"));
         assertThat(statements.get(3)).isEqualTo(new IAssignmentFragment("r", rangeCall(statements)));
     }
 
@@ -122,10 +122,10 @@ class FrlIrImportParsingTest {
                 extern func scan.later() -> int
                 let n = count(r: range(low: 1, high: 2))
                 let m = scan.later()""").statements();
-        assertThat(statements.get(2)).isEqualTo(new IImportFragment(SCAN_OPERATOR, null, true, null));
+        assertThat(statements.get(2)).isEqualTo(new IImportFragment(SCAN_MODULE, null, true, null));
         assertThat(statements.get(4)).isEqualTo(new IAssignmentFragment("n",
                 call(member(statements, "count"), ImmutableList.of(rangeCall(statements)))));
-        // a member that the operator gets after the import has only its qualified name
+        // a member that the module gets after the import has only its qualified name
         assertThat(statements.get(5)).isEqualTo(new IAssignmentFragment("m",
                 call((IFunctionFragment)statements.get(3), ImmutableList.of())));
     }
@@ -146,16 +146,16 @@ class FrlIrImportParsingTest {
     }
 
     @Test
-    void parseProgramImportOfOperatorGivesItAnotherName() {
+    void parseProgramImportOfModuleGivesItAnotherName() {
         final List<IStatementFragment> statements = parseProgram(SCAN + """
                 import com.apple.scan
                 import com.apple.scan as s
                 extern func first(r: s.range) -> scan.range
                 let n = s.count(r: s.range(low: 1, high: 2))""").statements();
         final IExternType range = rangeType(statements);
-        // the operator is in scope by its own name already, so the first import changes nothing
-        assertThat(statements.subList(2, 4)).containsExactly(new IImportFragment(SCAN_OPERATOR, null, false, null),
-                new IImportFragment(SCAN_OPERATOR, null, false, "s"));
+        // the module is in scope by its own name already, so the first import changes nothing
+        assertThat(statements.subList(2, 4)).containsExactly(new IImportFragment(SCAN_MODULE, null, false, null),
+                new IImportFragment(SCAN_MODULE, null, false, "s"));
         assertThat(((IFunctionFragment)statements.get(4)).type())
                 .isEqualTo(new IFunctionType(false, ImmutableList.of(range), range));
         assertThat(statements.get(5)).isEqualTo(new IAssignmentFragment("n",
@@ -163,45 +163,45 @@ class FrlIrImportParsingTest {
     }
 
     @Test
-    void parseProgramImportWithoutPackageNamesOperatorFirst() {
+    void parseProgramImportWithoutPackageNamesModuleFirst() {
         final List<IStatementFragment> statements = parseProgram("""
-                operator math {
+                module math {
                     @infix("+") extern func plus(_ a: int, _ b: int) -> int
                 }
                 import math.plus
                 let e = 1 + 2""").statements();
-        final IOperatorBlockFragment math = (IOperatorBlockFragment)statements.get(0);
-        assertThat(statements.get(1)).isEqualTo(new IImportFragment(math.operator(), "plus", false, null));
+        final IModuleBlockFragment math = (IModuleBlockFragment)statements.get(0);
+        assertThat(statements.get(1)).isEqualTo(new IImportFragment(math.module(), "plus", false, null));
         assertThat(statements.get(2)).isEqualTo(new IAssignmentFragment("e",
                 call((IFunctionFragment)math.members().get(0), ImmutableList.of(literal(1), literal(2)))));
     }
 
     @Test
-    void parseProgramOperatorBlockSeesImportsBeforeIt() {
+    void parseProgramModuleBlockSeesImportsBeforeIt() {
         final List<IStatementFragment> statements = parseProgram("""
-                operator a {
+                module a {
                     extern type range
                 }
                 import a.range
-                operator b {
+                module b {
                     extern func f(r: range)
                 }""").statements();
         final IExternType range = new IExternType(
-                (ITypeDeclarationFragment)((IOperatorBlockFragment)statements.get(0)).members().get(0), false);
-        final IFunctionFragment f = (IFunctionFragment)((IOperatorBlockFragment)statements.get(2)).members().get(0);
+                (ITypeDeclarationFragment)((IModuleBlockFragment)statements.get(0)).members().get(0), false);
+        final IFunctionFragment f = (IFunctionFragment)((IModuleBlockFragment)statements.get(2)).members().get(0);
         assertThat(f.parameters().get(0).type()).isEqualTo(range);
     }
 
     @Test
     void parseProgramImportedOverloadedFunctionSeesLaterVariants() {
         final List<IStatementFragment> statements = parseProgram("""
-                operator math {
+                module math {
                     overloaded func add<A, B>(a: A, b: B)
                 }
                 import math.add
                 extern variant func math.add<int, int>(a: int, b: int) -> int
                 let e = add(a: 1, b: 2)""").statements();
-        // the import holds the overloaded function itself, so a call through it sees the variant that the operator
+        // the import holds the overloaded function itself, so a call through it sees the variant that the module
         // gets after the import
         assertThat(statements.get(3)).isEqualTo(new IAssignmentFragment("e",
                 call((IFunctionFragment)statements.get(2), ImmutableList.of(literal(1), literal(2)))));
@@ -224,16 +224,16 @@ class FrlIrImportParsingTest {
             // an import is a statement of a program
             SCAN + "func f() {\n    import com.apple.scan.range\n}",
             SCAN + "let e = { import com.apple.scan.range }",
-            SCAN + "operator other {\n    import com.apple.scan.range\n}",
-            // an import names an operator that the program declares before it, by its fully qualified name
+            SCAN + "module other {\n    import com.apple.scan.range\n}",
+            // an import names a module that the program declares before it, by its fully qualified name
             SCAN + "import scan.range",
             SCAN + "import com.apple.other.range",
             SCAN + "import com.apple",
             SCAN + "import com.apple.scan.range.low",
             SCAN + "import com.apple.scan.nothing",
             SCAN + "import com.apple.scan.*.range",
-            "import scan.range\noperator scan {\n    extern type range\n}",
-            "package com.apple\nimport com.apple.scan.range\noperator scan {\n    extern type range\n}",
+            "import scan.range\nmodule scan {\n    extern type range\n}",
+            "package com.apple\nimport com.apple.scan.range\nmodule scan {\n    extern type range\n}",
             // an import gives another name with as, and an import of every member cannot
             SCAN + "import com.apple.scan.range is interval",
             SCAN + "import com.apple.scan.* as s",
@@ -245,31 +245,31 @@ class FrlIrImportParsingTest {
             // an import of every member takes the members at the import
             SCAN + "import com.apple.scan.*\nextern func scan.later() -> int\nlet n = later()",
             // a block before an import does not see what it imports
-            "operator a {\n    extern type range\n}\noperator b {\n    extern func f(r: range)\n}\nimport a.range",
+            "module a {\n    extern type range\n}\nmodule b {\n    extern func f(r: range)\n}\nimport a.range",
             // an imported name is a name of the top level, so it clashes with a declaration of the name, before or
-            // after it, with another import of the name, and with an operator of the name
+            // after it, with another import of the name, and with a module of the name
             SCAN + "extern type range\nimport com.apple.scan.range",
             SCAN + "func range() { }\nimport com.apple.scan.range",
             SCAN + "import com.apple.scan.range\nlet range = 1",
             SCAN + "import com.apple.scan.range\nimport com.apple.scan.range",
             SCAN + "extern func count()\nimport com.apple.scan.*",
-            SCAN + "operator count { }\nimport com.apple.scan.count",
-            SCAN + "import com.apple.scan.count\noperator count { }",
-            "operator scan {\n    extern func scan()\n}\nimport scan.scan",
+            SCAN + "module count { }\nimport com.apple.scan.count",
+            SCAN + "import com.apple.scan.count\nmodule count { }",
+            "module scan {\n    extern func scan()\n}\nimport scan.scan",
             // two imports of the same symbolic operator clash, also under other names
-            "operator a {\n    @infix(\"+\") extern func plus(_ x: int, _ y: int) -> int\n}\n"
-                    + "operator b {\n    @infix(\"+\") extern func add(_ x: int, _ y: int) -> int\n}\n"
+            "module a {\n    @infix(\"+\") extern func plus(_ x: int, _ y: int) -> int\n}\n"
+                    + "module b {\n    @infix(\"+\") extern func add(_ x: int, _ y: int) -> int\n}\n"
                     + "import a.plus\nimport b.add as other",
-            // the other name of an operator names it in a qualified name, but not after the name of the package, and
+            // the other name of a module names it in a qualified name, but not after the name of the package, and
             // not in a declaration
             SCAN + "import com.apple.scan as s\nlet r = com.apple.s.range(low: 1, high: 2)",
             SCAN + "import com.apple.scan as s\nextern func f(r: com.apple.s.range)",
             SCAN + "import com.apple.scan as s\nextern func s.later() -> int",
-            SCAN + "import com.apple.scan as s\noperator s",
+            SCAN + "import com.apple.scan as s\nmodule s",
             SCAN + "import com.apple.scan as s\nlet s = 1",
             SCAN + "let s = 1\nimport com.apple.scan as s",
-            // a variant is a member of the operator of its overloaded function, also of an imported one
-            "operator math {\n    overloaded func add<A, B>(a: A, b: B)\n}\nimport math.add\n"
+            // a variant is a member of the module of its overloaded function, also of an imported one
+            "module math {\n    overloaded func add<A, B>(a: A, b: B)\n}\nimport math.add\n"
                     + "extern variant func add<int, int>(a: int, b: int) -> int",
             // import and as are keywords
             "let import = 1",
@@ -284,16 +284,16 @@ class FrlIrImportParsingTest {
     }
 
     /**
-     * Returns the type {@code range} of the operator {@code scan} of a program that starts with {@link #SCAN}.
+     * Returns the type {@code range} of the module {@code scan} of a program that starts with {@link #SCAN}.
      */
     @Nonnull
     private static IExternType rangeType(@Nonnull final List<IStatementFragment> statements) {
         return new IExternType(
-                (ITypeDeclarationFragment)((IOperatorBlockFragment)statements.get(1)).members().get(0), false);
+                (ITypeDeclarationFragment)((IModuleBlockFragment)statements.get(1)).members().get(0), false);
     }
 
     /**
-     * Returns the call {@code range(low: 1, high: 2)} of the function {@code range} of the operator {@code scan} of a
+     * Returns the call {@code range(low: 1, high: 2)} of the function {@code range} of the module {@code scan} of a
      * program that starts with {@link #SCAN}.
      */
     @Nonnull
@@ -302,14 +302,14 @@ class FrlIrImportParsingTest {
     }
 
     /**
-     * Returns the function of the given name in the first operator block of a program.
+     * Returns the function of the given name in the first module block of a program.
      */
     @Nonnull
     private static IFunctionFragment member(@Nonnull final List<IStatementFragment> statements,
                                             @Nonnull final String name) {
         return statements.stream()
-                .filter(IOperatorBlockFragment.class::isInstance)
-                .map(IOperatorBlockFragment.class::cast)
+                .filter(IModuleBlockFragment.class::isInstance)
+                .map(IModuleBlockFragment.class::cast)
                 .findFirst()
                 .orElseThrow()
                 .members()

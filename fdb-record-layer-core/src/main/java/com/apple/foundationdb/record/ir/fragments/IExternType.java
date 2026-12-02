@@ -31,8 +31,8 @@ import java.util.function.Supplier;
  * An extern type, {@code range} after {@code extern type range}: a type that the runtime provides. Its values come from
  * and go to extern functions; FRL-IR only passes them along. The type refers back to its
  * {@link ITypeDeclarationFragment}, so that a target can tell from the declaration what the type is outside FRL-IR.
- * Equality compares the declaration and the nullability. A type that is a member of an operator prints with the name
- * of its operator, {@code scan.range}, see {@link #toString()}.
+ * Equality compares the declaration and the nullability. A type that is a member of a module prints with the name
+ * of its module, {@code scan.range}, see {@link #toString()}.
  */
 @API(API.Status.EXPERIMENTAL)
 public final class IExternType implements IType {
@@ -99,8 +99,8 @@ public final class IExternType implements IType {
     }
 
     /**
-     * Renders the type in FRL-IR syntax. A member of an operator has the name of its operator before its own name,
-     * {@code scan.range}: outside of the operator, only the qualified name names the member, and in the operator, it
+     * Renders the type in FRL-IR syntax. A member of a module has the name of its module before its own name,
+     * {@code scan.range}: outside of the module, only the qualified name names the member, and in the module, it
      * names the member too. So the text names the type everywhere in the program after its declaration.
      *
      * @return the type in FRL-IR syntax
@@ -109,8 +109,8 @@ public final class IExternType implements IType {
     @Override
     public String toString() {
         final String name = ParserHelpers.writeName(name());
-        return declaration.operator()
-                .map(operator -> ParserHelpers.writeName(operator.name()) + "." + name)
+        return declaration.module()
+                .map(module -> ParserHelpers.writeName(module.name()) + "." + name)
                 .orElse(name) + ParserHelpers.nullableSuffix(isNullable);
     }
 }

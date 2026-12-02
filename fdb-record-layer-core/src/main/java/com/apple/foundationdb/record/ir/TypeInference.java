@@ -50,14 +50,15 @@ import java.util.Optional;
  *     <li>the type of each literal and of each record constructor;</li>
  *     <li>the type arguments of each reference to a generic function;</li>
  *     <li>the parameter types and the result type of each closure that does not state them;</li>
- *     <li>the variant of each call or reference of an overloaded function, also of each operator.</li>
+ *     <li>the variant of each call or reference of an overloaded function, also of each symbolic operator.</li>
  * </ul>
  *
  * <p>A type that the visitor does not know yet is an inference variable, a {@link Variable}. A {@link Term} is a type
  * that can contain inference variables. FRL-IR has no subtypes and no type promotion. So each requirement on types is
  * an equation: two terms must stand for the same type. {@link #unify} solves each equation immediately. It binds open
  * variables, or it fails if the two terms cannot stand for the same type. The order of the equations does not change
- * the result.</p>
+ * the result. The only exception is an argument of a call that writes its type arguments, which can also be of the
+ * type of its parameter without the nullability, see {@link #substitute}.</p>
  *
  * <p>An inference has three phases:</p>
  * <ol>
@@ -100,7 +101,8 @@ import java.util.Optional;
  *
  * <p>Nullability is a property of a type, not a wrapper around a type. So a type parameter {@code T} that occurs as
  * {@code T?} stands for its type, made nullable. The equation {@code T? = int?} makes {@code T} an {@code int}, unless
- * {@code T} must be nullable itself.</p>
+ * {@code T} must be nullable itself. Then the reference to the function fails when its fragment is built, since
+ * {@code T?} would be nullable twice, see {@code IGenericType.checkNotNullableTwice}.</p>
  *
  * <p>A literal, a record constructor, and an array constructor are nullable only if an equation requires it. So
  * {@code let x = 42} makes {@code 42} an {@code int}, and {@code let x: int? = 42} makes it an {@code int?}. The
@@ -114,13 +116,16 @@ import java.util.Optional;
  * parameter, as for a generic function, and a new variable for the result type, which each variant states. The
  * choice waits until exactly one variant fits these variables, that is, until the key of the variant and its result
  * type can be the types of the variables. A trial unification that is undone afterwards tests each variant. The choice
- * then binds the variables to the types of the variant. There is no ranking, and the default type of a literal does
- * not count, so {@link #solve()} fails if a choice is still open.</p>
+ * then binds the variables to the types of the variant. If more than one variant still fits at the end, the default
+ * types of the literals decide, see {@link #solve()}. There is no other ranking, so {@link #solve()} fails if a choice
+ * is still open then.</p>
  *
  * <p>Example: after {@code overloaded func add<A, B>(a: A, b: B)} with the variants {@code add<int, int> -> int} and
  * {@code add<bigint, bigint> -> bigint}, the call {@code x + 1} with {@code x: int} gives the term
  * {@code (vA, vB) -> vR}. The argument {@code x} gives {@code vA := int}, so only the first variant fits, and the
- * choice gives {@code vB := int} and {@code vR := int}. In {@code 1 + 2}, both variants fit, and the inference
+ * choice gives {@code vB := int} and {@code vR := int}. In {@code 1 + 2}, both variants fit. With the default type
+ * {@code int} for both literals, only the first one fits, so the choice takes it. With the variants
+ * {@code add<bigint, bigint>} and {@code add<float, float>} instead, no variant fits two ints, and the inference
  * fails.</p>
  */
 final class TypeInference {
@@ -411,9 +416,10 @@ final class TypeInference {
 
     /**
      * Starts the choice of the variant of an overloaded function for a call or a reference of it. The choice is made
-     * as soon as exactly one variant fits, see {@link #propagate()}, and at the latest in {@link #solve()}, which fails
-     * if none or more than one variant fits. A variant fits if its key can be the type arguments of the reference and
-     * its result type can be the result type of the reference.
+     * as soon as exactly one variant fits, see {@link #propagate()}, and at the latest in {@link #solve()}, where the
+     * default types of the literals can decide, and which fails if no variant or more than one variant fits then. A
+     * variant fits if its key can be the type arguments of the reference and its result type can be the result type
+     * of the reference.
      *
      * <p>Example: in {@code x + 1} with {@code x: int} and the variants {@code add<int, int> -> int} and
      * {@code add<bigint, bigint> -> bigint}, only the first variant fits once the argument {@code x} gives
@@ -452,25 +458,60 @@ final class TypeInference {
             for (final Choice choice : choices) {
                 if (choice.chosen == null) {
                     final List<IFunctionFragment> fitting = choice.variants.stream()
-                            .filter(variant -> wouldUnify(choice.terms(), variantTerms(variant)))
+                            .filter(variant -> wouldUnify(choice.terms(), variantTerms(variant), false))
                             .collect(ImmutableList.toImmutableList());
                     if (fitting.isEmpty()) {
                         throw new IllegalArgumentException(NO_FITTING_VARIANT);
                     }
                     if (fitting.size() == 1) {
-                        final IFunctionFragment variant = fitting.get(0);
-                        final List<Term> terms = choice.terms();
-                        final List<Term> types = variantTerms(variant);
-                        for (int i = 0; i < terms.size(); i++) {
-                            // the trial unification of the same terms succeeded
-                            unify(terms.get(i), types.get(i), NO_FITTING_VARIANT);
-                        }
-                        choice.chosen = variant;
+                        commit(choice, fitting.get(0));
                         changed = true;
                     }
                 }
             }
         }
+    }
+
+    /**
+     * Makes the first open choice that exactly one variant fits once each literal in its terms has its default type.
+     * More than one variant fits each open choice, since {@link #propagate()} ran before. On trial, each open variable
+     * in the terms of the choice that has a default type gets it, see {@link Constraint#defaultType()}: the variable
+     * of a literal, and the variable of a record or an array constructor together with the variables in its structure.
+     * Other open variables stay open, such as the variable of {@code nil}, which has no default type.
+     *
+     * <p>Example: in {@code 1 + 2} with the variants {@code add<int, int> -> int} and
+     * {@code add<bigint, bigint> -> bigint}, both variants fit. With the default type {@code int} for both literals,
+     * only the first one fits, so the choice takes it.</p>
+     *
+     * @return whether the method made a choice, which can decide other choices
+     */
+    private boolean chooseByDefaultTypes() {
+        for (final Choice choice : choices) {
+            if (choice.chosen == null) {
+                final List<IFunctionFragment> fitting = choice.variants.stream()
+                        .filter(variant -> wouldUnify(choice.terms(), variantTerms(variant), true))
+                        .collect(ImmutableList.toImmutableList());
+                if (fitting.size() == 1) {
+                    commit(choice, fitting.get(0));
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Binds the terms of a choice to the types of a variant, which a trial unification found to fit, and records the
+     * variant as the choice.
+     */
+    private void commit(@Nonnull final Choice choice, @Nonnull final IFunctionFragment variant) {
+        final List<Term> terms = choice.terms();
+        final List<Term> types = variantTerms(variant);
+        for (int i = 0; i < terms.size(); i++) {
+            // the trial unification of the same terms succeeded
+            unify(terms.get(i), types.get(i), NO_FITTING_VARIANT);
+        }
+        choice.chosen = variant;
     }
 
     /**
@@ -486,13 +527,19 @@ final class TypeInference {
 
     /**
      * Returns whether each pair of terms can stand for the same type, all pairs at once. The method unifies the pairs
-     * on trial, and it then undoes every change, so it binds no variable, also if the unification fails.
+     * on trial, and it then undoes every change, so it binds no variable, also if the unification fails. With default
+     * types, it first gives each open variable in the first terms that has a default type its default type, also on
+     * trial, see {@link #bindDefaultTypes}.
      */
-    private boolean wouldUnify(@Nonnull final List<Term> firsts, @Nonnull final List<Term> seconds) {
+    private boolean wouldUnify(@Nonnull final List<Term> firsts, @Nonnull final List<Term> seconds,
+                               final boolean withDefaultTypes) {
         Preconditions.checkState(trail == null, "a trial unification cannot start within another one");
         final List<VariableState> changes = new ArrayList<>();
         trail = changes;
         try {
+            if (withDefaultTypes) {
+                firsts.forEach(this::bindDefaultTypes);
+            }
             for (int i = 0; i < firsts.size(); i++) {
                 if (!tryUnify(firsts.get(i), seconds.get(i))) {
                     return false;
@@ -506,6 +553,33 @@ final class TypeInference {
                 state.variable().binding = state.binding();
                 state.variable().constraint = state.constraint();
             }
+        }
+    }
+
+    /**
+     * Gives each open variable in a term that has a default type its default type, as {@link #solve()} does at its
+     * end, and goes on into the default type, which can contain more such variables: the structure of a record
+     * constructor contains the variables of its fields.
+     */
+    private void bindDefaultTypes(@Nonnull final Term term) {
+        final Term pruned = prune(term);
+        if (pruned instanceof VariableTerm variableTerm) {
+            final Optional<Term> defaultType = variableTerm.variable().constraint.defaultType();
+            if (defaultType.isPresent()) {
+                setBinding(variableTerm.variable(), defaultType.get());
+                bindDefaultTypes(defaultType.get());
+            }
+        } else if (pruned instanceof ArrayTerm arrayTerm) {
+            bindDefaultTypes(arrayTerm.elementType());
+        } else if (pruned instanceof RecordTerm recordTerm) {
+            recordTerm.fields().forEach(field -> bindDefaultTypes(field.type()));
+        } else if (pruned instanceof FunctionTerm functionTerm) {
+            functionTerm.parameterTypes().forEach(this::bindDefaultTypes);
+            bindDefaultTypes(functionTerm.resultType());
+        } else if (pruned instanceof StreamTerm streamTerm) {
+            bindDefaultTypes(streamTerm.elementType());
+        } else if (pruned instanceof MetaTerm metaTerm) {
+            bindDefaultTypes(metaTerm.type());
         }
     }
 
@@ -533,6 +607,54 @@ final class TypeInference {
     }
 
     /**
+     * Requires the type of an argument to stand for the type of its parameter in a call that writes its type
+     * arguments: to be that type, as {@link #unify} requires, or else to be that type without its nullability. In the
+     * second case, the argument is a value of a type that is not nullable, and it stands for its parameter of the
+     * nullable version of that type, which the builder of the argument makes explicit with a nullable conversion. This
+     * is the only substitution of FRL-IR. The method changes nothing if neither applies.
+     *
+     * <p>Example: in {@code x <<int?, int?> y} with {@code x: int}, the type arguments fix the parameters as
+     * {@code int?}. The argument {@code x} is not an {@code int?}, but it is an {@code int}, so the method returns
+     * {@code true}.</p>
+     *
+     * @param argumentType the term of the type of the argument, inferred without the parameter as its context
+     * @param parameterType the term of the type of the parameter
+     * @param message the message of the exception if the argument can stand for the parameter in neither way
+     * @return whether the argument stands for its parameter by substitution
+     * @throws IllegalArgumentException if the argument can stand for the parameter in neither way
+     */
+    boolean substitute(@Nonnull final Term argumentType, @Nonnull final Term parameterType,
+                       @Nonnull final String message) {
+        if (wouldUnify(ImmutableList.of(argumentType), ImmutableList.of(parameterType), false)) {
+            unify(argumentType, parameterType, message);
+            return false;
+        }
+        final Term nonNullableParameterType = withoutNullability(prune(parameterType));
+        if (nonNullableParameterType == null
+                || !wouldUnify(ImmutableList.of(argumentType), ImmutableList.of(nonNullableParameterType), false)) {
+            throw new IllegalArgumentException(message);
+        }
+        unify(argumentType, nonNullableParameterType, message);
+        return true;
+    }
+
+    /**
+     * Returns whether a term stands for a nullable type at its top level, as far as the term is known: a known type
+     * that is nullable, or an array, a record, or a function term that is nullable. An open variable is not known to be
+     * nullable, also if it occurs as {@code T?}.
+     *
+     * @param term the term
+     * @return whether the term stands for a nullable type
+     */
+    static boolean isNullableType(@Nonnull final Term term) {
+        final Term pruned = prune(term);
+        if (pruned instanceof Known known) {
+            return known.type().isNullable();
+        }
+        return isNullable(pruned);
+    }
+
+    /**
      * Makes the open choices of variants, and then gives a default type to each open variable whose constraint has a
      * default type, see {@link #DEFAULT_KINDS}. Only the constraints of number, string, and boolean literals, and of
      * record constructors, have one: the default type of a record constructor is its record, not nullable unless the
@@ -541,18 +663,26 @@ final class TypeInference {
      * variables that are open at that time. A for loop with its own inference uses this, because it must know the
      * type of its variable before it infers its body.
      *
-     * <p>The choices come first, and each must have exactly one variant that fits, see {@link #propagate()}. So the
-     * default type of a literal never selects a variant: in {@code 1 + 2}, the literals can have the types of more than
-     * one variant, and the method fails.</p>
+     * <p>The choices come first, see {@link #propagate()}. If more than one variant still fits a choice, the default
+     * types of the literals decide: the choice takes the one variant that fits once each literal in its terms has its
+     * default type, see {@link #chooseByDefaultTypes()}. The method decides one choice at a time, in the order of the
+     * choices, and each decision can decide other choices. There is no other ranking. A default type is not nullable
+     * unless the constraint requires that: in {@code b + 1} with {@code b: bigint} and the variants
+     * {@code add<bigint, bigint>} and {@code add<bigint, int?>}, the literal would be an {@code int}, which neither
+     * variant takes, so the method fails.</p>
      *
      * <p>Example: in {@code let x = 42}, no equation fixes the variable of {@code 42}, so this method binds it to
      * {@code int}. In {@code let x = nil}, the variable of {@code nil} has no default type. It stays open, and
      * {@link #resolve} fails.</p>
      *
-     * @throws IllegalArgumentException if no variant or more than one variant fits a choice
+     * @throws IllegalArgumentException if no variant fits a choice, or if more than one variant fits a choice also
+     *         once the literals have their default types
      */
     void solve() {
         propagate();
+        while (chooseByDefaultTypes()) {
+            propagate();
+        }
         Preconditions.checkArgument(choices.stream().allMatch(choice -> choice.chosen != null), AMBIGUOUS_VARIANT);
         for (final Variable variable : variables) {
             final Optional<Term> defaultType = variable.constraint.defaultType();
@@ -956,8 +1086,17 @@ final class TypeInference {
         return term;
     }
 
+    /**
+     * Returns a term for the type of a term made nullable. For a variable term, that is the variable as {@code T?}, so
+     * the result stands for the type of the variable made nullable once the variable is bound. The visitor uses it for
+     * {@code #nullable(x)}, whose type is the type of {@code x} made nullable.
+     *
+     * @param term the term, which must not stand for a stream type or a meta type
+     * @return the term of the nullable version of the type
+     * @throws IllegalArgumentException if the term stands for a stream type or a meta type
+     */
     @Nonnull
-    private static Term nullable(@Nonnull final Term term) {
+    static Term nullable(@Nonnull final Term term) {
         if (term instanceof Known known) {
             return new Known(known.type().withNullability(true));
         }

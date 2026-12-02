@@ -1267,7 +1267,7 @@ class FrlIrProgramParsingTest {
     void parseProgramPackageAndAnnotationsAreKeptAsWritten() {
         final IProgramFragment program = parseProgram("""
                 @java("com.apple.foundationdb.record.ir")
-                @swift(module: "RecordLayerIR")
+                @swift(`module`: "RecordLayerIR")
                 package abc
 
                 @java(class:
@@ -1306,8 +1306,8 @@ class FrlIrProgramParsingTest {
         // a package name has one or more parts with a dot between two parts, and a part may be between backticks
         assertThat(parseProgram("package com.apple.abc").packageStatement())
                 .contains(new IPackageStatementFragment(ImmutableList.of("com", "apple", "abc"), ImmutableList.of()));
-        assertThat(parseProgram("package com.`scan-operator`").packageStatement())
-                .contains(new IPackageStatementFragment(ImmutableList.of("com", "scan-operator"), ImmutableList.of()));
+        assertThat(parseProgram("package com.`scan-module`").packageStatement())
+                .contains(new IPackageStatementFragment(ImmutableList.of("com", "scan-module"), ImmutableList.of()));
         assertThat(parseProgram("package `record`.abc").packageStatement())
                 .contains(new IPackageStatementFragment(ImmutableList.of("record", "abc"), ImmutableList.of()));
     }
@@ -1324,7 +1324,7 @@ class FrlIrProgramParsingTest {
             "package .com",
             "package com..abc",
             "package com.1",
-            "package com.record",                        // a keyword as a part needs backticks
+            "package record.com",                        // a keyword as the first part needs backticks
             "package com.\nabc",                         // a line break cannot be part of a package name
             "package com\n.abc",
             "@java(42) package abc",                     // an annotation argument is a string

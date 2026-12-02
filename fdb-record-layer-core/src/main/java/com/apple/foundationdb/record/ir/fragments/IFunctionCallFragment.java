@@ -36,7 +36,8 @@ import java.util.function.Supplier;
  * is the result type of its callee. Like every expression, a call is also a statement: {@code f(1)} on its own.
  *
  * <p>A call is well-typed by construction: the type of every argument is the type of its parameter. There is no
- * promotion, so an argument of type {@code int} cannot be passed for a parameter of type {@code int?}.</p>
+ * promotion, so an argument of type {@code int} cannot be passed for a parameter of type {@code int?}. Where the
+ * program converts such an argument, the argument is an {@link INullableFragment}, whose type is {@code int?}.</p>
  */
 @API(API.Status.EXPERIMENTAL)
 public final class IFunctionCallFragment implements IExpressionFragment {

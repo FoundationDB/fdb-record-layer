@@ -1,0 +1,92 @@
+//
+// Streams.frlir
+//
+// This source file is part of the FoundationDB open source project
+//
+// Copyright 2015-2026 Apple Inc. and the FoundationDB project authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+
+package com.apple.foundationdb.record.runtime.frlir
+
+// The functions on streams of the runtime. Each one returns a stream block that consumes the stream it gets, so a
+// stop of that stream stops the stream block as well.
+module Streams {
+    // consume s { case ... } pulls the elements of the stream s in a loop:
+    // - case .value(x) runs for every element x, and then the loop pulls the next element;
+    // - case .end runs once s has no more elements, and then the loop is left; without a .end case, the loop is left;
+    // - case .stopped(reason) runs if s stops before its end, at a time, scan, or byte limit for instance. Every
+    //   consume has one, and it ends with a yield break on every path, because the reason has to be communicated
+    //   outward: with yield break reason, the stream block around the consume stops as well. A stop is not the end: s
+    //   can be resumed from its continuation, which the continuation of the stream block includes. A resume continues
+    //   after the yield break, and the loop then pulls the next element of s.
+    // yield break without a reason ends a stream block for good, as reaching the end of its block does.
+
+    func explode<T>(_ a: [T]) -> stream<T> {
+        stream {
+            for t in a {
+                yield t
+            }
+        }
+    }
+
+    func map<T, R>(upstream: stream<T>, result: (T) -> R) -> stream<R> {
+        stream {
+            consume upstream {
+                case .value(next):
+                    let projectedResult = result(next)
+                    yield projectedResult
+                case .stopped(reason):
+                    yield break reason
+            }
+        }
+    }
+
+    // filter keeps the elements for which the predicate is true, as RecordQueryFilterPlan keeps the records that meet
+    // its filter.
+    func filter<T>(upstream: stream<T>, predicate: (T) -> boolean) -> stream<T> {
+        stream {
+            consume upstream {
+                case .value(next):
+                    let isKept = predicate(next)
+                    if (isKept) {
+                        yield next
+                    }
+                case .stopped(reason):
+                    yield break reason
+            }
+        }
+    }
+
+    func flatmap<T1, R>(outer: stream<T1>, innerProducer: (T1) -> stream<R>) -> stream<R> {
+        stream {
+            consume outer {
+                case .value(nextOuter):
+                    let inner = innerProducer(nextOuter)
+                    consume inner {
+                        case .value(nextInner):
+                            yield nextInner
+                        // no .end case: at the end of inner, the loop is left, and the outer loop pulls the next outer
+                        // element
+                        case .stopped(reason):
+                            // a stop of inner stops the flatmap, so that a resume continues in inner rather than with
+                            // the next outer element
+                            yield break reason
+                    }
+                case .stopped(reason):
+                    yield break reason
+            }
+        }
+    }
+}
