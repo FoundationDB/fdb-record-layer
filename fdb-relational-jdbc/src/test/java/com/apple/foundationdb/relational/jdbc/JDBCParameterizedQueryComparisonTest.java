@@ -50,6 +50,7 @@ import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -500,9 +501,9 @@ public class JDBCParameterizedQueryComparisonTest {
         try (Connection insertConn = getConnection(insertWithJdbc)) {
             insertedValue = testCase.createValue(insertConn, random);
             Assertions.assertNotNull(insertedValue);
-            insertWithNamedParameters(insertConn, insertedValue, useTypedSetter
-                    ? (statement, value) -> setTypedNamed(testCase, statement, "val", value)
-                    : (statement, value) -> statement.setObject("val", value));
+            insertWithNamedParameters(insertConn, useTypedSetter
+                    ? statement -> setTypedNamed(testCase, statement, "val", insertedValue)
+                    : statement -> statement.setObject("val", insertedValue));
         }
 
         try (Connection readConn = getConnection(readWithJdbc)) {
@@ -527,24 +528,65 @@ public class JDBCParameterizedQueryComparisonTest {
 
         final Array insertedArray;
         try (Connection insertConn = getConnection(insertWithJdbc)) {
-            Object[] arrayValue = IntStream.range(0, random.nextInt(20) + 1)
-                    .mapToObj(i -> {
-                        try {
-                            return testCase.createValue(insertConn, random);
-                        } catch (SQLException e) {
-                            throw new RuntimeException(e);
-                        }
-                    })
-                    .toArray(Object[]::new);
+            final Object[] arrayValue = new Object[random.nextInt(20) + 1];
+            for (int i = 0; i < arrayValue.length; i++) {
+                arrayValue[i] = testCase.createValue(insertConn, random);
+            }
             insertedArray = insertConn.createArrayOf(testCase.arrayTypeName, arrayValue);
-            insertWithNamedParameters(insertConn, insertedArray, useTypedSetter
-                    ? (statement, value) -> statement.setArray("val", (Array) value)
-                    : (statement, value) -> statement.setObject("val", value));
+            insertWithNamedParameters(insertConn, useTypedSetter
+                    ? statement -> statement.setArray("val", insertedArray)
+                    : statement -> statement.setObject("val", insertedArray));
         }
 
         try (Connection readConn = getConnection(readWithJdbc)) {
             readWithNamedParametersAndAssert(readConn, insertedArray, resultSet -> resultSet.getArray(1),
                     this::assertArrayEquals);
+        }
+    }
+
+    @Nonnull
+    static Stream<Arguments> namedParameterDriverCases() {
+        return ParameterizedTestUtils.cartesianProduct(
+                ParameterizedTestUtils.booleans("insertJdbc", "insertEmbedded"),
+                ParameterizedTestUtils.booleans("readJdbc", "readEmbedded"));
+    }
+
+    /**
+     * Binds a UUID to a named parameter with {@code setUUID}, as UUID is not one of the {@link TypeTestCase}s.
+     */
+    @ParameterizedTest
+    @MethodSource("namedParameterDriverCases")
+    void testUuidNamedParameterInsertAndSelect(boolean insertWithJdbc, boolean readWithJdbc) throws Exception {
+        createSchema("uuid", "");
+        final UUID insertedValue = UUID.fromString("a1b2c3d4-e5f6-4789-90ab-cdef01234567");
+        try (Connection insertConn = getConnection(insertWithJdbc)) {
+            insertWithNamedParameters(insertConn, statement -> statement.setUUID("val", insertedValue));
+        }
+        try (Connection readConn = getConnection(readWithJdbc)) {
+            readWithNamedParametersAndAssert(readConn, insertedValue,
+                    resultSet -> resultSet.unwrap(RelationalResultSet.class).getUUID(1),
+                    (message, expected, actual) -> Assertions.assertEquals(expected, actual, message));
+        }
+    }
+
+    /**
+     * Binds a null to a named parameter with {@code setNull}, as the {@link TypeTestCase}s only bind non-null values.
+     */
+    @ParameterizedTest
+    @MethodSource("namedParameterDriverCases")
+    void testNullNamedParameterInsertAndSelect(boolean insertWithJdbc, boolean readWithJdbc) throws Exception {
+        createSchema("bigint", "");
+        try (Connection insertConn = getConnection(insertWithJdbc)) {
+            insertWithNamedParameters(insertConn, statement -> statement.setNull("val", Types.BIGINT));
+        }
+        try (Connection readConn = getConnection(readWithJdbc);
+                RelationalPreparedStatement statement = readConn.unwrap(RelationalConnection.class).prepareStatement(
+                        "SELECT val FROM test_table WHERE pk = ?pk")) {
+            statement.setLong("pk", PRIMARY_KEY);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                Assertions.assertTrue(resultSet.next(), "Expected row");
+                Assertions.assertNull(resultSet.getObject(1), "read value should be null");
+            }
         }
     }
 
@@ -620,8 +662,8 @@ public class JDBCParameterizedQueryComparisonTest {
     }
 
     @FunctionalInterface
-    interface NamedValueSetter {
-        void set(@Nonnull RelationalPreparedStatement statement, @Nonnull Object value) throws SQLException;
+    interface NamedParameterBinder {
+        void bind(@Nonnull RelationalPreparedStatement statement) throws SQLException;
     }
 
     @FunctionalInterface
@@ -645,12 +687,11 @@ public class JDBCParameterizedQueryComparisonTest {
         }
     }
 
-    private void insertWithNamedParameters(@Nonnull Connection conn, @Nonnull Object value,
-                                           @Nonnull NamedValueSetter setter) throws SQLException {
+    private void insertWithNamedParameters(@Nonnull Connection conn, @Nonnull NamedParameterBinder valueBinder) throws SQLException {
         try (RelationalPreparedStatement statement = conn.unwrap(RelationalConnection.class).prepareStatement(
                 "INSERT INTO test_table (pk, val) VALUES (?pk, ?val)")) {
             statement.setLong("pk", PRIMARY_KEY);
-            setter.set(statement, value);
+            valueBinder.bind(statement);
             Assertions.assertEquals(1, statement.executeUpdate(), "insert should insert exactly one row");
         }
     }
