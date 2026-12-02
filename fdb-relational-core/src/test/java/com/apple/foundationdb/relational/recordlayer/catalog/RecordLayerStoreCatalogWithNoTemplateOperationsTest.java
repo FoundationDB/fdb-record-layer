@@ -29,19 +29,15 @@ import com.apple.foundationdb.relational.api.metadata.Schema;
 import com.apple.foundationdb.relational.api.metadata.SchemaTemplate;
 import com.apple.foundationdb.relational.recordlayer.RecordContextTransaction;
 import com.apple.foundationdb.test.FDBTestEnvironment;
-import com.apple.test.Tags;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import java.net.URI;
 
 /**
- * Tests the store catalog without template operations on the real catalog store. Each test wipes its cluster afterward
- * via {@link RecordLayerStoreCatalogTestBase#deleteCatalogAndStores()}.
+ * Tests the store catalog without template operations on the real catalog store.
  */
-@Tag(Tags.WipesFDB)
 public class RecordLayerStoreCatalogWithNoTemplateOperationsTest extends RecordLayerStoreCatalogTestBase {
 
     @BeforeEach

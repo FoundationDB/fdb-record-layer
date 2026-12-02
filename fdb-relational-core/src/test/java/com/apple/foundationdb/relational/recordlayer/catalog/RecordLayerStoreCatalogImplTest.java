@@ -33,11 +33,9 @@ import com.apple.foundationdb.relational.recordlayer.RecordContextTransaction;
 import com.apple.foundationdb.relational.utils.RelationalAssertions;
 import com.apple.foundationdb.test.FDBTestEnvironment;
 import com.apple.test.ParameterizedTestUtils;
-import com.apple.test.Tags;
 import org.assertj.core.api.Assumptions;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -55,10 +53,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Tests the store catalog on the real catalog store.  Each test wipes its cluster afterward via
- * {@link RecordLayerStoreCatalogTestBase#deleteCatalogAndStores()}.
+ * Tests the store catalog on the real catalog store.
  */
-@Tag(Tags.WipesFDB)
 public class RecordLayerStoreCatalogImplTest extends RecordLayerStoreCatalogTestBase {
 
     /** Initial template name used by tests involving {@link SecondSaveShape}. **/
