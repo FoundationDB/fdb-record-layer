@@ -23,6 +23,7 @@ package com.apple.foundationdb.record.ir;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
+import com.apple.foundationdb.record.ir.fragments.IType;
 import com.google.common.collect.ImmutableMap;
 import org.junit.jupiter.api.Test;
 
@@ -32,6 +33,7 @@ import java.net.URISyntaxException;
 import java.net.URL;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Map;
 
 import static com.apple.foundationdb.record.ir.FrlIrParsing.parseType;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -52,22 +54,44 @@ class FrlIrRuntimeLibraryTest {
      */
     private static final String SCAN_RESTAURANTS = RUNTIME + "examples/scanRestaurants.frlir";
 
+    /**
+     * A script of the run tree, a streaming aggregation of the reviews of each restaurant.
+     */
+    private static final String RATINGS_BY_RESTAURANT = RUNTIME + "examples/ratingsByRestaurant.frlir";
+
+    /**
+     * A script of the run tree, a streaming aggregation of all restaurants, with a default for an empty scan.
+     */
+    private static final String COUNT_RESTAURANTS = RUNTIME + "examples/countRestaurants.frlir";
+
     @Test
     void loadChecksRuntimeLibrary() throws IOException, URISyntaxException {
         final FrlIrLibrary library = FrlIrLibrary.load(resourceRoot(RUNTIME + "Logic.frlir"));
-        assertThat(library.programs()).containsKeys(Path.of(RUNTIME + "Comparisons.frlir"),
-                Path.of(RUNTIME + "Logic.frlir"), Path.of(RUNTIME + "Scan.frlir"), Path.of(RUNTIME + "Streams.frlir"));
+        assertThat(library.programs()).containsKeys(Path.of(RUNTIME + "Aggregates.frlir"),
+                Path.of(RUNTIME + "Comparisons.frlir"), Path.of(RUNTIME + "Logic.frlir"),
+                Path.of(RUNTIME + "Scan.frlir"), Path.of(RUNTIME + "Streams.frlir"));
     }
 
     @Test
     void checkScriptsChecksRunScriptsAgainstRuntimeLibrary() throws IOException, URISyntaxException {
         final FrlIrLibrary library = FrlIrLibrary.load(resourceRoot(RUNTIME + "Logic.frlir"));
         final ImmutableMap<Path, IProgramFragment> scripts = library.checkScripts(resourceRoot(SCAN_RESTAURANTS));
-        assertThat(scripts).containsKey(Path.of(SCAN_RESTAURANTS));
-        // the result of the plan: the name of each restaurant with the rating of each of its bad reviews
-        final List<IStatementFragment> plan = scripts.get(Path.of(SCAN_RESTAURANTS)).statements();
-        assertThat(((IExpressionFragment)plan.get(plan.size() - 1)).type())
-                .isEqualTo(parseType("stream<record<string?, int>>"));
+        // the result of each plan: the name of each restaurant with the rating of each of its bad reviews, the number
+        // of reviews and their average rating for each restaurant, and the number of restaurants
+        assertThat(resultType(scripts, SCAN_RESTAURANTS)).isEqualTo(parseType("stream<record<string?, int>>"));
+        assertThat(resultType(scripts, RATINGS_BY_RESTAURANT))
+                .isEqualTo(parseType("stream<record<record<id: int>, record<bigint, double?>>>"));
+        assertThat(resultType(scripts, COUNT_RESTAURANTS)).isEqualTo(parseType("stream<record<count: bigint>>"));
+    }
+
+    /**
+     * Returns the type of the result of a script, the type of its last statement.
+     */
+    @Nonnull
+    private static IType resultType(@Nonnull final Map<Path, IProgramFragment> scripts, @Nonnull final String script) {
+        assertThat(scripts).containsKey(Path.of(script));
+        final List<IStatementFragment> statements = scripts.get(Path.of(script)).statements();
+        return ((IExpressionFragment)statements.get(statements.size() - 1)).type();
     }
 
     /**

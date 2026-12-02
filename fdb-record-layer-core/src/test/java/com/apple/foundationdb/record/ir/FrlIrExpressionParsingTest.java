@@ -607,7 +607,7 @@ class FrlIrExpressionParsingTest {
                 new IRecordType(false, ImmutableList.of(IRecordType.Field.of(BIGINT, "value")));
         final IFunctionDeclarationFragment boxFunction = declaration("box", ImmutableList.of(T),
                 ImmutableList.of(new IFunctionDefinitionFragment.Parameter(null, "x", T)), box);
-        final IFunctionDeclarationFragment withFunction = declaration("with", ImmutableList.of(T, U),
+        final IFunctionDeclarationFragment passFunction = declaration("pass", ImmutableList.of(T, U),
                 ImmutableList.of(new IFunctionDefinitionFragment.Parameter(null, "x", T),
                         parameter("f", function(ImmutableList.of(T), U))), U);
         final IClosureFragment idOfV = closure(ImmutableList.of(new IClosureFragment.Parameter("v", row)), BIGINT,
@@ -635,8 +635,8 @@ class FrlIrExpressionParsingTest {
                                 ImmutableList.of(BIGINT), function(ImmutableList.of(BIGINT), boxOfBigint)),
                                 ImmutableList.of(new ILiteralFragment(42L, BIGINT))), 0)),
                 // a closure parameter has its type from the call before the visitor reaches the body of the closure
-                Arguments.of(r + "extern func with<T, U>(_ x: T, f: (T) -> U) -> U\nlet e = with(r()) { v in v.id }",
-                        new IFunctionCallFragment(reference(withFunction, ImmutableList.of(row, BIGINT),
+                Arguments.of(r + "extern func pass<T, U>(_ x: T, f: (T) -> U) -> U\nlet e = pass(r()) { v in v.id }",
+                        new IFunctionCallFragment(reference(passFunction, ImmutableList.of(row, BIGINT),
                                 function(ImmutableList.of(row, function(ImmutableList.of(row), BIGINT)), BIGINT)),
                                 ImmutableList.of(callR, idOfV))),
                 // with arguments, a dot is a dot call of a function, also if the record has a field of the name

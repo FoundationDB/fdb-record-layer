@@ -89,4 +89,68 @@ module Streams {
             }
         }
     }
+
+    // Whether two grouping keys are the keys of the same group, as StreamGrouping decides it with equals: field by
+    // field, and nil equals nil, as for GROUP BY.
+    extern func sameGroup<K>(_ a: K, _ b: K) -> boolean
+
+    // The streaming aggregation of RecordQueryStreamingAggregationPlan, which AggregateCursor and StreamGrouping run.
+    // The order of the upstream starts with the key, so the elements of a group follow each other, and an element of
+    // another key ends the group: a planner uses aggregate only for such an upstream, as
+    // ImplementStreamingAggregationRule does. The closures are the parts of the plan:
+    // - key gives the grouping key of an element, the groupingKeyValue. Without GROUP BY, it is the empty record,
+    //   #record(), so all elements are one group;
+    // - partial gives the partial aggregates of an element, evalToPartial, with the partial functions of
+    //   Aggregates.frlir;
+    // - combine gives the partial aggregates of two parts of a group, with their merge functions;
+    // - result gives the element of a group, from its key and its partial aggregates, with their final functions and
+    //   the completeResultValue of the plan.
+    // A group always has an element, so a new group starts with the partial aggregates of its first element. An empty
+    // upstream gives no element, as AggregateCursor does, and onEmpty below gives a default for it.
+    //
+    // The state of the loop is the group in progress, and nil before the first element. A continuation of the stream
+    // includes the group when the upstream stops, as an AggregateCursorContinuation includes the
+    // PartialAggregationResult. After a group, it includes the place after the yield, so a resume reads the first
+    // element of the next group again, as AggregateCursor does.
+    func aggregate<T, K, P, R>(upstream: stream<T>, key: (T) -> K, partial: (T) -> P, combine: (P, P) -> P,
+                               result: (K, P) -> R) -> stream<R> {
+        stream {
+            consume upstream with group: record<key: K, state: P>? = nil {
+                case .value(next):
+                    let nextKey = key(next)
+                    if let current = group {
+                        if sameGroup(current.key, nextKey) {
+                            continue (key: current.key, state: combine(current.state, partial(next)))
+                        }
+                        yield result(current.key, current.state)
+                    }
+                    continue (key: nextKey, state: partial(next))
+                case .end:
+                    if let current = group {
+                        yield result(current.key, current.state)
+                    }
+                case .stopped(reason):
+                    yield break reason
+            }
+        }
+    }
+
+    // The elements of the upstream or, if it has none, the one element that value gives: the
+    // RecordQueryDefaultOnEmptyPlan, which RecordCursor.orElse runs. The state of the loop says whether the upstream
+    // had no element so far.
+    func onEmpty<T>(upstream: stream<T>, value: () -> T) -> stream<T> {
+        stream {
+            consume upstream with isEmpty = true {
+                case .value(next):
+                    yield next
+                    continue false
+                case .end:
+                    if isEmpty {
+                        yield value()
+                    }
+                case .stopped(reason):
+                    yield break reason
+            }
+        }
+    }
 }

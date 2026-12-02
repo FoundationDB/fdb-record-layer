@@ -50,6 +50,12 @@ import java.util.function.Supplier;
  * </ul>
  * Only a stream block can stop and be resumed, so a consume is a statement of a stream block, in the places where a
  * yield can be.
+ *
+ * <p>A consume can have a state, {@code consume s with total: bigint = 0 { … }}, see {@link State}: a value that every
+ * case sees, and that the loop carries from one element to the next. Then the value case ends on every path with a
+ * continue, which gives the state for the next element, see {@link IContinueFragment}, or with a yield break. The end
+ * case and the stopped case see the last state, and they have no continue. A consume without a state has no
+ * continue.</p>
  */
 @API(API.Status.EXPERIMENTAL)
 public final class IConsumeFragment implements IControlFlowFragment {
@@ -77,6 +83,8 @@ public final class IConsumeFragment implements IControlFlowFragment {
 
     @Nonnull
     private final IExpressionFragment stream;
+    @Nullable
+    private final State state;
     @Nonnull
     private final Case valueCase;
     @Nullable
@@ -87,7 +95,7 @@ public final class IConsumeFragment implements IControlFlowFragment {
     private final Supplier<Integer> hashCodeSupplier = Suppliers.memoize(this::computeHashCode);
 
     /**
-     * Creates a consume.
+     * Creates a consume without a state.
      *
      * @param stream the stream whose elements the consume pulls, which must be of a stream type
      * @param valueCase the case that runs for every element, which binds the element
@@ -97,7 +105,26 @@ public final class IConsumeFragment implements IControlFlowFragment {
      */
     public IConsumeFragment(@Nonnull final IExpressionFragment stream, @Nonnull final Case valueCase,
                             @Nullable final Case endCase, @Nonnull final Case stoppedCase) {
+        this(stream, null, valueCase, endCase, stoppedCase);
+    }
+
+    /**
+     * Creates a consume.
+     *
+     * @param stream the stream whose elements the consume pulls, which must be of a stream type
+     * @param state the state that the loop carries from one element to the next, or {@code null} if it has none; with
+     *        a state, the statements of the value case end with a continue of the type of the state or a yield break on
+     *        every path
+     * @param valueCase the case that runs for every element, which binds the element
+     * @param endCase the case that runs at the end of the stream, which binds nothing, or {@code null} if there is none
+     * @param stoppedCase the case that runs if the stream stops before its end, which binds the reason, and whose
+     *        statements end with a yield break on every path
+     */
+    public IConsumeFragment(@Nonnull final IExpressionFragment stream, @Nullable final State state,
+                            @Nonnull final Case valueCase, @Nullable final Case endCase,
+                            @Nonnull final Case stoppedCase) {
         this.stream = Objects.requireNonNull(stream);
+        this.state = state;
         this.valueCase = Objects.requireNonNull(valueCase);
         this.endCase = endCase;
         this.stoppedCase = Objects.requireNonNull(stoppedCase);
@@ -110,6 +137,24 @@ public final class IConsumeFragment implements IControlFlowFragment {
         // every path
         Preconditions.checkArgument(!stoppedCase.body().completesNormally(),
                 "the stopped case of a consume must end with a yield break on every path");
+        Preconditions.checkArgument((endCase == null || endCase.body().continues().isEmpty())
+                        && stoppedCase.body().continues().isEmpty(),
+                "only the value case of a consume can continue; the loop ends in the end case and the stopped case");
+        if (state == null) {
+            Preconditions.checkArgument(valueCase.body().continues().isEmpty(),
+                    "only a consume with a state can continue, which gives the state for the next element");
+        } else {
+            // a continue and a yield break cannot complete normally, so a value case that cannot complete normally
+            // gives the next state or breaks the stream on every path
+            Preconditions.checkArgument(!valueCase.body().completesNormally(),
+                    "the value case of a consume with a state must end with a continue or a yield break on every "
+                            + "path");
+            Preconditions.checkArgument(valueCase.body()
+                            .continues()
+                            .stream()
+                            .allMatch(continueStatement -> continueStatement.value().type().equals(state.type())),
+                    "the value of a continue must be of the type of the state of its consume");
+        }
     }
 
     /**
@@ -118,6 +163,14 @@ public final class IConsumeFragment implements IControlFlowFragment {
     @Nonnull
     public IExpressionFragment stream() {
         return stream;
+    }
+
+    /**
+     * {@return the state that the loop carries from one element to the next, or empty if it has none}
+     */
+    @Nonnull
+    public Optional<State> state() {
+        return Optional.ofNullable(state);
     }
 
     /**
@@ -173,8 +226,8 @@ public final class IConsumeFragment implements IControlFlowFragment {
             return true;
         }
         return other instanceof IConsumeFragment that && stream.equals(that.stream)
-                && valueCase.equals(that.valueCase) && Objects.equals(endCase, that.endCase)
-                && stoppedCase.equals(that.stoppedCase);
+                && Objects.equals(state, that.state) && valueCase.equals(that.valueCase)
+                && Objects.equals(endCase, that.endCase) && stoppedCase.equals(that.stoppedCase);
     }
 
     @Override
@@ -183,14 +236,91 @@ public final class IConsumeFragment implements IControlFlowFragment {
     }
 
     private int computeHashCode() {
-        return Objects.hash("consume", stream, valueCase, endCase, stoppedCase);
+        // a consume without a state keeps the hash code that it had before a consume could have one
+        return state == null
+                ? Objects.hash("consume", stream, valueCase, endCase, stoppedCase)
+                : Objects.hash("consume", stream, state, valueCase, endCase, stoppedCase);
     }
 
     @Nonnull
     @Override
     public String toString() {
-        return "IConsumeFragment[stream=" + stream + ", valueCase=" + valueCase + ", endCase=" + endCase
-                + ", stoppedCase=" + stoppedCase + "]";
+        return "IConsumeFragment[stream=" + stream + ", state=" + state + ", valueCase=" + valueCase + ", endCase="
+                + endCase + ", stoppedCase=" + stoppedCase + "]";
+    }
+
+    /**
+     * The state of a consume, {@code with total: bigint = 0}: a variable that every case of the consume sees, with the
+     * initial value before the first element. A continue in the value case gives the state for the next element. The
+     * state is the only value that a loop carries from one element to the next, since FRL-IR cannot assign a new value
+     * to a variable, so a continuation of the stream block includes it, as the continuation of an
+     * {@code AggregateCursor} includes the partial aggregate of its group.
+     */
+    public static final class State implements IFragment {
+        @Nonnull
+        private final String name;
+        @Nonnull
+        private final IExpressionFragment initialValue;
+        @Nonnull
+        private final Supplier<Integer> hashCodeSupplier = Suppliers.memoize(this::computeHashCode);
+
+        /**
+         * Creates a state.
+         *
+         * @param name the name of the variable that the cases see
+         * @param initialValue the value of the state before the first element, whose type is the type of the state
+         */
+        public State(@Nonnull final String name, @Nonnull final IExpressionFragment initialValue) {
+            this.name = Objects.requireNonNull(name);
+            this.initialValue = Objects.requireNonNull(initialValue);
+        }
+
+        /**
+         * {@return the name of the variable that the cases see}
+         */
+        @Nonnull
+        public String name() {
+            return name;
+        }
+
+        /**
+         * {@return the value of the state before the first element}
+         */
+        @Nonnull
+        public IExpressionFragment initialValue() {
+            return initialValue;
+        }
+
+        /**
+         * {@return the type of the state, the type of the initial value and of the value of every continue}
+         */
+        @Nonnull
+        public IType type() {
+            return initialValue.type();
+        }
+
+        @Override
+        public boolean equals(final Object other) {
+            if (this == other) {
+                return true;
+            }
+            return other instanceof State that && name.equals(that.name) && initialValue.equals(that.initialValue);
+        }
+
+        @Override
+        public int hashCode() {
+            return hashCodeSupplier.get();
+        }
+
+        private int computeHashCode() {
+            return Objects.hash("consume state", name, initialValue);
+        }
+
+        @Nonnull
+        @Override
+        public String toString() {
+            return "State[name=" + name + ", initialValue=" + initialValue + "]";
+        }
     }
 
     /**

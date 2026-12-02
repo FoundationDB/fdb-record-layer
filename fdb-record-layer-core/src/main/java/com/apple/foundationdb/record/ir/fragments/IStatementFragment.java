@@ -32,6 +32,6 @@ import com.apple.foundationdb.annotation.API;
 public sealed interface IStatementFragment extends IFragment
         permits IFunctionFragment, IOverloadedFunctionFragment, ITypeDeclarationFragment, ITypeAliasFragment,
                 IPackageStatementFragment, IModuleFragment, IModuleBlockFragment, IImportFragment,
-                IAssignmentFragment, IYieldFragment, IYieldBreakFragment, IReturnFragment, IControlFlowFragment,
-                IExpressionFragment {
+                IAssignmentFragment, IYieldFragment, IYieldBreakFragment, IReturnFragment, IContinueFragment,
+                IControlFlowFragment, IExpressionFragment {
 }

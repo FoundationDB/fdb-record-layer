@@ -64,6 +64,7 @@ public final class IStreamBlockFragment implements IExpressionFragment {
                         .allMatch(yielded -> yielded.value().type().equals(elementType)),
                 "a stream block must yield values of its element type");
         Preconditions.checkArgument(body.returns().isEmpty(), "a stream block cannot return; a yield break ends it");
+        Preconditions.checkArgument(body.continues().isEmpty(), "a continue must be in the value case of a consume");
     }
 
     /**

@@ -110,6 +110,33 @@ public final class IBlockFragment implements IFragment {
     }
 
     /**
+     * Returns the continues of this block, the statements that end the value case of the consume whose case this block
+     * is, see {@link IContinueFragment}: its continues, and those in the blocks of its ifs, switches, and for loops,
+     * which run as part of this block. The continues in the cases of a consume among the statements belong to that
+     * consume, and a function, a closure, or a stream block has none of this block. A for loop cannot have one, but it
+     * is part of the result, so that the for loop can reject it.
+     *
+     * @return the continues among the statements, in order
+     */
+    @Nonnull
+    public List<IContinueFragment> continues() {
+        return continues(statements).collect(ImmutableList.toImmutableList());
+    }
+
+    @Nonnull
+    private static Stream<IContinueFragment> continues(@Nonnull final List<IStatementFragment> statements) {
+        return statements.stream().flatMap(statement -> {
+            if (statement instanceof IContinueFragment continueStatement) {
+                return Stream.of(continueStatement);
+            }
+            if (statement instanceof IControlFlowFragment controlFlow && !(statement instanceof IConsumeFragment)) {
+                return controlFlow.blocks().stream().flatMap(block -> continues(block.statements()));
+            }
+            return Stream.empty();
+        });
+    }
+
+    /**
      * Returns whether this block can complete normally, that is, whether a path through it reaches its end. A block
      * cannot complete normally if its last statement cannot, see {@link #completesNormally(IStatementFragment)}. So the
      * body of a function or a closure that cannot complete normally gives its result with a return on every path.
@@ -121,22 +148,28 @@ public final class IBlockFragment implements IFragment {
     }
 
     /**
-     * Returns whether a statement can complete normally, so that a statement after it can run. A return and a yield
-     * break cannot. An if with an else cannot if both of its blocks cannot, and a switch cannot if none of its blocks
-     * can, since it always runs one of them. A consume cannot if it has an end case that cannot: its stopped case
-     * cannot, and its value case returns to its loop. Every other statement can: a for loop, since its array can be
-     * empty, and a stream block or a closure, whose returns and yield breaks are their own.
+     * Returns whether a statement can complete normally, so that a statement after it can run. A return, a yield
+     * break, and a continue cannot. An if or an if let with an else cannot if both of its blocks cannot, and a switch
+     * cannot if none of its blocks can, since it always runs one of them. A consume cannot if it has an end case that
+     * cannot: its stopped case cannot, and its value case returns to its loop, also with a continue. Every other
+     * statement can: a for loop, since its array can be empty, and a stream block or a closure, whose returns and yield
+     * breaks are their own.
      *
      * @param statement the statement
      * @return {@code true} if the statement can complete normally
      */
     static boolean completesNormally(@Nonnull final IStatementFragment statement) {
-        if (statement instanceof IReturnFragment || statement instanceof IYieldBreakFragment) {
+        if (statement instanceof IReturnFragment || statement instanceof IYieldBreakFragment
+                || statement instanceof IContinueFragment) {
             return false;
         }
         if (statement instanceof IIfFragment conditional) {
             return conditional.elseBlock().isEmpty() || conditional.thenBlock().completesNormally()
                     || conditional.elseBlock().get().completesNormally();
+        }
+        if (statement instanceof IIfLetFragment binding) {
+            return binding.elseBlock().isEmpty() || binding.thenBlock().completesNormally()
+                    || binding.elseBlock().get().completesNormally();
         }
         if (statement instanceof ISwitchFragment switchStatement) {
             return switchStatement.blocks().stream().anyMatch(IBlockFragment::completesNormally);
@@ -151,9 +184,10 @@ public final class IBlockFragment implements IFragment {
      * Returns whether this block can implement a function or a closure of the given result type. If the result type is
      * {@code void}, the returns have no value, and the block discards the value of a single expression. Otherwise each
      * return has a value of the result type, and the block is a single expression of that type or cannot complete
-     * normally, so that every path gives a value. Neither kind of body can yield or consume, also not in the blocks of
-     * its statements of control flow: a yield belongs to a stream block, and a consume stops the stream block it is in
-     * when the consumed stream stops, while a function or a closure can be called when no stream block is running.
+     * normally, so that every path gives a value. Neither kind of body can yield, consume, or continue, also not in the
+     * blocks of its statements of control flow: a yield belongs to a stream block, a consume stops the stream block it
+     * is in when the consumed stream stops, and a continue belongs to a consume, while a function or a closure can be
+     * called when no stream block is running.
      *
      * @param resultType the result type of the function or the closure
      * @return {@code true} if this block does not yield or consume, and if it gives a value of the result type on every
@@ -177,17 +211,19 @@ public final class IBlockFragment implements IFragment {
 
     /**
      * Returns whether statements can only be those of a stream block: whether they, or the statements in the blocks of
-     * their statements of control flow, yield, break the stream with a yield break, or consume a stream. A yield and a
-     * yield break belong to a stream block, and a consume stops the stream block it is in when the consumed stream
-     * stops, while a function, a closure, or a program can run when no stream block is running.
+     * their statements of control flow, yield, break the stream with a yield break, consume a stream, or continue a
+     * consume. A yield and a yield break belong to a stream block, a consume stops the stream block it is in when the
+     * consumed stream stops, and a continue belongs to a consume, while a function, a closure, or a program can run
+     * when no stream block is running.
      *
      * @param statements the statements
      * @return {@code true} if one of the statements, or of the statements in their blocks of control flow, is a yield,
-     *         a yield break, or a consume
+     *         a yield break, a consume, or a continue
      */
     static boolean hasStreamStatements(@Nonnull final List<IStatementFragment> statements) {
         return runningStatements(statements).anyMatch(statement -> statement instanceof IYieldFragment
-                || statement instanceof IYieldBreakFragment || statement instanceof IConsumeFragment);
+                || statement instanceof IYieldBreakFragment || statement instanceof IConsumeFragment
+                || statement instanceof IContinueFragment);
     }
 
     /**

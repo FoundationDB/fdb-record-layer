@@ -137,6 +137,14 @@ class IFragmentTest {
                 pinned(() -> new IConsumeFragment.Case(null, emptyBlock()), -1344934648),
                 pinned(() -> new IConsumeFragment(new IVariableReferenceFragment("s", new IStreamType(intType())),
                         new IConsumeFragment.Case("x", emptyBlock()), null, stoppedCase()), 1470978896),
+                pinned(() -> new IContinueFragment(literal42()), 794785686),
+                pinned(() -> new IConsumeFragment.State("n", literal42()), 23481722),
+                pinned(() -> new IConsumeFragment(new IVariableReferenceFragment("s", new IStreamType(intType())),
+                        new IConsumeFragment.State("n", literal42()), new IConsumeFragment.Case("x",
+                                new IBlockFragment(ImmutableList.of(new IContinueFragment(literal42())))), null,
+                        stoppedCase()), -398390312),
+                pinned(() -> new IIfLetFragment("y", nullableX(), emptyBlock(), null), -729424663),
+                pinned(() -> new IIfLetFragment("y", nullableX(), emptyBlock(), emptyBlock()), -2115588674),
                 pinned(() -> new ISwitchFragment.Case(ImmutableList.of(new IEnumType.Value("RED", 0)), emptyBlock()),
                         1057297529),
                 pinned(IFragmentTest::colorSwitch, -1550038976),
@@ -217,6 +225,9 @@ class IFragmentTest {
         final IConsumeFragment.Case valueCase = new IConsumeFragment.Case("x", emptyBlock);
         final IConsumeFragment.Case stoppedCase = stoppedCase();
         final IConsumeFragment aConsume = new IConsumeFragment(s, valueCase, null, stoppedCase);
+        final IConsumeFragment.Case breakingCase =
+                new IConsumeFragment.Case("x", new IBlockFragment(ImmutableList.of(new IYieldBreakFragment(null))));
+        final IIfLetFragment anIfLet = new IIfLetFragment("y", nullableX(), emptyBlock, null);
         final IVariableReferenceFragment r = new IVariableReferenceFragment("r", recordOfIdAndString());
         final IRecordConstructorFragment aRecord = recordConstructor();
         final IRecordConstructorFragment.Field idField = IRecordConstructorFragment.Field.of(literal, "id");
@@ -472,6 +483,22 @@ class IFragmentTest {
                 Arguments.of(valueCase, new IConsumeFragment.Case("y", emptyBlock)),
                 Arguments.of(valueCase, new IConsumeFragment.Case(null, emptyBlock)),
                 Arguments.of(valueCase, new IConsumeFragment.Case("x", nonEmptyBlock)),
+                // consumes with a state: the state, whose value case breaks on every path in both; their states: the
+                // name, the initial value
+                Arguments.of(new IConsumeFragment(s, null, breakingCase, null, stoppedCase),
+                        new IConsumeFragment(s, new IConsumeFragment.State("n", literal), breakingCase, null,
+                                stoppedCase)),
+                Arguments.of(new IConsumeFragment.State("n", literal), new IConsumeFragment.State("m", literal)),
+                Arguments.of(new IConsumeFragment.State("n", literal),
+                        new IConsumeFragment.State("n", new ILiteralFragment(43, intType))),
+                // continues: the value
+                Arguments.of(new IContinueFragment(literal), new IContinueFragment(new ILiteralFragment(43, intType))),
+                // if lets: the variable, the value, the then block, the else block
+                Arguments.of(anIfLet, new IIfLetFragment("z", nullableX(), emptyBlock, null)),
+                Arguments.of(anIfLet, new IIfLetFragment("y",
+                        new IVariableReferenceFragment("w", nullableX().type()), emptyBlock, null)),
+                Arguments.of(anIfLet, new IIfLetFragment("y", nullableX(), nonEmptyBlock, null)),
+                Arguments.of(anIfLet, new IIfLetFragment("y", nullableX(), emptyBlock, emptyBlock)),
                 // switches: the value, the cases, the default block; their cases: the values, the body
                 Arguments.of(colorSwitch(), new ISwitchFragment(new IVariableReferenceFragment("d", colorType()),
                         colorSwitch().cases(), emptyBlock)),
@@ -663,6 +690,85 @@ class IFragmentTest {
                 new IVariableReferenceFragment("xs", new IArrayType(false, intType())), returns)))
                 .completesNormally()).isTrue();
         assertThat(new IBlockFragment(ImmutableList.of(consumeOfT(null))).completesNormally()).isTrue();
+    }
+
+    @Test
+    void completesNormallyOfContinueAndIfLetFollowsTheirPaths() {
+        final IBlockFragment returns = new IBlockFragment(ImmutableList.of(new IReturnFragment(null)));
+        final IBlockFragment breaks = new IBlockFragment(ImmutableList.of(new IYieldBreakFragment(null)));
+        // a continue does not complete normally, and an if let does not if both of its blocks do not, as for an if
+        assertThat(new IBlockFragment(ImmutableList.of(new IContinueFragment(literal42()))).completesNormally())
+                .isFalse();
+        assertThat(new IBlockFragment(ImmutableList.of(new IIfLetFragment("y", nullableX(), returns, breaks)))
+                .completesNormally()).isFalse();
+        assertThat(new IBlockFragment(ImmutableList.of(new IIfLetFragment("y", nullableX(), returns, null)))
+                .completesNormally()).isTrue();
+        assertThat(new IBlockFragment(ImmutableList.of(new IIfLetFragment("y", nullableX(), returns, emptyBlock())))
+                .completesNormally()).isTrue();
+    }
+
+    @Test
+    void variableTypeOfIfLetIsTypeOfValueWithoutNullability() {
+        assertThat(new IIfLetFragment("y", nullableX(), emptyBlock(), null).variableType()).isEqualTo(intType());
+    }
+
+    @Test
+    void continuesOfValueCaseExcludeThoseOfNestedConsume() {
+        final IVariableReferenceFragment c = new IVariableReferenceFragment("c", booleanType());
+        final IBlockFragment continues = new IBlockFragment(ImmutableList.of(new IContinueFragment(literal42())));
+        final IConsumeFragment inner = new IConsumeFragment(new IVariableReferenceFragment("t",
+                new IStreamType(intType())), new IConsumeFragment.State("m", new ILiteralFragment(true, booleanType())),
+                new IConsumeFragment.Case("y", new IBlockFragment(ImmutableList.of(
+                        new IContinueFragment(new ILiteralFragment(false, booleanType()))))), null, stoppedCase());
+        final IBlockFragment body =
+                new IBlockFragment(ImmutableList.of(inner, new IIfFragment(c, continues, continues)));
+        // the continues of the if belong to the value case, and the continue of the inner consume to that consume,
+        // so the state of the outer consume can have another type
+        assertThat(body.continues()).containsExactly(new IContinueFragment(literal42()),
+                new IContinueFragment(literal42()));
+        assertThat(new IConsumeFragment(new IVariableReferenceFragment("s", new IStreamType(intType())),
+                new IConsumeFragment.State("n", literal42()), new IConsumeFragment.Case("x", body), null,
+                stoppedCase()).state()).contains(new IConsumeFragment.State("n", literal42()));
+    }
+
+    @Test
+    void constructorIllFormedConsumeStateContinueOrIfLetFails() {
+        final IVariableReferenceFragment s = new IVariableReferenceFragment("s", new IStreamType(intType()));
+        final IVariableReferenceFragment c = new IVariableReferenceFragment("c", booleanType());
+        final IConsumeFragment.State state = new IConsumeFragment.State("n", literal42());
+        final IBlockFragment continues = new IBlockFragment(ImmutableList.of(new IContinueFragment(literal42())));
+        final IConsumeFragment.Case continuingCase = new IConsumeFragment.Case("x", continues);
+        // with a state, every path through the value case ends with a continue or a yield break
+        assertThatThrownBy(() -> new IConsumeFragment(s, state, new IConsumeFragment.Case("x", emptyBlock()), null,
+                stoppedCase())).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new IConsumeFragment(s, state, new IConsumeFragment.Case("x",
+                new IBlockFragment(ImmutableList.of(new IIfFragment(c, continues, null)))), null, stoppedCase()))
+                .isInstanceOf(IllegalArgumentException.class);
+        // a continue gives a value of the type of the state
+        assertThatThrownBy(() -> new IConsumeFragment(s, new IConsumeFragment.State("n",
+                new ILiteralFragment(42L, bigintType())), continuingCase, null, stoppedCase()))
+                .isInstanceOf(IllegalArgumentException.class);
+        // only the value case of a consume with a state continues
+        assertThatThrownBy(() -> new IConsumeFragment(s, continuingCase, null, stoppedCase()))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new IConsumeFragment(s, state, continuingCase,
+                new IConsumeFragment.Case(null, continues), stoppedCase()))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new IConsumeFragment(s, state, continuingCase, null,
+                new IConsumeFragment.Case("reason", new IBlockFragment(ImmutableList.of(new IIfFragment(c, continues,
+                        new IBlockFragment(ImmutableList.of(new IYieldBreakFragment(null)))))))))
+                .isInstanceOf(IllegalArgumentException.class);
+        // a continue in a for loop would leave the loop too, and a stream block and a program have none of their own
+        assertThatThrownBy(() -> new IForFragment("x",
+                new IVariableReferenceFragment("xs", new IArrayType(false, intType())), continues))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new IStreamBlockFragment(intType(), continues))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new IProgramFragment(ImmutableList.of(new IContinueFragment(literal42()))))
+                .isInstanceOf(IllegalArgumentException.class);
+        // the value of an if let can be nil
+        assertThatThrownBy(() -> new IIfLetFragment("y", literal42(), emptyBlock(), null))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
@@ -1536,6 +1642,14 @@ class IFragmentTest {
     private static ISwitchFragment colorSwitch() {
         return new ISwitchFragment(new IVariableReferenceFragment("c", colorType()), ImmutableList.of(
                 new ISwitchFragment.Case(ImmutableList.of(new IEnumType.Value("RED", 0)), emptyBlock())), emptyBlock());
+    }
+
+    /**
+     * Returns {@code x} as a nullable int, the value of the optional bindings of the tests.
+     */
+    @Nonnull
+    private static IVariableReferenceFragment nullableX() {
+        return new IVariableReferenceFragment("x", intType().withNullability(true));
     }
 
     /**

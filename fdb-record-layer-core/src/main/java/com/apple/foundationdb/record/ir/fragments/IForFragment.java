@@ -62,6 +62,8 @@ public final class IForFragment implements IControlFlowFragment {
         this.body = Objects.requireNonNull(body);
         Preconditions.checkArgument(sequence.type() instanceof IArrayType arrayType && !arrayType.isNullable(),
                 "a for loop must iterate over an array that is not nullable");
+        // a continue would leave the for loop, and then end the case of the consume around it
+        Preconditions.checkArgument(body.continues().isEmpty(), "a continue cannot be in a for loop");
     }
 
     /**

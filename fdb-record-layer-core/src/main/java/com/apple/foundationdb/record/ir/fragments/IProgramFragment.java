@@ -56,7 +56,7 @@ public final class IProgramFragment implements IFragment {
                 this.statements.stream().skip(1).noneMatch(IPackageStatementFragment.class::isInstance),
                 "a package statement can only be the first statement of a program");
         Preconditions.checkArgument(!IBlockFragment.hasStreamStatements(this.statements),
-                "a yield, a yield break, and a consume must be in a stream block");
+                "a yield, a yield break, a consume, and a continue must be in a stream block");
         Preconditions.checkArgument(!IBlockFragment.hasReturns(this.statements),
                 "a return must be in a function or a closure");
     }

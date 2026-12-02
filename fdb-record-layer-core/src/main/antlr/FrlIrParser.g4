@@ -468,9 +468,9 @@ separators
     ;
 
 // An expression is a statement too: `f(1)` on its own calls `f`, and as the only statement of a body it is the value of
-// the body. No statement can follow a statement that does not complete normally: a return, a yield break, an if with
-// an else whose blocks both do not complete normally, or a consume whose end case does not. Such a statement would
-// never run.
+// the body. No statement can follow a statement that does not complete normally: a return, a yield break, a continue,
+// an if with an else whose blocks both do not complete normally, or a consume whose end case does not. Such a statement
+// would never run.
 statement
     : functionDefinition               # functionDefinitionStatement
     | functionDeclaration              # functionDeclarationStatement
@@ -486,6 +486,7 @@ statement
     | yieldValue                       # yieldStatement
     | yieldBreak                       # yieldBreakStatement
     | returnValue                      # returnStatement
+    | continueValue                    # continueStatement
     | conditional                      # ifStatement
     | forLoop                          # forStatement
     | enumSwitch                       # switchStatement
@@ -530,13 +531,30 @@ returnValue
     : RETURN expression?
     ;
 
+// `continue x` ends the value case of a consume that has a state, and `x` is the state for the next element, see
+// `consumeLoop`. The value has the type of the state, which is its context. A continue belongs to the innermost consume
+// around it, and it can be in the blocks of an if or a switch in its value case, but not in a for loop, which it would
+// leave too, and not in a function, a closure, or a stream block, which can run when the loop is not running. The end
+// case and the stopped case have no continue, since the loop ends there. A continue ends its statement, so its value
+// stays on its line.
+continueValue
+    : CONTINUE expression
+    ;
+
 // `if c { } else { }` runs its first block if the boolean `c` is true, and the block after `else`, if there is one,
 // otherwise; `else if` adds another if. An if is a statement, not an expression, so it has no value. `else` cannot
 // start a statement, so it may stand on the line after the `}`. The statements of the blocks are typed as the
 // statements around the if are: in a function body or a program one by one, and in a closure or a stream block
 // together with the statement that the closure or the stream block is in.
+//
+// `if let x = e { } else { }` is an optional binding, as in Swift: the value of `e` has a nullable type, and if it is
+// not nil, the first block runs with `x` as that value, of the type without the nullability. Else the block after
+// `else` runs, which does not see `x`. So `if let g = group { g.key }` can access a field of a nullable record, which a
+// field access cannot do directly. The type of `e` is its own: a name, a call, a field access, an operation, or a
+// `#nullable`. A literal or a constructor takes its type from its context, so `if let x = 5` is an error.
 conditional
-    : IF NL* conditionExpression NL* thenBlock=block (NL* ELSE NL* (elseBlock=block | elseIf=conditional))?
+    : IF NL* (LET NL* binding=identifier NL* EQUAL NL*)? conditionExpression NL* thenBlock=block
+        (NL* ELSE NL* (elseBlock=block | elseIf=conditional))?
     ;
 
 // `for x in xs { }` runs its block for each element `x` of the array `xs`, in order. A stream is consumed with consume
@@ -558,8 +576,20 @@ forLoop
 // continues after the `yield break`, and the loop then pulls the next answer of `s`, as after `.value`. A consume can
 // therefore be only where a yield can be. A case does not fall through to the next one, and the statements of a
 // `.value` or an `.end` case may be empty.
+//
+// `consume s with total: bigint = 0 { … }` gives the loop a state: a variable that every case sees, which has the given
+// value before the first element. A type after the name must be the type of the value, as for `let`, and it is how
+// `nil` gets a type: `with group: record<key: int, count: bigint>? = nil`. On every path, the value case ends with
+// `continue x`, which makes `x` the state for the next element, or with a yield break. The end case and the stopped
+// case see the last state. The state is the only value that a loop carries from one element to the next, since FRL-IR
+// cannot assign a new value to a variable. So a continuation of the stream block includes it, as the continuation of
+// an AggregateCursor includes the partial aggregate of its group.
 consumeLoop
-    : CONSUME NL* conditionExpression NL* LBRACE NL* consumeCase+ RBRACE
+    : CONSUME NL* conditionExpression (NL* consumeState)? NL* LBRACE NL* consumeCase+ RBRACE
+    ;
+
+consumeState
+    : WITH NL* identifier (NL* COLON NL* type)? NL* EQUAL NL* conditionExpression
     ;
 
 consumeCase
@@ -867,6 +897,6 @@ keyword
     : BOOLEAN | INT | BIGINT | HALF | FLOAT | DOUBLE | STRING | BYTES | UUID | VERSION | VOID
     | RECORD | ARRAY | STREAM | META | VECTOR | ENUM | FUNCTION
     | FUNC | EXTERN | TYPE | TYPEALIAS | PACKAGE | IN | LET | YIELD | BREAK | RETURN | IF | ELSE | FOR | SWITCH
-    | DEFAULT | CONSUME | CASE | OVERLOADED | VARIANT | MODULE | IMPORT | AS
+    | DEFAULT | CONSUME | WITH | CONTINUE | CASE | OVERLOADED | VARIANT | MODULE | IMPORT | AS
     | TRUE | FALSE | NIL
     ;

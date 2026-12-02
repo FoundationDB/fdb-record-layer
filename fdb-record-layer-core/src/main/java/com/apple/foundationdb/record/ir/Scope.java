@@ -105,6 +105,11 @@ import java.util.Optional;
  * none, also within a stream block: a function or a closure can be called when no stream block is running, so a yield
  * in it would add to no stream.</p>
  *
+ * <p>Likewise, the scope of the value case of a consume with a state holds the type of the state, which a continue in
+ * the case gives for the next element, see {@link #enterConsumeCase}. The blocks of its ifs and switches inherit it.
+ * The other cases, for loops, functions, closures, and stream blocks have none, so a continue belongs to the innermost
+ * consume around it.</p>
+ *
  * <p>A scope holds the type parameters themselves rather than their names, so that a reference to a type parameter
  * resolves to the type that the enclosing function declares. Likewise, a function and an extern type are held by the
  * fragment that defines or declares them, so that a reference resolves to that fragment once, where it is parsed.</p>
@@ -169,6 +174,15 @@ final class Scope {
      */
     @Nullable
     private final ReturnTarget returnTarget;
+
+    /**
+     * The type of the state of the consume whose value case this scope is in, which a continue here gives for the next
+     * element, or {@code null} if no continue can be here: outside of the value case of a consume with a state, in its
+     * end case and its stopped case, in a for loop, which a continue would leave too, and in a function, a closure, or
+     * a stream block, which can run when the loop is not running.
+     */
+    @Nullable
+    private final TypeInference.Term continueState;
 
     /**
      * The extern types and the type aliases declared in this scope, by name: an extern type as the type of its
@@ -238,13 +252,14 @@ final class Scope {
     private Scope(@Nullable final Scope enclosing, @Nonnull final ImmutableMap<String, IGenericType> typeParameters,
                   @Nullable final TypeInference inference, final boolean isStatement,
                   @Nullable final TypeInference.Term yieldElementType, @Nullable final ReturnTarget returnTarget,
-                  @Nullable final ModuleBinding moduleBinding) {
+                  @Nullable final TypeInference.Term continueState, @Nullable final ModuleBinding moduleBinding) {
         this.enclosing = enclosing;
         this.typeParameters = typeParameters;
         this.inference = inference;
         this.isStatement = isStatement;
         this.yieldElementType = yieldElementType;
         this.returnTarget = returnTarget;
+        this.continueState = continueState;
         this.moduleBinding = moduleBinding;
         if (moduleBinding == null) {
             this.namedTypes = new LinkedHashMap<>();
@@ -277,7 +292,7 @@ final class Scope {
      */
     @Nonnull
     static Scope root(@Nonnull final Map<List<String>, ModuleBinding> libraryModules) {
-        final Scope root = new Scope(null, ImmutableMap.of(), null, false, null, null, null);
+        final Scope root = new Scope(null, ImmutableMap.of(), null, false, null, null, null, null);
         root.libraryModules = ImmutableMap.copyOf(libraryModules);
         return root;
     }
@@ -298,7 +313,8 @@ final class Scope {
         Preconditions.checkArgument(
                 newTypeParameters.stream().noneMatch(typeParameter -> lookupTypeParameter(typeParameter.name()).isPresent()),
                 "a type parameter must not have the name of a type parameter of an enclosing function");
-        return new Scope(this, Maps.uniqueIndex(newTypeParameters, IGenericType::name), null, false, null, null, null);
+        return new Scope(this, Maps.uniqueIndex(newTypeParameters, IGenericType::name), null, false, null, null, null,
+                null);
     }
 
     /**
@@ -310,19 +326,53 @@ final class Scope {
      */
     @Nonnull
     Scope enterBody(@Nonnull final ReturnTarget target) {
-        return new Scope(this, ImmutableMap.of(), inference, false, yieldElementType, target, null);
+        return new Scope(this, ImmutableMap.of(), inference, false, yieldElementType, target, null, null);
     }
 
     /**
      * Returns the scope of a block nested in this one, which has the inference of this scope, its element type of
-     * yields, and its target of returns: a block of a statement of control flow that joins the inference of this
-     * scope, such as an if in a closure.
+     * yields, its target of returns, and its state of continues: a block of a statement of control flow that joins the
+     * inference of this scope, such as an if in a closure.
      *
      * @return a new scope enclosed by this one
      */
     @Nonnull
     Scope enterBlock() {
-        return new Scope(this, ImmutableMap.of(), inference, false, yieldElementType, returnTarget, null);
+        return new Scope(this, ImmutableMap.of(), inference, false, yieldElementType, returnTarget, continueState,
+                null);
+    }
+
+    /**
+     * Returns the scope of a case of a consume nested in this one, which joins the inference of this scope, as a block
+     * of a statement of control flow does. A continue in the case gives the state of the consume for the next element,
+     * so the value case of a consume with a state has the type of that state, and the other cases have none: the end
+     * case and the stopped case end the loop, and a value case of a consume without a state cannot continue it. A
+     * continue therefore belongs to the innermost consume around it.
+     *
+     * @param newContinueState the type of the state of the consume for the value case of a consume with a state, or
+     *        {@code null}
+     * @return a new scope enclosed by this one
+     */
+    @Nonnull
+    Scope enterConsumeCase(@Nullable final TypeInference.Term newContinueState) {
+        return new Scope(this, ImmutableMap.of(), inference, false, yieldElementType, returnTarget, newContinueState,
+                null);
+    }
+
+    /**
+     * Returns the scope of the variable of a for loop nested in this one, which the body of the loop is nested in. It
+     * has the element type of yields and the target of returns of this scope, but no state of continues: a continue
+     * would leave the for loop, and then end the case of the consume around it, which a reader of the loop would not
+     * expect.
+     *
+     * @param withInference whether the scope has the inference of this scope, or none, as a block of an if or a for
+     *        whose statement has an inference of its own, see {@link #enterBlockWithoutInference}
+     * @return a new scope enclosed by this one
+     */
+    @Nonnull
+    Scope enterForLoop(final boolean withInference) {
+        return new Scope(this, ImmutableMap.of(), withInference ? inference : null, false, yieldElementType,
+                returnTarget, null, null);
     }
 
     /**
@@ -335,7 +385,7 @@ final class Scope {
      */
     @Nonnull
     Scope enterBlockWithoutInference() {
-        return new Scope(this, ImmutableMap.of(), null, false, yieldElementType, returnTarget, null);
+        return new Scope(this, ImmutableMap.of(), null, false, yieldElementType, returnTarget, continueState, null);
     }
 
     /**
@@ -347,7 +397,7 @@ final class Scope {
      */
     @Nonnull
     Scope enterClosure() {
-        return new Scope(this, ImmutableMap.of(), inference, false, null, null, null);
+        return new Scope(this, ImmutableMap.of(), inference, false, null, null, null, null);
     }
 
     /**
@@ -360,7 +410,7 @@ final class Scope {
      */
     @Nonnull
     Scope enterStream(@Nonnull final TypeInference.Term elementType) {
-        return new Scope(this, ImmutableMap.of(), inference, false, elementType, null, null);
+        return new Scope(this, ImmutableMap.of(), inference, false, elementType, null, null, null);
     }
 
     /**
@@ -373,7 +423,8 @@ final class Scope {
     @Nonnull
     Scope enterStatement(@Nonnull final TypeInference statementInference) {
         Preconditions.checkState(inference == null, "a statement of a closure joins the inference of its closure");
-        return new Scope(this, ImmutableMap.of(), statementInference, true, yieldElementType, returnTarget, null);
+        return new Scope(this, ImmutableMap.of(), statementInference, true, yieldElementType, returnTarget,
+                continueState, null);
     }
 
     /**
@@ -387,7 +438,7 @@ final class Scope {
      */
     @Nonnull
     Scope enterModule(@Nonnull final ModuleBinding binding) {
-        return new Scope(this, ImmutableMap.of(), null, false, null, null, binding);
+        return new Scope(this, ImmutableMap.of(), null, false, null, null, null, binding);
     }
 
     /**
@@ -422,6 +473,17 @@ final class Scope {
     @Nullable
     TypeInference.Term yieldElementType() {
         return yieldElementType;
+    }
+
+    /**
+     * Returns the type of the state that a continue in this scope gives for the next element of its consume.
+     *
+     * @return the type of the state of the consume whose value case this scope is in, or {@code null} if no continue
+     *         can be here, see {@link #enterConsumeCase}
+     */
+    @Nullable
+    TypeInference.Term continueState() {
+        return continueState;
     }
 
     /**

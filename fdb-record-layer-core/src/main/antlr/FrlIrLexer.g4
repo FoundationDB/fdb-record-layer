@@ -66,7 +66,8 @@ HASH_NULLABLE : '#nullable';
 // a type, `package` names the package that a program belongs to, and `yield` adds a value to the stream of a stream
 // block, `stream { … }`, which `yield break` ends or stops. `return` leaves a function or a closure. `if`, `for`,
 // `switch`, and `consume` are the statements of control flow; `switch` picks a `case` by an enum value, or its
-// `default`, and `consume` pulls the elements of a stream, one `case` for each way a stream can answer. `overloaded`
+// `default`, and `consume` pulls the elements of a stream, one `case` for each way a stream can answer. `with` gives a
+// consume a state, which `continue` sets for the next element. `overloaded`
 // declares an overloaded function, and `variant` defines or declares one of its variants. `module` declares a module,
 // a named group of types and functions in a package, `import` makes a module or its members available, and `as`
 // gives what an import names another name.
@@ -86,6 +87,8 @@ FOR        : 'for';
 SWITCH     : 'switch';
 DEFAULT    : 'default';
 CONSUME    : 'consume';
+WITH       : 'with';
+CONTINUE   : 'continue';
 CASE       : 'case';
 OVERLOADED : 'overloaded';
 VARIANT    : 'variant';
