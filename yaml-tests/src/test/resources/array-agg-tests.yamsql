@@ -579,6 +579,54 @@ test_block:
       - query: SELECT CARDINALITY(sq.a) FROM (SELECT ARRAY_AGG(val) AS a FROM big WHERE val = 1) sq
       - result: [{256}]
 ---
+# These tests verify that the elements of ARRAY_AGG() over a side of an OUTER JOIN carry the name of the record type
+# (whether from the null-supplying side or the other side).
+test_block:
+  name: array-agg-outer-join-tests
+  preset: single_repetition_ordered
+  options:
+    # Older versions used to report an anonymous record type for the array elements instead.
+    supported_version: !current_version
+  tests:
+    -
+      # ARRAY_AGG() over the null-supplying side. The revision 10 has no asset that passes the ON clause, so its array
+      # holds a single element that consists of NULLs.
+      - query: SELECT r.rid, ARRAY_AGG((a.*)) FROM doc_rev r LEFT JOIN doc_asset a ON a.rid = r.rid AND a.aid > 1 GROUP BY r.rid ORDER BY r.rid
+      - resultMetadata: [{rid: BIGINT}, {_1: {array: [doc_asset, {aid: BIGINT}, {rid: BIGINT}, {url: STRING}]}}]
+      - result: [{10, [{aid: !null _, rid: !null _, url: !null _}]}, {20, [{2, 20, 'b1.png'}, {3, 20, 'b2.png'}]}]
+    -
+      # The same for a bare alias.
+      - query: SELECT r.rid, ARRAY_AGG(a) FROM doc_rev r LEFT JOIN doc_asset a ON a.rid = r.rid AND a.aid > 1 GROUP BY r.rid ORDER BY r.rid
+      - resultMetadata: [{rid: BIGINT}, {_1: {array: [doc_asset, {aid: BIGINT}, {rid: BIGINT}, {url: STRING}]}}]
+      - result: [{10, [{aid: !null _, rid: !null _, url: !null _}]}, {20, [{2, 20, 'b1.png'}, {3, 20, 'b2.png'}]}]
+    -
+      # ARRAY_AGG() over the preserved side.
+      - query: SELECT r.rid, ARRAY_AGG((r.*)) FROM doc_rev r LEFT JOIN doc_asset a ON a.rid = r.rid AND a.aid > 1 GROUP BY r.rid ORDER BY r.rid
+      - resultMetadata: [{rid: BIGINT}, {_1: {array: [doc_rev, {rid: BIGINT}, {title: STRING}, {tags: {array: STRING}}]}}]
+      - result: [{10, [{10, 'draft', ['internal']}]}, {20, [{20, 'final', ['featured', 'public']}, {20, 'final', ['featured', 'public']}]}]
+    -
+      # The same three cases for a RIGHT JOIN, where the null-supplying side is on the left. First, ARRAY_AGG() over the
+      # null-supplying side.
+      - query: SELECT r.rid, ARRAY_AGG((a.*)) FROM doc_asset a RIGHT JOIN doc_rev r ON a.rid = r.rid AND a.aid > 1 GROUP BY r.rid ORDER BY r.rid
+      - resultMetadata: [{rid: BIGINT}, {_1: {array: [doc_asset, {aid: BIGINT}, {rid: BIGINT}, {url: STRING}]}}]
+      - result: [{10, [{aid: !null _, rid: !null _, url: !null _}]}, {20, [{2, 20, 'b1.png'}, {3, 20, 'b2.png'}]}]
+    -
+      # The same for a bare alias.
+      - query: SELECT r.rid, ARRAY_AGG(a) FROM doc_asset a RIGHT JOIN doc_rev r ON a.rid = r.rid AND a.aid > 1 GROUP BY r.rid ORDER BY r.rid
+      - resultMetadata: [{rid: BIGINT}, {_1: {array: [doc_asset, {aid: BIGINT}, {rid: BIGINT}, {url: STRING}]}}]
+      - result: [{10, [{aid: !null _, rid: !null _, url: !null _}]}, {20, [{2, 20, 'b1.png'}, {3, 20, 'b2.png'}]}]
+    -
+      # ARRAY_AGG() over the preserved side.
+      - query: SELECT r.rid, ARRAY_AGG((r.*)) FROM doc_asset a RIGHT JOIN doc_rev r ON a.rid = r.rid AND a.aid > 1 GROUP BY r.rid ORDER BY r.rid
+      - resultMetadata: [{rid: BIGINT}, {_1: {array: [doc_rev, {rid: BIGINT}, {title: STRING}, {tags: {array: STRING}}]}}]
+      - result: [{10, [{10, 'draft', ['internal']}]}, {20, [{20, 'final', ['featured', 'public']}, {20, 'final', ['featured', 'public']}]}]
+    -
+      # A RIGHT JOIN whose left side consists of two operators (an inner join), which are collapsed into one before the
+      # join. The null-supplying side is the table that is part of that collapsed operator.
+      - query: SELECT r.rid, ARRAY_AGG((a.*)) FROM doc_meta m JOIN doc_asset a ON m.mid = 1 RIGHT JOIN doc_rev r ON a.rid = r.rid AND a.aid > 1 GROUP BY r.rid ORDER BY r.rid
+      - resultMetadata: [{rid: BIGINT}, {_1: {array: [doc_asset, {aid: BIGINT}, {rid: BIGINT}, {url: STRING}]}}]
+      - result: [{10, [{aid: !null _, rid: !null _, url: !null _}]}, {20, [{2, 20, 'b1.png'}, {3, 20, 'b2.png'}]}]
+---
 # Exercise the continuation that carries the partial ARRAY_AGG() state. To trigger a stop inside a group we need a
 # record scan limit (not `maxRows`, which is applied _above_ the aggregate cursor). So this block sets
 # EXECUTION_SCANNED_ROWS_LIMIT and lets the framework resume across the pages. The `grp=10` group holds three rows,

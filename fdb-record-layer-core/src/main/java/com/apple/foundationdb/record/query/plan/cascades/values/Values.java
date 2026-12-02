@@ -33,12 +33,12 @@ import com.google.common.collect.Iterables;
 import com.google.common.collect.Streams;
 
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
-import java.util.stream.StreamSupport;
 
 /**
  * Helper class for dealing with {@link Value}s.
@@ -123,48 +123,61 @@ public class Values {
     }
 
     /**
-     * Attempts to collapse a {@link RecordConstructorValue} that represents a simple field selection back to its
-     * underlying record value.
+     * Attempts to collapse a {@link RecordConstructorValue} that redundantly represents a simple field selection back
+     * to its underlying record value.
      *
-     * <p>This method checks if a record constructor simply reconstructs all fields of a record in their original order
-     * without any transformations. If so, it returns the original underlying record value instead of the redundant
-     * record constructor.
+     * <p>This method delegates to {@link #findCommonRecord} to check if {@code rcv} reconstructs the fields of a record
+     * in their sequential order without any transformations. In addition, the type of {@code rcv} must match the type
+     * of the underlying record, including its nullability. If these properties hold, this method returns the underlying
+     * record value.
      *
-     * <p>For example, if we have a record constructor that takes a record {@code r} and creates
-     * {@code (r.field0, r.field1, r.field2)} where the fields are accessed in order (0, 1, 2), this method
-     * would return {@code r} directly instead of the constructor.
+     * <p>For example, if {@code rcv} takes a record {@code r} of three fields and creates {@code (r.field0, r.field1,
+     * r.field2)} where the fields are accessed in order (0, 1, 2), this method returns {@code r}.
      *
-     * <p>The method performs several validation checks:
-     * <ul>
-     * <li>All children must be {@link FieldValue} instances</li>
-     * <li>Field access must be in sequential order (0, 1, 2, ...)</li>
-     * <li>All field values must reference the same underlying record</li>
-     * <li>The result type must match the underlying record's type</li>
-     * </ul>
-     *
-     * @param recordConstructorValue the record constructor to potentially collapse
-     * @return an {@link Optional} containing the underlying record value if collapse is possible,
-     *         or {@link Optional#empty()} if the record constructor cannot be simplified
+     * @param rcv the record constructor to potentially collapse
+     * @return an {@link Optional} containing the underlying record value, if any; else {@link Optional#empty()}
      */
     @Nonnull
-    public static Optional<Value> collapseSimpleSelectMaybe(@Nonnull final RecordConstructorValue recordConstructorValue) {
-        if (Iterables.isEmpty(recordConstructorValue.getChildren()) ||
-                StreamSupport.stream(recordConstructorValue.getChildren().spliterator(), false).anyMatch(v -> !(v instanceof FieldValue))) {
-            return Optional.empty();
+    public static Optional<Value> collapseSimpleSelectMaybe(@Nonnull final RecordConstructorValue rcv) {
+        final Value commonRecord = findCommonRecord(rcv);
+        return commonRecord != null && rcv.getResultType().equals(commonRecord.getResultType())
+                ? Optional.of(commonRecord)
+                : Optional.empty();
+    }
+
+    /**
+     * Finds the common record that the fields in the given {@link RecordConstructorValue} are read from (if any).
+     * The following properties must hold for {@code rcv}:
+     * <ul>
+     * <li>All children are {@link FieldValue} instances.
+     * <li>The fields are accessed in sequential order (0, 1, 2, …).
+     * <li>All field values reference the same underlying record.
+     * </ul>
+     * Note that the record constructor doesn’t necessarily have to read <i>all</i> fields of the common record.
+     *
+     * <p>For example, {@code (r.field0, r.field1)} yields {@code r}. However, {@code rcv} may have fewer fields than
+     * {@code r}, and {@code rcv} and {@code r} may not have the same result type.
+     *
+     * @param rcv the record constructor to inspect
+     * @return the common record that the children of {@code rcv} read their fields from, if any; else {@code null}
+     */
+    @Nullable
+    public static Value findCommonRecord(@Nonnull final RecordConstructorValue rcv) {
+        if (!Iterables.all(rcv.getChildren(), child -> child instanceof FieldValue)) {
+            return null;
         }
 
-        final var fieldValues = recordConstructorValue.getChildren().iterator();
-
-        Value commonChildValue = null;
+        Value commonRecord = null;
         int i = 0;
-        for (; fieldValues.hasNext(); i++) {
-            final var fieldValue = (FieldValue)fieldValues.next();
-            final var fieldPath = fieldValue.getFieldPath();
-
+        for (final Value child : rcv.getChildren()) {
+            final var fieldValue = (FieldValue)child;
+            final FieldValue.FieldPath fieldPath = fieldValue.getFieldPath();
             if (fieldPath.getLastFieldAccessor().getOrdinal() != i) {
-                return Optional.empty();
+                return null;
             }
 
+            // Determine the record that this field is read from. That is the child of the field value with all but the
+            // last field of its path applied. If the path has just that one field, the record is the child itself.
             final Value childValue;
             if (fieldPath.size() > 1) {
                 childValue = FieldValue.ofFields(fieldValue.getChild(), fieldPath.getFieldPrefix());
@@ -173,18 +186,14 @@ public class Values {
                 childValue = fieldValue.getChild();
             }
 
-            if (commonChildValue == null) {
-                commonChildValue = childValue;
-
-                if (!recordConstructorValue.getResultType().equals(commonChildValue.getResultType())) {
-                    return Optional.empty();
-                }
-            } else {
-                if (!commonChildValue.equals(childValue)) {
-                    return Optional.empty();
-                }
+            if (commonRecord == null) {
+                commonRecord = childValue;
+            } else if (!commonRecord.equals(childValue)) {
+                return null;
             }
+
+            ++i;
         }
-        return Optional.of(Objects.requireNonNull(commonChildValue));
+        return commonRecord;
     }
 }
