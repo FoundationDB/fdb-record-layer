@@ -3,7 +3,7 @@
  *
  * This source file is part of the FoundationDB open source project
  *
- * Copyright 2021-2025 Apple Inc. and the FoundationDB project authors
+ * Copyright 2021-2026 Apple Inc. and the FoundationDB project authors
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -20,6 +20,7 @@
 
 package com.apple.foundationdb.relational.recordlayer.catalog;
 
+import com.apple.foundationdb.Range;
 import com.apple.foundationdb.record.provider.foundationdb.FDBDatabase;
 import com.apple.foundationdb.record.provider.foundationdb.keyspace.KeySpace;
 import com.apple.foundationdb.relational.api.Continuation;
@@ -39,7 +40,10 @@ import com.apple.foundationdb.relational.recordlayer.metadata.RecordLayerSchema;
 import com.apple.foundationdb.relational.recordlayer.metadata.RecordLayerSchemaTemplate;
 import com.apple.foundationdb.relational.recordlayer.metadata.RecordLayerTable;
 import com.apple.foundationdb.relational.recordlayer.metadata.RecordLayerView;
+import com.apple.test.Tags;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import javax.annotation.Nonnull;
@@ -49,6 +53,12 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Set;
 
+/**
+ * Tests of the store catalog on the real catalog store of the cluster. Since each test clears the cluster afterwards,
+ * see {@link #clearCluster()}, the tests are tagged {@link Tags#WipesFDB}, which only the {@code destructiveTest} task
+ * runs.
+ */
+@Tag(Tags.WipesFDB)
 public abstract class RecordLayerStoreCatalogTestBase {
     FDBDatabase fdb;
 
@@ -60,6 +70,22 @@ public abstract class RecordLayerStoreCatalogTestBase {
         final RelationalKeyspaceProvider keyspaceProvider = RelationalKeyspaceProvider.instance();
         keyspaceProvider.registerDomainIfNotExists("TEST");
         keySpace = keyspaceProvider.getKeySpace();
+    }
+
+    /**
+     * {@code AfterEach} action that clears the entire cluster, and the caches over it. Since the tests save into the
+     * real catalog of the cluster and expect to find it empty, each test has to clean up behind itself for the next
+     * test. Technically it’d be sufficient to delete only the catalog store, but that would leave the stores of the
+     * databases behind and then cause “Schema «TEST» already exists” errors in later {@code CREATE SCHEMA} commands of
+     * the same name.
+     */
+    @AfterEach
+    void clearCluster() {
+        fdb.run(context -> {
+            context.ensureActive().clear(new Range(new byte[]{(byte) 0x00}, new byte[]{(byte) 0xFF}));
+            return null;
+        });
+        fdb.clearCaches();
     }
 
     @Test
