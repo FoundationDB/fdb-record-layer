@@ -432,6 +432,32 @@ test_block:
                 WHERE SQ."label" = 'hammer'
       - explain: "ISCAN(mv_deep_array [EQUALS promote(@c40 AS STRING)]) | MAP (_.parent.meta.owner AS owner, _.unnesting_0.label AS label, _.unnesting_0.weight AS weight)"
       - result: [{owner: 'ann', label: 'hammer', weight: 7}]
+    -
+      # A predicate on a column of the parent row that the index does not store. The match spans two for-each
+      # quantifiers, the parent row and the unnesting, and the predicate is reapplied over the fetched synthetic record.
+      - query: SELECT "venue"."city", SQ."day"
+                 FROM "venue", (SELECT "day", "seats" FROM "venue"."slots") AS SQ
+                WHERE SQ."day" >= 'mon' AND "venue"."city" = 'SF'
+                ORDER BY SQ."day"
+      - supported_version: !current_version
+      - explain: "ISCAN(mv_pk_in_key [[GREATER_THAN_OR_EQUALS promote(@c29 AS STRING)]]) | FILTER _.parent.city EQUALS promote(@c35 AS STRING) | MAP (_.parent.city AS city, _.unnesting_0.day AS day)"
+      - result: [{city: 'SF', day: 'mon'}, {city: 'SF', day: 'tue'}]
+    -
+      # The same predicate next to an equality on the leading column, without an ORDER BY.
+      - query: SELECT "venue"."city", SQ."day"
+                 FROM "venue", (SELECT "day", "seats" FROM "venue"."slots") AS SQ
+                WHERE SQ."day" = 'mon' AND "venue"."city" = 'SF'
+      - supported_version: !current_version
+      - explain: "ISCAN(mv_pk_in_key [EQUALS promote(@c28 AS STRING)]) | FILTER _.parent.city EQUALS promote(@c34 AS STRING) | MAP (_.parent.city AS city, _.unnesting_0.day AS day)"
+      - result: [{city: 'SF', day: 'mon'}]
+    -
+      # The whole parent row as a struct, next to a predicate on a column of it that the index does not store.
+      - query: SELECT ("venue".*), SQ."seats"
+                 FROM "venue", (SELECT "day", "seats" FROM "venue"."slots") AS SQ
+                WHERE SQ."day" = 'mon' AND "venue"."city" IS NOT NULL
+      - supported_version: !current_version
+      - explain: "ISCAN(mv_pk_in_key [EQUALS promote(@c30 AS STRING)]) | FILTER _.parent.city NOT_NULL | MAP (_.parent AS venue, _.unnesting_0.seats AS seats)"
+      - result: [{venue: {venue_no: 1, city: 'SF', slots: !ignore x}, seats: 10}]
 ---
 # Aggregates over an unnesting whose index is a plain (non-aggregate) index.
 test_block:
@@ -715,13 +741,12 @@ test_block:
       - unorderedResult: [{sku: 'apple', city: 'SF', qty: 2}, {sku: 'apple', city: 'NY', qty: 5},
                           {sku: 'apple', city: 'LA', qty: 3}]
     -
-      # The index's predicate and a predicate the scan does not absorb. Reapplying it on top of the index means
-      # compensating over a match that spans the parent row and the unnesting, which is not supported yet, so the
-      # index is not used.
+      # The index's predicate and a predicate the scan does not absorb. The match spans the parent row and the
+      # unnesting, and the predicate is reapplied on top of the index scan.
       - query: SELECT SQ."sku", "outlet"."city", SQ."qty"
                  FROM "outlet", (SELECT "sku", "qty" FROM "outlet"."lines") AS SQ
                 WHERE "outlet"."region" = 'west' AND SQ."qty" > 2
-      - explain: "SCAN([IS outlet]) | FILTER _.region EQUALS promote(@c32 AS STRING) | FLATMAP q0 -> { TF explode(q0.lines) | FILTER _._0.qty GREATER_THAN promote(@c38 AS LONG) AS q1 RETURN (q1._0.sku AS sku, q0.city AS city, q1._0.qty AS qty) }"
+      - explain: "COVERING(outlet_west_sku_city_qty <,> -> [__positions: [unnesting_0: KEY:[5, 0]], parent: [city: KEY:[1], outlet_no: KEY:[4, 1]], unnesting_0: [qty: KEY:[2], sku: KEY:[0]]]) | FILTER _.unnesting_0.qty GREATER_THAN promote(@c38 AS LONG) | MAP (_.unnesting_0.sku AS sku, _.parent.city AS city, _.unnesting_0.qty AS qty)"
       - unorderedResult: [{sku: 'apple', city: 'LA', qty: 3}, {sku: 'fig', city: 'LA', qty: 7}]
     -
       # The predicate is over `city`, which is also a key column, so the index's predicate becomes extra ranges of
@@ -777,13 +802,12 @@ test_block:
       - result: [{sku: 'apple', city: 'LA', qty: 3}, {sku: 'apple', city: 'SF', qty: 2},
                  {sku: 'apple', city: 'SF', qty: 4}]
     -
-      # A stronger predicate over `qty`, which the scan does not absorb as `city` is not bound. Reapplying it on top of
-      # the index means compensating over a match that spans the parent row and the unnesting, which is not supported
-      # yet, so the index is not used.
+      # A stronger predicate over `qty`, which the scan does not absorb as `city` is not bound. The match spans the
+      # parent row and the unnesting, and the predicate is reapplied on top of the index scan.
       - query: SELECT SQ."sku", "yard"."city", SQ."qty"
                  FROM "yard", (SELECT "sku", "qty" FROM "yard"."lines") AS SQ
                 WHERE SQ."sku" = 'apple' AND SQ."qty" > 2
-      - explain: "SCAN([IS yard]) | FLATMAP q0 -> { TF explode(q0.lines) | FILTER _._0.sku EQUALS promote(@c32 AS STRING) AND _._0.qty GREATER_THAN promote(@c38 AS LONG) AS q1 RETURN (q1._0.sku AS sku, q0.city AS city, q1._0.qty AS qty) }"
+      - explain: "COVERING(yard_apple_city_qty [EQUALS promote(@c32 AS STRING)] -> [__positions: [unnesting_0: KEY:[5, 0]], parent: [city: KEY:[1], yard_no: KEY:[4, 1]], unnesting_0: [qty: KEY:[2], sku: KEY:[0]]]) | FILTER _.unnesting_0.qty GREATER_THAN promote(@c38 AS LONG) | MAP (_.unnesting_0.sku AS sku, _.parent.city AS city, _.unnesting_0.qty AS qty)"
       - unorderedResult: [{sku: 'apple', city: 'LA', qty: 3}, {sku: 'apple', city: 'SF', qty: 4}]
 ---
 test_block:
