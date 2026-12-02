@@ -52,7 +52,7 @@ class LuceneScanQueryTest {
 
         assertThat(scanQuery.isIncludeScoreValue()).isFalse();
         assertThat(scanQuery.getScanType()).isEqualTo(LuceneScanTypes.BY_LUCENE);
-        assertThat(scanQuery.getGroupKey()).isEqualTo(GROUP_KEY);
+        assertThat(scanQuery.getGroupKey().equals(GROUP_KEY)).isTrue();
         assertThat(scanQuery.getQuery()).isSameAs(QUERY);
         assertThat(scanQuery.getSort()).isSameAs(SORT);
         assertThat(scanQuery.getStoredFields()).isEqualTo(STORED_FIELDS);
