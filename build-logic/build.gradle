@@ -27,6 +27,7 @@
 
 plugins {
     id 'java-library'
+    id 'jacoco'
     id 'checkstyle'
     id 'pmd'
     alias(libs.plugins.spotbugs)
@@ -34,6 +35,15 @@ plugins {
 
 group = 'com.apple.foundationdb.build'
 version = 'unspecified'
+
+// Same output directory as every subproject of the main build (see build.gradle). It is not only
+// tidiness: CI uploads coverage data with the globs `**/.out/jacoco/*.exec` and `**/.out/libs/*.jar`,
+// so JaCoCo data written anywhere else never reaches the coverage report (and so Teamscale).
+layout.buildDirectory.set(layout.projectDirectory.dir('.out'))
+
+jacoco {
+    toolVersion = libs.versions.jacoco.get()
+}
 
 java {
     toolchain {
