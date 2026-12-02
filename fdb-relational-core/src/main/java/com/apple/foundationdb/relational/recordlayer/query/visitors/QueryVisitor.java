@@ -22,13 +22,14 @@ package com.apple.foundationdb.relational.recordlayer.query.visitors;
 
 import com.apple.foundationdb.annotation.API;
 import com.apple.foundationdb.record.query.plan.cascades.CallSiteArguments;
+import com.apple.foundationdb.record.query.plan.cascades.Column;
 import com.apple.foundationdb.record.query.plan.cascades.CorrelationIdentifier;
 import com.apple.foundationdb.record.query.plan.cascades.GraphExpansion;
 import com.apple.foundationdb.record.query.plan.cascades.Quantifier;
 import com.apple.foundationdb.record.query.plan.cascades.Reference;
-import com.apple.foundationdb.record.query.plan.cascades.expressions.OuterJoinExpression;
 import com.apple.foundationdb.record.query.plan.cascades.expressions.DeleteExpression;
 import com.apple.foundationdb.record.query.plan.cascades.expressions.RecursiveUnionExpression;
+import com.apple.foundationdb.record.query.plan.cascades.expressions.RelationalExpression;
 import com.apple.foundationdb.record.query.plan.cascades.expressions.SelectExpression;
 import com.apple.foundationdb.record.query.plan.cascades.expressions.TableFunctionExpression;
 import com.apple.foundationdb.record.query.plan.cascades.expressions.UpdateExpression;
@@ -39,9 +40,9 @@ import com.apple.foundationdb.record.query.plan.cascades.values.ExplodeValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.FieldValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.LiteralValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.RangeValue;
-import com.apple.foundationdb.record.query.plan.cascades.values.RecordConstructorValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.StreamingValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.Value;
+import com.apple.foundationdb.record.query.plan.cascades.values.translation.TranslationMap;
 import com.apple.foundationdb.record.util.pair.NonnullPair;
 import com.apple.foundationdb.relational.api.exceptions.ErrorCode;
 import com.apple.foundationdb.relational.api.exceptions.RelationalException;
@@ -72,13 +73,13 @@ import org.antlr.v4.runtime.ParserRuleContext;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
-import static com.apple.foundationdb.record.query.plan.cascades.values.RecordConstructorValue.ofUnnamed;
 import static com.apple.foundationdb.relational.generated.RelationalParser.ALL;
 
 /**
@@ -581,17 +582,18 @@ public final class QueryVisitor extends DelegatingVisitor<BaseVisitor> {
     }
 
     /**
-     * Visits an {@code OUTER JOIN} clause and constructs an {@link OuterJoinExpression} in the query graph.
+     * Visits an {@code OUTER JOIN} clause.
      *
      * <p>{@code LEFT} and {@code RIGHT} outer joins are supported; {@code FULL} is rejected here.
      *
      * <p>This method handles both {@code ON} and {@code USING} syntax. In either case:
      * <ol>
      * <li>The right table source is visited and temporarily added to the plan fragment so that column references in the
-     *     {@code ON}/{@code USING} clause can be resolved against it.</li>
-     * <li>The join condition is resolved into an {@link Expression}.</li>
-     * <li>{@link #wrapOperandsForOuterJoin} consumes the left and right operators from the fragment and replaces them
-     *     with a single operator backed by an {@link OuterJoinExpression}.</li>
+     *     {@code ON}/{@code USING} clause can be resolved against it.
+     * <li>The join condition is resolved into an {@link Expression}.
+     * <li>{@link #wrapOperandsForOuterJoin} replaces the null-supplying operator in the fragment with an operator that
+     *     applies the join condition and flows a record of {@code NULL}s if there is no match. The other operators of
+     *     the fragment remain as they are.
      * </ol>
      *
      * @see #visitInnerJoin
@@ -603,55 +605,69 @@ public final class QueryVisitor extends DelegatingVisitor<BaseVisitor> {
         Assert.thatUnchecked(joinType != JoinType.FULL, ErrorCode.UNSUPPORTED_QUERY,
                 "FULL OUTER JOIN is not currently supported");
 
-        // If the plan fragment holds multiple operators from preceding joins at this point, collapse them into a single
-        // operator before building the outer join. This must happen before resolving ON/USING columns, so that the
-        // output expressions of the collapsed operator are visible for column resolution. For example, for a query
-        // like `SELECT … FROM (T1 JOIN T2 ON expr1) LEFT JOIN T3 ON expr2`, the previous visitors will have
-        // produced two operators for T1 and T2, and stored the ON predicate as the inner join expression; see
+        // The null-supplying side of an outer join has to be a single operator. For a LEFT join, that is the table
+        // on the right, so the operators of the preceding joins are left as is (as they are for an inner join). For a
+        // RIGHT join, it is the side on the left, so if the plan fragment holds multiple operators from preceding
+        // joins at this point, collapse them into a single operator. This must happen before resolving ON/USING
+        // columns, so that the output expressions of the collapsed operator are visible for column resolution. For
+        // example, for a query like `SELECT … FROM (T1 JOIN T2 ON expr1) RIGHT JOIN T3 ON expr2`, the previous visitors
+        // will have produced two operators for T1 and T2, and stored the ON predicate as the inner join expression; see
         // `visitInnerJoin()`; so `collapseLeftSideOperators()` collapses these two into a `SelectExpression`.
         final LogicalPlanFragment fragment = getDelegate().getCurrentPlanFragment();
-        if (fragment.getLogicalOperators().size() > 1) {
+        if (joinType == JoinType.RIGHT && fragment.getLogicalOperators().size() > 1) {
             collapseLeftSideOperators(fragment);
         }
 
         LogicalOperator rightTableSource = Assert.castUnchecked(ctx.tableSourceItem().accept(this),
                 LogicalOperator.class);
 
+        // The operators on the left, before the right table source is added. For a RIGHT join, this is a single
+        // operator (see above), which is the one for the null-supplying side.
+        final LogicalOperators leftOperators = fragment.getLogicalOperators();
+
+        // Resolve the ON expression.
+        final Expression onExpression;
         final RelationalParser.UidListContext uidListCtx = ctx.uidList();
         if (uidListCtx != null) {
             // `USING ( <uidList> )` syntax
             final NonnullPair<LogicalOperator, Expression> resolved =
-                    resolveJoinUsingClause(fragment.getLogicalOperators(), rightTableSource, uidListCtx);
+                    resolveJoinUsingClause(leftOperators, rightTableSource, uidListCtx);
             rightTableSource = resolved.getLeft();
+            onExpression = resolved.getRight();
             fragment.addOperator(rightTableSource);
-            wrapOperandsForOuterJoin(joinType, rightTableSource, resolved.getRight());
         } else {
             //  `ON <expression>` syntax
             // Add the right operator first, so that the ON expression can resolve columns from both the left (already
             // in the fragment) and right tables.
             fragment.addOperator(rightTableSource);
-            final RelationalParser.ExpressionContext expressionCtx = ctx.expression();
-            final Expression expression = Assert.castUnchecked(expressionCtx.accept(this), Expression.class);
-            wrapOperandsForOuterJoin(joinType, rightTableSource, expression);
+            onExpression = Assert.castUnchecked(ctx.expression().accept(this), Expression.class);
         }
+
+        final LogicalOperator nullSupplyingOperator =
+                joinType == JoinType.LEFT ? rightTableSource : Iterables.getOnlyElement(leftOperators);
+        wrapOperandsForOuterJoin(nullSupplyingOperator, onExpression);
         return null;
     }
 
     /**
      * Collapses all operators in the fragment into a single operator backed by a {@code SelectExpression}. This is used
      * before an outer join when the fragment contains multiple operators from preceding inner joins (e.g.,
-     * {@code (T1 INNER JOIN T2 ON …) LEFT JOIN T3 ON …}). The collapsed operator flows all individual columns from the
-     * original operators, preserving qualified names for subsequent column resolution. Any pending inner join
-     * predicates are absorbed into the new {@code SelectExpression}.
+     * {@code (T1 INNER JOIN T2 ON …) LEFT JOIN T3 ON …}). The collapsed operator flows one record for each of the
+     * original operators; its outputs are the outputs of the original operators, read from those records. This
+     * preserves qualified names for subsequent column resolution and keeps the record of each original operator
+     * (and with it the name of its record type) available as a value. Any pending inner join predicates are absorbed
+     * into the new {@code SelectExpression}.
      */
     private void collapseLeftSideOperators(@Nonnull final LogicalPlanFragment fragment) {
         final LogicalOperators ops = fragment.getLogicalOperators();
         final List<Quantifier> quns = ops.getQuantifiers();
-        final Expressions exprs = ops.getExpressions();
 
+        // Flow the record of each operator as a whole, in one column per operator.
         final GraphExpansion.Builder selectBuilder = GraphExpansion.builder();
         selectBuilder.addAllQuantifiers(quns);
-        exprs.expanded().underlyingAsColumns().forEach(selectBuilder::addResultColumn);
+        for (final LogicalOperator op : ops) {
+            selectBuilder.addResultColumn(Column.unnamedOf(op.getQuantifier().getFlowedObjectValue()));
+        }
 
         // Absorb pending INNER JOIN … ON predicates into the WHERE clause. (See also `visitSimpleTable()`.)
         final Optional<Expression> where = conjoinExpressions(null, fragment.getInnerJoinExpressions());
@@ -664,103 +680,127 @@ public final class QueryVisitor extends DelegatingVisitor<BaseVisitor> {
 
         final SelectExpression selectExpression = selectBuilder.build().buildSelect();
         final Quantifier.ForEach collapsedQun = Quantifier.forEach(Reference.initialOf(selectExpression));
-        final Expressions rewired = exprs.rewireQov(collapsedQun.getFlowedObjectValue());
-        final LogicalOperator collapsed = LogicalOperator.newOperatorWithPreservedExpressionNames(rewired, collapsedQun);
+
+        // The outputs of each operator now read from the respective column of the collapsed record that holds the
+        // record of that operator. Note that this relies on the outputs of an operator being the fields of its record
+        // in order, which is the case when the relevant operator is replaced with its null-on-empty counterpart.
+        final ImmutableList.Builder<Expression> rewired = ImmutableList.builder();
+        int ordinal = 0;
+        for (final LogicalOperator op : ops) {
+            final Value opRecord = FieldValue.ofOrdinalNumber(collapsedQun.getFlowedObjectValue(), ordinal);
+            op.getOutput().rewireQov(opRecord).forEach(rewired::add);
+            ordinal++;
+        }
+        final LogicalOperator collapsed = LogicalOperator.newOperatorWithPreservedExpressionNames(
+                Expressions.of(rewired.build()), collapsedQun);
 
         fragment.clearInnerJoinExpressions();
         fragment.setOperator(collapsed);
     }
 
     /**
-     * Consumes the two operands from the current plan fragment and replaces them with a single operator
-     * backed by an {@link OuterJoinExpression}.
+     * Replaces the null-supplying operator of an outer join in the current plan fragment with an operator that prepares
+     * the padding of the records of that side with {@code NULL}s. It applies the {@code ON} predicate, and ranges over
+     * the result under a null-on-empty quantifier. The operators of the fragment remain separate (as they do for an
+     * inner join) and each operator keeps its own name, its record type and its qualified outputs.
      *
-     * <p>The fragment is expected to contain exactly two operators at this point: the SQL-left side (preceding
-     * tables, possibly collapsed by {@link #collapseLeftSideOperators}) and the SQL-right side (the table
-     * just added by {@link #visitOuterJoin}). Which side is preserved vs. null-supplying is determined by
-     * {@code joinType}.
+     * <p>Once the fragment is turned into a {@code SelectExpression} (see {@code visitSimpleTable()}), the join has the
+     * following structure. It consists of plain select boxes, so that the planner does not have to deal explicitly with
+     * outer joins. Other operators of the fragment are further quantifiers of the outer select.
+     * <pre>{@code
+     *   Outer SelectExpression                         ← combines the operators, carries the WHERE predicates
+     *   ├── ForEach quantifier → «preserved side»      ← normal quantifier
+     *   └── ForEach(nullOnEmpty) quantifier →          ← flows a NULL record if the inner select is empty
+     *       Inner SelectExpression                     ← carries the ON predicate, correlated to the preserved side
+     *       └── ForEach quantifier → «null-supplying side»
+     * }</pre>
      *
-     * <p>The resulting {@link OuterJoinExpression} stores:
-     * <ul>
-     * <li>The preserved and null-supplying quantifiers; it owns them directly.
-     * <li>The {@code ON} clause predicate(s). Note these are kept separate from any {@code WHERE} predicates, which
-     *     remain in the enclosing {@code SelectExpression} built later by {@code visitSimpleTable()}.
-     * <li>A result value that combines flowed values from both sides.
-     * </ul>
+     * <p>The {@code nullOnEmpty} flag on the quantifier over the inner select provides the outer-join semantics: When
+     * the inner select produces no records (no match for the current record of the preserved side), the quantifier
+     * flows a single record with all columns set to {@code NULL} (the nullable variant of the original record type).
+     * Predicates of the {@code WHERE} clause stay in the outer select, and thus are applied after the padding.
      *
-     * <p>After construction, the fragment’s operators are replaced with a single new operator whose quantifier
-     * ranges over the {@code OuterJoinExpression}. Output expressions from both sides are rewired by ordinal
-     * position through this new quantifier so that subsequent column resolution works transparently.
+     * <p>The order of the quantifiers in the outer select does not matter, since correlations resolve by alias, the
+     * implementation rules explore both join orderings, and the null-on-empty quantifier together with the correlation
+     * of the {@code ON} predicate to the preserved side force the correct nested loop join orientation regardless.
      *
-     * @param joinType the outer-join variant
-     * @param rightTableSource the SQL-right table operator, already present in the fragment
+     * <p>If the null-supplying side is already a single {@link SelectExpression} (e.g., a derived table), the
+     * {@code ON} predicate is folded directly into it (sharing its quantifiers and result value) instead of introducing
+     * another select box.
+     *
+     * @param nullSupplyingOperator the null-supplying operator, which is in the fragment
      * @param onExpression the resolved ON-clause expression
      */
-    private void wrapOperandsForOuterJoin(@Nonnull final JoinType joinType,
-                                          @Nonnull final LogicalOperator rightTableSource,
+    private void wrapOperandsForOuterJoin(@Nonnull final LogicalOperator nullSupplyingOperator,
                                           @Nonnull final Expression onExpression) {
         final LogicalPlanFragment fragment = getDelegate().getCurrentPlanFragment();
         final LogicalOperators operators = fragment.getLogicalOperators();
-        final List<Quantifier> quantifiers = operators.getQuantifiers();
-
-        // The SQL-left side is the second-to-last quantifier; the SQL-right side is the last (just added).
-        // Which one is preserved vs. null-supplying is determined by the join type, not by position.
-        Assert.thatUnchecked(quantifiers.size() >= 2);
-        final var leftQun = (Quantifier.ForEach)quantifiers.get(quantifiers.size() - 2);
-        final var rightQun = (Quantifier.ForEach)rightTableSource.getQuantifier();
 
         // Convert the ON expression to a `QueryPredicate`, resolving column references against all aliases currently
         // visible in the fragment.
-        final ImmutableSet<CorrelationIdentifier> aliases = quantifiers.stream()
+        final ImmutableSet<CorrelationIdentifier> aliases = operators.getQuantifiers().stream()
                 .map(Quantifier::getAlias)
                 .collect(ImmutableSet.toImmutableSet());
-        final QueryPredicate onPredicate = Expression.Utils.toUnderlyingPredicate(onExpression,
-                aliases,
+        final QueryPredicate onPredicate = Expression.Utils.toUnderlyingPredicate(onExpression, aliases,
                 getDelegate().isForDdl());
 
-        // Build the result value, a flat record combining the flowed values from both sides.
-        // 1. Determine the preserved/null-supplying quantifiers for `OuterJoinExpression` as per the LEFT/RIGHT type.
-        // 2. Ensure that the flowed values of the null-supplying side are nullable.
-        // 3. Assemble the result values in source order (left then right).
-        final Quantifier.ForEach preservedQun;
-        final Quantifier.ForEach nullSupplyingQun;
-        final ImmutableList<Value> values;
-        if (joinType == JoinType.LEFT) {
-            preservedQun = leftQun;
-            nullSupplyingQun = rightQun;
-            values = ImmutableList.<Value>builder()
-                    .addAll(leftQun.getFlowedValues())
-                    .addAll(rightQun.pullUpResultColumnsWithNullability(true))
+        // Apply the ON predicate to the null-supplying side. If the null-supplying side is already a single
+        // `SelectExpression` (e.g., a derived table), fold the predicate into it, sharing its quantifiers and its
+        // result value. Otherwise, wrap the side in a select box that carries just the predicate.
+        final var nullSupplyingQun = (Quantifier.ForEach)nullSupplyingOperator.getQuantifier();
+        final Collection<RelationalExpression> members = nullSupplyingQun.getRangesOver().getAllMemberExpressions();
+        final SelectExpression innerSelect;
+        if (members.size() == 1 && members.iterator().next() instanceof SelectExpression existingSelect) {
+            // Replace any reference to the null-supplying quantifier in the predicate with the value that this
+            // quantifier flows, which is the result value of the existing select. The predicate then resolves against
+            // the quantifiers of the existing select.
+            final TranslationMap aliasRewire = TranslationMap.regularBuilder()
+                    .when(nullSupplyingQun.getAlias())
+                    .then((sourceAlias, leafValue) -> existingSelect.getResultValue())
                     .build();
+            innerSelect = new SelectExpression(existingSelect.getResultValue(),
+                    ImmutableList.copyOf(existingSelect.getQuantifiers()),
+                    ImmutableList.<QueryPredicate>builder()
+                            .addAll(existingSelect.getPredicates())
+                            .add(onPredicate.translateCorrelations(aliasRewire, true))
+                            .build());
         } else {
-            preservedQun = rightQun;
-            nullSupplyingQun = leftQun;
-            values = ImmutableList.<Value>builder()
-                    .addAll(leftQun.pullUpResultColumnsWithNullability(true))
-                    .addAll(rightQun.getFlowedValues())
-                    .build();
+            innerSelect = new SelectExpression(nullSupplyingQun.getFlowedObjectValue(),
+                    ImmutableList.of(nullSupplyingQun), ImmutableList.of(onPredicate));
         }
-        final RecordConstructorValue resultValue = ofUnnamed(values);
 
-        final OuterJoinExpression outerJoinExpression = new OuterJoinExpression(
-                preservedQun, nullSupplyingQun,
-                ImmutableList.of(onPredicate),
-                resultValue);
+        // Range over the inner select under a null-on-empty quantifier, which does the padding for the records of the
+        // preserved side that find no match.
+        final Quantifier.ForEach noeQun = Quantifier.forEachWithNullOnEmpty(Reference.initialOf(innerSelect));
+        // The outputs of the operator now read from the null-on-empty quantifier instead. This replaces the alias of the
+        // quantifier in the outputs, rather than assuming that the outputs are the fields of its record in order.
+        final TranslationMap toNullOnEmpty = TranslationMap.regularBuilder()
+                .when(nullSupplyingQun.getAlias())
+                .then((sourceAlias, leafValue) -> noeQun.getFlowedObjectValue())
+                .build();
+        final Expressions noeOutput = Expressions.of(nullSupplyingOperator.getOutput().stream()
+                .map(expression -> expression.withUnderlying(
+                        expression.getUnderlying().translateCorrelations(toNullOnEmpty)))
+                .collect(ImmutableList.toImmutableList()));
+        final LogicalOperator noeOperator = LogicalOperator.newOperatorWithPreservedExpressionNames(
+                nullSupplyingOperator.getName(), noeOutput, noeQun);
 
-        // Wrap it in a `ForEach` quantifier, so the rest of the visitor can treat it like any other table source.
-        final Quantifier.ForEach outerJoinQun = Quantifier.forEach(Reference.initialOf(outerJoinExpression));
+        fragment.setOperators(substituteOperator(operators, nullSupplyingOperator, noeOperator));
+    }
 
-        // Rewire output expressions: Collect left-side outputs (excluding right-side duplicates), append right-side
-        // outputs, then map each expression by ordinal to the flowed object value of the outer join quantifier. This
-        // preserves qualified names (e.g., "e"."fname", "d"."name") while pointing the underlying values at the new
-        // quantifier.
-        final Expressions leftOutput = operators.getExpressions()
-                .difference(rightTableSource.getOutput(), fragment.getOuterCorrelations());
-        final Expressions combinedOutput = leftOutput.concat(rightTableSource.getOutput());
-        final Expressions rewiredOutput = combinedOutput.rewireQov(outerJoinQun.getFlowedObjectValue());
-
-        // Replace all operators in the fragment with a single operator backed by the outer join.
-        fragment.setOperator(LogicalOperator.newOperatorWithPreservedExpressionNames(rewiredOutput, outerJoinQun));
+    /**
+     * Returns the given operators with {@code target} replaced by {@code substitute}. The operators are compared by
+     * identity.
+     */
+    @Nonnull
+    private static LogicalOperators substituteOperator(@Nonnull final LogicalOperators operators,
+                                                       @Nonnull final LogicalOperator target,
+                                                       @Nonnull final LogicalOperator substitute) {
+        final ImmutableList.Builder<LogicalOperator> newOperators = ImmutableList.builder();
+        for (final LogicalOperator operator : operators) {
+            newOperators.add(operator == target ? substitute : operator);
+        }
+        return LogicalOperators.of(newOperators.build());
     }
 
     @Nonnull

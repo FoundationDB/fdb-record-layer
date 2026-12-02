@@ -511,6 +511,14 @@ public class JoinedSyntheticTableIndexTest {
                 "an outer join is not supported");
     }
 
+    @Test
+    void rightOuterJoinIsRejected() throws Exception {
+        shouldFailWith(TWO_TABLE_SCHEMA
+                        + "CREATE INDEX mv1 AS SELECT a.x, b.y FROM T1 AS a RIGHT OUTER JOIN T2 AS b ON a.k = b.k "
+                        + "order by a.x, b.y ",
+                "an outer join is not supported");
+    }
+
     /**
      * The synthetic table's name is composed from the index name, which is a user identifier and so need not be a legal
      * protobuf message name. The relational model keeps the name as written, while the descriptor can only hold the
@@ -703,6 +711,13 @@ public class JoinedSyntheticTableIndexTest {
         shouldFailWith(TWO_TABLE_SCHEMA
                         + "CREATE INDEX mv1 AS SELECT a.x, count(b.y) FROM T1 AS a, T2 AS b WHERE a.k = b.k "
                         + "GROUP BY a.x ",
+                "an aggregate cannot be defined on a joined synthetic table");
+    }
+
+    @Test
+    void aggregateWithoutGroupByOverJoinIsRejected() throws Exception {
+        shouldFailWith(TWO_TABLE_SCHEMA
+                        + "CREATE INDEX mv1 AS SELECT count(b.y) FROM T1 AS a, T2 AS b WHERE a.k = b.k ",
                 "an aggregate cannot be defined on a joined synthetic table");
     }
 
