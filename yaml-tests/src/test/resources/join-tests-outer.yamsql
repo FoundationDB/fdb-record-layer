@@ -328,6 +328,46 @@ test_block:
       - explain: "SCAN([IS emp, [GREATER_THAN promote(@c24 AS LONG)]]) | FLATMAP q0 -> { COVERING(dept$name <,> -> [id: KEY:[2], name: KEY:[0]]) | FILTER q0.dept_id EQUALS _.id | FETCH | ON EMPTY NULL | FILTER _.id IS_NULL AS q1 RETURN (q0.fname AS fname) }"
       - result: [{'Dave'}]
     -
+      # WHERE on the first of two null-padded sides. The predicate applies after both joins have padded their records.
+      - query: SELECT "e"."fname", "d"."name", "p"."name" FROM "emp" "e" LEFT JOIN "dept" "d" ON "e"."dept_id" = "d"."id" LEFT JOIN "project" "p" ON "e"."id" = "p"."emp_id" WHERE "d"."id" IS NULL;
+      - explain: "ISCAN(emp$fname <,>) | FLATMAP q0 -> { SCAN([IS project]) | FILTER q0.id EQUALS _.emp_id | ON EMPTY NULL | FLATMAP q1 -> { COVERING(dept$name <,> -> [id: KEY:[2], name: KEY:[0]]) | FILTER q0.dept_id EQUALS _.id | FETCH | ON EMPTY NULL | FILTER _.id IS_NULL AS q2 RETURN (q2 AS _0, q1 AS _1) } AS q3 RETURN (q0.fname AS fname, q3._0.name AS _1, q3._1.name AS _2) }"
+      - result: [{'Dave', !pos 2: !null _, !pos 3: !null _}]
+    -
+      # WHERE on the second of two null-padded sides. Only employees without a project remain (Carol with a department,
+      # Dave without).
+      - query: SELECT "e"."fname", "d"."name" FROM "emp" "e" LEFT JOIN "dept" "d" ON "e"."dept_id" = "d"."id" LEFT JOIN "project" "p" ON "e"."id" = "p"."emp_id" WHERE "p"."id" IS NULL;
+      - explain: "ISCAN(emp$fname <,>) | FLATMAP q0 -> { COVERING(dept$name <,> -> [id: KEY:[2], name: KEY:[0]]) | FILTER q0.dept_id EQUALS _.id | FETCH | ON EMPTY NULL | FLATMAP q1 -> { SCAN([IS project]) | FILTER q0.id EQUALS _.emp_id | ON EMPTY NULL | FILTER _.id IS_NULL AS q2 RETURN q1 } AS q1 RETURN (q0.fname AS fname, q1.name AS name) }"
+      - unorderedResult: [
+          {'Carol', 'Sales'},
+          {'Dave', !null _}]
+    -
+      # WHERE on both null-padded sides at once.
+      - query: SELECT "e"."fname" FROM "emp" "e" LEFT JOIN "dept" "d" ON "e"."dept_id" = "d"."id" LEFT JOIN "project" "p" ON "e"."id" = "p"."emp_id" WHERE "d"."id" IS NULL AND "p"."id" IS NULL;
+      - explain: "ISCAN(emp$fname <,>) | FLATMAP q0 -> { SCAN([IS project]) | FILTER q0.id EQUALS _.emp_id | ON EMPTY NULL | FILTER _.id IS_NULL | FLATMAP q1 -> { COVERING(dept$name <,> -> [id: KEY:[2], name: KEY:[0]]) | FILTER q0.dept_id EQUALS _.id | FETCH | ON EMPTY NULL | FILTER _.id IS_NULL AS q2 RETURN (1 AS _0) } AS q3 RETURN (q0.fname AS fname) }"
+      - result: [{'Dave'}]
+    -
+      # A predicate on the null-supplying side in the ON clause only restricts which records match, so the records that
+      # do not match are padded. The WHERE clause then applies to the padded records. If the ON predicate were applied
+      # after the padding instead, Carol would be the only employee that would be missing, and Alice and Bob would not
+      # show up.
+      - query: SELECT "e"."fname" FROM "emp" "e" LEFT JOIN "dept" "d" ON "e"."dept_id" = "d"."id" AND "d"."name" = 'Sales' WHERE "d"."id" IS NULL;
+      - explain: "ISCAN(emp$fname <,>) | FLATMAP q0 -> { COVERING(dept$name [EQUALS promote(@c24 AS STRING)] -> [id: KEY:[2], name: KEY:[0]]) | FILTER q0.dept_id EQUALS _.id | FETCH | ON EMPTY NULL | FILTER _.id IS_NULL AS q1 RETURN (q0.fname AS fname) }"
+      - unorderedResult: [
+          {'Alice'},
+          {'Bob'},
+          {'Dave'}]
+    -
+      # An INNER JOIN after a LEFT JOIN, whose ON clause references the null-padded side. The padded record of Dave
+      # has no project, so he drops out.
+      - query: SELECT "e"."fname", "p"."name" FROM "emp" "e" LEFT JOIN "dept" "d" ON "e"."dept_id" = "d"."id" JOIN "project" "p" ON "p"."emp_id" = "d"."id";
+      - explain: "ISCAN(emp$fname <,>) | FLATMAP q0 -> { COVERING(dept$name <,> -> [id: KEY:[2], name: KEY:[0]]) | FILTER q0.dept_id EQUALS _.id | FETCH | FLATMAP q1 -> { SCAN([IS project]) | FILTER _.emp_id EQUALS q1.id AS q2 RETURN q2 } AS q2 RETURN (q0.fname AS fname, q2.name AS name) }"
+      - unorderedResult: [
+          {'Alice', 'Alpha'},
+          {'Alice', 'Gamma'},
+          {'Bob', 'Alpha'},
+          {'Bob', 'Gamma'},
+          {'Carol', 'Beta'}]
+    -
       # COALESCE on a null-padded column.
       - query: SELECT "e"."fname", COALESCE("d"."name", 'None') FROM "emp" "e" LEFT JOIN "dept" "d" ON "e"."dept_id" = "d"."id";
       - explain: "ISCAN(emp$fname <,>) | FLATMAP q0 -> { COVERING(dept$name <,> -> [id: KEY:[2], name: KEY:[0]]) | FILTER q0.dept_id EQUALS _.id | FETCH | ON EMPTY NULL AS q1 RETURN (q0.fname AS fname, coalesce_string(q1.name, @c11) AS _1) }"
