@@ -170,15 +170,28 @@ public class RecordMetaDataBuilder implements RecordMetaDataProvider {
         }
     }
 
+    private void putLoadedSyntheticRecordType(@Nonnull SyntheticRecordTypeBuilder<?> typeBuilder) {
+        // The builder API rejects these collisions when a synthetic type is added. The proto path has to check
+        // them as well, as the same name must never resolve to two different types.
+        if (recordTypes.containsKey(typeBuilder.getName())) {
+            throw new MetaDataException("synthetic record type has the same name as a record type",
+                    LogMessageKeys.RECORD_TYPE, typeBuilder.getName());
+        }
+        if (syntheticRecordTypes.putIfAbsent(typeBuilder.getName(), typeBuilder) != null) {
+            throw new MetaDataException("duplicate synthetic record type name",
+                    LogMessageKeys.RECORD_TYPE, typeBuilder.getName());
+        }
+    }
+
     @SuppressWarnings("deprecation")
     private void loadProtoExceptRecords(@Nonnull RecordMetaDataProto.MetaData metaDataProto) {
         for (RecordMetaDataProto.JoinedRecordType joinedProto : metaDataProto.getJoinedRecordTypesList()) {
             JoinedRecordTypeBuilder typeBuilder = new JoinedRecordTypeBuilder(joinedProto, this);
-            syntheticRecordTypes.put(typeBuilder.getName(), typeBuilder);
+            putLoadedSyntheticRecordType(typeBuilder);
         }
         for (RecordMetaDataProto.UnnestedRecordType unnestedProto : metaDataProto.getUnnestedRecordTypesList()) {
             UnnestedRecordTypeBuilder typeBuilder = new UnnestedRecordTypeBuilder(unnestedProto, this);
-            syntheticRecordTypes.put(typeBuilder.getName(), typeBuilder);
+            putLoadedSyntheticRecordType(typeBuilder);
         }
 
         for (RecordMetaDataProto.Index indexProto : metaDataProto.getIndexesList()) {

@@ -81,6 +81,7 @@ import static com.apple.foundationdb.record.metadata.Key.Expressions.field;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.both;
 import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.greaterThan;
 import static org.hamcrest.Matchers.hasEntry;
 import static org.hamcrest.Matchers.lessThan;
@@ -862,6 +863,42 @@ public class RecordMetaDataBuilderTest {
     @Nonnull
     private static Set<String> syntheticRecordTypeNames(@Nonnull final Collection<SyntheticRecordType<?>> syntheticRecordTypes) {
         return syntheticRecordTypes.stream().map(RecordType::getName).collect(Collectors.toSet());
+    }
+
+    @Nonnull
+    private static RecordMetaDataBuilder simpleOtherJoinBuilder() {
+        final RecordMetaDataBuilder metaDataBuilder = RecordMetaData.newBuilder().setRecords(TestRecords1Proto.getDescriptor());
+        final JoinedRecordTypeBuilder joined = metaDataBuilder.addJoinedRecordType("SimpleOtherJoin");
+        joined.addConstituent(metaDataBuilder.getRecordType("MySimpleRecord"));
+        joined.addConstituent(metaDataBuilder.getRecordType("MyOtherRecord"));
+        joined.addJoin("MySimpleRecord", "num_value_2", "MyOtherRecord", "rec_no");
+        return metaDataBuilder;
+    }
+
+    @Nonnull
+    private static RecordMetaDataBuilder fromProto(@Nonnull RecordMetaDataProto.MetaData metaDataProto) {
+        return RecordMetaData.newBuilder()
+                .addDependencies(new Descriptors.FileDescriptor[] {
+                        RecordMetaDataProto.getDescriptor(),
+                        RecordMetaDataOptionsProto.getDescriptor()
+                })
+                .setRecords(metaDataProto);
+    }
+
+    @Test
+    void loadSyntheticRecordTypeNamedLikeRecordTypeFails() {
+        final RecordMetaDataProto.MetaData.Builder metaDataProto = simpleOtherJoinBuilder().build().toProto().toBuilder();
+        metaDataProto.getJoinedRecordTypesBuilder(0).setName("MySimpleRecord");
+        final MetaDataException err = assertThrows(MetaDataException.class, () -> fromProto(metaDataProto.build()));
+        assertThat(err.getMessage(), containsString("synthetic record type has the same name as a record type"));
+    }
+
+    @Test
+    void loadDuplicateSyntheticRecordTypeNameFails() {
+        final RecordMetaDataProto.MetaData.Builder metaDataProto = simpleOtherJoinBuilder().build().toProto().toBuilder();
+        metaDataProto.addJoinedRecordTypes(metaDataProto.getJoinedRecordTypes(0));
+        final MetaDataException err = assertThrows(MetaDataException.class, () -> fromProto(metaDataProto.build()));
+        assertThat(err.getMessage(), containsString("duplicate synthetic record type name"));
     }
 
     @Test
