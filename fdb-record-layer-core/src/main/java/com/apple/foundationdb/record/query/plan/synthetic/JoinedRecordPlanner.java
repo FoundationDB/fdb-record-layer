@@ -21,6 +21,7 @@
 package com.apple.foundationdb.record.query.plan.synthetic;
 
 import com.apple.foundationdb.record.RecordCoreException;
+import com.apple.foundationdb.record.logging.LogMessageKeys;
 import com.apple.foundationdb.record.metadata.JoinedRecordType;
 import com.apple.foundationdb.record.metadata.expressions.FieldKeyExpression;
 import com.apple.foundationdb.record.metadata.expressions.InvertibleFunctionKeyExpression;
@@ -165,7 +166,7 @@ class JoinedRecordPlanner {
                         .orElseGet(() -> pendingTypes.stream().max(Comparator.comparing(PendingType::countJoinsBound))
                                 .orElseThrow(() -> new RecordCoreException("did not find any pending types")));
             }
-            queries.add(queryPlanner.plan(buildQuery(pendingType)));
+            queries.add(planQuery(pendingType));
             bindAndRemove(pendingType);
         }
         if (!pendingJoins.isEmpty()) {
@@ -173,6 +174,23 @@ class JoinedRecordPlanner {
             throw new RecordCoreException("did not perform all joins");
         }
         return new JoinedRecordPlan(joinedRecordType, joinedTypes, queries);
+    }
+
+    @Nonnull
+    private RecordQueryPlan planQuery(@Nonnull PendingType pendingType) {
+        final RecordQuery query = buildQuery(pendingType);
+        try {
+            return queryPlanner.plan(query);
+        } catch (RecordCoreException e) {
+            if (pendingType.joinConstituent.getRecordType().isSynthetic()) {
+                // Records of a synthetic type can only be looked up through a readable index on that type.
+                throw new RecordCoreException("cannot look up records of synthetic constituent for join", e)
+                        .addLogInfo(LogMessageKeys.RECORD_TYPE, joinedRecordType.getName())
+                        .addLogInfo(LogMessageKeys.CONSTITUENT, pendingType.joinConstituent.getName())
+                        .addLogInfo(LogMessageKeys.FILTER, query.getFilter());
+            }
+            throw e;
+        }
     }
 
     @SuppressWarnings("PMD.CompareObjectsWithEquals")

@@ -25,8 +25,8 @@ import com.apple.foundationdb.record.ObjectPlanHash;
 import com.apple.foundationdb.record.PipelineOperation;
 import com.apple.foundationdb.record.PlanHashable;
 import com.apple.foundationdb.record.RecordCursor;
+import com.apple.foundationdb.record.provider.foundationdb.FDBIndexableRecord;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStore;
-import com.apple.foundationdb.record.provider.foundationdb.FDBStoredRecord;
 import com.apple.foundationdb.record.provider.foundationdb.FDBSyntheticRecord;
 import com.apple.foundationdb.tuple.Tuple;
 import com.google.protobuf.Message;
@@ -92,7 +92,7 @@ class SyntheticRecordConcatPlan implements SyntheticRecordFromStoredRecordPlan  
     @Nonnull
     @SuppressWarnings("PMD.CloseResource")
     public <M extends Message> RecordCursor<FDBSyntheticRecord> execute(@Nonnull FDBRecordStore store,
-                                                                        @Nonnull FDBStoredRecord<M> record,
+                                                                        @Nonnull FDBIndexableRecord<M> record,
                                                                         @Nullable byte[] continuation,
                                                                         @Nonnull ExecuteProperties executeProperties) {
         final ExecuteProperties baseProperties = executeProperties.clearSkipAndLimit();

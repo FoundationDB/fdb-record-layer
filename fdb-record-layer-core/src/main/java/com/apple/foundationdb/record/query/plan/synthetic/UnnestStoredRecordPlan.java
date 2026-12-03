@@ -29,12 +29,12 @@ import com.apple.foundationdb.record.RecordCursor;
 import com.apple.foundationdb.record.metadata.Key;
 import com.apple.foundationdb.record.metadata.RecordType;
 import com.apple.foundationdb.record.metadata.UnnestedRecordType;
+import com.apple.foundationdb.record.provider.foundationdb.FDBIndexableRecord;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStore;
 import com.apple.foundationdb.record.provider.foundationdb.FDBStoredRecord;
 import com.apple.foundationdb.record.provider.foundationdb.FDBSyntheticRecord;
 import com.apple.foundationdb.tuple.Tuple;
 import com.google.common.collect.ImmutableMap;
-import com.google.common.collect.Iterables;
 import com.google.common.collect.Maps;
 import com.google.protobuf.Message;
 
@@ -65,22 +65,23 @@ class UnnestStoredRecordPlan implements SyntheticRecordFromStoredRecordPlan {
     @Nonnull
     private final UnnestedRecordType recordType;
     @Nonnull
-    private final RecordType storedRecordType;
+    private final RecordType parentRecordType;
 
     UnnestStoredRecordPlan(@Nonnull UnnestedRecordType recordType) {
         this.recordType = recordType;
-        this.storedRecordType = Iterables.getOnlyElement(recordType.getStoredRecordTypes());
+        // The parent is usually a stored record, but it is a synthetic record if the parent constituent's type is synthetic.
+        this.parentRecordType = recordType.getParentConstituent().getRecordType();
     }
 
     @Override
     public int planHash(@Nonnull final PlanHashMode hashMode) {
-        return PlanHashable.objectsPlanHash(hashMode, BASE_HASH, recordType.getName(), storedRecordType.getName());
+        return PlanHashable.objectsPlanHash(hashMode, BASE_HASH, recordType.getName(), parentRecordType.getName());
     }
 
     @Nonnull
     @Override
     public Set<String> getStoredRecordTypes() {
-        return Collections.singleton(storedRecordType.getName());
+        return Collections.singleton(parentRecordType.getName());
     }
 
     @Nonnull
@@ -92,7 +93,7 @@ class UnnestStoredRecordPlan implements SyntheticRecordFromStoredRecordPlan {
     @Nonnull
     @Override
     public <M extends Message> RecordCursor<FDBSyntheticRecord> execute(@Nonnull final FDBRecordStore store,
-                                                                        @Nonnull final FDBStoredRecord<M> rec,
+                                                                        @Nonnull final FDBIndexableRecord<M> rec,
                                                                         @Nullable final byte[] continuation,
                                                                         @Nonnull final ExecuteProperties executeProperties) {
         NestingNode root = new NestingNode(recordType.getParentConstituent(), rec);
@@ -126,9 +127,9 @@ class UnnestStoredRecordPlan implements SyntheticRecordFromStoredRecordPlan {
 
     @Nullable
     private FDBSyntheticRecord constructRecord(@Nonnull NestingNode node) {
-        ImmutableMap.Builder<String, FDBStoredRecord<?>> mapBuilder = ImmutableMap.builderWithExpectedSize(recordType.getConstituents().size());
+        ImmutableMap.Builder<String, FDBIndexableRecord<?>> mapBuilder = ImmutableMap.builderWithExpectedSize(recordType.getConstituents().size());
         node.collectConstituents(mapBuilder);
-        Map<String, FDBStoredRecord<?>> constituentMap = mapBuilder.build();
+        Map<String, FDBIndexableRecord<?>> constituentMap = mapBuilder.build();
         if (constituentMap.size() == recordType.getConstituents().size()) {
             return FDBSyntheticRecord.of(recordType, constituentMap);
         } else {
@@ -140,7 +141,7 @@ class UnnestStoredRecordPlan implements SyntheticRecordFromStoredRecordPlan {
         @Nonnull
         private final UnnestedRecordType.NestedConstituent constituent;
         @Nonnull
-        private final FDBStoredRecord<?> storedRecord;
+        private final FDBIndexableRecord<?> storedRecord;
         @Nullable
         private Map<String, List<NestingNode>> children;
         @Nullable
@@ -148,7 +149,7 @@ class UnnestStoredRecordPlan implements SyntheticRecordFromStoredRecordPlan {
         @Nullable
         private List<String> keys; // children map keys (stored in a list to ensure a stable ordering)
 
-        public NestingNode(@Nonnull UnnestedRecordType.NestedConstituent constituent, @Nonnull FDBStoredRecord<?> storedRecord) {
+        public NestingNode(@Nonnull UnnestedRecordType.NestedConstituent constituent, @Nonnull FDBIndexableRecord<?> storedRecord) {
             this.constituent = constituent;
             this.storedRecord = storedRecord;
         }
@@ -263,7 +264,7 @@ class UnnestStoredRecordPlan implements SyntheticRecordFromStoredRecordPlan {
          *
          * @param mapBuilder the map builder to collect results into
          */
-        void collectConstituents(@Nonnull ImmutableMap.Builder<String, FDBStoredRecord<?>> mapBuilder) {
+        void collectConstituents(@Nonnull ImmutableMap.Builder<String, FDBIndexableRecord<?>> mapBuilder) {
             mapBuilder.put(constituent.getName(), storedRecord);
             if (children != null) {
                 initializeState();

@@ -29,10 +29,13 @@ import com.apple.foundationdb.record.PlanHashable;
 import com.apple.foundationdb.record.RecordCoreArgumentException;
 import com.apple.foundationdb.record.RecordCoreException;
 import com.apple.foundationdb.record.RecordCursor;
+import com.apple.foundationdb.record.logging.LogMessageKeys;
 import com.apple.foundationdb.record.metadata.JoinedRecordType;
 import com.apple.foundationdb.record.metadata.Key;
 import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
+import com.apple.foundationdb.record.provider.foundationdb.FDBIndexableRecord;
 import com.apple.foundationdb.record.provider.foundationdb.FDBQueriedRecord;
+import com.apple.foundationdb.record.provider.foundationdb.FDBRecord;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStore;
 import com.apple.foundationdb.record.provider.foundationdb.FDBStoredRecord;
 import com.apple.foundationdb.record.provider.foundationdb.FDBSyntheticRecord;
@@ -79,7 +82,7 @@ class JoinedRecordPlan implements SyntheticRecordFromStoredRecordPlan  {
             this.bindingPlans = bindingPlans;
         }
 
-        public <M extends Message> EvaluationContext bind(@Nonnull EvaluationContext context, @Nullable FDBStoredRecord<M> record) {
+        public <M extends Message> EvaluationContext bind(@Nonnull EvaluationContext context, @Nullable FDBRecord<M> record) {
             EvaluationContextBuilder builder = context.childBuilder();
             builder.setBinding(constituent.getName(), record);
             for (BindingPlan bindingPlan : bindingPlans) {
@@ -135,7 +138,7 @@ class JoinedRecordPlan implements SyntheticRecordFromStoredRecordPlan  {
             this.singleton = singleton;
         }
 
-        public <M extends Message> Object evaluate(@Nullable FDBStoredRecord<M> record) {
+        public <M extends Message> Object evaluate(@Nullable FDBRecord<M> record) {
             if (singleton) {
                 return toValue(expression.evaluateSingleton(record));
             } else {
@@ -226,7 +229,7 @@ class JoinedRecordPlan implements SyntheticRecordFromStoredRecordPlan  {
     @Nonnull
     @SuppressWarnings("PMD.CloseResource")
     public <M extends Message> RecordCursor<FDBSyntheticRecord> execute(@Nonnull FDBRecordStore store,
-                                                                        @Nonnull FDBStoredRecord<M> record,
+                                                                        @Nonnull FDBIndexableRecord<M> record,
                                                                         @Nullable byte[] continuation,
                                                                         @Nonnull ExecuteProperties executeProperties) {
         final EvaluationContext context = joinedTypes.get(0).bind(EvaluationContext.EMPTY, record);
@@ -253,7 +256,25 @@ class JoinedRecordPlan implements SyntheticRecordFromStoredRecordPlan  {
         } else {
             records = queries.get(depth).execute(store, context, continuation, executeProperties);
         }
-        return records.map(qr -> joinedType.bind(context, qr == null ? null : qr.getStoredRecord()));
+        return records.map(qr -> joinedType.bind(context, qr == null ? null : constituentRecord(qr)));
+    }
+
+    /**
+     * Get the record of a joined constituent from a query result. A constituent of a synthetic record type is queried
+     * through an index on that type, which returns the synthetic record.
+     */
+    @Nonnull
+    private static FDBIndexableRecord<Message> constituentRecord(@Nonnull FDBQueriedRecord<Message> queriedRecord) {
+        final FDBStoredRecord<Message> storedRecord = queriedRecord.getStoredRecord();
+        if (storedRecord != null) {
+            return storedRecord;
+        }
+        final FDBSyntheticRecord syntheticRecord = queriedRecord.getSyntheticRecord();
+        if (syntheticRecord == null) {
+            throw new RecordCoreException("query for joined constituent did not return a full record")
+                    .addLogInfo(LogMessageKeys.RECORD_TYPE, queriedRecord.getRecordType().getName());
+        }
+        return syntheticRecord;
     }
 
     private RecordCursor<EvaluationContext> nest(int depth, int pipelineSize, @Nonnull FDBRecordStore store, @Nonnull EvaluationContext context,
@@ -269,9 +290,9 @@ class JoinedRecordPlan implements SyntheticRecordFromStoredRecordPlan  {
     }
 
     private FDBSyntheticRecord toSyntheticRecord(@Nonnull EvaluationContext context) {
-        final Map<String, FDBStoredRecord<? extends Message>> records = new HashMap<>();
+        final Map<String, FDBIndexableRecord<? extends Message>> records = new HashMap<>();
         for (JoinedRecordType.JoinConstituent joinConstituent : joinedRecordType.getConstituents()) {
-            records.put(joinConstituent.getName(), (FDBStoredRecord<? extends Message>)context.getBinding(joinConstituent.getName()));
+            records.put(joinConstituent.getName(), (FDBIndexableRecord<? extends Message>)context.getBinding(joinConstituent.getName()));
         }
         return FDBSyntheticRecord.of(joinedRecordType, records);
     }
