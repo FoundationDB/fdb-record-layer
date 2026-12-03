@@ -274,7 +274,7 @@ public class QueryResult implements ProtoSerializable {
             MessageHelpers.deepCopyMessage(builder, queriedRecord.getRecord());
 
             // Fill all pseudo-fields, if applicable
-            PseudoField.fill(recordType, queriedRecord, builder);
+            PseudoField.fillAllPseudoFieldValues(recordType, queriedRecord, builder);
 
             datum = builder.build();
         }
