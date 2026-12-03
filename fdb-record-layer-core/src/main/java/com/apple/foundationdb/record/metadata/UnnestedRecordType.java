@@ -56,7 +56,6 @@ import com.google.protobuf.Message;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -267,7 +266,7 @@ public class UnnestedRecordType extends SyntheticRecordType<UnnestedRecordType.N
     @Nonnull
     @Override
     public Set<RecordType> getStoredRecordTypes() {
-        return Collections.singleton(getParentConstituent().getRecordType());
+        return storedRecordTypesOf(getParentConstituent().getRecordType());
     }
 
     @Override
@@ -372,6 +371,10 @@ public class UnnestedRecordType extends SyntheticRecordType<UnnestedRecordType.N
     @Override
     @API(API.Status.INTERNAL)
     public GraphExpansion expand(@Nonnull final AccessHint accessHint) {
+        if (getParentConstituent().getRecordType().isSynthetic()) {
+            throw new UnsupportedOperationException("cannot expand a synthetic parent constituent of a " +
+                    getClass().getSimpleName());
+        }
         final GraphExpansion parentExpansion = getParentConstituent().getRecordType().expand(accessHint);
         final Map<String, Value> elementValuesByConstituent = new HashMap<>();
         final GraphExpansion.Builder builder = GraphExpansion.builder().addAllQuantifiers(parentExpansion.getQuantifiers());

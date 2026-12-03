@@ -51,7 +51,7 @@ public final class UnnestedRecordTypeBuilder extends SyntheticRecordTypeBuilder<
     @Nonnull
     private static final String INTERNAL_PREFIX = "__";
     @Nullable
-    private RecordTypeBuilder parentTypeBuilder;
+    private RecordTypeIndexesBuilder parentTypeBuilder;
 
     /**
      * Builder variant of {@link UnnestedRecordTypeBuilder.NestedConstituent}.
@@ -67,6 +67,12 @@ public final class UnnestedRecordTypeBuilder extends SyntheticRecordTypeBuilder<
             super(name, recordType);
             this.parentName = parentName;
             this.nestingExpression = nestingExpression;
+        }
+
+        private NestedConstituent(@Nonnull final String name, @Nonnull final SyntheticRecordTypeBuilder<?> parentRecordType) {
+            super(name, parentRecordType);
+            this.parentName = null;
+            this.nestingExpression = EmptyKeyExpression.EMPTY;
         }
 
         @Nullable
@@ -88,8 +94,7 @@ public final class UnnestedRecordTypeBuilder extends SyntheticRecordTypeBuilder<
                                                    @Nonnull final Map<String, UnnestedRecordType.NestedConstituent> soFar) {
             final String name = getName();
             if (isParent()) {
-                RecordType recordType = metaData.getRecordType(getRecordType().getName());
-                return new UnnestedRecordType.NestedConstituent(name, recordType, null, nestingExpression);
+                return new UnnestedRecordType.NestedConstituent(name, buildRecordType(metaData), null, nestingExpression);
             } else {
                 if (name.startsWith(INTERNAL_PREFIX)) {
                     throw new MetaDataException("reserved name cannot be used for constituent")
@@ -131,8 +136,20 @@ public final class UnnestedRecordTypeBuilder extends SyntheticRecordTypeBuilder<
 
     @API(API.Status.INTERNAL)
     public UnnestedRecordTypeBuilder(@Nonnull RecordMetaDataProto.UnnestedRecordType typeProto, @Nonnull final RecordMetaDataBuilder metaDataBuilder) {
-        super(typeProto.getName(), LiteralKeyExpression.fromProtoValue(typeProto.getRecordTypeKey()), metaDataBuilder);
+        this(typeProto.getName(), LiteralKeyExpression.fromProtoValue(typeProto.getRecordTypeKey()), metaDataBuilder);
+        loadConstituentsFromProto(typeProto);
+    }
 
+    /**
+     * Add the constituents of a serialized unnested record type to this type. This is separate from creating the
+     * type so that every synthetic record type can be registered before any of them resolve their constituents,
+     * as the parent constituent may be of another synthetic record type.
+     *
+     * @param typeProto the serialized unnested record type
+     */
+    @API(API.Status.INTERNAL)
+    public void loadConstituentsFromProto(@Nonnull RecordMetaDataProto.UnnestedRecordType typeProto) {
+        final RecordMetaDataBuilder metaDataBuilder = getMetaDataBuilder();
         // Deserialize each of the constituents
         final Descriptors.FileDescriptor fileDescriptor = metaDataBuilder.getUnionDescriptor().getFile();
         for (RecordMetaDataProto.UnnestedRecordType.NestedConstituent constituentProto : typeProto.getNestedConstituentsList()) {
@@ -150,8 +167,13 @@ public final class UnnestedRecordTypeBuilder extends SyntheticRecordTypeBuilder<
                             .addLogInfo(LogMessageKeys.RECORD_TYPE, getName())
                             .addLogInfo(LogMessageKeys.CONSTITUENT, constituentName);
                 }
-                parentTypeBuilder = metaDataBuilder.getRecordType(constituentProto.getTypeName());
-                addConstituent(newConstituent(constituentName, parentTypeBuilder, null, EmptyKeyExpression.EMPTY));
+                final RecordTypeIndexesBuilder parentType = metaDataBuilder.getIndexableRecordType(constituentProto.getTypeName());
+                parentTypeBuilder = parentType;
+                if (parentType instanceof SyntheticRecordTypeBuilder<?>) {
+                    addConstituent(newSyntheticParentConstituent(constituentName, (SyntheticRecordTypeBuilder<?>)parentType));
+                } else {
+                    addConstituent(newConstituent(constituentName, (RecordTypeBuilder)parentType, null, EmptyKeyExpression.EMPTY));
+                }
             } else {
                 @Nullable Descriptors.Descriptor nestedDescriptor = findDescriptorByName(fileDescriptor, constituentProto.getTypeName());
                 if (nestedDescriptor == null) {
@@ -220,17 +242,12 @@ public final class UnnestedRecordTypeBuilder extends SyntheticRecordTypeBuilder<
     }
 
     @Nonnull
-    private NestedConstituent newConstituent(@Nonnull final String name, @Nonnull final RecordTypeBuilder recordType, @Nullable String parentName, @Nonnull KeyExpression nestingExpression) {
-        if (name.startsWith(INTERNAL_PREFIX)) {
-            throw new MetaDataException("cannot create constituent with reserved prefix \"" + INTERNAL_PREFIX + "\"")
-                    .addLogInfo(LogMessageKeys.CONSTITUENT, name)
-                    .addLogInfo(LogMessageKeys.RECORD_TYPE, getName());
-        }
-        return new NestedConstituent(name, recordType, parentName, nestingExpression);
+    @Override
+    protected NestedConstituent newConstituent(@Nonnull final String name, @Nonnull final SyntheticRecordTypeBuilder<?> recordType) {
+        throw new RecordCoreException("unimplemented");
     }
 
-    @Nonnull
-    public NestedConstituent addParentConstituent(@Nonnull final String name, @Nonnull RecordTypeBuilder recordType) {
+    private void validateNewParentConstituent(@Nonnull final String name, @Nonnull final RecordTypeIndexesBuilder recordType) {
         if (parentTypeBuilder != null) {
             throw new MetaDataException("cannot add duplicate parent type to unnested record type")
                     .addLogInfo(LogMessageKeys.RECORD_TYPE, getName())
@@ -241,8 +258,52 @@ public final class UnnestedRecordTypeBuilder extends SyntheticRecordTypeBuilder<
             throw new MetaDataException("parent must be added as first constituent")
                     .addLogInfo(LogMessageKeys.RECORD_TYPE, getName());
         }
+    }
+
+    @Nonnull
+    private NestedConstituent newConstituent(@Nonnull final String name, @Nonnull final RecordTypeBuilder recordType, @Nullable String parentName, @Nonnull KeyExpression nestingExpression) {
+        if (name.startsWith(INTERNAL_PREFIX)) {
+            throw new MetaDataException("cannot create constituent with reserved prefix \"" + INTERNAL_PREFIX + "\"")
+                    .addLogInfo(LogMessageKeys.CONSTITUENT, name)
+                    .addLogInfo(LogMessageKeys.RECORD_TYPE, getName());
+        }
+        return new NestedConstituent(name, recordType, parentName, nestingExpression);
+    }
+
+    @Nonnull
+    private NestedConstituent newSyntheticParentConstituent(@Nonnull final String name, @Nonnull final SyntheticRecordTypeBuilder<?> recordType) {
+        if (name.startsWith(INTERNAL_PREFIX)) {
+            throw new MetaDataException("cannot create constituent with reserved prefix \"" + INTERNAL_PREFIX + "\"")
+                    .addLogInfo(LogMessageKeys.CONSTITUENT, name)
+                    .addLogInfo(LogMessageKeys.RECORD_TYPE, getName());
+        }
+        validateSyntheticConstituentType(name, recordType);
+        return new NestedConstituent(name, recordType);
+    }
+
+    @Nonnull
+    public NestedConstituent addParentConstituent(@Nonnull final String name, @Nonnull RecordTypeBuilder recordType) {
+        validateNewParentConstituent(name, recordType);
         parentTypeBuilder = recordType;
         NestedConstituent constituent = newConstituent(name, recordType, null, EmptyKeyExpression.EMPTY);
+        addConstituent(constituent);
+        return constituent;
+    }
+
+    /**
+     * Add the parent constituent, whose record type is another synthetic record type. Each synthetic record of that
+     * type is unnested the same way a stored record would be. As with
+     * {@link #addParentConstituent(String, RecordTypeBuilder)}, this must be the first constituent added.
+     *
+     * @param name the name of the parent constituent
+     * @param recordType the synthetic record type of the parent constituent
+     * @return the newly added constituent
+     */
+    @Nonnull
+    public NestedConstituent addParentConstituent(@Nonnull final String name, @Nonnull SyntheticRecordTypeBuilder<?> recordType) {
+        validateNewParentConstituent(name, recordType);
+        NestedConstituent constituent = newSyntheticParentConstituent(name, recordType);
+        parentTypeBuilder = recordType;
         addConstituent(constituent);
         return constituent;
     }
@@ -280,19 +341,12 @@ public final class UnnestedRecordTypeBuilder extends SyntheticRecordTypeBuilder<
 
     @Nonnull
     @Override
-    protected KeyExpression buildPrimaryKey() {
+    protected KeyExpression buildPrimaryKey(@Nonnull RecordMetaData metaData) {
         List<KeyExpression> subPrimaryKeys = new ArrayList<>(getConstituents().size());
         for (NestedConstituent constituent : getConstituents()) {
-            RecordTypeBuilder typeBuilder = constituent.getRecordType();
             if (constituent.isParent()) {
-                final KeyExpression typePrimaryKey = typeBuilder.getPrimaryKey();
-                if (typePrimaryKey == null) {
-                    throw new MetaDataException("constituent primary key is null")
-                            .addLogInfo(LogMessageKeys.RECORD_TYPE, getName())
-                            .addLogInfo(LogMessageKeys.CONSTITUENT, constituent.getName());
-                }
                 // Non-nested types need to have their primary key nested within their constituent name
-                subPrimaryKeys.add(Key.Expressions.field(constituent.getName()).nest(typePrimaryKey));
+                subPrimaryKeys.add(Key.Expressions.field(constituent.getName()).nest(getConstituentPrimaryKey(metaData, constituent)));
             } else {
                 // The primary key for nested types encodes the index of the child constituent within the parent.
                 // This data is accessible from the positions field on the synthetic type
@@ -335,10 +389,10 @@ public final class UnnestedRecordTypeBuilder extends SyntheticRecordTypeBuilder<
             throw new MetaDataException("unnested record type missing parent type")
                     .addLogInfo(LogMessageKeys.RECORD_TYPE, getName());
         }
-        RecordType parentType = metaData.getRecordType(parentTypeBuilder.getName());
+        RecordType parentType = metaData.getIndexableRecordType(parentTypeBuilder.getName());
         List<UnnestedRecordType.NestedConstituent> builtConstituents = buildConstituents(parentType);
         Descriptors.Descriptor descriptor = fileDescriptor.findMessageTypeByName(name);
-        return new UnnestedRecordType(metaData, descriptor, buildPrimaryKey(), Objects.requireNonNull(recordTypeKey),
+        return new UnnestedRecordType(metaData, descriptor, buildPrimaryKey(metaData), Objects.requireNonNull(recordTypeKey),
                 getIndexes(), getMultiTypeIndexes(), builtConstituents);
     }
 }

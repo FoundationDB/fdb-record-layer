@@ -56,13 +56,18 @@ public final class JoinedRecordTypeBuilder extends SyntheticRecordTypeBuilder<Jo
             this.outerJoined = outerJoined;
         }
 
+        public JoinConstituent(@Nonnull String name, @Nonnull SyntheticRecordTypeBuilder<?> recordType, boolean outerJoined) {
+            super(name, recordType);
+            this.outerJoined = outerJoined;
+        }
+
         public boolean isOuterJoined() {
             return outerJoined;
         }
 
         @Nonnull
         JoinedRecordType.JoinConstituent build(@Nonnull RecordMetaData metaData) {
-            return new JoinedRecordType.JoinConstituent(getName(), metaData.getRecordType(getRecordType().getName()), outerJoined);
+            return new JoinedRecordType.JoinConstituent(getName(), buildRecordType(metaData), outerJoined);
         }
     }
 
@@ -116,10 +121,34 @@ public final class JoinedRecordTypeBuilder extends SyntheticRecordTypeBuilder<Jo
         super(name, recordTypeKey, metaDataBuilder);
     }
 
+    /**
+     * Create a joined record type from its serialized form. Every record type its constituents refer to must
+     * already be known to {@code metaDataBuilder}.
+     *
+     * @param typeProto the serialized joined record type
+     * @param metaDataBuilder the meta-data builder the joined record type belongs to
+     */
     public JoinedRecordTypeBuilder(@Nonnull RecordMetaDataProto.JoinedRecordType typeProto, @Nonnull RecordMetaDataBuilder metaDataBuilder) {
-        super(typeProto.getName(), LiteralKeyExpression.fromProtoValue(typeProto.getRecordTypeKey()), metaDataBuilder);
+        this(typeProto.getName(), LiteralKeyExpression.fromProtoValue(typeProto.getRecordTypeKey()), metaDataBuilder);
+        loadConstituentsFromProto(typeProto);
+    }
+
+    /**
+     * Add the constituents and joins of a serialized joined record type to this type. This is separate from
+     * creating the type so that every synthetic record type can be registered before any of them resolve their
+     * constituents, which may be other synthetic record types.
+     *
+     * @param typeProto the serialized joined record type
+     */
+    @API(API.Status.INTERNAL)
+    public void loadConstituentsFromProto(@Nonnull RecordMetaDataProto.JoinedRecordType typeProto) {
         for (RecordMetaDataProto.JoinedRecordType.JoinConstituent joinConstituent : typeProto.getJoinConstituentsList()) {
-            addConstituent(joinConstituent.getName(), metaDataBuilder.getRecordType(joinConstituent.getRecordType()), joinConstituent.getOuterJoined());
+            final RecordTypeIndexesBuilder constituentType = getMetaDataBuilder().getIndexableRecordType(joinConstituent.getRecordType());
+            if (constituentType instanceof SyntheticRecordTypeBuilder<?>) {
+                addConstituent(joinConstituent.getName(), (SyntheticRecordTypeBuilder<?>)constituentType, joinConstituent.getOuterJoined());
+            } else {
+                addConstituent(joinConstituent.getName(), (RecordTypeBuilder)constituentType, joinConstituent.getOuterJoined());
+            }
         }
         for (RecordMetaDataProto.JoinedRecordType.Join join : typeProto.getJoinsList()) {
             addJoin(join.getLeft(), KeyExpression.fromProto(join.getLeftExpression()), join.getRight(), KeyExpression.fromProto(join.getRightExpression()));
@@ -129,6 +158,12 @@ public final class JoinedRecordTypeBuilder extends SyntheticRecordTypeBuilder<Jo
     @Override
     @Nonnull
     protected JoinConstituent newConstituent(@Nonnull String name, @Nonnull RecordTypeBuilder recordType) {
+        return new JoinConstituent(name, recordType, false);
+    }
+
+    @Override
+    @Nonnull
+    protected JoinConstituent newConstituent(@Nonnull String name, @Nonnull SyntheticRecordTypeBuilder<?> recordType) {
         return new JoinConstituent(name, recordType, false);
     }
 
@@ -142,6 +177,20 @@ public final class JoinedRecordTypeBuilder extends SyntheticRecordTypeBuilder<Jo
      */
     @Nonnull
     public JoinConstituent addConstituent(@Nonnull String name, @Nonnull RecordTypeBuilder recordType, boolean isOuterJoined) {
+        return addConstituent(new JoinConstituent(name, recordType, isOuterJoined));
+    }
+
+    /**
+     * Add a new constituent whose record type is another synthetic record type.
+     *
+     * @param name the correlation name for the new constituent
+     * @param recordType the synthetic record type for the new constituent
+     * @param isOuterJoined whether constituent is outer-joined in joins in which it participates
+     * @return the newly added constituent
+     */
+    @Nonnull
+    public JoinConstituent addConstituent(@Nonnull String name, @Nonnull SyntheticRecordTypeBuilder<?> recordType, boolean isOuterJoined) {
+        validateSyntheticConstituentType(name, recordType);
         return addConstituent(new JoinConstituent(name, recordType, isOuterJoined));
     }
 
@@ -198,7 +247,7 @@ public final class JoinedRecordTypeBuilder extends SyntheticRecordTypeBuilder<Jo
                 .map(constituent -> constituent.build(metaData))
                 .collect(Collectors.toList());
         final Descriptors.Descriptor descriptor = fileDescriptor.findMessageTypeByName(name);
-        final KeyExpression primaryKey = buildPrimaryKey();
+        final KeyExpression primaryKey = buildPrimaryKey(metaData);
         final Map<String, JoinedRecordType.JoinConstituent> constituentsByName = builtConstituents.stream()
                 .collect(Collectors.toMap(JoinedRecordType.Constituent::getName, Function.identity()));
         final List<JoinedRecordType.Join> builtJoins = joins.stream()

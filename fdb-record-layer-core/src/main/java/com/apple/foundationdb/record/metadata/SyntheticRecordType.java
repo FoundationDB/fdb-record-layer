@@ -22,7 +22,10 @@ package com.apple.foundationdb.record.metadata;
 
 import com.apple.foundationdb.annotation.API;
 import com.apple.foundationdb.record.RecordMetaData;
+import com.apple.foundationdb.record.logging.LogMessageKeys;
 import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
+import com.apple.foundationdb.record.metadata.expressions.RecordTypeKeyExpression;
+import com.apple.foundationdb.record.metadata.expressions.ThenKeyExpression;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStore;
 import com.apple.foundationdb.record.provider.foundationdb.FDBSyntheticRecord;
 import com.apple.foundationdb.record.provider.foundationdb.IndexOrphanBehavior;
@@ -32,6 +35,8 @@ import com.apple.foundationdb.tuple.Tuple;
 import com.google.protobuf.Descriptors;
 
 import javax.annotation.Nonnull;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -99,6 +104,58 @@ public abstract class SyntheticRecordType<C extends SyntheticRecordType.Constitu
     @Override
     public boolean isSynthetic() {
         return true;
+    }
+
+    /**
+     * Whether any constituent of this type is itself of a synthetic record type.
+     *
+     * @return {@code true} if this type is composed of at least one other synthetic record type
+     */
+    public boolean hasSyntheticConstituent() {
+        return constituents.stream().anyMatch(constituent -> constituent.getRecordType().isSynthetic());
+    }
+
+    /**
+     * Get the stored record types that records of the given type are generated from. A stored type is its own stored
+     * type, and a synthetic type has the stored types of its constituents, transitively.
+     *
+     * @param recordType a stored or synthetic record type
+     * @return the stored record types records of {@code recordType} are made of
+     */
+    @Nonnull
+    protected static Set<RecordType> storedRecordTypesOf(@Nonnull RecordType recordType) {
+        if (recordType instanceof SyntheticRecordType<?>) {
+            return ((SyntheticRecordType<?>)recordType).getStoredRecordTypes();
+        }
+        return Collections.singleton(recordType);
+    }
+
+    /**
+     * Get the primary key of this type as it is nested within the primary key of a synthetic record type that has
+     * this type as a constituent.
+     *
+     * <p>A synthetic primary key starts with {@link Key.Expressions#recordType()}. Nested inside another synthetic
+     * record, that expression would evaluate to the record type key of the outer record, so this replaces it with
+     * this type's record type key as a literal. The result evaluates to the same tuple as this type's primary key.</p>
+     *
+     * @return this type's primary key with its record type key as a literal
+     */
+    @API(API.Status.INTERNAL)
+    @Nonnull
+    public KeyExpression getPrimaryKeyAsConstituent() {
+        final KeyExpression primaryKey = getPrimaryKey();
+        if (primaryKey instanceof ThenKeyExpression) {
+            final List<KeyExpression> children = ((ThenKeyExpression)primaryKey).getChildren();
+            if (!children.isEmpty() && children.get(0) instanceof RecordTypeKeyExpression) {
+                final List<KeyExpression> replaced = new ArrayList<>(children.size());
+                replaced.add(Key.Expressions.value(getRecordTypeKey()));
+                replaced.addAll(children.subList(1, children.size()));
+                return Key.Expressions.concat(replaced);
+            }
+        }
+        throw new MetaDataException("synthetic record type primary key does not start with the record type key",
+                LogMessageKeys.RECORD_TYPE, getName(),
+                LogMessageKeys.PRIMARY_KEY, primaryKey);
     }
 
     @API(API.Status.INTERNAL)
