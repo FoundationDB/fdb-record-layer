@@ -1635,11 +1635,21 @@ public class IndexTest {
                 "Unsupported index definition, cannot map (base().COL1 AS COL1, base().COL2 AS COL2) to a key expression");
     }
 
+    @Test
     void createSpatialIndexUngroupedWorksCorrectly() throws Exception {
         final String stmt = "CREATE SCHEMA TEMPLATE test_template " +
                 "CREATE TABLE T(p bigint, lat double, lon double, primary key(p))" +
                 "CREATE SPATIAL INDEX MV1 USING RTREE ON T(lat, lon)";
         indexIs(stmt, concat(field("LAT"), field("LON")), IndexTypes.GEOSPATIAL_RTREE);
+    }
+
+    @Test
+    void createSpatialIndexOnViewResolvesRenamedColumnsToStoredFields() throws Exception {
+        final String stmt = "CREATE SCHEMA TEMPLATE test_template " +
+                "CREATE TABLE T(p bigint, a double, b double, zone string, primary key(p)) " +
+                "CREATE VIEW V AS SELECT a AS lat, b AS lon, zone, p FROM T " +
+                "CREATE SPATIAL INDEX MV1 USING RTREE ON V(lat, lon) PARTITION BY (zone)";
+        indexIs(stmt, concat(field("A"), field("B")).groupBy(field("ZONE")), IndexTypes.GEOSPATIAL_RTREE);
     }
 
     @Test

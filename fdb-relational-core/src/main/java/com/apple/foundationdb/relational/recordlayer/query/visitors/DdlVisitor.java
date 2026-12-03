@@ -25,9 +25,9 @@ import com.apple.foundationdb.async.rtree.RTree;
 import com.apple.foundationdb.linear.Metric;
 import com.apple.foundationdb.record.metadata.IndexOptions;
 import com.apple.foundationdb.record.metadata.IndexTypes;
-import com.apple.foundationdb.record.metadata.Key;
+import com.apple.foundationdb.record.metadata.expressions.GroupingKeyExpression;
 import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
-import com.apple.foundationdb.record.metadata.expressions.ThenKeyExpression;
+import com.apple.foundationdb.record.metadata.expressions.KeyWithValueExpression;
 import com.apple.foundationdb.record.provider.foundationdb.indexes.VectorIndexEngineKind;
 import com.apple.foundationdb.record.provider.foundationdb.indexes.VectorIndexOptionKeys;
 import com.apple.foundationdb.record.provider.foundationdb.indexes.VectorOptionKey;
@@ -446,10 +446,9 @@ public final class DdlVisitor extends DelegatingVisitor<BaseVisitor> {
             });
         }
 
-        // Coordinate columns are threaded through as key columns purely to satisfy the generator's requirement that
-        // non-aggregate indexes have an ORDER BY when they project more than one field. The generator's key expression
-        // is discarded below; only its column-existence validation, options pass-through, and record-type resolution
-        // are consumed here.
+        // Coordinate columns are key columns after the partition columns, so the generator's key is
+        // {partition columns..., latitude, longitude}. It also needs them to satisfy its requirement that
+        // non-aggregate indexes have an ORDER BY when they project more than one field.
         final List<Identifier> coordinateIdentifiers = new ArrayList<>();
         coordinateSpecs.forEach(colSpec -> {
             final var col = OnSourceIndexGenerator.IndexedColumn
@@ -470,22 +469,16 @@ public final class DdlVisitor extends DelegatingVisitor<BaseVisitor> {
 
         final var result = indexGeneratorBuilder.build().generate();
 
-        // The R-tree maintainer requires exactly {grouping columns..., latitude, longitude} — a GroupingKeyExpression
-        // when grouped, a bare ThenKeyExpression otherwise. OnSourceIndexGenerator's non-aggregate path never emits a
-        // GroupingKeyExpression, so replace whatever it produced.
-        final var latField = Key.Expressions.field(coordinateIdentifiers.get(0).getName());
-        final var lonField = Key.Expressions.field(coordinateIdentifiers.get(1).getName());
-        final ThenKeyExpression coordinates = Key.Expressions.concat(latField, lonField);
-        final KeyExpression keyExpression;
-        if (groupingIdentifiers.isEmpty()) {
-            keyExpression = coordinates;
-        } else {
-            final var groupingFields = groupingIdentifiers.stream()
-                    .map(id -> Key.Expressions.field(id.getName()))
-                    .collect(ImmutableList.toImmutableList());
-            keyExpression = coordinates.groupBy(groupingFields.get(0),
-                    groupingFields.subList(1, groupingFields.size()).toArray(new KeyExpression[0]));
-        }
+        // The generator was given {grouping columns..., latitude, longitude} as its key columns, in that order, so its
+        // key already has every column resolved to the stored field. The R-tree maintainer needs the same columns as a
+        // GroupingKeyExpression when grouped, so only reshape the key here.
+        final KeyExpression generatedKey = Objects.requireNonNull(result.indexBuilder().getKeyExpression());
+        Assert.thatUnchecked(!(generatedKey instanceof KeyWithValueExpression) &&
+                        generatedKey.getColumnSize() == groupingIdentifiers.size() + 2,
+                ErrorCode.UNSUPPORTED_OPERATION, () -> "unexpected spatial index key shape: " + generatedKey);
+        final KeyExpression keyExpression = groupingIdentifiers.isEmpty()
+                                            ? generatedKey
+                                            : new GroupingKeyExpression(generatedKey, 2);
         result.indexBuilder().setKeyExpression(keyExpression).setIndexType(IndexTypes.GEOSPATIAL_RTREE);
         return result;
     }
