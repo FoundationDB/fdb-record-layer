@@ -26,14 +26,18 @@ import com.apple.foundationdb.record.provider.foundationdb.FDBQueriedRecord;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordVersion;
 import com.apple.foundationdb.record.provider.foundationdb.FDBStoredRecord;
 import com.apple.foundationdb.record.provider.foundationdb.FDBSyntheticRecord;
+import com.google.common.base.Verify;
 import com.google.protobuf.Descriptors;
 import com.google.protobuf.Message;
 import com.google.protobuf.ZeroCopyByteString;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 
 public enum PseudoField {
     ROW_VERSION(Type.primitiveType(Type.TypeCode.VERSION, true), queriedRecord -> {
@@ -72,54 +76,60 @@ public enum PseudoField {
     }
 
     /**
-     * Fills in this pseudo field of a queried record, if the desired type has it. If the record is synthetic, this
-     * also fills it in for the nested records of its constituents that have it, such as the version of the parent of
-     * an unnested record. A synthetic record is not stored itself, so only its constituents have a version.
+     * Fills in the pseudo fields of the record built from a queried record. A pseudo field holds data of a
+     * stored record that is not part of its message, such as its version. A synthetic record is not stored itself, but
+     * its constituents are, so for a synthetic record this also fills in the pseudo fields of the nested record of each
+     * constituent. A constituent is always a stored record, so there are no further levels to fill in.
      *
-     * @param desiredType the type of the record being built
-     * @param queriedRecord the queried record to take the value from
-     * @param targetBuilder the builder of the record, holding a copy of the queried record
+     * @param recordType the type of the record being built
+     * @param queriedRecord the queried record
+     * @param builder the builder of the record, holding a copy of the queried record
      */
-    public void fillInIfApplicable(@Nonnull Type.Record desiredType, @Nullable FDBQueriedRecord<?> queriedRecord, @Nonnull Message.Builder targetBuilder) {
+    public static void fill(@Nonnull final Type.Record recordType,
+                            @Nonnull final FDBQueriedRecord<?> queriedRecord,
+                            @Nonnull final Message.Builder builder) {
+        for (final PseudoField pseudoField : values()) {
+            pseudoField.fillInIfApplicable(recordType, queriedRecord, builder);
+        }
+
+        final FDBSyntheticRecord syntheticRecord = queriedRecord.getSyntheticRecord();
+        if (syntheticRecord == null) {
+            return;
+        }
+        final Map<String, Type.Record.Field> fieldsByStorageName = recordType.getFields().stream()
+                .filter(field -> field.getFieldStorageNameOptional().isPresent())
+                .collect(Collectors.toMap(Type.Record.Field::getFieldStorageName, Function.identity()));
+        for (final Map.Entry<String, FDBStoredRecord<? extends Message>> constituent : syntheticRecord.getConstituents().entrySet()) {
+            final Type.Record.Field field = Verify.verifyNotNull(fieldsByStorageName.get(constituent.getKey()),
+                    "no field for constituent %s", constituent.getKey());
+            Verify.verify(field.getFieldType() instanceof Type.Record,
+                    "field of constituent %s is not a record", constituent.getKey());
+            final Type.Record constituentType = (Type.Record) field.getFieldType();
+            final List<PseudoField> constituentPseudoFields = Arrays.stream(values())
+                    .filter(pseudoField -> constituentType.getFieldNameFieldMap().containsKey(pseudoField.getFieldName()))
+                    .toList();
+            if (constituentPseudoFields.isEmpty()) {
+                continue;
+            }
+            final Descriptors.FieldDescriptor fieldDescriptor =
+                    Verify.verifyNotNull(builder.getDescriptorForType().findFieldByName(field.getFieldStorageName()),
+                            "no field descriptor for constituent %s", constituent.getKey());
+            Verify.verify(builder.hasField(fieldDescriptor), "record of constituent %s is not set", constituent.getKey());
+            final Message.Builder constituentBuilder = builder.getFieldBuilder(fieldDescriptor);
+            final FDBQueriedRecord<?> constituentRecord = FDBQueriedRecord.stored(constituent.getValue());
+            for (final PseudoField pseudoField : constituentPseudoFields) {
+                pseudoField.fillInIfApplicable(constituentType, constituentRecord, constituentBuilder);
+            }
+        }
+    }
+
+    private void fillInIfApplicable(@Nonnull Type.Record desiredType, @Nullable FDBQueriedRecord<?> queriedRecord, @Nonnull Message.Builder targetBuilder) {
         if (queriedRecord == null) {
             return;
         }
-        fillInField(desiredType, queriedRecord, targetBuilder);
-        final FDBSyntheticRecord syntheticRecord = queriedRecord.getSyntheticRecord();
-        if (syntheticRecord != null) {
-            fillInConstituents(desiredType, syntheticRecord, targetBuilder);
-        }
-    }
-
-    private void fillInConstituents(@Nonnull Type.Record desiredType, @Nonnull FDBSyntheticRecord syntheticRecord, @Nonnull Message.Builder targetBuilder) {
         final Map<String, Type.Record.Field> fieldNameMap = desiredType.getFieldNameFieldMap();
-        for (Map.Entry<String, FDBStoredRecord<? extends Message>> constituent : syntheticRecord.getConstituents().entrySet()) {
-            @Nullable Type.Record.Field constituentField = fieldNameMap.get(constituent.getKey());
-            if (constituentField == null || !(constituentField.getFieldType() instanceof Type.Record constituentType)
-                    || findField(constituentType) == null) {
-                // Constituent not in desired type, or it does not have this pseudo field
-                continue;
-            }
-            final Descriptors.FieldDescriptor constituentFieldDescriptor =
-                    targetBuilder.getDescriptorForType().findFieldByName(constituentField.getFieldStorageName());
-            if (constituentFieldDescriptor == null || !targetBuilder.hasField(constituentFieldDescriptor)) {
-                // Constituent not in the record being built
-                continue;
-            }
-            fillInIfApplicable(constituentType, FDBQueriedRecord.stored(constituent.getValue()),
-                    targetBuilder.getFieldBuilder(constituentFieldDescriptor));
-        }
-    }
-
-    @Nullable
-    private Type.Record.Field findField(@Nonnull Type.Record desiredType) {
-        @Nullable Type.Record.Field field = desiredType.getFieldNameFieldMap().get(fieldName);
-        return field == null || !field.getFieldType().equals(type) ? null : field;
-    }
-
-    private void fillInField(@Nonnull Type.Record desiredType, @Nonnull FDBQueriedRecord<?> queriedRecord, @Nonnull Message.Builder targetBuilder) {
-        @Nullable Type.Record.Field field = findField(desiredType);
-        if (field == null) {
+        @Nullable Type.Record.Field field = fieldNameMap.get(fieldName);
+        if (field == null || !field.getFieldType().equals(type)) {
             // Field not in desired type
             return;
         }
