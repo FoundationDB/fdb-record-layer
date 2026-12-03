@@ -29,6 +29,7 @@ import com.apple.foundationdb.record.metadata.expressions.FieldKeyExpression;
 import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
 import com.apple.foundationdb.record.metadata.expressions.LiteralKeyExpression;
 import com.apple.foundationdb.record.metadata.expressions.NestingKeyExpression;
+import com.apple.foundationdb.record.provider.foundationdb.FDBIndexableRecord;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStore;
 import com.apple.foundationdb.record.provider.foundationdb.FDBStoredRecord;
 import com.apple.foundationdb.record.provider.foundationdb.FDBSyntheticRecord;
@@ -274,7 +275,7 @@ public class UnnestedRecordType extends SyntheticRecordType<UnnestedRecordType.N
     @API(API.Status.INTERNAL)
     public CompletableFuture<FDBSyntheticRecord> loadByPrimaryKeyAsync(@Nonnull final FDBRecordStore store, @Nonnull final Tuple primaryKey, IndexOrphanBehavior orphanBehavior) {
         Tuple parentPrimaryKey = primaryKey.getNestedTuple(1);
-        return store.loadRecordAsync(parentPrimaryKey).thenApply(storedRecord -> {
+        return loadConstituentAsync(store, getParentConstituent().getRecordType(), parentPrimaryKey, orphanBehavior).thenApply(storedRecord -> {
             if (storedRecord == null) {
                 switch (orphanBehavior) {
                     case ERROR:
@@ -288,7 +289,7 @@ public class UnnestedRecordType extends SyntheticRecordType<UnnestedRecordType.N
                         throw new IllegalArgumentException("Unknown orphanBehavior value: " + orphanBehavior);
                 }
             }
-            Map<String, FDBStoredRecord<?>> constituentValues = new HashMap<>();
+            Map<String, FDBIndexableRecord<?>> constituentValues = new HashMap<>();
             constituentValues.put(getParentConstituent().getName(), storedRecord);
 
             boolean foundMore = true;
@@ -298,7 +299,7 @@ public class UnnestedRecordType extends SyntheticRecordType<UnnestedRecordType.N
                     if (!constituent.isParent() && constituentValues.containsKey(constituent.getParentName())
                             && !constituentValues.containsKey(constituent.getName())) {
                         foundMore = true;
-                        FDBStoredRecord<?> parentRecord = constituentValues.get(constituent.getParentName());
+                        FDBIndexableRecord<?> parentRecord = constituentValues.get(constituent.getParentName());
                         List<Key.Evaluated> childElems = constituent.getNestingExpression().evaluate(parentRecord);
 
                         int childConstituentIndex = getConstituents().indexOf(constituent);

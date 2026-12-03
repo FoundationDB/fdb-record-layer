@@ -21,6 +21,8 @@
 package com.apple.foundationdb.record.provider.foundationdb;
 
 import com.apple.foundationdb.annotation.API;
+import com.apple.foundationdb.record.RecordCoreException;
+import com.apple.foundationdb.record.logging.LogMessageKeys;
 import com.apple.foundationdb.record.metadata.SyntheticRecordType;
 import com.apple.foundationdb.record.metadata.UnnestedRecordType;
 import com.apple.foundationdb.tuple.Tuple;
@@ -32,6 +34,7 @@ import com.google.protobuf.Message;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -42,6 +45,9 @@ import java.util.Objects;
  * <p>A {@code FDBSyntheticRecord} is {@link FDBIndexableRecord}, so that indexes can be defined on synthetic records,
  * but not {@link FDBStoredRecord}, since it is not stored separately.
  *
+ * <p>Each constituent is usually a stored record. When the record type of a constituent is itself a synthetic
+ * record type, the constituent is a synthetic record of that type, and only
+ * {@link #getIndexableConstituents()} and {@link #getIndexableConstituent(String)} can return it.</p>
  */
 @API(API.Status.EXPERIMENTAL)
 public class FDBSyntheticRecord implements FDBIndexableRecord<Message> {
@@ -53,18 +59,18 @@ public class FDBSyntheticRecord implements FDBIndexableRecord<Message> {
     @Nonnull
     private final Message protoRecord;
     @Nonnull
-    private final Map<String, FDBStoredRecord<? extends Message>> constituents;
+    private final Map<String, FDBIndexableRecord<? extends Message>> constituents;
 
     private final int keyCount;
     private final int keySize;
     private final int valueSize;
 
     protected FDBSyntheticRecord(@Nonnull Tuple primaryKey, @Nonnull SyntheticRecordType<?> recordType, @Nonnull Message protoRecord,
-                                 @Nonnull FDBStoredSizes size, @Nonnull Map<String, FDBStoredRecord<? extends Message>> constituents) {
+                                 @Nonnull FDBStoredSizes size, @Nonnull Map<String, ? extends FDBIndexableRecord<? extends Message>> constituents) {
         this.primaryKey = primaryKey;
         this.recordType = recordType;
         this.protoRecord = protoRecord;
-        this.constituents = constituents;
+        this.constituents = Collections.unmodifiableMap(constituents);
         this.keyCount = size.getKeyCount();
         this.keySize = size.getKeySize();
         this.valueSize = size.getValueSize();
@@ -72,7 +78,7 @@ public class FDBSyntheticRecord implements FDBIndexableRecord<Message> {
     
     @Nonnull
     public static FDBSyntheticRecord of(@Nonnull SyntheticRecordType<?> recordType,
-                                        @Nonnull Map<String, FDBStoredRecord<? extends Message>> constituents) {
+                                        @Nonnull Map<String, ? extends FDBIndexableRecord<? extends Message>> constituents) {
         // Each constituent's primary key goes into a subtuple.
         final List<Object> constituentPrimaryKeys = new ArrayList<>(recordType.getConstituents().size() + 1);
         constituentPrimaryKeys.add(recordType.getRecordTypeKey());
@@ -80,7 +86,7 @@ public class FDBSyntheticRecord implements FDBIndexableRecord<Message> {
         SplitHelper.SizeInfo size = new SplitHelper.SizeInfo();
         for (int i = 0; i < recordType.getConstituents().size(); i++) {
             final SyntheticRecordType.Constituent constituent = recordType.getConstituents().get(i);
-            final FDBStoredRecord<? extends Message> constituentRecord = constituents.get(constituent.getName());
+            final FDBIndexableRecord<? extends Message> constituentRecord = constituents.get(constituent.getName());
             if (constituentRecord == null) {
                 constituentPrimaryKeys.add(null);
             } else {
@@ -97,7 +103,7 @@ public class FDBSyntheticRecord implements FDBIndexableRecord<Message> {
             Descriptors.FieldDescriptor positionsField = recordType.getDescriptor().findFieldByName(UnnestedRecordType.POSITIONS_FIELD);
             Descriptors.Descriptor positionsDescriptor = positionsField.getMessageType();
             DynamicMessage.Builder positionsBuilder = DynamicMessage.newBuilder(positionsDescriptor);
-            for (Map.Entry<String, FDBStoredRecord<? extends Message>> constituent : constituents.entrySet()) {
+            for (Map.Entry<String, ? extends FDBIndexableRecord<? extends Message>> constituent : constituents.entrySet()) {
                 if (parentName.equals(constituent.getKey())) {
                     continue;
                 }
@@ -189,16 +195,67 @@ public class FDBSyntheticRecord implements FDBIndexableRecord<Message> {
         return false;
     }
 
+    /**
+     * Get the constituent records of this record, which must all be stored records.
+     *
+     * @return the constituent records by constituent name
+     * @throws RecordCoreException if a constituent is a synthetic record
+     * @see #getIndexableConstituents()
+     */
     @Nonnull
-    @SuppressWarnings("squid:S1452")
+    @SuppressWarnings({"squid:S1452", "unchecked"})
     public Map<String, FDBStoredRecord<? extends Message>> getConstituents() {
-        return constituents;
+        for (Map.Entry<String, FDBIndexableRecord<? extends Message>> constituent : constituents.entrySet()) {
+            checkStoredConstituent(constituent.getKey(), constituent.getValue());
+        }
+        return (Map<String, FDBStoredRecord<? extends Message>>)(Map<String, ?>)constituents;
     }
 
+    /**
+     * Get a constituent record of this record, which must be a stored record.
+     *
+     * @param name the name of the constituent
+     * @return the constituent record, or {@code null} if this record has no such constituent
+     * @throws RecordCoreException if the constituent is a synthetic record
+     * @see #getIndexableConstituent(String)
+     */
     @Nullable
     @SuppressWarnings("squid:S1452")
     public FDBStoredRecord<? extends Message> getConstituent(@Nonnull String name) {
+        final FDBIndexableRecord<? extends Message> constituent = constituents.get(name);
+        checkStoredConstituent(name, constituent);
+        return (FDBStoredRecord<? extends Message>)constituent;
+    }
+
+    /**
+     * Get the constituent records of this record, each of which is either a stored record or a synthetic record.
+     *
+     * @return the constituent records by constituent name
+     */
+    @Nonnull
+    @SuppressWarnings("squid:S1452")
+    public Map<String, FDBIndexableRecord<? extends Message>> getIndexableConstituents() {
+        return constituents;
+    }
+
+    /**
+     * Get a constituent record of this record, which is either a stored record or a synthetic record.
+     *
+     * @param name the name of the constituent
+     * @return the constituent record, or {@code null} if this record has no such constituent
+     */
+    @Nullable
+    @SuppressWarnings("squid:S1452")
+    public FDBIndexableRecord<? extends Message> getIndexableConstituent(@Nonnull String name) {
         return constituents.get(name);
+    }
+
+    private void checkStoredConstituent(@Nonnull String name, @Nullable FDBIndexableRecord<? extends Message> constituent) {
+        if (constituent != null && !(constituent instanceof FDBStoredRecord<?>)) {
+            throw new RecordCoreException("constituent is not a stored record")
+                    .addLogInfo(LogMessageKeys.RECORD_TYPE, recordType.getName())
+                    .addLogInfo(LogMessageKeys.CONSTITUENT, name);
+        }
     }
 
     @Override
