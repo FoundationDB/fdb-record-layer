@@ -453,7 +453,7 @@ class GeospatialRTreeIndexTest extends FDBRecordStoreQueryTestBase {
                 GROUPED_BY_PRIMARY_KEY_ID_COLUMN);
     }
 
-    @Test
+    @DualPlannerTest
     void withinDistanceWithNullLocationRecordInMultiLevelTreeSkipsNullPoint() throws Exception {
         final ImmutableList.Builder<TestRecordsGeoProto.City> cities = ImmutableList.builder();
         cities.add(city(1, "X", 0.0, 0.0));
@@ -468,7 +468,7 @@ class GeospatialRTreeIndexTest extends FDBRecordStoreQueryTestBase {
                 .containsExactlyInAnyOrder(1L);
     }
 
-    @Test
+    @DualPlannerTest
     void withinDistanceZeroRadiusMatchesPointInCenterCell() throws Exception {
         final double latitude = 0.12345678; // finer than the default precision of 7 digits
         saveCities(UNGROUPED_HOOK, ImmutableList.of(city(1, "X", latitude, 0.0), city(2, "X", 1.0, 1.0)));
