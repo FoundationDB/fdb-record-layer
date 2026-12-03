@@ -32,6 +32,8 @@ options:
 schema_template:
     create table places(zone string, id string, lat double, lon double, name string, primary key (zone, id))
     create spatial index places_geo_idx using rtree on places(lat, lon)
+    create view northern_places as select zone, id, name, lat, lon from places where lat >= 37.4
+    create spatial index northern_geo_idx using rtree on northern_places(lat, lon)
     create spatial index places_geo_by_zone_idx using rtree on places(lat, lon) partition by (zone)
 ---
 setup:
@@ -87,6 +89,39 @@ test_block:
       - query: select id from places
                where haversine_distance(lat, lon, 37.7749, -122.4194) <= 100.0
       - unorderedResult: [{id: 'p1'}]
+---
+# Filtered indexes: a spatial index over a view with a WHERE clause only holds the rows that satisfy the view's
+# predicate. northern_geo_idx holds only points at or north of latitude 37.4 (San Francisco and Palo Alto among the
+# Bay Area points; San Jose, at 37.34, is left out).
+test_block:
+  name: geospatial-filtered-index
+  preset: single_repetition_ordered
+  tests:
+    # Querying the view pushes <= down into the filtered index, and the view's predicate applies to the result.
+    -
+      - query: select id from northern_places
+               where haversine_distance(lat, lon, 37.5, -122.0) <= 100000.0
+      - explain: "ISCAN(NORTHERN_GEO_IDX <,>:{WITHIN @c18 OF (promote(@c11 AS DOUBLE), promote(@c13 AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ZONE AS ZONE, _.ID AS ID, _.NAME AS NAME, _.LAT AS LAT, _.LON AS LON) | MAP (_.ID AS ID)"
+      - unorderedResult: [{id: 'p1'}, {id: 'p2'}]
+    # San Jose is within 10 km of the center, but is not in the view, so the view returns nothing ...
+    -
+      - query: select id from northern_places
+               where haversine_distance(lat, lon, 37.3382, -121.8863) <= 10000.0
+      - explain: "ISCAN(NORTHERN_GEO_IDX <,>:{WITHIN @c18 OF (promote(@c11 AS DOUBLE), promote(@c13 AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ZONE AS ZONE, _.ID AS ID, _.NAME AS NAME, _.LAT AS LAT, _.LON AS LON) | MAP (_.ID AS ID)"
+      - result: []
+    # ... while the same query over the table finds it, through the unfiltered index.
+    -
+      - query: select id from places
+               where haversine_distance(lat, lon, 37.3382, -121.8863) <= 10000.0
+      - explain: "ISCAN(PLACES_GEO_IDX <,>:{WITHIN @c18 OF (promote(@c11 AS DOUBLE), promote(@c13 AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ID AS ID)"
+      - unorderedResult: [{id: 'p3'}]
+    # A query over the table that implies the view's predicate can match the filtered index, and returns the same
+    # rows as the unfiltered one.
+    -
+      - query: select id from places
+               where lat >= 37.4 and haversine_distance(lat, lon, 37.5, -122.0) <= 100000.0
+      - explain: "ISCAN(NORTHERN_GEO_IDX <,>:{WITHIN @c23 OF (promote(@c16 AS DOUBLE), promote(@c18 AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ID AS ID)"
+      - unorderedResult: [{id: 'p1'}, {id: 'p2'}]
 ---
 # Negative DDL coverage — reaches the same coordinate-arity and coordinate-type guards that
 # IndexTest#createSpatialIndexWithWrongColumnCountIsRejected and

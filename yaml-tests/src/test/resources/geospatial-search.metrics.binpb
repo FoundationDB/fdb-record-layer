@@ -1,7 +1,7 @@
 ∫
 ~
 geospatial-within-distance`EXPLAIN select id, name from places where haversine_distance(lat, lon, 37.5, -122.0) <= 100000.0∑
-ü∑ãé(U ëå˝(0∏˚—8@êISCAN(PLACES_GEO_IDX <,>:{WITHIN @c20 OF (promote(@c13 AS DOUBLE), promote(@c15 AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ID AS ID, _.NAME AS NAME)Ödigraph G {
+£¢Ì÷#W ü¡œ( 0¨«ö8@êISCAN(PLACES_GEO_IDX <,>:{WITHIN @c20 OF (promote(@c13 AS DOUBLE), promote(@c15 AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ID AS ID, _.NAME AS NAME)Ödigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -13,27 +13,79 @@
 }Ó
 }
 geospatial-within-distance_EXPLAIN select id, name from places where haversine_distance(lat, lon, 37.5, -122.0) < 100000.0Ï
-Ó≥Èæ	F ÒÉü(0ﬂ˘A8@xSCAN([IS PLACES]) | FILTER HaversineDistance(_.LAT, _.LON, @c13, @c15) LESS_THAN @c19 | MAP (_.ID AS ID, _.NAME AS NAME)‘digraph G {
+ÚÒ∞Ö	H µ‚Ù(0’∂88@xSCAN([IS PLACES]) | FILTER HaversineDistance(_.LAT, _.LON, @c13, @c15) LESS_THAN @c19 | MAP (_.ID AS ID, _.NAME AS NAME)‘digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
-  1 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">MAP (q33.ID AS ID, q33.NAME AS NAME)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(STRING AS ID, STRING AS NAME)" ];
+  1 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">MAP (q37.ID AS ID, q37.NAME AS NAME)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(STRING AS ID, STRING AS NAME)" ];
   2 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Predicate Filter</td></tr><tr><td align="left">WHERE HaversineDistance(q2.LAT, q2.LON, @c13, @c15) LESS_THAN @c19</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(STRING AS ZONE, STRING AS ID, DOUBLE AS LAT, DOUBLE AS LON, STRING AS NAME)" ];
   3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Scan</td></tr><tr><td align="left">comparisons: [IS PLACES]</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(STRING AS ZONE, STRING AS ID, DOUBLE AS LAT, DOUBLE AS LON, STRING AS NAME)" ];
   4 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Primary Storage</td></tr><tr><td align="left">record types: [PLACES]</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(STRING AS ZONE, STRING AS ID, DOUBLE AS LAT, DOUBLE AS LON, STRING AS NAME)" ];
   3 -> 2 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   4 -> 3 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
-  2 -> 1 [ label=<&nbsp;q33> label="q33" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  2 -> 1 [ label=<&nbsp;q37> label="q37" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
 }í
 ê
 geospatial-within-distancerEXPLAIN select id, name from places where zone = 'west' and haversine_distance(lat, lon, 37.5, -122.0) <= 100000.0¸
-¯©›ºk ≥≠Œ($0ÙΩn8%@¥ISCAN(PLACES_GEO_BY_ZONE_IDX [EQUALS promote(@c9 AS STRING)]:{WITHIN @c24 OF (promote(@c17 AS DOUBLE), promote(@c19 AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ID AS ID, _.NAME AS NAME)ßdigraph G {
+¸ü±Æm ˙ó»(&0‚¯X8%@¥ISCAN(PLACES_GEO_BY_ZONE_IDX [EQUALS promote(@c9 AS STRING)]:{WITHIN @c24 OF (promote(@c17 AS DOUBLE), promote(@c19 AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ID AS ID, _.NAME AS NAME)ßdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
   1 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">MAP (q2.ID AS ID, q2.NAME AS NAME)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(STRING AS ID, STRING AS NAME)" ];
   2 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index Scan</td></tr><tr><td align="left">prefix comparisons: [EQUALS promote(@c9 AS STRING)]</td></tr><tr><td align="left">center latitude: promote(@c17 AS DOUBLE)</td></tr><tr><td align="left">center longitude: promote(@c19 AS DOUBLE)</td></tr><tr><td align="left">radius (meters): @c24</td></tr><tr><td align="left">suffix: &lt;-‚àû, ‚àû&gt;</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(STRING AS ZONE, STRING AS ID, DOUBLE AS LAT, DOUBLE AS LON, STRING AS NAME)" ];
   3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index</td></tr><tr><td align="left">PLACES_GEO_BY_ZONE_IDX</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(STRING AS ZONE, STRING AS ID, DOUBLE AS LAT, DOUBLE AS LON, STRING AS NAME)" ];
+  3 -> 2 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  2 -> 1 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+}™
+Ä
+geospatial-filtered-indexcEXPLAIN select id from northern_places where haversine_distance(lat, lon, 37.5, -122.0) <= 100000.0§
+¶œñÍé ⁄®‘(/0µïk88@—ISCAN(NORTHERN_GEO_IDX <,>:{WITHIN @c18 OF (promote(@c11 AS DOUBLE), promote(@c13 AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ZONE AS ZONE, _.ID AS ID, _.NAME AS NAME, _.LAT AS LAT, _.LON AS LON) | MAP (_.ID AS ID)±digraph G {
+  fontname=courier;
+  rankdir=BT;
+  splines=line;
+  1 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">MAP (q8.ID AS ID)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(STRING AS ID)" ];
+  2 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">MAP (q2.ZONE AS ZONE, q2.ID AS ID, q2.NAME AS NAME, q2.LAT AS LAT, q2.LON AS LON)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(STRING AS ZONE, STRING AS ID, STRING AS NAME, DOUBLE AS LAT, DOUBLE AS LON)" ];
+  3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index Scan</td></tr><tr><td align="left">prefix: &lt;-‚àû, ‚àû&gt;</td></tr><tr><td align="left">center latitude: promote(@c11 AS DOUBLE)</td></tr><tr><td align="left">center longitude: promote(@c13 AS DOUBLE)</td></tr><tr><td align="left">radius (meters): @c18</td></tr><tr><td align="left">suffix: &lt;-‚àû, ‚àû&gt;</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(STRING AS ZONE, STRING AS ID, DOUBLE AS LAT, DOUBLE AS LON, STRING AS NAME)" ];
+  4 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index</td></tr><tr><td align="left">NORTHERN_GEO_IDX</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(STRING AS ZONE, STRING AS ID, DOUBLE AS LAT, DOUBLE AS LON, STRING AS NAME)" ];
+  3 -> 2 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  4 -> 3 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  2 -> 1 [ label=<&nbsp;q8> label="q8" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+}Ø
+Ö
+geospatial-filtered-indexhEXPLAIN select id from northern_places where haversine_distance(lat, lon, 37.3382, -121.8863) <= 10000.0§
+¶œñÍé ⁄®‘(/0µïk88@—ISCAN(NORTHERN_GEO_IDX <,>:{WITHIN @c18 OF (promote(@c11 AS DOUBLE), promote(@c13 AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ZONE AS ZONE, _.ID AS ID, _.NAME AS NAME, _.LAT AS LAT, _.LON AS LON) | MAP (_.ID AS ID)±digraph G {
+  fontname=courier;
+  rankdir=BT;
+  splines=line;
+  1 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">MAP (q8.ID AS ID)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(STRING AS ID)" ];
+  2 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">MAP (q2.ZONE AS ZONE, q2.ID AS ID, q2.NAME AS NAME, q2.LAT AS LAT, q2.LON AS LON)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(STRING AS ZONE, STRING AS ID, STRING AS NAME, DOUBLE AS LAT, DOUBLE AS LON)" ];
+  3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index Scan</td></tr><tr><td align="left">prefix: &lt;-‚àû, ‚àû&gt;</td></tr><tr><td align="left">center latitude: promote(@c11 AS DOUBLE)</td></tr><tr><td align="left">center longitude: promote(@c13 AS DOUBLE)</td></tr><tr><td align="left">radius (meters): @c18</td></tr><tr><td align="left">suffix: &lt;-‚àû, ‚àû&gt;</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(STRING AS ZONE, STRING AS ID, DOUBLE AS LAT, DOUBLE AS LON, STRING AS NAME)" ];
+  4 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index</td></tr><tr><td align="left">NORTHERN_GEO_IDX</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(STRING AS ZONE, STRING AS ID, DOUBLE AS LAT, DOUBLE AS LON, STRING AS NAME)" ];
+  3 -> 2 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  4 -> 3 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  2 -> 1 [ label=<&nbsp;q8> label="q8" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+}Ü
+|
+geospatial-filtered-index_EXPLAIN select id from places where haversine_distance(lat, lon, 37.3382, -121.8863) <= 10000.0Ö
+£€Ä	W »Ëæ( 0¸Ò@8@ÄISCAN(PLACES_GEO_IDX <,>:{WITHIN @c18 OF (promote(@c11 AS DOUBLE), promote(@c13 AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ID AS ID)‰digraph G {
+  fontname=courier;
+  rankdir=BT;
+  splines=line;
+  1 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">MAP (q2.ID AS ID)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(STRING AS ID)" ];
+  2 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index Scan</td></tr><tr><td align="left">prefix: &lt;-‚àû, ‚àû&gt;</td></tr><tr><td align="left">center latitude: promote(@c11 AS DOUBLE)</td></tr><tr><td align="left">center longitude: promote(@c13 AS DOUBLE)</td></tr><tr><td align="left">radius (meters): @c18</td></tr><tr><td align="left">suffix: &lt;-‚àû, ‚àû&gt;</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(STRING AS ZONE, STRING AS ID, DOUBLE AS LAT, DOUBLE AS LON, STRING AS NAME)" ];
+  3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index</td></tr><tr><td align="left">PLACES_GEO_IDX</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(STRING AS ZONE, STRING AS ID, DOUBLE AS LAT, DOUBLE AS LON, STRING AS NAME)" ];
+  3 -> 2 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  2 -> 1 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+}ñ
+á
+geospatial-filtered-indexjEXPLAIN select id from places where lat >= 37.4 and haversine_distance(lat, lon, 37.5, -122.0) <= 100000.0â
+Íòæß	j ÁïÌ(%0ÕóQ8#@ÇISCAN(NORTHERN_GEO_IDX <,>:{WITHIN @c23 OF (promote(@c16 AS DOUBLE), promote(@c18 AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ID AS ID)Êdigraph G {
+  fontname=courier;
+  rankdir=BT;
+  splines=line;
+  1 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">MAP (q2.ID AS ID)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(STRING AS ID)" ];
+  2 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index Scan</td></tr><tr><td align="left">prefix: &lt;-‚àû, ‚àû&gt;</td></tr><tr><td align="left">center latitude: promote(@c16 AS DOUBLE)</td></tr><tr><td align="left">center longitude: promote(@c18 AS DOUBLE)</td></tr><tr><td align="left">radius (meters): @c23</td></tr><tr><td align="left">suffix: &lt;-‚àû, ‚àû&gt;</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(STRING AS ZONE, STRING AS ID, DOUBLE AS LAT, DOUBLE AS LON, STRING AS NAME)" ];
+  3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index</td></tr><tr><td align="left">NORTHERN_GEO_IDX</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(STRING AS ZONE, STRING AS ID, DOUBLE AS LAT, DOUBLE AS LON, STRING AS NAME)" ];
   3 -> 2 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   2 -> 1 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
 }
