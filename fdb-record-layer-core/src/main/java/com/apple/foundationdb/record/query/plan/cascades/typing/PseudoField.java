@@ -85,9 +85,9 @@ public enum PseudoField {
      * @param queriedRecord the queried record
      * @param builder the builder of the record, holding a copy of the queried record
      */
-    public static void fill(@Nonnull final Type.Record recordType,
-                            @Nonnull final FDBQueriedRecord<?> queriedRecord,
-                            @Nonnull final Message.Builder builder) {
+    public static void fillAllPseudoFieldValues(@Nonnull final Type.Record recordType,
+                                                @Nonnull final FDBQueriedRecord<?> queriedRecord,
+                                                @Nonnull final Message.Builder builder) {
         for (final PseudoField pseudoField : values()) {
             pseudoField.fillInIfApplicable(recordType, queriedRecord, builder);
         }
