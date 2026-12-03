@@ -114,6 +114,8 @@ COLON    : ':';
 SEMI     : ';';
 EQUAL    : '=';
 QUESTION : '?';
+// `?.` is a field access of a nullable record, see `postfix` in FrlIrParser. It is one token, so `x? .f` is not valid.
+QUESTION_DOT : '?.';
 ARROW    : '->';
 MINUS    : '-';
 AT       : '@';

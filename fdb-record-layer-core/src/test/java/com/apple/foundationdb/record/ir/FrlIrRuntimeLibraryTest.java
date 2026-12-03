@@ -60,7 +60,7 @@ class FrlIrRuntimeLibraryTest {
     private static final String RATINGS_BY_RESTAURANT = RUNTIME + "examples/ratingsByRestaurant.frlir";
 
     /**
-     * A script of the run tree, a streaming aggregation of all restaurants, with a default for an empty scan.
+     * A script of the run tree, a streaming aggregation of all restaurants, with ON EMPTY NULL and a coalesce.
      */
     private static final String COUNT_RESTAURANTS = RUNTIME + "examples/countRestaurants.frlir";
 
@@ -68,8 +68,9 @@ class FrlIrRuntimeLibraryTest {
     void loadChecksRuntimeLibrary() throws IOException, URISyntaxException {
         final FrlIrLibrary library = FrlIrLibrary.load(resourceRoot(RUNTIME + "Logic.frlir"));
         assertThat(library.programs()).containsKeys(Path.of(RUNTIME + "Aggregates.frlir"),
-                Path.of(RUNTIME + "Comparisons.frlir"), Path.of(RUNTIME + "Logic.frlir"),
-                Path.of(RUNTIME + "Scan.frlir"), Path.of(RUNTIME + "Streams.frlir"));
+                Path.of(RUNTIME + "Comparisons.frlir"), Path.of(RUNTIME + "Functions.frlir"),
+                Path.of(RUNTIME + "Logic.frlir"), Path.of(RUNTIME + "Scan.frlir"), Path.of(RUNTIME + "Sets.frlir"),
+                Path.of(RUNTIME + "Streams.frlir"));
     }
 
     @Test
@@ -81,7 +82,7 @@ class FrlIrRuntimeLibraryTest {
         assertThat(resultType(scripts, SCAN_RESTAURANTS)).isEqualTo(parseType("stream<record<string?, int>>"));
         assertThat(resultType(scripts, RATINGS_BY_RESTAURANT))
                 .isEqualTo(parseType("stream<record<record<id: int>, record<bigint, double?>>>"));
-        assertThat(resultType(scripts, COUNT_RESTAURANTS)).isEqualTo(parseType("stream<record<count: bigint>>"));
+        assertThat(resultType(scripts, COUNT_RESTAURANTS)).isEqualTo(parseType("stream<record<bigint>>"));
     }
 
     /**

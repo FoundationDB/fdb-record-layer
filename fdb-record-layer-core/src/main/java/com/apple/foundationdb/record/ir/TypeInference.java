@@ -146,6 +146,14 @@ final class TypeInference {
     static final String NO_SUCH_FIELD = "a field access needs the name or the ordinal of a field of its record";
 
     /**
+     * The message of the exception if a nullable field access, {@code x?.f}, does not access a nullable record whose
+     * type is known.
+     */
+    @Nonnull
+    private static final String NULLABLE_FIELD_ACCESS =
+            "a nullable field access, x?.f, needs a nullable record whose type is known at the access";
+
+    /**
      * The message of the exception if no variant of an overloaded function fits a call or a reference of it.
      */
     @Nonnull
@@ -744,7 +752,24 @@ final class TypeInference {
      *         has no field of this name
      */
     int fieldOrdinal(@Nonnull final Term record, @Nonnull final String name) {
-        final List<FieldTerm> fields = recordFields(record);
+        return ordinalOf(recordFields(record), name);
+    }
+
+    /**
+     * Returns the ordinal of the field of the given name in the nullable record that a term stands for, the record of
+     * a nullable field access, {@code x?.name}, see {@link #nullableFieldType}.
+     *
+     * @param record the term of the record, which must stand for a nullable record type
+     * @param name the name of the field
+     * @return the position of the field in the record type
+     * @throws IllegalArgumentException if the term does not stand for a nullable record, or if the record has no field
+     *         of this name
+     */
+    int nullableFieldOrdinal(@Nonnull final Term record, @Nonnull final String name) {
+        return ordinalOf(nullableRecordFields(record), name);
+    }
+
+    private static int ordinalOf(@Nonnull final List<FieldTerm> fields, @Nonnull final String name) {
         for (int i = 0; i < fields.size(); i++) {
             if (fields.get(i).name().equals(Optional.of(name))) {
                 return i;
@@ -769,6 +794,48 @@ final class TypeInference {
         final List<FieldTerm> fields = recordFields(record);
         Preconditions.checkArgument(ordinal >= 0 && ordinal < fields.size(), NO_SUCH_FIELD);
         return fields.get(ordinal).type();
+    }
+
+    /**
+     * Returns the term of the type of a nullable field access, {@code x?.f}: the type of the field at an ordinal of the
+     * nullable record that a term stands for, made nullable, since the access gives nil for a nil record. A field that
+     * is nullable already keeps its type. Unlike a field access, a nullable field access needs a record type that is
+     * known: a record constructor makes its record nullable only by its context, so its record is not nullable here.
+     *
+     * @param record the term of the record, which must stand for a nullable record type
+     * @param ordinal the position of the field in the record type, starting at 0
+     * @return the term of the type of the field, made nullable
+     * @throws IllegalArgumentException if the term does not stand for a nullable record, if the record has no field at
+     *         this ordinal, or if the type of the field cannot be nullable
+     */
+    @Nonnull
+    Term nullableFieldType(@Nonnull final Term record, final int ordinal) {
+        final List<FieldTerm> fields = nullableRecordFields(record);
+        Preconditions.checkArgument(ordinal >= 0 && ordinal < fields.size(), NO_SUCH_FIELD);
+        return nullable(fields.get(ordinal).type());
+    }
+
+    /**
+     * Returns the fields of the nullable record that a term stands for: a known nullable record type, a nullable record
+     * term whose field types can still contain variables, or {@code T?} of the variable of a record constructor. The
+     * last one is the element type of {@code onEmpty} after a closure that constructs the record: the constructor makes
+     * a record, which is not nil, so the access binds the variable to the structure of the constructor, and {@code T?}
+     * is then that record made nullable.
+     */
+    @Nonnull
+    private List<FieldTerm> nullableRecordFields(@Nonnull final Term record) {
+        final Term decomposed = decompose(prune(record));
+        if (decomposed instanceof VariableTerm variableTerm && variableTerm.isNullable()
+                && variableTerm.variable().constraint.kinds() == null
+                && !variableTerm.variable().constraint.isNullable()
+                && variableTerm.variable().constraint.structure() instanceof RecordTerm structure) {
+            setBinding(variableTerm.variable(), structure);
+            return structure.fields();
+        }
+        if (!(decomposed instanceof RecordTerm recordTerm) || !recordTerm.isNullable()) {
+            throw new IllegalArgumentException(NULLABLE_FIELD_ACCESS);
+        }
+        return recordTerm.fields();
     }
 
     /**

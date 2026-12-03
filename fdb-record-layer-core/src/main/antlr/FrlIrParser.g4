@@ -797,12 +797,28 @@ nullableConstructor
 // of a module takes its types from the context, `let g: (int) -> int = scan.id`, while a call can take type arguments,
 // `scan.id<int>(1)`. As in Swift, the name after the `.` can be a keyword, see `nameAfterDot`: `x.default` accesses the
 // field `default`.
+//
+// A nullable field access, `x?.name` or `x?.0`, reads a field of a nullable record, as in Kotlin: it gives nil if `x`
+// is nil, and otherwise the field. So its type is the type of the field made nullable, once: a field that is nullable
+// already keeps its type. `x` must be of a nullable record type, which must be known at the access, and a record that
+// is not nullable takes `.` instead. The value of `x?.0` is nullable, so each step of a chain needs its own `?.`, as in
+// `row?.0?.0`. The lexer reads `0.1` in `x?.0.1` as one literal, which is an error here, since the second access needs
+// its own `?.` too. `?.` gives no dot call.
+//
+// A subscript, `xs[i]`, reads the element at the position `i` of the array `xs`, starting at 0, as in Swift: `xs` must
+// be an array that is not nullable, `i` an `int`, and the type of the subscript is the element type of the array. So
+// `entries[0]` of an array `[T?]` is a `T?`. An index outside the array is an error when the program runs, as in Swift
+// and Java. The `[` stays on the line of the array, since a line that starts with `[` starts an array constructor.
 postfix
     : callArguments                                         # callPostfix
+    | LBRACKET NL* expression NL* RBRACKET                  # subscriptPostfix
     | NL* DOT nameAfterDot typeArguments? callArguments     # dotCallPostfix
     | NL* DOT nameAfterDot                                  # fieldPostfix
     | NL* DOT INTEGER_LITERAL                               # ordinalPostfix
     | NL* DOT FLOATING_LITERAL                              # ordinalPairPostfix
+    | NL* QUESTION_DOT nameAfterDot                         # nullableFieldPostfix
+    | NL* QUESTION_DOT INTEGER_LITERAL                      # nullableOrdinalPostfix
+    | NL* QUESTION_DOT FLOATING_LITERAL                     # nullableOrdinalPairPostfix
     ;
 
 // The arguments of a call. As in Swift, a closure after the parentheses is a trailing closure, the last argument. A
@@ -843,10 +859,14 @@ conditionExpression
 
 conditionPostfix
     : arguments                                         # conditionCallPostfix
+    | LBRACKET NL* expression NL* RBRACKET              # conditionSubscriptPostfix
     | NL* DOT nameAfterDot typeArguments? arguments     # conditionDotCallPostfix
     | NL* DOT nameAfterDot                              # conditionFieldPostfix
     | NL* DOT INTEGER_LITERAL                           # conditionOrdinalPostfix
     | NL* DOT FLOATING_LITERAL                          # conditionOrdinalPairPostfix
+    | NL* QUESTION_DOT nameAfterDot                     # conditionNullableFieldPostfix
+    | NL* QUESTION_DOT INTEGER_LITERAL                  # conditionNullableOrdinalPostfix
+    | NL* QUESTION_DOT FLOATING_LITERAL                 # conditionNullableOrdinalPairPostfix
     ;
 
 // An integer literal can be of any numeric type, a floating-point literal of any floating-point type, and `nil` of any

@@ -34,8 +34,9 @@ import javax.annotation.Nonnull;
 @API(API.Status.EXPERIMENTAL)
 public sealed interface IExpressionFragment extends IStatementFragment
         permits ILiteralFragment, IVariableReferenceFragment, IFunctionReferenceFragment, IFunctionCallFragment,
-                IFieldAccessFragment, IRecordConstructorFragment, IArrayConstructorFragment, IMetaConstructorFragment,
-                INullableFragment, IClosureFragment, IStreamBlockFragment {
+                IFieldAccessFragment, INullableFieldAccessFragment, ISubscriptFragment, IRecordConstructorFragment,
+                IArrayConstructorFragment, IMetaConstructorFragment, INullableFragment, IClosureFragment,
+                IStreamBlockFragment {
 
     /**
      * Returns the type of the value of this expression.

@@ -1,0 +1,35 @@
+//
+// Functions.frlir
+//
+// This source file is part of the FoundationDB open source project
+//
+// Copyright 2015-2026 Apple Inc. and the FoundationDB project authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+
+package com.apple.foundationdb.record.runtime.frlir
+
+// The functions of Cascades that are neither logic operators nor aggregates. For now, this is COALESCE of
+// VariadicFunctionValue.
+module Functions {
+    // COALESCE: the value if it is not nil, and otherwise the other value. All physical operators of COALESCE in
+    // Cascades, COALESCE_INT to COALESCE_ARRAY, return their first argument that is not null; they differ only by the
+    // type code of the arguments, which Cascades promotes to a common type first. FRL-IR has no promotion, so one
+    // generic function stands for all of them, also for the types that Cascades has no operator for. The other value
+    // is not nullable, so the result is not nullable, as in Cascades, where COALESCE is nullable only if all its
+    // arguments are. A COALESCE of more than two arguments nests: coalesce(a, coalesce(b, c)). Left out for now: a
+    // COALESCE whose arguments are all nullable, which needs a second function, since A cannot be nullable where it
+    // occurs as A?, and GREATEST and LEAST.
+    extern func coalesce<A>(_ value: A?, _ otherwise: A) -> A
+}

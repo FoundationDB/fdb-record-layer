@@ -145,6 +145,10 @@ class IFragmentTest {
                         stoppedCase()), -398390312),
                 pinned(() -> new IIfLetFragment("y", nullableX(), emptyBlock(), null), -729424663),
                 pinned(() -> new IIfLetFragment("y", nullableX(), emptyBlock(), emptyBlock()), -2115588674),
+                pinned(() -> new INullableFieldAccessFragment(new IVariableReferenceFragment("r",
+                        recordOfIdAndString().withNullability(true)), 0), 1415299528),
+                pinned(() -> new ISubscriptFragment(new IVariableReferenceFragment("xs",
+                        new IArrayType(false, intType())), new ILiteralFragment(0, intType())), 2050755458),
                 pinned(() -> new ISwitchFragment.Case(ImmutableList.of(new IEnumType.Value("RED", 0)), emptyBlock()),
                         1057297529),
                 pinned(IFragmentTest::colorSwitch, -1550038976),
@@ -493,6 +497,16 @@ class IFragmentTest {
                         new IConsumeFragment.State("n", new ILiteralFragment(43, intType))),
                 // continues: the value
                 Arguments.of(new IContinueFragment(literal), new IContinueFragment(new ILiteralFragment(43, intType))),
+                // subscripts: the array, the index
+                Arguments.of(new ISubscriptFragment(xs, literal), new ISubscriptFragment(
+                        new IVariableReferenceFragment("ys", xs.type()), literal)),
+                Arguments.of(new ISubscriptFragment(xs, literal),
+                        new ISubscriptFragment(xs, new ILiteralFragment(43, intType))),
+                // nullable field accesses: the record, the ordinal
+                Arguments.of(new INullableFieldAccessFragment(nullableR(), 0),
+                        new INullableFieldAccessFragment(new IVariableReferenceFragment("s", nullableR().type()), 0)),
+                Arguments.of(new INullableFieldAccessFragment(nullableR(), 0),
+                        new INullableFieldAccessFragment(nullableR(), 1)),
                 // if lets: the variable, the value, the then block, the else block
                 Arguments.of(anIfLet, new IIfLetFragment("z", nullableX(), emptyBlock, null)),
                 Arguments.of(anIfLet, new IIfLetFragment("y",
@@ -705,6 +719,41 @@ class IFragmentTest {
                 .completesNormally()).isTrue();
         assertThat(new IBlockFragment(ImmutableList.of(new IIfLetFragment("y", nullableX(), returns, emptyBlock())))
                 .completesNormally()).isTrue();
+    }
+
+    @Test
+    void typeOfSubscriptIsElementTypeOfArray() {
+        final IVariableReferenceFragment entries =
+                new IVariableReferenceFragment("entries", new IArrayType(false, intType().withNullability(true)));
+        // the subscript of an array of a nullable type is nullable, and the index does not make it nullable
+        assertThat(new ISubscriptFragment(entries, literal42()).type()).isEqualTo(intType().withNullability(true));
+        // a subscript needs an array that is not nullable and an int index
+        assertThatThrownBy(() -> new ISubscriptFragment(new IVariableReferenceFragment("xs",
+                new IArrayType(true, intType())), literal42())).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new ISubscriptFragment(literal42(), literal42()))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new ISubscriptFragment(entries, new ILiteralFragment(0L, bigintType())))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new ISubscriptFragment(entries, nullableX()))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void typeOfNullableFieldAccessIsTypeOfFieldMadeNullableOnce() {
+        // the access gives nil for a nil record, so a field that is not nullable becomes nullable, and a nullable one
+        // keeps its type
+        assertThat(new INullableFieldAccessFragment(nullableR(), 0).type())
+                .isEqualTo(bigintType().withNullability(true));
+        assertThat(new INullableFieldAccessFragment(nullableR(), 1).type())
+                .isEqualTo(stringType().withNullability(true));
+        // a record that is not nullable takes a field access, and the access needs a field of the record
+        assertThatThrownBy(() -> new INullableFieldAccessFragment(
+                new IVariableReferenceFragment("r", recordOfIdAndString()), 0))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new INullableFieldAccessFragment(nullableR(), 2))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new INullableFieldAccessFragment(nullableX(), 0))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
@@ -1642,6 +1691,15 @@ class IFragmentTest {
     private static ISwitchFragment colorSwitch() {
         return new ISwitchFragment(new IVariableReferenceFragment("c", colorType()), ImmutableList.of(
                 new ISwitchFragment.Case(ImmutableList.of(new IEnumType.Value("RED", 0)), emptyBlock())), emptyBlock());
+    }
+
+    /**
+     * Returns {@code r} as a nullable {@code record<id(1): bigint, string?>}, the record of the nullable field accesses
+     * of the tests.
+     */
+    @Nonnull
+    private static IVariableReferenceFragment nullableR() {
+        return new IVariableReferenceFragment("r", recordOfIdAndString().withNullability(true));
     }
 
     /**

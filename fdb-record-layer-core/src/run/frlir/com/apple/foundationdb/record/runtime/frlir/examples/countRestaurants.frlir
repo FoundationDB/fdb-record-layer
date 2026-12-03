@@ -22,16 +22,21 @@ package com.apple.foundationdb.record.runtime.frlir.examples
 
 import com.apple.foundationdb.record.runtime.frlir.Aggregates.*
 import com.apple.foundationdb.record.runtime.frlir.Comparisons
+import com.apple.foundationdb.record.runtime.frlir.Functions.*
 import com.apple.foundationdb.record.runtime.frlir.Scan.*
 import com.apple.foundationdb.record.runtime.frlir.Streams.*
 
 //
 // SELECT COUNT(*) FROM restaurants
 //
-// Without GROUP BY, the key is the empty record, so all restaurants are one group, and an empty scan gives no group.
-// The plan SCAN(<,>) | AGG (count_star(*) AS _0) GROUP BY () | ON EMPTY NULL | MAP (coalesce_long(_._0._0, 0l) AS _0)
-// gives a null for an empty scan and then makes it 0. Here onEmpty gives the row with the 0 itself, so the script
-// needs neither the null nor the coalesce.
+// The plan SCAN(<,>) | AGG (count_star(*) AS _0) GROUP BY () | ON EMPTY NULL | MAP (coalesce_long(_._0._0, 0l) AS _0),
+// one call for each of its operators:
+// - without GROUP BY, the key is the empty record, so all restaurants are one group, and an empty scan gives no group.
+//   The element of the group is the record of the aggregates in a record, as GroupByExpression.nestedResults builds
+//   it, and the columns have no names;
+// - onEmpty gives nil for an empty scan, so its elements are nullable;
+// - the map reads the count with ?., which gives nil for nil, as FieldValue gives null for a null record, and
+//   coalesce makes nil 0.
 //
 typealias restaurantType = record<id: int, name: string?, reviews: array<record<rating: int, opinion: string>>>
 
@@ -41,8 +46,9 @@ func scanRestaurants() -> stream<restaurantType> {
 
 scanRestaurants()
         .aggregate(key: { restaurant in #record() },
-                   partial: { restaurant in countStarPartial() },
-                   combine: { p, q in countStarMerge(p, q) }) { key, p in
-            (count: countStarFinal(p))
+                   partial: { restaurant in #record(countStarPartial()) },
+                   combine: { p, q in #record(countStarMerge(p.0, q.0)) }) { key, p in
+            #record(#record(countStarFinal(p.0)))
         }
-        .onEmpty { (count: 0) }
+        .onEmpty { nil }
+        .map { row in #record(coalesce(row?.0?.0, 0)) }

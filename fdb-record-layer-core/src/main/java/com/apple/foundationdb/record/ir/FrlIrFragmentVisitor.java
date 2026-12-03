@@ -49,6 +49,7 @@ import com.apple.foundationdb.record.ir.fragments.IImportFragment;
 import com.apple.foundationdb.record.ir.fragments.ILiteralFragment;
 import com.apple.foundationdb.record.ir.fragments.IMetaConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.IMetaType;
+import com.apple.foundationdb.record.ir.fragments.INullableFieldAccessFragment;
 import com.apple.foundationdb.record.ir.fragments.INullableFragment;
 import com.apple.foundationdb.record.ir.fragments.IModuleBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IModuleFragment;
@@ -62,6 +63,7 @@ import com.apple.foundationdb.record.ir.fragments.IReturnFragment;
 import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IStreamBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IStreamType;
+import com.apple.foundationdb.record.ir.fragments.ISubscriptFragment;
 import com.apple.foundationdb.record.ir.fragments.ISwitchFragment;
 import com.apple.foundationdb.record.ir.fragments.IType;
 import com.apple.foundationdb.record.ir.fragments.ITypeAliasFragment;
@@ -176,6 +178,26 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      */
     @Nonnull
     private static final Pattern ORDINAL_PAIR = Pattern.compile("[0-9]+\\.[0-9]+");
+
+    /**
+     * The message of the exception if a subscript is not of an array that is not nullable.
+     */
+    @Nonnull
+    private static final String SUBSCRIPT_ARRAY = "a subscript needs an array that is not nullable";
+
+    /**
+     * The message of the exception if the index of a subscript is not an int.
+     */
+    @Nonnull
+    private static final String SUBSCRIPT_INDEX = "the index of a subscript must be an int that is not nullable";
+
+    /**
+     * The message of the exception if a nullable field access is followed by a field access by ordinal that the lexer
+     * reads as one literal with it, as in {@code x?.0.1}.
+     */
+    @Nonnull
+    private static final String NULLABLE_ORDINAL_PAIR = "a nullable field access gives a nullable value, so each step "
+            + "of a chain has its own ?.: x?.0?.1, not x?.0.1";
 
     /**
      * The message of the exception if a yield is not a statement of a stream block.
@@ -2895,6 +2917,12 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
 
         @Nonnull
         @Override
+        public Inferred visitSubscriptPostfix(@Nonnull final FrlIrParser.SubscriptPostfixContext ctx) {
+            return subscript(ctx.expression());
+        }
+
+        @Nonnull
+        @Override
         public Inferred visitDotCallPostfix(@Nonnull final FrlIrParser.DotCallPostfixContext ctx) {
             return dotCall(ctx.nameAfterDot(), ctx.typeArguments(), callArguments(ctx.callArguments()));
         }
@@ -2919,8 +2947,34 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
 
         @Nonnull
         @Override
+        public Inferred visitNullableFieldPostfix(@Nonnull final FrlIrParser.NullableFieldPostfixContext ctx) {
+            return nullableFieldByName(ctx.nameAfterDot());
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitNullableOrdinalPostfix(@Nonnull final FrlIrParser.NullableOrdinalPostfixContext ctx) {
+            return nullableFieldAccess(ordinal(ctx.INTEGER_LITERAL().getText()));
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitNullableOrdinalPairPostfix(
+                @Nonnull final FrlIrParser.NullableOrdinalPairPostfixContext ctx) {
+            throw new IllegalArgumentException(NULLABLE_ORDINAL_PAIR);
+        }
+
+        @Nonnull
+        @Override
         public Inferred visitConditionCallPostfix(@Nonnull final FrlIrParser.ConditionCallPostfixContext ctx) {
             return call(callArguments(ctx.arguments()));
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitConditionSubscriptPostfix(
+                @Nonnull final FrlIrParser.ConditionSubscriptPostfixContext ctx) {
+            return subscript(ctx.expression());
         }
 
         @Nonnull
@@ -2946,6 +3000,27 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         public Inferred visitConditionOrdinalPairPostfix(
                 @Nonnull final FrlIrParser.ConditionOrdinalPairPostfixContext ctx) {
             return fieldsByOrdinals(ctx.FLOATING_LITERAL().getText());
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitConditionNullableFieldPostfix(
+                @Nonnull final FrlIrParser.ConditionNullableFieldPostfixContext ctx) {
+            return nullableFieldByName(ctx.nameAfterDot());
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitConditionNullableOrdinalPostfix(
+                @Nonnull final FrlIrParser.ConditionNullableOrdinalPostfixContext ctx) {
+            return nullableFieldAccess(ordinal(ctx.INTEGER_LITERAL().getText()));
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitConditionNullableOrdinalPairPostfix(
+                @Nonnull final FrlIrParser.ConditionNullableOrdinalPairPostfixContext ctx) {
+            throw new IllegalArgumentException(NULLABLE_ORDINAL_PAIR);
         }
 
         /**
@@ -2987,6 +3062,51 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                 inference().unify(type, expectedType, mismatch);
             }
             return new Inferred(type, () -> new IFieldAccessFragment(record.builder().get(), ordinal));
+        }
+
+        /**
+         * Infers a subscript, {@code xs[i]}: the element of the array before the postfix at the position that the index
+         * gives. The array is an array that is not nullable, whose element type is the type of the subscript, so an
+         * array whose type is not known yet becomes an array, as the array of a for loop does. The index is an
+         * {@code int}, which is its context, so a literal index is an int. If the context of the subscript requires a
+         * type, the element type must be it, which gives the elements of an array constructor their type, as in
+         * {@code let x: bigint = [1, 2][0]}.
+         */
+        @Nonnull
+        private Inferred subscript(@Nonnull final FrlIrParser.ExpressionContext index) {
+            final TypeInference.Term elementType = inference().unknown();
+            inference().unify(before.type(), inference().array(elementType), SUBSCRIPT_ARRAY);
+            final Inferred inferredIndex = infer(index,
+                    TypeInference.known(new IPrimitiveType(IPrimitiveType.Kind.INT, false)), SUBSCRIPT_INDEX);
+            if (expected != null) {
+                inference().unify(elementType, expected, mismatch);
+            }
+            return new Inferred(elementType,
+                    () -> new ISubscriptFragment(before.builder().get(), inferredIndex.builder().get()));
+        }
+
+        /**
+         * Infers a nullable field access by name, {@code x?.name}, which reads the field of the name of the nullable
+         * record {@code x}, see {@link #nullableFieldAccess}.
+         */
+        @Nonnull
+        private Inferred nullableFieldByName(@Nonnull final FrlIrParser.NameAfterDotContext name) {
+            return nullableFieldAccess(inference().nullableFieldOrdinal(before.type(), name(name)));
+        }
+
+        /**
+         * Infers a nullable field access, {@code x?.0}: the field at an ordinal of the nullable record before the
+         * postfix, or nil if the record is nil. The type of the access is the term of the type of the field made
+         * nullable, see {@code TypeInference.nullableFieldType}. If the context requires a type, the access must have
+         * it.
+         */
+        @Nonnull
+        private Inferred nullableFieldAccess(final int ordinal) {
+            final TypeInference.Term type = inference().nullableFieldType(before.type(), ordinal);
+            if (expected != null) {
+                inference().unify(type, expected, mismatch);
+            }
+            return new Inferred(type, () -> new INullableFieldAccessFragment(before.builder().get(), ordinal));
         }
 
         /**

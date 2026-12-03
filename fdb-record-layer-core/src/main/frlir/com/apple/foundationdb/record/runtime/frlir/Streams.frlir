@@ -136,13 +136,15 @@ module Streams {
     }
 
     // The elements of the upstream or, if it has none, the one element that value gives: the
-    // RecordQueryDefaultOnEmptyPlan, which RecordCursor.orElse runs. The state of the loop says whether the upstream
-    // had no element so far.
-    func onEmpty<T>(upstream: stream<T>, value: () -> T) -> stream<T> {
+    // RecordQueryDefaultOnEmptyPlan, which RecordCursor.orElse runs. As there, the elements are nullable, so that the
+    // value can be nil, as for ON EMPTY NULL, whose NullValue has the type of the elements made nullable. The state of
+    // the loop says whether the upstream had no element so far. The elements of the upstream are not nullable, since T
+    // occurs as T?.
+    func onEmpty<T>(upstream: stream<T>, value: () -> T?) -> stream<T?> {
         stream {
             consume upstream with isEmpty = true {
                 case .value(next):
-                    yield next
+                    yield #nullable(next)
                     continue false
                 case .end:
                     if isEmpty {
