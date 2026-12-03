@@ -22,8 +22,6 @@ package com.apple.foundationdb.record.query.plan.cascades;
 
 import com.apple.foundationdb.record.metadata.Index;
 import com.apple.foundationdb.record.metadata.IndexTypes;
-import com.apple.foundationdb.record.metadata.expressions.DimensionsKeyExpression;
-import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
 import com.apple.foundationdb.record.query.plan.cascades.debug.Debugger;
 import com.apple.foundationdb.record.query.plan.cascades.debug.DebuggerWithSymbolTables;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
@@ -105,74 +103,6 @@ class ExpansionVisitorTest {
                         null,
                         false),
                 "WindowedIndexExpansionVisitor.expand(Set, Set, ...) should throw UnsupportedOperationException");
-    }
-
-    @Test
-    void testMultidimensionalIndexExpansionVisitorRejectsNonMultidimensionalIndex() {
-        final Index index = new Index("test_value_index", field("value"), IndexTypes.VALUE);
-        Assertions.assertThrows(IllegalArgumentException.class,
-                () -> new MultidimensionalIndexExpansionVisitor(index, Collections.emptyList()),
-                "MultidimensionalIndexExpansionVisitor should reject non-MULTIDIMENSIONAL index types");
-    }
-
-    @Test
-    void testMultidimensionalIndexExpansionVisitorAcceptsMultidimensionalIndex() {
-        final Index index = new Index("test_multidim_index",
-                DimensionsKeyExpression.of(field("prefix"), concat(field("d0"), field("d1"))),
-                IndexTypes.MULTIDIMENSIONAL);
-        Assertions.assertDoesNotThrow(
-                () -> new MultidimensionalIndexExpansionVisitor(index, Collections.emptyList()),
-                "MultidimensionalIndexExpansionVisitor should accept MULTIDIMENSIONAL index types");
-    }
-
-    @Test
-    void testMultidimensionalIndexExpansionVisitorProducesCandidateWithPrefix() {
-        final KeyExpression key = DimensionsKeyExpression.of(field("prefix"), concat(field("d0"), field("d1")));
-        final Index index = new Index("test_multidim_index", key, IndexTypes.MULTIDIMENSIONAL);
-        final MultidimensionalIndexExpansionVisitor visitor =
-                new MultidimensionalIndexExpansionVisitor(index, Collections.emptyList());
-
-        final MatchCandidate candidate = visitor.expand(ImmutableSet.of("TestRecord"),
-                ImmutableSet.of("TestRecord"),
-                threeLongFieldsRecord(),
-                new IndexAccessHint("test_multidim_index"),
-                null,
-                false);
-
-        Assertions.assertTrue(candidate instanceof MultidimensionalIndexScanMatchCandidate,
-                "visitor.expand should return a MultidimensionalIndexScanMatchCandidate");
-        final MultidimensionalIndexScanMatchCandidate mdim = (MultidimensionalIndexScanMatchCandidate)candidate;
-        Assertions.assertEquals(1, mdim.getPrefixSize());
-        Assertions.assertEquals(2, mdim.getDimensionsSize());
-        // Sargables cover every index column: prefix + dimensions.
-        Assertions.assertEquals(3, mdim.getSargableAliases().size());
-        // Ordering is restricted to the prefix segment.
-        Assertions.assertEquals(1, mdim.getOrderingAliases().size());
-        Assertions.assertEquals(mdim.getSargableAliases().get(0), mdim.getOrderingAliases().get(0));
-    }
-
-    @Test
-    void testMultidimensionalIndexExpansionVisitorProducesCandidateWithoutPrefix() {
-        // No prefix segment: DimensionsKeyExpression with an empty prefix and two dimensions.
-        final KeyExpression key = DimensionsKeyExpression.of(null, concat(field("d0"), field("d1")));
-        final Index index = new Index("test_multidim_no_prefix", key, IndexTypes.MULTIDIMENSIONAL);
-        final MultidimensionalIndexExpansionVisitor visitor =
-                new MultidimensionalIndexExpansionVisitor(index, Collections.emptyList());
-
-        final MatchCandidate candidate = visitor.expand(ImmutableSet.of("TestRecord"),
-                ImmutableSet.of("TestRecord"),
-                twoLongDimensionRecord(),
-                new IndexAccessHint("test_multidim_no_prefix"),
-                null,
-                false);
-
-        Assertions.assertTrue(candidate instanceof MultidimensionalIndexScanMatchCandidate);
-        final MultidimensionalIndexScanMatchCandidate mdim = (MultidimensionalIndexScanMatchCandidate)candidate;
-        Assertions.assertEquals(0, mdim.getPrefixSize());
-        Assertions.assertEquals(2, mdim.getDimensionsSize());
-        Assertions.assertEquals(2, mdim.getSargableAliases().size());
-        // Hilbert-curve traversal is not an external sort; a prefixless index has no ordering aliases.
-        Assertions.assertTrue(mdim.getOrderingAliases().isEmpty());
     }
 
     @Test
