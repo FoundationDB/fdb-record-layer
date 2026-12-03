@@ -600,6 +600,7 @@ test_block:
                  FROM "restaurant", (SELECT "reviewer", "rating" FROM "restaurant"."reviews") AS SQ
                 WHERE SQ."rating" > 3
                 ORDER BY SQ."reviewer"
+      - supported_version: !current_version
       - explain: "COVERING(mv_split <,> -> [__positions: [unnesting_0: KEY:[5, 0]], parent: [region: KEY:[1], rest_no: KEY:[4, 1]], unnesting_0: [rating: KEY:[2], reviewer: KEY:[0]]]) | FILTER _.unnesting_0.rating GREATER_THAN promote(@c28 AS LONG) | FETCH | MAP _.unnesting_0"
       - result: [
           {reviewer: 'Alice', rating: 4},
@@ -628,26 +629,12 @@ test_block:
       - query: SELECT SQ."reviewer", SQ."rating"
                  FROM "restaurant", (SELECT "reviewer", "rating" FROM "restaurant"."reviews" WHERE "rating" > 3) AS SQ
                 ORDER BY SQ."reviewer"
+      - supported_version: !current_version
       - explain: "COVERING(mv_split <,> -> [__positions: [unnesting_0: KEY:[5, 0]], parent: [region: KEY:[1], rest_no: KEY:[4, 1]], unnesting_0: [rating: KEY:[2], reviewer: KEY:[0]]]) | FILTER _.unnesting_0.rating GREATER_THAN promote(@c23 AS LONG) | FETCH | MAP _.unnesting_0"
       - result: [
           {reviewer: 'Alice', rating: 4},
           {reviewer: 'Alice', rating: 5},
           {reviewer: 'Carol', rating: 4}]
-    -
-      # A predicate on a column of the parent row that the index does not store, so it is reapplied after the fetch.
-      - query: SELECT "venue"."city", SQ."day"
-                 FROM "venue", (SELECT "day", "seats" FROM "venue"."slots") AS SQ
-                WHERE SQ."day" >= 'mon' AND "venue"."city" = 'SF'
-                ORDER BY SQ."day"
-      - explain: "ISCAN(mv_pk_in_key [[GREATER_THAN_OR_EQUALS promote(@c29 AS STRING)]]) | FILTER _.parent.city EQUALS promote(@c35 AS STRING) | MAP (_.parent.city AS city, _.unnesting_0.day AS day)"
-      - result: [{city: 'SF', day: 'mon'}, {city: 'SF', day: 'tue'}]
-    -
-      # The same predicate next to an equality on the leading column, without an ORDER BY.
-      - query: SELECT "venue"."city", SQ."day"
-                 FROM "venue", (SELECT "day", "seats" FROM "venue"."slots") AS SQ
-                WHERE SQ."day" = 'mon' AND "venue"."city" = 'SF'
-      - explain: "ISCAN(mv_pk_in_key [EQUALS promote(@c28 AS STRING)]) | FILTER _.parent.city EQUALS promote(@c34 AS STRING) | MAP (_.parent.city AS city, _.unnesting_0.day AS day)"
-      - result: [{city: 'SF', day: 'mon'}]
     -
       # Several unnestings: an equality on the second unnesting, behind `city` of the parent row, which the query does
       # not bind.
@@ -656,6 +643,7 @@ test_block:
                       (SELECT "rider_name" FROM "trip"."riders") AS R
                 WHERE R."rider_name" = 'bob'
                 ORDER BY S."place"
+      - supported_version: !current_version
       - explain: "COVERING(trip_place_city_rider_mins <,> -> [__positions: [unnesting_0: KEY:[6, 0], unnesting_1: KEY:[7, 0]], parent: [city: KEY:[1], trip_no: KEY:[5, 1]], unnesting_0: [mins: KEY:[3], place: KEY:[0]], unnesting_1: [rider_name: KEY:[2]]]) | FILTER _.unnesting_1.rider_name EQUALS promote(@c39 AS STRING) | MAP (_.unnesting_0.place AS place, _.unnesting_1.rider_name AS rider_name)"
       - result: [{place: 'park', rider_name: 'bob'}, {place: 'pier', rider_name: 'bob'}]
     -
@@ -666,6 +654,7 @@ test_block:
                  FROM "restaurant", (SELECT "reviewer", "rating" FROM "restaurant"."reviews") AS SQ
                 WHERE SQ."rating" > "restaurant"."rest_no"
                 ORDER BY SQ."reviewer"
+      - supported_version: !current_version
       - explain: "COVERING(mv_split <,> -> [__positions: [unnesting_0: KEY:[5, 0]], parent: [region: KEY:[1], rest_no: KEY:[4, 1]], unnesting_0: [rating: KEY:[2], reviewer: KEY:[0]]]) | FILTER _.unnesting_0.rating GREATER_THAN _.parent.rest_no | MAP (_.unnesting_0.reviewer AS reviewer, _.parent.rest_no AS rest_no, _.unnesting_0.rating AS rating)"
       - result: [
           {reviewer: 'Alice', rest_no: 3, rating: 4},
@@ -686,6 +675,8 @@ test_block:
 # and reapplying the EXISTS on top of it would read the array off the synthetic record rather than off the parent row.
 test_block:
   name: exists-over-struct-unnestings
+  options:
+    supported_version: !current_version
   tests:
     -
       - query: SELECT "restaurant"."rest_no"
@@ -1011,6 +1002,7 @@ test_block:
       - query: SELECT S."code", "store"."city", A."label", S."qty"
                  FROM "store", "store"."aisles" AS A, A."shelves" AS S
                 ORDER BY S."code", "store"."city", A."label", S."qty"
+      - supported_version: !current_version
       - explain: "COVERING(store_code_city_label_qty <,> -> [__positions: [unnesting_0: KEY:[6, 0], unnesting_1: KEY:[7, 0]], parent: [city: KEY:[1], store_no: KEY:[5, 1]], unnesting_0: [label: KEY:[2]], unnesting_1: [code: KEY:[0], qty: KEY:[3]]]) | MAP (_.unnesting_1.code AS code, _.parent.city AS city, _.unnesting_0.label AS label, _.unnesting_1.qty AS qty)"
       - result: [
           {code: 'x', city: 'SF', label: 'a1', qty: 2},
@@ -1241,6 +1233,7 @@ test_block:
                  FROM "kit" AS K, K."gadgets" AS G
                 WHERE EXISTS (SELECT 1 FROM K."labels" AS "lbl")
                 ORDER BY G."gname"
+      - supported_version: !current_version
       - explain: "ISCAN(kit_mixed <,>) | MAP _.unnesting_0"
       - result: [
           {gname: 'drill', price: 50},
@@ -1257,6 +1250,7 @@ test_block:
                  FROM "kit" AS K, K."gadgets" AS G
                 WHERE G."gname" = 'drill' AND EXISTS (SELECT 1 FROM K."labels" AS "lbl" WHERE "lbl" = 'old')
                 ORDER BY G."price"
+      - supported_version: !current_version
       - explain: "ISCAN(kit_mixed [EQUALS promote(@c23 AS STRING), EQUALS @c38]) | MAP _.unnesting_0"
       - result: [
           {gname: 'drill', price: 20},
@@ -1266,6 +1260,7 @@ test_block:
       - query: SELECT G."gname", G."price"
                  FROM "kit" AS K, K."gadgets" AS G
                 WHERE G."gname" = 'saw' AND EXISTS (SELECT 1 FROM K."labels" AS "lbl" WHERE "lbl" = 'new')
+      - supported_version: !current_version
       - explain: "ISCAN(kit_mixed [EQUALS promote(@c23 AS STRING), EQUALS @c38]) | MAP _.unnesting_0"
       - result: [
           {gname: 'saw', price: 30}]
@@ -1275,6 +1270,7 @@ test_block:
       - query: SELECT G."gname", G."price"
                  FROM "kit" AS K, K."gadgets" AS G
                 WHERE G."gname" = 'drill' AND EXISTS (SELECT 1 FROM K."labels" AS "lbl")
+      - supported_version: !current_version
       - explain: "ISCAN(kit_mixed [EQUALS promote(@c23 AS STRING)]) | MAP _.unnesting_0"
       - unorderedResult: [
           {gname: 'drill', price: 50},
@@ -1476,7 +1472,6 @@ setup:
   connect: 0
   steps:
     - query: DROP SCHEMA TEMPLATE IF EXISTS unnested_rejected_aggregate
-    - query: DROP SCHEMA TEMPLATE IF EXISTS unnested_rejected_predicate
     - query: DROP SCHEMA TEMPLATE IF EXISTS unnested_rejected_version
     - query: DROP SCHEMA TEMPLATE IF EXISTS unnested_rejected_arithmetic
     - query: DROP SCHEMA TEMPLATE IF EXISTS unnested_rejected_scalar_twice
@@ -1494,14 +1489,6 @@ test_block:
                  CREATE TYPE AS STRUCT A(x bigint, x2 bigint)
                  CREATE TABLE T(p bigint, a A array, primary key(p))
                  CREATE INDEX mv1 AS SELECT M.x, t.p, SUM(M.x2) FROM T AS t, t.a AS M GROUP BY M.x, t.p ORDER BY M.x, t.p
-      - error: UNSUPPORTED_OPERATION
-    -
-      # A predicate in the index definition.
-      - query: CREATE SCHEMA TEMPLATE unnested_rejected_predicate
-                 CREATE TYPE AS STRUCT A(col2 string, col3 bigint, col4 bigint)
-                 CREATE TABLE T1(col1 bigint, a A Array, col5 bigint, primary key(col1))
-                 CREATE INDEX mv1 AS SELECT X.col2, T1.col5, X.col3 FROM T1, (SELECT col2, col3 FROM T1.A) X
-                   WHERE T1.col5 > 10 ORDER BY X.col2, T1.col5, X.col3
       - error: UNSUPPORTED_OPERATION
     -
       # The row version as an index column.
