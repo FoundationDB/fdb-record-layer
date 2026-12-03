@@ -219,9 +219,9 @@ class HaversineDistanceValueTest {
 
     @Test
     void geoDistanceFnResolvesAndEncapsulatesToFullFormValue() {
-        final var resolved = BuiltInFunctionCatalog.resolve("geo_distance", 4);
-        Assertions.assertTrue(resolved.isPresent(), "geo_distance/4 must resolve via the built-in catalog");
-        Assertions.assertInstanceOf(HaversineDistanceValue.GeoDistanceFn.class, resolved.get());
+        final var resolved = BuiltInFunctionCatalog.resolve("haversine_distance", 4);
+        Assertions.assertTrue(resolved.isPresent(), "haversine_distance/4 must resolve via the built-in catalog");
+        Assertions.assertInstanceOf(HaversineDistanceValue.HaversineDistanceFn.class, resolved.get());
 
         final var encapsulated = resolved.get().encapsulate(CallSiteArguments.ofPositional(
                 LiteralValue.ofScalar(APPLE_LAT),
@@ -235,7 +235,7 @@ class HaversineDistanceValueTest {
         Assertions.assertEquals(4, children.size(), "the four-argument form carries lat, lon, centerLat, centerLon");
         for (final Value child : children) {
             Assertions.assertEquals(Type.primitiveType(Type.TypeCode.DOUBLE), child.getResultType(),
-                    "geo_distance arguments are promoted to DOUBLE so downstream planning sees a single numeric type");
+                    "haversine_distance arguments are promoted to DOUBLE so downstream planning sees a single numeric type");
         }
     }
 
@@ -243,7 +243,7 @@ class HaversineDistanceValueTest {
     void geoDistanceFnPromotesIntegralArgumentsToDouble() {
         // Integer literals are legal SQL — the encapsulation must promote them, otherwise the R-tree pushdown path
         // (which is DOUBLE-typed on both sides) would refuse the rewrite.
-        final var geoDistance = BuiltInFunctionCatalog.resolve("geo_distance", 4).orElseThrow();
+        final var geoDistance = BuiltInFunctionCatalog.resolve("haversine_distance", 4).orElseThrow();
 
         final var encapsulated = (HaversineDistanceValue) geoDistance.encapsulate(CallSiteArguments.ofPositional(
                 LiteralValue.ofScalar(0),
@@ -258,7 +258,7 @@ class HaversineDistanceValueTest {
 
     @Test
     void geoDistanceFnRejectsNonNumericArgument() {
-        final var geoDistance = BuiltInFunctionCatalog.resolve("geo_distance", 4).orElseThrow();
+        final var geoDistance = BuiltInFunctionCatalog.resolve("haversine_distance", 4).orElseThrow();
 
         Assertions.assertThrows(SemanticException.class,
                 () -> geoDistance.encapsulate(CallSiteArguments.ofPositional(
@@ -270,9 +270,9 @@ class HaversineDistanceValueTest {
 
     @Test
     void geoDistanceFnDoesNotResolveForWrongArity() {
-        Assertions.assertTrue(BuiltInFunctionCatalog.resolve("geo_distance", 3).isEmpty(),
-                "geo_distance is not defined for 3 arguments");
-        Assertions.assertTrue(BuiltInFunctionCatalog.resolve("geo_distance", 5).isEmpty(),
-                "geo_distance is not defined for 5 arguments");
+        Assertions.assertTrue(BuiltInFunctionCatalog.resolve("haversine_distance", 3).isEmpty(),
+                "haversine_distance is not defined for 3 arguments");
+        Assertions.assertTrue(BuiltInFunctionCatalog.resolve("haversine_distance", 5).isEmpty(),
+                "haversine_distance is not defined for 5 arguments");
     }
 }

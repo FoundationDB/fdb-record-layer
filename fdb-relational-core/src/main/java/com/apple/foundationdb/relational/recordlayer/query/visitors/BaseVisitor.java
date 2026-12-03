@@ -482,8 +482,8 @@ public class BaseVisitor extends RelationalParserBaseVisitor<Object> implements 
 
     @Nonnull
     @Override
-    public IndexGenerationResult visitGeospatialIndexDefinition(final RelationalParser.GeospatialIndexDefinitionContext ctx) {
-        return ddlVisitor.visitGeospatialIndexDefinition(ctx);
+    public IndexGenerationResult visitSpatialIndexDefinition(final RelationalParser.SpatialIndexDefinitionContext ctx) {
+        return ddlVisitor.visitSpatialIndexDefinition(ctx);
     }
 
     @Override

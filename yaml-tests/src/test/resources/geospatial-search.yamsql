@@ -17,13 +17,13 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
-# End-to-end SQL coverage for the GEOSPATIAL_RTREE index and the geo_distance() scalar. Two indexes are declared on the
+# End-to-end SQL coverage for the GEOSPATIAL_RTREE index and the haversine_distance() scalar. Two indexes are declared on the
 # same table so both the ungrouped and single-grouped shapes get exercised. The centerpiece is HaversineDistanceValue's
-# <=-only pushdown: geo_distance(lat, lon, ...) <= radius must match into an R-tree ISCAN, while < must not (it falls
+# <=-only pushdown: haversine_distance(lat, lon, ...) <= radius must match into an R-tree ISCAN, while < must not (it falls
 # back to a residual filter). Result rows are identical between the two because real coordinates never sit exactly on
 # the boundary — the plan shape is what differs.
 #
-# supported_version is !current_version because GEOSPATIAL INDEX DDL and the geo_distance built-in did not exist in any
+# supported_version is !current_version because SPATIAL INDEX DDL and the haversine_distance built-in did not exist in any
 # released server, so this file only runs against the current build (and is skipped in mixed-version mode).
 ---
 options:
@@ -31,8 +31,8 @@ options:
 ---
 schema_template:
     create table places(zone string, id string, lat double, lon double, name string, primary key (zone, id))
-    create geospatial index places_geo_idx on places(lat, lon)
-    create geospatial index places_geo_by_zone_idx on places(lat, lon) group by (zone)
+    create spatial index places_geo_idx using rtree on places(lat, lon)
+    create spatial index places_geo_by_zone_idx using rtree on places(lat, lon) partition by (zone)
 ---
 setup:
   steps:
@@ -53,7 +53,7 @@ test_block:
     # <= radius must push down into a GEOSPATIAL_RTREE ISCAN on the ungrouped index.
     -
       - query: select id, name from places
-               where geo_distance(lat, lon, 37.5, -122.0) <= 100000.0
+               where haversine_distance(lat, lon, 37.5, -122.0) <= 100000.0
       - explain: "ISCAN(PLACES_GEO_IDX <,>:{WITHIN @c20 OF (promote(@c13 AS DOUBLE), promote(@c15 AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ID AS ID, _.NAME AS NAME)"
       - unorderedResult: [
           {id: 'p1', name: 'San Francisco'},
@@ -65,7 +65,7 @@ test_block:
     # on the boundary.
     -
       - query: select id, name from places
-               where geo_distance(lat, lon, 37.5, -122.0) < 100000.0
+               where haversine_distance(lat, lon, 37.5, -122.0) < 100000.0
       - explain: "SCAN([IS PLACES]) | FILTER HaversineDistance(_.LAT, _.LON, @c13, @c15) LESS_THAN @c19 | MAP (_.ID AS ID, _.NAME AS NAME)"
       - unorderedResult: [
           {id: 'p1', name: 'San Francisco'},
@@ -75,7 +75,7 @@ test_block:
     # zone = ... equality-binds the prefix of the grouped index, so <= must push down into the grouped R-tree.
     -
       - query: select id, name from places
-               where zone = 'west' and geo_distance(lat, lon, 37.5, -122.0) <= 100000.0
+               where zone = 'west' and haversine_distance(lat, lon, 37.5, -122.0) <= 100000.0
       - explain: "ISCAN(PLACES_GEO_BY_ZONE_IDX [EQUALS promote(@c9 AS STRING)]:{WITHIN @c24 OF (promote(@c17 AS DOUBLE), promote(@c19 AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ID AS ID, _.NAME AS NAME)"
       - unorderedResult: [
           {id: 'p1', name: 'San Francisco'},
@@ -85,12 +85,12 @@ test_block:
     # Zero-radius edge case: a query center that coincides with a stored point should return that one point.
     -
       - query: select id from places
-               where geo_distance(lat, lon, 37.7749, -122.4194) <= 100.0
+               where haversine_distance(lat, lon, 37.7749, -122.4194) <= 100.0
       - unorderedResult: [{id: 'p1'}]
 ---
 # Negative DDL coverage — reaches the same coordinate-arity and coordinate-type guards that
-# IndexTest#createGeospatialIndexWithWrongColumnCountIsRejected and
-# IndexTest#createGeospatialIndexOnNonDoubleColumnIsRejected assert at the JUnit layer, but here
+# IndexTest#createSpatialIndexWithWrongColumnCountIsRejected and
+# IndexTest#createSpatialIndexOnNonDoubleColumnIsRejected assert at the JUnit layer, but here
 # routed end-to-end through the SQL parser and DdlVisitor.
 setup:
   connect: "jdbc:embed:/__SYS?schema=CATALOG"
@@ -105,12 +105,12 @@ test_block:
       # Single coordinate column is rejected by the DdlVisitor arity guard.
       - query: create schema template geospatial_negative_template
                create table places(zone string, id string, lat double, lon double, primary key (zone, id))
-               create geospatial index places_bad_idx on places(lat)
+               create spatial index places_bad_idx using rtree on places(lat)
       - error: UNSUPPORTED_OPERATION
     -
       # Non-DOUBLE coordinate column is rejected by the DdlVisitor column-type guard.
       - query: create schema template geospatial_negative_template
                create table places(zone string, id string, lat bigint, lon double, primary key (zone, id))
-               create geospatial index places_bad_idx on places(lat, lon)
+               create spatial index places_bad_idx using rtree on places(lat, lon)
       - error: SYNTAX_ERROR
 ...

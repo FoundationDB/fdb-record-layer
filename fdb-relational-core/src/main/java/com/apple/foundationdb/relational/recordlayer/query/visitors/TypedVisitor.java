@@ -176,7 +176,7 @@ public interface TypedVisitor extends RelationalParserVisitor<Object> {
 
     @Nonnull
     @Override
-    IndexGenerationResult visitGeospatialIndexDefinition(RelationalParser.GeospatialIndexDefinitionContext ctx);
+    IndexGenerationResult visitSpatialIndexDefinition(RelationalParser.SpatialIndexDefinitionContext ctx);
 
     @Nonnull
     @Override

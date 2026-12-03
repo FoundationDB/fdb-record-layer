@@ -263,12 +263,12 @@ public class HaversineDistanceValue extends AbstractValue {
 
     @Nonnull
     private static Value encapsulate(@Nonnull final List<? extends Typed> arguments) {
-        Verify.verify(arguments.size() == 4, "geo_distance requires exactly 4 arguments");
+        Verify.verify(arguments.size() == 4, "haversine_distance requires exactly 4 arguments");
         final var promoted = arguments.stream()
                 .map(arg -> {
                     SemanticException.check(arg.getResultType().isNumeric(),
                             SemanticException.ErrorCode.INCOMPATIBLE_TYPE,
-                            "geo_distance arguments must be numeric");
+                            "haversine_distance arguments must be numeric");
                     return PromoteValue.inject((Value) arg, Type.primitiveType(Type.TypeCode.DOUBLE));
                 })
                 .collect(ImmutableList.toImmutableList());
@@ -276,15 +276,16 @@ public class HaversineDistanceValue extends AbstractValue {
     }
 
     /**
-     * The {@code geo_distance(lat, lon, centerLat, centerLon)} scalar SQL function. Numeric arguments are promoted to
+     * The {@code haversine_distance(lat1, lon1, lat2, lon2)} scalar SQL function: the great-circle distance in meters
+     * between two points given in degrees, on a sphere. Numeric arguments are promoted to
      * {@code DOUBLE} so the produced {@link HaversineDistanceValue} is a single-typed comparand that
      * {@link HaversineDistanceValue#transformComparisonMaybe} can rewrite into a
      * {@link Comparisons.WithinDistanceComparison} for R-tree index pushdown.
      */
     @AutoService(BuiltInFunction.class)
-    public static class GeoDistanceFn extends BuiltInFunction<Value> {
-        public GeoDistanceFn() {
-            super("geo_distance",
+    public static class HaversineDistanceFn extends BuiltInFunction<Value> {
+        public HaversineDistanceFn() {
+            super("haversine_distance",
                     ImmutableList.of(Type.any(), Type.any(), Type.any(), Type.any()),
                     HaversineDistanceValue::encapsulateInternal);
         }

@@ -466,19 +466,19 @@ public class DelegatingVisitorTest {
     }
 
     @Test
-    void visitGeospatialIndexDefinitionTest() {
-        final var query = "GEOSPATIAL INDEX myIndex ON table1 (lat, lon) GROUP BY (zone) OPTIONS (precision_digits = 10)";
+    void visitSpatialIndexDefinitionTest() {
+        final var query = "SPATIAL INDEX myIndex USING RTREE ON table1 (lat, lon) PARTITION BY (zone) OPTIONS (precision_digits = 10)";
         testVisitor(query,
                 RelationalParser::indexDefinition,
                 (visitor, ctx) -> {
-                    Assertions.assertThat(ctx).isInstanceOf(RelationalParser.GeospatialIndexDefinitionContext.class);
-                    visitor.visitGeospatialIndexDefinition((RelationalParser.GeospatialIndexDefinitionContext) ctx);
+                    Assertions.assertThat(ctx).isInstanceOf(RelationalParser.SpatialIndexDefinitionContext.class);
+                    visitor.visitSpatialIndexDefinition((RelationalParser.SpatialIndexDefinitionContext) ctx);
                 },
                 called -> new BaseVisitor(new MutablePlanGenerationContext(PreparedParams.empty(), PlanHashable.PlanHashMode.VC0, query, query, 42, evaluationConstants),
                         generateMetadata(), NoOpQueryFactory.INSTANCE, NoOpMetadataOperationsFactory.INSTANCE, URI.create("/FDB/FRL1"), false) {
                     @Override
                     @SuppressWarnings({"NullableProblems", "DataFlowIssue"})
-                    public IndexGenerationResult visitGeospatialIndexDefinition(@Nonnull RelationalParser.GeospatialIndexDefinitionContext ctx) {
+                    public IndexGenerationResult visitSpatialIndexDefinition(@Nonnull RelationalParser.SpatialIndexDefinitionContext ctx) {
                         called.set(true);
                         return null;
                     }
@@ -486,14 +486,14 @@ public class DelegatingVisitorTest {
     }
 
     @Test
-    void visitIndexGroupingClauseTest() {
-        testSimple("GROUP BY (col1)",
-                RelationalParser::indexGroupingClause,
-                DelegatingVisitor::visitIndexGroupingClause,
+    void visitSpatialIndexMethodTest() {
+        testSimple("RTREE",
+                RelationalParser::spatialIndexMethod,
+                DelegatingVisitor::visitSpatialIndexMethod,
                 called -> new BaseVisitor(new MutablePlanGenerationContext(PreparedParams.empty(), PlanHashable.PlanHashMode.VC0, "", "", 42, evaluationConstants),
                         generateMetadata(), NoOpQueryFactory.INSTANCE, NoOpMetadataOperationsFactory.INSTANCE, URI.create("/FDB/FRL1"), false) {
                     @Override
-                    public Object visitIndexGroupingClause(@Nonnull RelationalParser.IndexGroupingClauseContext ctx) {
+                    public Object visitSpatialIndexMethod(@Nonnull RelationalParser.SpatialIndexMethodContext ctx) {
                         called.set(true);
                         return null;
                     }
@@ -501,14 +501,14 @@ public class DelegatingVisitorTest {
     }
 
     @Test
-    void visitGeospatialIndexOptionsTest() {
+    void visitSpatialIndexOptionsTest() {
         testSimple("OPTIONS (precision_digits = 10)",
-                RelationalParser::geospatialIndexOptions,
-                DelegatingVisitor::visitGeospatialIndexOptions,
+                RelationalParser::spatialIndexOptions,
+                DelegatingVisitor::visitSpatialIndexOptions,
                 called -> new BaseVisitor(new MutablePlanGenerationContext(PreparedParams.empty(), PlanHashable.PlanHashMode.VC0, "", "", 42, evaluationConstants),
                         generateMetadata(), NoOpQueryFactory.INSTANCE, NoOpMetadataOperationsFactory.INSTANCE, URI.create("/FDB/FRL1"), false) {
                     @Override
-                    public Object visitGeospatialIndexOptions(@Nonnull RelationalParser.GeospatialIndexOptionsContext ctx) {
+                    public Object visitSpatialIndexOptions(@Nonnull RelationalParser.SpatialIndexOptionsContext ctx) {
                         called.set(true);
                         return null;
                     }
@@ -516,14 +516,14 @@ public class DelegatingVisitorTest {
     }
 
     @Test
-    void visitGeospatialIndexOptionTest() {
+    void visitSpatialIndexOptionTest() {
         testSimple("precision_digits = 10",
-                RelationalParser::geospatialIndexOption,
-                DelegatingVisitor::visitGeospatialIndexOption,
+                RelationalParser::spatialIndexOption,
+                DelegatingVisitor::visitSpatialIndexOption,
                 called -> new BaseVisitor(new MutablePlanGenerationContext(PreparedParams.empty(), PlanHashable.PlanHashMode.VC0, "", "", 42, evaluationConstants),
                         generateMetadata(), NoOpQueryFactory.INSTANCE, NoOpMetadataOperationsFactory.INSTANCE, URI.create("/FDB/FRL1"), false) {
                     @Override
-                    public Object visitGeospatialIndexOption(@Nonnull RelationalParser.GeospatialIndexOptionContext ctx) {
+                    public Object visitSpatialIndexOption(@Nonnull RelationalParser.SpatialIndexOptionContext ctx) {
                         called.set(true);
                         return null;
                     }
@@ -531,14 +531,14 @@ public class DelegatingVisitorTest {
     }
 
     @Test
-    void visitGeospatialIndexOptionValueTest() {
+    void visitSpatialIndexOptionValueTest() {
         testSimple("10",
-                RelationalParser::geospatialIndexOptionValue,
-                DelegatingVisitor::visitGeospatialIndexOptionValue,
+                RelationalParser::spatialIndexOptionValue,
+                DelegatingVisitor::visitSpatialIndexOptionValue,
                 called -> new BaseVisitor(new MutablePlanGenerationContext(PreparedParams.empty(), PlanHashable.PlanHashMode.VC0, "", "", 42, evaluationConstants),
                         generateMetadata(), NoOpQueryFactory.INSTANCE, NoOpMetadataOperationsFactory.INSTANCE, URI.create("/FDB/FRL1"), false) {
                     @Override
-                    public Object visitGeospatialIndexOptionValue(@Nonnull RelationalParser.GeospatialIndexOptionValueContext ctx) {
+                    public Object visitSpatialIndexOptionValue(@Nonnull RelationalParser.SpatialIndexOptionValueContext ctx) {
                         called.set(true);
                         return null;
                     }

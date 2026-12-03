@@ -172,7 +172,7 @@ indexDefinition
     : (UNIQUE)? INDEX indexName=uid AS queryTerm indexAttributes?                                                                  #indexAsSelectDefinition
     | (UNIQUE)? INDEX indexName=uid ON source=fullId indexColumnList includeClause? indexOptions?                                  #indexOnSourceDefinition
     | VECTOR INDEX indexName=uid USING engine=vectorEngine ON source=fullId indexColumnList includeClause? indexPartitionClause? vectorIndexOptions?   #vectorIndexDefinition
-    | GEOSPATIAL INDEX indexName=uid ON source=fullId indexColumnList indexGroupingClause? geospatialIndexOptions?                 #geospatialIndexDefinition
+    | SPATIAL INDEX indexName=uid USING method=spatialIndexMethod ON source=fullId indexColumnList indexPartitionClause? spatialIndexOptions?   #spatialIndexDefinition
     ;
 
 indexColumnList
@@ -193,10 +193,6 @@ indexType
 
 indexPartitionClause
     : PARTITION BY '(' indexColumnSpec (',' indexColumnSpec)* ')'
-    ;
-
-indexGroupingClause
-    : GROUP BY '(' indexColumnSpec (',' indexColumnSpec)* ')'
     ;
 
 indexOptions
@@ -227,15 +223,19 @@ vectorIndexOptionValue
     | hnswMetric
     ;
 
-geospatialIndexOptions
-    : OPTIONS '(' geospatialIndexOption (COMMA geospatialIndexOption)* ')'
+spatialIndexMethod
+    : RTREE
     ;
 
-geospatialIndexOption
-    : optionName=simpleId '=' optionValue=geospatialIndexOptionValue
+spatialIndexOptions
+    : OPTIONS '(' spatialIndexOption (COMMA spatialIndexOption)* ')'
     ;
 
-geospatialIndexOptionValue
+spatialIndexOption
+    : optionName=simpleId '=' optionValue=spatialIndexOptionValue
+    ;
+
+spatialIndexOptionValue
     : DECIMAL_LITERAL
     | booleanLiteral
     | simpleId

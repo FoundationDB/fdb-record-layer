@@ -289,28 +289,28 @@ public class DelegatingVisitor<D extends TypedVisitor> implements TypedVisitor {
 
     @Nonnull
     @Override
-    public IndexGenerationResult visitGeospatialIndexDefinition(final RelationalParser.GeospatialIndexDefinitionContext ctx) {
-        return getDelegate().visitGeospatialIndexDefinition(ctx);
+    public IndexGenerationResult visitSpatialIndexDefinition(final RelationalParser.SpatialIndexDefinitionContext ctx) {
+        return getDelegate().visitSpatialIndexDefinition(ctx);
     }
 
     @Override
-    public Object visitIndexGroupingClause(final RelationalParser.IndexGroupingClauseContext ctx) {
-        return getDelegate().visitIndexGroupingClause(ctx);
+    public Object visitSpatialIndexMethod(final RelationalParser.SpatialIndexMethodContext ctx) {
+        return getDelegate().visitSpatialIndexMethod(ctx);
     }
 
     @Override
-    public Object visitGeospatialIndexOptions(final RelationalParser.GeospatialIndexOptionsContext ctx) {
-        return getDelegate().visitGeospatialIndexOptions(ctx);
+    public Object visitSpatialIndexOptions(final RelationalParser.SpatialIndexOptionsContext ctx) {
+        return getDelegate().visitSpatialIndexOptions(ctx);
     }
 
     @Override
-    public Object visitGeospatialIndexOption(final RelationalParser.GeospatialIndexOptionContext ctx) {
-        return getDelegate().visitGeospatialIndexOption(ctx);
+    public Object visitSpatialIndexOption(final RelationalParser.SpatialIndexOptionContext ctx) {
+        return getDelegate().visitSpatialIndexOption(ctx);
     }
 
     @Override
-    public Object visitGeospatialIndexOptionValue(final RelationalParser.GeospatialIndexOptionValueContext ctx) {
-        return getDelegate().visitGeospatialIndexOptionValue(ctx);
+    public Object visitSpatialIndexOptionValue(final RelationalParser.SpatialIndexOptionValueContext ctx) {
+        return getDelegate().visitSpatialIndexOptionValue(ctx);
     }
 
     @Nonnull

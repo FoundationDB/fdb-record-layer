@@ -1,0 +1,12 @@
+Diagram(
+    Terminal('HAVERSINE_DISTANCE'),
+    Terminal('('),
+    NonTerminal('lat1'),
+    Terminal(','),
+    NonTerminal('lon1'),
+    Terminal(','),
+    NonTerminal('lat2'),
+    Terminal(','),
+    NonTerminal('lon2'),
+    Terminal(')'),
+)
