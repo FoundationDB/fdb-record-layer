@@ -36,7 +36,6 @@ import com.google.common.base.Verify;
 import com.google.common.collect.ImmutableBiMap;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
-import com.google.common.collect.Iterables;
 import com.google.common.collect.Sets;
 
 import javax.annotation.Nonnull;
@@ -1015,13 +1014,12 @@ public interface Compensation {
                         matchedToRealizedTranslationMapFunction);
             }
 
-            final var matchedForEachAlias = getMatchedForEachAlias();
+            final var matchedForEachAlias = getMatchedForEachAliasToCompensateOver();
             final var matchedToRealizedTranslationMap = matchedToRealizedTranslationMapFunction.apply(matchedForEachAlias);
 
             final var compensatedPredicates = new LinkedIdentitySet<QueryPredicate>();
             final var injectCompensationFunctions = predicateCompensationMap.values();
             for (final var predicateCompensationFunction : injectCompensationFunctions) {
-                // TODO construct a translation map using matchedForEachAlias as target
                 compensatedPredicates.addAll(
                         predicateCompensationFunction.applyCompensationForPredicate(matchedToRealizedTranslationMap));
             }
@@ -1099,11 +1097,6 @@ public interface Compensation {
 
                 return completeExpansionBuilder.build().buildSimpleSelectOverQuantifier(newBaseQuantifier);
             }
-        }
-
-        @Nonnull
-        private CorrelationIdentifier getMatchedForEachAlias() {
-            return Iterables.getOnlyElement(getMatchedForEachAliases());
         }
 
         /**
