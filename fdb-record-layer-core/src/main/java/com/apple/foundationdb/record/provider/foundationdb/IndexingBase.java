@@ -1196,6 +1196,7 @@ public abstract class IndexingBase {
         }
         // Stand-alone merge: hold a heartbeat lease while merging, so that it never runs alongside an active indexer.
         // The lease is claimed here, then renewed (and checked) by the merge's pre-commit callback.
+        // Note that merges, by their nature, are non-mutual. And indexes that need merges should never be indexed mutually.
         heartbeat = new IndexingHeartbeat(common.getIndexerId(), "MERGE", common.config.getLeaseLengthMillis(), false);
         return MoreAsyncUtil.composeWhenComplete(
                 getRunner().runAsync(context -> openRecordStore(context)
