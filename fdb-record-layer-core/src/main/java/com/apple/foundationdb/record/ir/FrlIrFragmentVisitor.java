@@ -1076,7 +1076,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
 
     /**
      * Returns whether an expression has a type of its own, which does not come from its context: a name, a call, a
-     * field access, an operation, or a nullable conversion. A literal, {@code nil}, an enum value, a closure, a stream
+     * field access, an operation, or a nullable conversion. A literal, {@code null}, an enum value, a closure, a stream
      * block, and a record, an array, or a meta constructor take their type from their context, so a nullable context
      * makes them nullable themselves where they can be. Parentheses do not change the expression in them.
      *
@@ -2092,8 +2092,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
          * so their types are those that each would have on its own.
          *
          * <p>The value of an if let has a type of its own, see {@link #hasOwnType}, and that type must be nullable. A
-         * literal, {@code nil}, an enum value, a closure, a stream block, and a constructor take their type from their
-         * context, so they would be nullable there, and they would never be nil, or always: {@code if let x = 5} is an
+         * literal, {@code null}, an enum value, a closure, a stream block, and a constructor take their type from their
+         * context, so they would be nullable there, and they would never be null, or always: {@code if let x = 5} is an
          * error, as in Swift. The variable has the type of the value without the nullability, and it is declared in a
          * scope of the then block, as the variable of a for loop is. As for a for loop, an if let with an inference of its own
          * solves it before it infers the then block, so that the variable has a {@code Known} term.</p>
@@ -2537,8 +2537,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
 
         @Nonnull
         @Override
-        public Inferred visitNilLiteral(@Nonnull final FrlIrParser.NilLiteralContext ctx) {
-            return literal(TypeInference.LiteralKind.NIL, type -> null);
+        public Inferred visitNullLiteral(@Nonnull final FrlIrParser.NullLiteralContext ctx) {
+            return literal(TypeInference.LiteralKind.NULL, type -> null);
         }
 
         /**
@@ -2614,10 +2614,10 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
          * before it infers the values. So the context gives each value its type, as the type of a parameter does to an
          * argument, and the context decides whether the record is nullable.
          *
-         * <p>Example: in {@code let k: record<bigint, string?> = (10, nil)}, the fields get {@code vA} and {@code vB},
+         * <p>Example: in {@code let k: record<bigint, string?> = (10, null)}, the fields get {@code vA} and {@code vB},
          * and the constructor gets {@code vK}, which stands for {@code record<vA, vB>}, nullable or not. The expected
          * type gives {@code vK := record<bigint, string?>}, so {@code vA := bigint} and {@code vB := string?}. Then
-         * {@code 10} becomes a bigint, and {@code nil} a nullable string.</p>
+         * {@code 10} becomes a bigint, and {@code null} a nullable string.</p>
          */
         @Nonnull
         @Override
@@ -3096,7 +3096,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
 
         /**
          * Infers a nullable field access, {@code x?.0}: the field at an ordinal of the nullable record before the
-         * postfix, or nil if the record is nil. The type of the access is the term of the type of the field made
+         * postfix, or null if the record is null. The type of the access is the term of the type of the field made
          * nullable, see {@code TypeInference.nullableFieldType}. If the context requires a type, the access must have
          * it.
          */

@@ -44,7 +44,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Tests for the nullable field access, {@code x?.name} and {@code x?.0}, which reads a field of a nullable record and
- * gives nil if the record is nil.
+ * gives null if the record is null.
  */
 class FrlIrNullableFieldAccessParsingTest {
     private static final IType BIGINT = new IPrimitiveType(IPrimitiveType.Kind.BIGINT, false);
@@ -57,7 +57,7 @@ class FrlIrNullableFieldAccessParsingTest {
             IRecordType.Field.of(BIGINT, "count"), IRecordType.Field.of(NULLABLE_STRING, "name")));
 
     /**
-     * A function {@code find} that gives the record of the tests or nil.
+     * A function {@code find} that gives the record of the tests or null.
      */
     private static final String FIND = "extern func find() -> record<count: bigint, name: string?>?\n";
 
@@ -119,7 +119,7 @@ class FrlIrNullableFieldAccessParsingTest {
     @Test
     void parseProgramNullableFieldAccessOfConstructedRecordMadeNullable() {
         // the function makes the constructed record nullable, as onEmpty does after a closure that constructs it: the
-        // constructor makes a record that is not nil, so the access reads a field of that record made nullable
+        // constructor makes a record that is not null, so the access reads a field of that record made nullable
         final List<IStatementFragment> statements = parseProgram("""
                 extern func pass<T>(_ x: T) -> T?
                 let a = pass((count: 1))?.count""").statements();

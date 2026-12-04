@@ -127,8 +127,8 @@ class FrlIrExpressionParsingTest {
                 Arguments.of("let e: half = 2", new ILiteralFragment(Half.valueOf(2.0f), HALF)),
                 // a literal can be of the nullable version of a type it can denote
                 Arguments.of("let e: int? = 42", new ILiteralFragment(42, INT.withNullability(true))),
-                Arguments.of("let e: string? = nil", new ILiteralFragment(null, STRING.withNullability(true))),
-                Arguments.of("let e: [int]? = nil", new ILiteralFragment(null, new IArrayType(true, INT))),
+                Arguments.of("let e: string? = null", new ILiteralFragment(null, STRING.withNullability(true))),
+                Arguments.of("let e: [int]? = null", new ILiteralFragment(null, new IArrayType(true, INT))),
                 // the ends of the ranges
                 Arguments.of("let e = -2147483648", new ILiteralFragment(Integer.MIN_VALUE, INT)),
                 Arguments.of("let e: bigint = 9223372036854775807", new ILiteralFragment(Long.MAX_VALUE, BIGINT)),
@@ -140,6 +140,14 @@ class FrlIrExpressionParsingTest {
     void parseProgramLiteralCreatesLiteralOfContextType(@Nonnull final String text,
                                                          @Nonnull final IExpressionFragment expected) {
         assertThat(lastExpression(text)).isEqualTo(expected);
+    }
+
+    @Test
+    void parseProgramNullIsKeywordAndNilIsName() {
+        // the literal of no value is null, as in SQL, so null cannot be a name, and nil is an ordinary name
+        assertThat(parseProgram("let nil: int? = null").statements()).containsExactly(
+                new IAssignmentFragment("nil", new ILiteralFragment(null, INT.withNullability(true))));
+        assertThatThrownBy(() -> parseProgram("let null = 1")).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Nonnull
@@ -185,7 +193,7 @@ class FrlIrExpressionParsingTest {
                         new IFunctionCallFragment(reference(fromNullable, ImmutableList.of(INT),
                                 function(ImmutableList.of(INT.withNullability(true)), INT)),
                                 ImmutableList.of(new ILiteralFragment(42, INT.withNullability(true))))),
-                Arguments.of("extern func f<T>(x: T?) -> T\nlet e: string = f(x: nil)",
+                Arguments.of("extern func f<T>(x: T?) -> T\nlet e: string = f(x: null)",
                         new IFunctionCallFragment(reference(fromNullable, ImmutableList.of(STRING),
                                 function(ImmutableList.of(STRING.withNullability(true)), STRING)),
                                 ImmutableList.of(new ILiteralFragment(null, STRING.withNullability(true))))),
@@ -401,7 +409,7 @@ class FrlIrExpressionParsingTest {
                 // the context determines the element type, which is the context of every yielded value
                 Arguments.of("let e: stream<bigint> = stream { yield 1 }",
                         stream(BIGINT, ImmutableList.of(new ILiteralFragment(1L, BIGINT)))),
-                Arguments.of("let e: stream<string?> = stream { yield nil; yield \"a\" }", stream(nullableString,
+                Arguments.of("let e: stream<string?> = stream { yield null; yield \"a\" }", stream(nullableString,
                         ImmutableList.of(new ILiteralFragment(null, nullableString),
                                 new ILiteralFragment("a", nullableString)))),
                 Arguments.of("let e: stream<(int) -> int> = stream { yield { x in x } }",
@@ -774,7 +782,7 @@ class FrlIrExpressionParsingTest {
                 Arguments.of("let e = (\n    id: 1,\n    name: \"a\"\n)", idAndName),
                 Arguments.of("let e = (id\n: 1\n, name:\n\"a\")", idAndName),
                 // the context gives the values their types
-                Arguments.of("let e: record<bigint, string?> = (10, nil)", record(false, ImmutableList.of(
+                Arguments.of("let e: record<bigint, string?> = (10, null)", record(false, ImmutableList.of(
                         unnamed(new ILiteralFragment(10L, BIGINT)),
                         unnamed(new ILiteralFragment(null, nullableString))))),
                 Arguments.of("let e: record<int?, int> = (1, 2)", record(false,
@@ -789,7 +797,7 @@ class FrlIrExpressionParsingTest {
                         new IFunctionCallFragment(reference(g, ImmutableList.of(intAndInt),
                                 function(ImmutableList.of(intAndInt.withNullability(true)), intAndInt)),
                                 ImmutableList.of(record(true, ImmutableList.of(unnamed(one), unnamed(two)))))),
-                Arguments.of(PAIR + "pair(a: (1, 2), b: nil)", new IFunctionCallFragment(reference(PAIR_FUNCTION,
+                Arguments.of(PAIR + "pair(a: (1, 2), b: null)", new IFunctionCallFragment(reference(PAIR_FUNCTION,
                         ImmutableList.of(intAndInt.withNullability(true)), function(ImmutableList.of(
                                 intAndInt.withNullability(true), intAndInt.withNullability(true)), VOID)),
                         ImmutableList.of(record(true, ImmutableList.of(unnamed(one), unnamed(two))),
@@ -799,15 +807,15 @@ class FrlIrExpressionParsingTest {
                         ImmutableList.of(intAndInt), function(ImmutableList.of(intAndInt), intAndInt)),
                         ImmutableList.of(oneAndTwo))),
                 // two records of one type: the values of each give the types of the other one's
-                Arguments.of(PAIR + "pair(a: (1, nil), b: (2, \"a\"))", new IFunctionCallFragment(reference(
+                Arguments.of(PAIR + "pair(a: (1, null), b: (2, \"a\"))", new IFunctionCallFragment(reference(
                         PAIR_FUNCTION, ImmutableList.of(key), function(ImmutableList.of(key, key), VOID)),
                         ImmutableList.of(record(false, ImmutableList.of(unnamed(one),
                                         unnamed(new ILiteralFragment(null, nullableString)))),
                                 record(false, ImmutableList.of(unnamed(two),
                                         unnamed(new ILiteralFragment("a", nullableString))))))),
-                // the range of the sketch: the nil of the open end makes the second field of the key nullable
+                // the range of the sketch: the null of the open end makes the second field of the key nullable
                 Arguments.of("extern type range\nextern func range<K>(closed: K, open: K) -> range\n"
-                                + "let e = range(closed: (5, \"Hello\"), open: (10, nil))",
+                                + "let e = range(closed: (5, \"Hello\"), open: (10, null))",
                         new IFunctionCallFragment(reference(rangeFunction, ImmutableList.of(key),
                                 function(ImmutableList.of(key, key), range)), ImmutableList.of(
                                 record(false, ImmutableList.of(unnamed(new ILiteralFragment(5, INT)),
@@ -857,7 +865,7 @@ class FrlIrExpressionParsingTest {
                 // label
                 Arguments.of("let e = #record<int>(1)", record(false, ImmutableList.of(unnamed(one)))),
                 Arguments.of("let e = #record<id: int, name: string>(id: 1, name: \"a\")", idAndName),
-                Arguments.of("let e = #record<id(1): bigint, string?>(id: 5, nil)", record(false, ImmutableList.of(
+                Arguments.of("let e = #record<id(1): bigint, string?>(id: 5, null)", record(false, ImmutableList.of(
                         IRecordConstructorFragment.Field.of(new ILiteralFragment(5L, BIGINT), "id", 1),
                         unnamed(new ILiteralFragment(null, nullableString))))),
                 Arguments.of("let e = #record<>()", empty),
@@ -929,7 +937,7 @@ class FrlIrExpressionParsingTest {
                         ImmutableList.of(new ILiteralFragment(1L, BIGINT), new ILiteralFragment(2L, BIGINT)))),
                 Arguments.of("let e: [int]? = [1]", new IArrayConstructorFragment(new IArrayType(true, INT),
                         ImmutableList.of(new ILiteralFragment(1, INT)))),
-                Arguments.of("let e: [int?] = [1, nil]", new IArrayConstructorFragment(
+                Arguments.of("let e: [int?] = [1, null]", new IArrayConstructorFragment(
                         new IArrayType(false, nullableInt), ImmutableList.of(new ILiteralFragment(1, nullableInt),
                                 new ILiteralFragment(null, nullableInt)))),
                 // the empty array takes its element type from the context
@@ -985,7 +993,7 @@ class FrlIrExpressionParsingTest {
             // the elements have one type, and there is no promotion
             "let e = [1, \"a\"]",
             "let e: [bigint] = [1, \"a\"]",
-            "let e: [int] = [1, nil]",
+            "let e: [int] = [1, null]",
             "extern func f() -> int\nlet e: [int?] = [f()]",
             // the empty array needs a context for its element type
             "let e = []",
@@ -1129,22 +1137,22 @@ class FrlIrExpressionParsingTest {
     @ValueSource(strings = {
             // a name must be in scope
             "let e = x",
-            // a literal must be of a type it can denote: nil needs a nullable type
+            // a literal must be of a type it can denote: null needs a nullable type
             "let e: int = 1.5",
             "let e: string = 42",
             "let e: int = \"42\"",
             "let e: int = true",
-            "let e: int = nil",
+            "let e: int = null",
             "let e: [int] = 42",
             // a literal must be in the range of its type; without a context, an integer literal is an int
             "let e = 2147483648",
             "let e: bigint = 9223372036854775808",
             "let e: float = 1e39",
             "let e: half = 65520",
-            // the type of nil, and the type arguments of a reference to a generic function, must be inferred
-            "let e = nil",
+            // the type of null, and the type arguments of a reference to a generic function, must be inferred
+            "let e = null",
             ID + "let e = id",
-            ID + "let e = id(x: nil)",
+            ID + "let e = id(x: null)",
             // there is no promotion: an int is not an int?, and a statement is solved on its own, so `a` is an int
             "extern func f(x: int?)\nfunc g(y: int) { f(x: y) }",
             "extern func f(x: bigint)\nlet a = 42\nf(x: a)",
@@ -1222,8 +1230,8 @@ class FrlIrExpressionParsingTest {
             "extern func r() -> record<a: int>?\nlet e = r().0",
             "let x = 1\nlet e = x.a",
             "let x = 1\nlet e = x.0",
-            // the type of nil, and a type T? whose T is still open, are nullable
-            "let e = nil.a",
+            // the type of null, and a type T? whose T is still open, are nullable
+            "let e = null.a",
             "extern func f<T, U>(g: (T?) -> U, x: T) -> U\nlet e = f(g: { v in v.a }, x: 1)",
             // the type of the record must be known at the access; in apply, the closure comes before the record
             "let e = { v in v.a }",
@@ -1255,7 +1263,7 @@ class FrlIrExpressionParsingTest {
             // the values must have the types of the fields, and there must be as many values as fields
             "let e: record<int, string> = (1, 2)",
             "let e: record<a: int> = (1, 2)",
-            "let e = (1, nil)",
+            "let e = (1, null)",
             "extern func g()\nlet e = (1, g())",
             // a record is neither of a primitive type nor a function
             "let e: int = (1, 2)",
@@ -1264,9 +1272,9 @@ class FrlIrExpressionParsingTest {
             // a field access needs a field of the record
             "let e = (a: 1).b",
             "let e = (a: 1, 2).2",
-            // a field access needs a record that is not nullable, so the record cannot also be where nil is
-            PAIR + "let e = { () -> int in\n    let r = (x: 1)\n    pair(a: r, b: nil)\n    r.x\n}",
-            PAIR + "let e = { () -> int in\n    let r = (x: 1)\n    let y = r.x\n    pair(a: r, b: nil)\n    y\n}",
+            // a field access needs a record that is not nullable, so the record cannot also be where null is
+            PAIR + "let e = { () -> int in\n    let r = (x: 1)\n    pair(a: r, b: null)\n    r.x\n}",
+            PAIR + "let e = { () -> int in\n    let r = (x: 1)\n    let y = r.x\n    pair(a: r, b: null)\n    y\n}",
             // a closure whose returns have values returns a value on every path, and its returns all have one
             "let e = { (c: boolean) in\n    if c { return 1 }\n    return\n}",
             "let e = { (c: boolean) in if c { return 1 } }",

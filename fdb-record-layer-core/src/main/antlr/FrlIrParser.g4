@@ -398,7 +398,7 @@ typeParameters
 // A type argument cannot be nullable where its type parameter occurs as `T?` in the types of the function: for
 // `func foo<T>(x: T?, y: T)`, `foo<int?>` is an error, since the type of `x` would be nullable twice, as `(int?)?`
 // would be. This is the rule of a type alias, see `typeAlias`. It holds for the type arguments that a reference or a
-// call writes, for those that the inference finds, as in `foo(nil, y)` with `y: int?`, and for the key of a variant,
+// call writes, for those that the inference finds, as in `foo(null, y)` with `y: int?`, and for the key of a variant,
 // see `variantDefinition`. A type parameter that occurs without the `?`, as in `id<T>(x: T)` or `[T]?`, can take a
 // nullable type argument: `id<int?>`.
 //
@@ -410,7 +410,7 @@ typeParameters
 // itself, so an `[int]` cannot stand for an `[int?]`. And it applies only to an argument that has a type of its own: a
 // name, a call, a field access, an operation, or `#nullable(x)`. Such an argument is inferred without the parameter as
 // its context, so in `i + j <<int?, int?> n`, the sum takes its variant from `i` and `j`, and then stands for the
-// `int?` parameter. A literal, `nil`, an enum value, and a record or an array constructor take their type from the
+// `int?` parameter. A literal, `null`, an enum value, and a record or an array constructor take their type from the
 // parameter, so they become nullable themselves where it is nullable. A closure also takes its type from the
 // parameter, but a closure is never nullable, so a nullable parameter needs `#nullable({ … })`.
 typeArguments
@@ -548,7 +548,7 @@ continueValue
 // together with the statement that the closure or the stream block is in.
 //
 // `if let x = e { } else { }` is an optional binding, as in Swift: the value of `e` has a nullable type, and if it is
-// not nil, the first block runs with `x` as that value, of the type without the nullability. Else the block after
+// not null, the first block runs with `x` as that value, of the type without the nullability. Else the block after
 // `else` runs, which does not see `x`. So `if let g = group { g.key }` can access a field of a nullable record, which a
 // field access cannot do directly. The type of `e` is its own: a name, a call, a field access, an operation, or a
 // `#nullable`. A literal or a constructor takes its type from its context, so `if let x = 5` is an error.
@@ -579,7 +579,7 @@ forLoop
 //
 // `consume s with total: bigint = 0 { … }` gives the loop a state: a variable that every case sees, which has the given
 // value before the first element. A type after the name must be the type of the value, as for `let`, and it is how
-// `nil` gets a type: `with group: record<key: int, count: bigint>? = nil`. On every path, the value case ends with
+// `null` gets a type: `with group: record<key: int, count: bigint>? = null`. On every path, the value case ends with
 // `continue x`, which makes `x` the state for the next element, or with a yield break. The end case and the stopped
 // case see the last state. The state is the only value that a loop carries from one element to the next, since FRL-IR
 // cannot assign a new value to a variable. So a continuation of the stream block includes it, as the continuation of
@@ -722,7 +722,7 @@ streamBlock
 // a call, no line break comes before the `<` or the `(`.
 //
 // The context of a record constructor comes first, as for a closure. It gives the values their types: in
-// `let k: record<bigint, string?> = (10, nil)`, `10` is a bigint and `nil` is a nullable string. It can also make the
+// `let k: record<bigint, string?> = (10, null)`, `10` is a bigint and `null` is a nullable string. It can also make the
 // record nullable, as it can make a literal nullable: the record in `let r: record<int, int>? = (1, 2)` is nullable,
 // and without such a context a record is not. This holds for all forms, also with type arguments, because they state
 // the fields but not the nullability. The field names must be those of the type that the context requires, so
@@ -798,8 +798,8 @@ nullableConstructor
 // `scan.id<int>(1)`. As in Swift, the name after the `.` can be a keyword, see `nameAfterDot`: `x.default` accesses the
 // field `default`.
 //
-// A nullable field access, `x?.name` or `x?.0`, reads a field of a nullable record, as in Kotlin: it gives nil if `x`
-// is nil, and otherwise the field. So its type is the type of the field made nullable, once: a field that is nullable
+// A nullable field access, `x?.name` or `x?.0`, reads a field of a nullable record, as in Kotlin: it gives null if `x`
+// is null, and otherwise the field. So its type is the type of the field made nullable, once: a field that is nullable
 // already keeps its type. `x` must be of a nullable record type, which must be known at the access, and a record that
 // is not nullable takes `.` instead. The value of `x?.0` is nullable, so each step of a chain needs its own `?.`, as in
 // `row?.0?.0`. The lexer reads `0.1` in `x?.0.1` as one literal, which is an error here, since the second access needs
@@ -869,7 +869,7 @@ conditionPostfix
     | NL* QUESTION_DOT FLOATING_LITERAL                 # conditionNullableOrdinalPairPostfix
     ;
 
-// An integer literal can be of any numeric type, a floating-point literal of any floating-point type, and `nil` of any
+// An integer literal can be of any numeric type, a floating-point literal of any floating-point type, and `null` of any
 // nullable type. A literal can also be of the nullable version of such a type: in `let x: int? = 42`, the literal is a
 // nullable int.
 //
@@ -886,7 +886,7 @@ literal
     | STRING_LITERAL             # stringLiteral
     | TRUE                       # trueLiteral
     | FALSE                      # falseLiteral
-    | NIL                        # nilLiteral
+    | NULL                       # nullLiteral
     | DOT nameAfterDot           # enumLiteral
     ;
 
@@ -918,5 +918,5 @@ keyword
     | RECORD | ARRAY | STREAM | META | VECTOR | ENUM | FUNCTION
     | FUNC | EXTERN | TYPE | TYPEALIAS | PACKAGE | IN | LET | YIELD | BREAK | RETURN | IF | ELSE | FOR | SWITCH
     | DEFAULT | CONSUME | WITH | CONTINUE | CASE | OVERLOADED | VARIANT | MODULE | IMPORT | AS
-    | TRUE | FALSE | NIL
+    | TRUE | FALSE | NULL
     ;

@@ -435,7 +435,7 @@ class FrlIrModuleParsingTest {
                 }
                 func f<T>(x: T.range, y: T) {
                     typealias T = int
-                    let z: T.range? = nil
+                    let z: T.range? = null
                 }""").statements();
         final IExternType range = new IExternType(
                 (ITypeDeclarationFragment)((IModuleBlockFragment)statements.get(0)).members().get(0), false);

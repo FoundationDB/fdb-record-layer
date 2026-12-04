@@ -23,7 +23,7 @@ package com.apple.foundationdb.record.runtime.frlir
 // The functions of Cascades that are neither logic operators nor aggregates. For now, this is COALESCE of
 // VariadicFunctionValue.
 module Functions {
-    // COALESCE: the value if it is not nil, and otherwise the other value. All physical operators of COALESCE in
+    // COALESCE: the value if it is not null, and otherwise the other value. All physical operators of COALESCE in
     // Cascades, COALESCE_INT to COALESCE_ARRAY, return their first argument that is not null; they differ only by the
     // type code of the arguments, which Cascades promotes to a common type first. FRL-IR has no promotion, so one
     // generic function stands for all of them, also for the types that Cascades has no operator for. The other value

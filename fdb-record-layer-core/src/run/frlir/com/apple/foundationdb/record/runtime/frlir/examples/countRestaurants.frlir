@@ -34,9 +34,9 @@ import com.apple.foundationdb.record.runtime.frlir.Streams.*
 // - without GROUP BY, the key is the empty record, so all restaurants are one group, and an empty scan gives no group.
 //   The element of the group is the record of the aggregates in a record, as GroupByExpression.nestedResults builds
 //   it, and the columns have no names;
-// - onEmpty gives nil for an empty scan, so its elements are nullable;
-// - the map reads the count with ?., which gives nil for nil, as FieldValue gives null for a null record, and
-//   coalesce makes nil 0.
+// - onEmpty gives null for an empty scan, so its elements are nullable;
+// - the map reads the count with ?., which gives null for null, as FieldValue gives null for a null record, and
+//   coalesce makes null 0.
 //
 typealias restaurantType = record<id: int, name: string?, reviews: array<record<rating: int, opinion: string>>>
 
@@ -50,5 +50,5 @@ scanRestaurants()
                    combine: { p, q in #record(countStarMerge(p.0, q.0)) }) { key, p in
             #record(#record(countStarFinal(p.0)))
         }
-        .onEmpty { nil }
+        .onEmpty { null }
         .map { row in #record(coalesce(row?.0?.0, 0)) }

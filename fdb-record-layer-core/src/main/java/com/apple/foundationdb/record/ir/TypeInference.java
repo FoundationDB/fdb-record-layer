@@ -236,7 +236,7 @@ final class TypeInference {
     /**
      * Returns a term for the type of a literal: a new variable with the constraint of the literal kind. The constraint
      * permits only the types that the literal can have. Example: {@code 42} gets a variable that can become a numeric
-     * type, and {@code nil} gets a variable that can become only a nullable type.
+     * type, and {@code null} gets a variable that can become only a nullable type.
      *
      * @param kind the kind of the literal
      * @return a term for the type of the literal
@@ -251,7 +251,7 @@ final class TypeInference {
      * fields as its structure. The variable can become that record, or that record made nullable. So an equation can
      * make the record nullable, as it can make a literal nullable, and without one, {@link #solve()} makes it the
      * record that is not nullable. A field access needs a record that is not nullable, so it makes the record not
-     * nullable, see {@link #fieldType}. Example: {@code (1, nil)} gets a variable that can become
+     * nullable, see {@link #fieldType}. Example: {@code (1, null)} gets a variable that can become
      * {@code record<vA, vB>} or {@code record<vA, vB>?}, where {@code vA} and {@code vB} are the variables of the two
      * literals.
      *
@@ -485,7 +485,7 @@ final class TypeInference {
      * More than one variant fits each open choice, since {@link #propagate()} ran before. On trial, each open variable
      * in the terms of the choice that has a default type gets it, see {@link Constraint#defaultType()}: the variable
      * of a literal, and the variable of a record or an array constructor together with the variables in its structure.
-     * Other open variables stay open, such as the variable of {@code nil}, which has no default type.
+     * Other open variables stay open, such as the variable of {@code null}, which has no default type.
      *
      * <p>Example: in {@code 1 + 2} with the variants {@code add<int, int> -> int} and
      * {@code add<bigint, bigint> -> bigint}, both variants fit. With the default type {@code int} for both literals,
@@ -680,7 +680,7 @@ final class TypeInference {
      * variant takes, so the method fails.</p>
      *
      * <p>Example: in {@code let x = 42}, no equation fixes the variable of {@code 42}, so this method binds it to
-     * {@code int}. In {@code let x = nil}, the variable of {@code nil} has no default type. It stays open, and
+     * {@code int}. In {@code let x = null}, the variable of {@code null} has no default type. It stays open, and
      * {@link #resolve} fails.</p>
      *
      * @throws IllegalArgumentException if no variant fits a choice, or if more than one variant fits a choice also
@@ -708,7 +708,7 @@ final class TypeInference {
      *
      * @param term the term
      * @return the type of the term
-     * @throws IllegalArgumentException if a variable in the term is still open, as for {@code let x = nil}
+     * @throws IllegalArgumentException if a variable in the term is still open, as for {@code let x = null}
      */
     @Nonnull
     static IType resolve(@Nonnull final Term term) {
@@ -798,9 +798,10 @@ final class TypeInference {
 
     /**
      * Returns the term of the type of a nullable field access, {@code x?.f}: the type of the field at an ordinal of the
-     * nullable record that a term stands for, made nullable, since the access gives nil for a nil record. A field that
-     * is nullable already keeps its type. Unlike a field access, a nullable field access needs a record type that is
-     * known: a record constructor makes its record nullable only by its context, so its record is not nullable here.
+     * nullable record that a term stands for, made nullable, since the access gives null for a null record. A field
+     * that is nullable already keeps its type. Unlike a field access, a nullable field access needs a record type that
+     * is known: a record constructor makes its record nullable only by its context, so its record is not nullable
+     * here.
      *
      * @param record the term of the record, which must stand for a nullable record type
      * @param ordinal the position of the field in the record type, starting at 0
@@ -819,7 +820,7 @@ final class TypeInference {
      * Returns the fields of the nullable record that a term stands for: a known nullable record type, a nullable record
      * term whose field types can still contain variables, or {@code T?} of the variable of a record constructor. The
      * last one is the element type of {@code onEmpty} after a closure that constructs the record: the constructor makes
-     * a record, which is not nil, so the access binds the variable to the structure of the constructor, and {@code T?}
+     * a record, which is not null, so the access binds the variable to the structure of the constructor, and {@code T?}
      * is then that record made nullable.
      */
     @Nonnull
@@ -870,8 +871,8 @@ final class TypeInference {
      * Returns whether an open variable can still get a record type that is not nullable. It cannot if it occurs as
      * {@code T?}, if its constraint permits only primitive types or only nullable types, or if it is the variable of
      * an array constructor. Examples: the literal {@code 1} gets a variable whose constraint permits only numeric
-     * types, and {@code nil} gets a variable whose constraint permits only nullable types. So {@code 1.f} and
-     * {@code nil.f} fail because the value is not a record that is not nullable, not because its type is not known.
+     * types, and {@code null} gets a variable whose constraint permits only nullable types. So {@code 1.f} and
+     * {@code null.f} fail because the value is not a record that is not nullable, not because its type is not known.
      */
     private static boolean canBeRecord(@Nonnull final VariableTerm variableTerm) {
         final Constraint constraint = variableTerm.variable().constraint;
@@ -1064,7 +1065,7 @@ final class TypeInference {
             return constraint.allows(known.type());
         }
         // an array, record, function, or stream type: only a constraint without kinds allows one, such as the one of
-        // nil or of a record constructor
+        // null or of a record constructor
         return constraint.kinds() == null && (!constraint.isNullable() || isNullable(term));
     }
 
@@ -1255,7 +1256,7 @@ final class TypeInference {
 
     /**
      * The kinds of literals, with the types that each can denote, as in Swift: an integer literal can be of any numeric
-     * type, and {@code nil} of any nullable type. Every literal can also be of the nullable version of such a type.
+     * type, and {@code null} of any nullable type. Every literal can also be of the nullable version of such a type.
      */
     enum LiteralKind {
         INTEGER(ImmutableSet.of(IPrimitiveType.Kind.INT, IPrimitiveType.Kind.BIGINT, IPrimitiveType.Kind.HALF,
@@ -1263,7 +1264,7 @@ final class TypeInference {
         FLOATING(ImmutableSet.of(IPrimitiveType.Kind.HALF, IPrimitiveType.Kind.FLOAT, IPrimitiveType.Kind.DOUBLE), false),
         STRING(ImmutableSet.of(IPrimitiveType.Kind.STRING), false),
         BOOLEAN(ImmutableSet.of(IPrimitiveType.Kind.BOOLEAN), false),
-        NIL(null, true);
+        NULL(null, true);
 
         @Nonnull
         private final Constraint constraint;

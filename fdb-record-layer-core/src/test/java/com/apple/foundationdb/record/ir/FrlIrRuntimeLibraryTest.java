@@ -20,6 +20,7 @@
 
 package com.apple.foundationdb.record.ir;
 
+import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
@@ -64,6 +65,11 @@ class FrlIrRuntimeLibraryTest {
      */
     private static final String COUNT_RESTAURANTS = RUNTIME + "examples/countRestaurants.frlir";
 
+    /**
+     * A script of the run tree, the set operations on scans of ranges of the primary key of the restaurants.
+     */
+    private static final String RESTAURANT_SETS = RUNTIME + "examples/restaurantSets.frlir";
+
     @Test
     void loadChecksRuntimeLibrary() throws IOException, URISyntaxException {
         final FrlIrLibrary library = FrlIrLibrary.load(resourceRoot(RUNTIME + "Logic.frlir"));
@@ -78,11 +84,22 @@ class FrlIrRuntimeLibraryTest {
         final FrlIrLibrary library = FrlIrLibrary.load(resourceRoot(RUNTIME + "Logic.frlir"));
         final ImmutableMap<Path, IProgramFragment> scripts = library.checkScripts(resourceRoot(SCAN_RESTAURANTS));
         // the result of each plan: the name of each restaurant with the rating of each of its bad reviews, the number
-        // of reviews and their average rating for each restaurant, and the number of restaurants
+        // of reviews and their average rating for each restaurant, the number of restaurants, and the restaurants of
+        // a union of two scans
         assertThat(resultType(scripts, SCAN_RESTAURANTS)).isEqualTo(parseType("stream<record<string?, int>>"));
         assertThat(resultType(scripts, RATINGS_BY_RESTAURANT))
                 .isEqualTo(parseType("stream<record<record<id: int>, record<bigint, double?>>>"));
         assertThat(resultType(scripts, COUNT_RESTAURANTS)).isEqualTo(parseType("stream<record<bigint>>"));
+        assertThat(resultType(scripts, RESTAURANT_SETS)).isEqualTo(parseType(
+                "stream<record<id: int, name: string?, reviews: array<record<rating: int, opinion: string>>>>"));
+        // the multi-intersection gives the RETURN value, here the id from one leg and the name from the other one
+        final List<IStatementFragment> sets = scripts.get(Path.of(RESTAURANT_SETS)).statements();
+        assertThat(sets.stream()
+                .filter(IAssignmentFragment.class::isInstance)
+                .map(IAssignmentFragment.class::cast)
+                .filter(assignment -> assignment.name().equals("names"))
+                .map(assignment -> assignment.expression().type()))
+                .containsExactly(parseType("stream<record<int, string?>>"));
     }
 
     /**

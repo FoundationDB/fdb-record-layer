@@ -89,7 +89,7 @@ class FrlIrSymbolicOperatorParsingTest {
             let i: int = 7
             let j: int = 8
             let b: bigint = 9
-            let n: int? = nil
+            let n: int? = null
             """;
     private static final IOverloadedFunctionFragment ADD_FUNCTION = new IOverloadedFunctionFragment("add",
             ImmutableList.of(A, B), ImmutableList.of(parameter("a", A), parameter("b", B)),
@@ -660,12 +660,12 @@ class FrlIrSymbolicOperatorParsingTest {
                         let e = show(x: 1 + 2)""", call(variant(show, ImmutableList.of(INT), STRING),
                         ImmutableList.of(call(ADD_INT_INT,
                                 ImmutableList.of(new ILiteralFragment(1, INT), new ILiteralFragment(2, INT)))))),
-                // nil has no default type, but it does not stop the integer literal from deciding
+                // null has no default type, but it does not stop the integer literal from deciding
                 Arguments.of("""
                         overloaded func pick<A, B>(a: A, b: B)
                         extern variant func pick<int?, int>(a: int?, b: int) -> int
                         extern variant func pick<int?, bigint>(a: int?, b: bigint) -> int
-                        let e = pick(a: nil, b: 1)""", call(variant(pick, ImmutableList.of(NULLABLE_INT, INT), INT),
+                        let e = pick(a: null, b: 1)""", call(variant(pick, ImmutableList.of(NULLABLE_INT, INT), INT),
                         ImmutableList.of(new ILiteralFragment(null, NULLABLE_INT), new ILiteralFragment(1, INT)))),
                 // a string literal is a string that is not nullable
                 Arguments.of("""
@@ -705,12 +705,12 @@ class FrlIrSymbolicOperatorParsingTest {
             extern variant func less<int, float>(x: int, y: float) -> boolean
             let x = 5
             let e = x < 1""",
-            // nil has no default type
+            // null has no default type
             """
             overloaded func show<A>(x: A)
             extern variant func show<int?>(x: int?) -> string
             extern variant func show<bigint?>(x: bigint?) -> string
-            let e = show(x: nil)""",
+            let e = show(x: null)""",
             // both variants take an int, and only the context could decide between their result types
             """
             overloaded func convert<A, R>(x: A)

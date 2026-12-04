@@ -87,7 +87,7 @@ class FrlIrNullableParsingTest {
             extern func orElse<T>(_ x: T?, _ d: T) -> T
             extern func h(_ a: int?) -> boolean
             let x: int = 5
-            let y: int? = nil
+            let y: int? = null
             let r: record<a: int> = (a: 1)
             """;
     private static final IOverloadedFunctionFragment LT = binaryOperator("lt", "<");
@@ -146,8 +146,8 @@ class FrlIrNullableParsingTest {
             "extern func g()\nlet e = #nullable(g())",
             "let e = #nullable(stream { yield 1 })",
             "let e = #nullable(#meta<int>())",
-            // nil is nullable already
-            "let e: int? = #nullable(nil)",
+            // null is nullable already
+            "let e: int? = #nullable(null)",
             // the syntax: one value between parentheses, no type arguments, one token, no line break before the (
             "let e = #nullable x",
             "let e = #nullable()",
@@ -272,9 +272,9 @@ class FrlIrNullableParsingTest {
             "extern func all<T>(_ xs: [T?]) -> boolean\nlet e = all<int?>([])",
             "extern func apply<T>(_ f: (T?) -> int, _ v: T) -> int\nlet e = apply<int?>",
             "overloaded func pick<A>(_ v: A?)\nextern variant func pick<int>(_ v: int?) -> int\nlet e = pick<int?>(y)",
-            // the inference finds the nullable type argument: nil leaves T open, and y makes it an int?
-            "extern func foo<T>(_ x: T?, _ y: T) -> boolean\nlet e = foo(nil, y)",
-            "extern func bar<T>(_ y: T, _ x: T?) -> boolean\nlet e = bar(y, nil)",
+            // the inference finds the nullable type argument: null leaves T open, and y makes it an int?
+            "extern func foo<T>(_ x: T?, _ y: T) -> boolean\nlet e = foo(null, y)",
+            "extern func bar<T>(_ y: T, _ x: T?) -> boolean\nlet e = bar(y, null)",
             "extern func bar<T>(_ y: T, _ x: T?) -> boolean\nlet e: (int?, int?) -> boolean = bar",
             // the key of a variant
             "overloaded func pick<A>(_ v: A?)\nextern variant func pick<int?>(_ v: int?) -> int",
@@ -294,7 +294,7 @@ class FrlIrNullableParsingTest {
         assertThat(id.type()).isEqualTo(NULLABLE_INT);
         assertThat(((IFunctionCallFragment)id).arguments()).containsExactly(Y);
         final IExpressionFragment first = lastExpression(DECLARATIONS
-                + "extern func first<T>(_ xs: [T]?) -> T\nlet e = first<int?>(nil)");
+                + "extern func first<T>(_ xs: [T]?) -> T\nlet e = first<int?>(null)");
         assertThat(first.type()).isEqualTo(NULLABLE_INT);
         // the inference makes T an int where it occurs as T? with an int?, so the call needs no nullable T
         final IExpressionFragment foo =

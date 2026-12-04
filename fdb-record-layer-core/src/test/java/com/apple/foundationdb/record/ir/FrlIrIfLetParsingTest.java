@@ -129,7 +129,7 @@ class FrlIrIfLetParsingTest {
     @ValueSource(strings = {
             // the value of an if let has a nullable type of its own, which a literal and a constructor do not have
             "func f() {\n    if let x = 5 { }\n}",
-            "func f() {\n    if let x = nil { }\n}",
+            "func f() {\n    if let x = null { }\n}",
             "func f() {\n    if let x = (a: 1, b: 2) { }\n}",
             "func f(a: int) {\n    if let x = a { }\n}",
             // the variable is only in the then block

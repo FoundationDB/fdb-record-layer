@@ -530,9 +530,9 @@ class FrlIrProgramParsingTest {
                 Arguments.of("func f() -> bigint {\n    let a = 1\n    return 42\n}",
                         ImmutableList.of(new IAssignmentFragment("a", new ILiteralFragment(1, INT)),
                                 new IReturnFragment(new ILiteralFragment(42L, BIGINT)))),
-                Arguments.of("func f() -> int? { return nil }",
+                Arguments.of("func f() -> int? { return null }",
                         ImmutableList.of(new IReturnFragment(new ILiteralFragment(null, INT.withNullability(true))))),
-                Arguments.of("func f() -> record<int, string?> { return (1, nil) }",
+                Arguments.of("func f() -> record<int, string?> { return (1, null) }",
                         ImmutableList.of(new IReturnFragment(new IRecordConstructorFragment(false, ImmutableList.of(
                                 IRecordConstructorFragment.Field.unnamedOf(new ILiteralFragment(1, INT)),
                                 IRecordConstructorFragment.Field.unnamedOf(new ILiteralFragment(null,
@@ -582,7 +582,7 @@ class FrlIrProgramParsingTest {
             "extern func g()\nfunc f() { return g() }",
             // the value is of the result type, and there is no promotion
             "func f() -> int { return \"a\" }",
-            "func f() -> int { return nil }",
+            "func f() -> int { return null }",
             "func f(x: int) -> int? { return x }",
             // as in Swift, a body that is not a single expression gives its value with a return on every path
             "func f() -> int {\n    let a = 1\n    a\n}",

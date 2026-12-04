@@ -31,14 +31,14 @@ package com.apple.foundationdb.record.runtime.frlir
 // a variant for each physical operator, whose name the comment after the variant gives. A partial function has a
 // variant for a value that is not nullable and one for a nullable value.
 //
-// As in Cascades, SUM, AVG, MIN, and MAX skip a nil value, and their aggregate is nil for a group without a value
-// that is not nil; their partial aggregate is nil until the group has one. COUNT counts the values that are not nil,
-// COUNT_STAR counts every element, and both are 0 for a group without such a value, not nil. A sum of int or bigint
+// As in Cascades, SUM, AVG, MIN, and MAX skip a null value, and their aggregate is null for a group without a value
+// that is not null; their partial aggregate is null until the group has one. COUNT counts the values that are not null,
+// COUNT_STAR counts every element, and both are 0 for a group without such a value, not null. A sum of int or bigint
 // values that overflows is an error, as Math.addExact makes it, also the sum in the partial aggregate of an AVG. Left
 // out for now: BITMAP_CONSTRUCT_AGG and ARRAY_AGG.
 module Aggregates {
 
-    // SUM: the partial aggregate of a value is the value, nil for nil.
+    // SUM: the partial aggregate of a value is the value, null for null.
     overloaded func sumPartial<A>(_ value: A)
     extern variant func sumPartial<int>(_ value: int) -> int?            // SUM_I
     extern variant func sumPartial<bigint>(_ value: bigint) -> bigint?   // SUM_L
@@ -49,7 +49,7 @@ module Aggregates {
     extern variant func sumPartial<float?>(_ value: float?) -> float?    // SUM_F
     extern variant func sumPartial<double?>(_ value: double?) -> double? // SUM_D
 
-    // SUM: the sum of the partial aggregates, or the one that is not nil, or nil if both are.
+    // SUM: the sum of the partial aggregates, or the one that is not null, or null if both are.
     overloaded func sumMerge<A>(_ a: A, _ b: A)
     extern variant func sumMerge<int?>(_ a: int?, _ b: int?) -> int?             // SUM_I
     extern variant func sumMerge<bigint?>(_ a: bigint?, _ b: bigint?) -> bigint? // SUM_L
@@ -63,7 +63,7 @@ module Aggregates {
     extern variant func sumFinal<float?>(_ partial: float?) -> float?    // SUM_F
     extern variant func sumFinal<double?>(_ partial: double?) -> double? // SUM_D
 
-    // AVG: the partial aggregate of a value is the value and the count 1, nil for nil. The sum has the type of the
+    // AVG: the partial aggregate of a value is the value and the count 1, null for null. The sum has the type of the
     // values, as in Cascades, and the aggregate is the sum divided by the count, a double.
     typealias avgOfInt = record<sum: int, count: bigint>
     typealias avgOfBigint = record<sum: bigint, count: bigint>
@@ -79,21 +79,21 @@ module Aggregates {
     extern variant func avgPartial<float?>(_ value: float?) -> avgOfFloat?    // AVG_F
     extern variant func avgPartial<double?>(_ value: double?) -> avgOfDouble? // AVG_D
 
-    // AVG: the sums and the counts of the partial aggregates added up, or the one that is not nil.
+    // AVG: the sums and the counts of the partial aggregates added up, or the one that is not null.
     overloaded func avgMerge<A>(_ a: A, _ b: A)
     extern variant func avgMerge<avgOfInt?>(_ a: avgOfInt?, _ b: avgOfInt?) -> avgOfInt?             // AVG_I
     extern variant func avgMerge<avgOfBigint?>(_ a: avgOfBigint?, _ b: avgOfBigint?) -> avgOfBigint? // AVG_L
     extern variant func avgMerge<avgOfFloat?>(_ a: avgOfFloat?, _ b: avgOfFloat?) -> avgOfFloat?     // AVG_F
     extern variant func avgMerge<avgOfDouble?>(_ a: avgOfDouble?, _ b: avgOfDouble?) -> avgOfDouble? // AVG_D
 
-    // AVG: the sum divided by the count, nil for nil.
+    // AVG: the sum divided by the count, null for null.
     overloaded func avgFinal<A>(_ partial: A)
     extern variant func avgFinal<avgOfInt?>(_ partial: avgOfInt?) -> double?       // AVG_I
     extern variant func avgFinal<avgOfBigint?>(_ partial: avgOfBigint?) -> double? // AVG_L
     extern variant func avgFinal<avgOfFloat?>(_ partial: avgOfFloat?) -> double?   // AVG_F
     extern variant func avgFinal<avgOfDouble?>(_ partial: avgOfDouble?) -> double? // AVG_D
 
-    // MIN: the partial aggregate of a value is the value, nil for nil.
+    // MIN: the partial aggregate of a value is the value, null for null.
     overloaded func minPartial<A>(_ value: A)
     extern variant func minPartial<int>(_ value: int) -> int?            // MIN_I
     extern variant func minPartial<bigint>(_ value: bigint) -> bigint?   // MIN_L
@@ -104,7 +104,7 @@ module Aggregates {
     extern variant func minPartial<float?>(_ value: float?) -> float?    // MIN_F
     extern variant func minPartial<double?>(_ value: double?) -> double? // MIN_D
 
-    // MIN: the smaller of the partial aggregates, or the one that is not nil, or nil if both are.
+    // MIN: the smaller of the partial aggregates, or the one that is not null, or null if both are.
     overloaded func minMerge<A>(_ a: A, _ b: A)
     extern variant func minMerge<int?>(_ a: int?, _ b: int?) -> int?             // MIN_I
     extern variant func minMerge<bigint?>(_ a: bigint?, _ b: bigint?) -> bigint? // MIN_L
@@ -118,7 +118,7 @@ module Aggregates {
     extern variant func minFinal<float?>(_ partial: float?) -> float?    // MIN_F
     extern variant func minFinal<double?>(_ partial: double?) -> double? // MIN_D
 
-    // MAX: the partial aggregate of a value is the value, nil for nil.
+    // MAX: the partial aggregate of a value is the value, null for null.
     overloaded func maxPartial<A>(_ value: A)
     extern variant func maxPartial<int>(_ value: int) -> int?            // MAX_I
     extern variant func maxPartial<bigint>(_ value: bigint) -> bigint?   // MAX_L
@@ -129,7 +129,7 @@ module Aggregates {
     extern variant func maxPartial<float?>(_ value: float?) -> float?    // MAX_F
     extern variant func maxPartial<double?>(_ value: double?) -> double? // MAX_D
 
-    // MAX: the larger of the partial aggregates, or the one that is not nil, or nil if both are.
+    // MAX: the larger of the partial aggregates, or the one that is not null, or null if both are.
     overloaded func maxMerge<A>(_ a: A, _ b: A)
     extern variant func maxMerge<int?>(_ a: int?, _ b: int?) -> int?             // MAX_I
     extern variant func maxMerge<bigint?>(_ a: bigint?, _ b: bigint?) -> bigint? // MAX_L
@@ -143,7 +143,7 @@ module Aggregates {
     extern variant func maxFinal<float?>(_ partial: float?) -> float?    // MAX_F
     extern variant func maxFinal<double?>(_ partial: double?) -> double? // MAX_D
 
-    // COUNT: one physical operator for values of every type. The partial aggregate of a value is 1, and 0 for nil.
+    // COUNT: one physical operator for values of every type. The partial aggregate of a value is 1, and 0 for null.
     extern func countPartial<V>(_ value: V) -> bigint          // COUNT
     extern func countMerge(_ a: bigint, _ b: bigint) -> bigint // COUNT
     extern func countFinal(_ partial: bigint) -> bigint        // COUNT

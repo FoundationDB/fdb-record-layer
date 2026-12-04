@@ -30,8 +30,8 @@ import java.util.function.Supplier;
 
 /**
  * A nullable field access, {@code x?.name} or {@code x?.0}, as in Kotlin: an access to a field of a nullable record,
- * which gives nil if the record is nil, and otherwise the field. A field access of Cascades, {@code FieldValue}, gives
- * null for a null record in the same way, so a plan that reads a field of a nullable record, as after
+ * which gives null if the record is null, and otherwise the field. A field access of Cascades, {@code FieldValue},
+ * gives null for a null record in the same way, so a plan that reads a field of a nullable record, as after
  * {@code ON EMPTY NULL}, takes this access. As for an {@link IFieldAccessFragment}, the fragment holds the ordinal of
  * the field.
  *
@@ -70,7 +70,7 @@ public final class INullableFieldAccessFragment implements IExpressionFragment {
     }
 
     /**
-     * {@return the record whose field the fragment accesses, which can be nil}
+     * {@return the record whose field the fragment accesses, which can be null}
      */
     @Nonnull
     public IExpressionFragment record() {
@@ -96,7 +96,7 @@ public final class INullableFieldAccessFragment implements IExpressionFragment {
     }
 
     /**
-     * {@return the type of the field made nullable, since the access gives nil for a nil record}
+     * {@return the type of the field made nullable, since the access gives null for a null record}
      */
     @Nonnull
     @Override

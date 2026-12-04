@@ -740,7 +740,7 @@ class IFragmentTest {
 
     @Test
     void typeOfNullableFieldAccessIsTypeOfFieldMadeNullableOnce() {
-        // the access gives nil for a nil record, so a field that is not nullable becomes nullable, and a nullable one
+        // the access gives null for a null record, so a field that is not nullable becomes nullable, and a nullable one
         // keeps its type
         assertThat(new INullableFieldAccessFragment(nullableR(), 0).type())
                 .isEqualTo(bigintType().withNullability(true));
@@ -815,7 +815,7 @@ class IFragmentTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new IProgramFragment(ImmutableList.of(new IContinueFragment(literal42()))))
                 .isInstanceOf(IllegalArgumentException.class);
-        // the value of an if let can be nil
+        // the value of an if let can be null
         assertThatThrownBy(() -> new IIfLetFragment("y", literal42(), emptyBlock(), null))
                 .isInstanceOf(IllegalArgumentException.class);
     }
@@ -1656,7 +1656,7 @@ class IFragmentTest {
     }
 
     /**
-     * Returns {@code (id: 42, nil)} as a nullable record of type {@code record<id: int, string?>?}, whose second field
+     * Returns {@code (id: 42, null)} as a nullable record of type {@code record<id: int, string?>?}, whose second field
      * has no name.
      */
     @Nonnull

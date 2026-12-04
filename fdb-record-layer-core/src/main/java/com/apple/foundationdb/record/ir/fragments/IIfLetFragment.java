@@ -34,7 +34,7 @@ import java.util.function.Supplier;
 
 /**
  * An optional binding, {@code if let x = e { … } else { … }}, as in Swift: a statement that runs its then block if the
- * value of {@code e} is not nil, with the variable {@code x} bound to that value, and its else block, if it has one,
+ * value of {@code e} is not null, with the variable {@code x} bound to that value, and its else block, if it has one,
  * otherwise. The value has a nullable type, and the variable has the same type without the nullability. So the then
  * block can use the value where a type that is not nullable is required, as a field access on a record is. The else
  * block does not see the variable. An {@code else if let} is an else block whose only statement is another optional
@@ -58,8 +58,8 @@ public final class IIfLetFragment implements IControlFlowFragment {
      *
      * @param variable the name of the variable that the then block sees
      * @param value the value, which must be of a nullable type
-     * @param thenBlock the block that runs if the value is not nil
-     * @param elseBlock the block that runs if the value is nil, or {@code null} if there is none
+     * @param thenBlock the block that runs if the value is not null
+     * @param elseBlock the block that runs if the value is null, or {@code null} if there is none
      */
     public IIfLetFragment(@Nonnull final String variable, @Nonnull final IExpressionFragment value,
                           @Nonnull final IBlockFragment thenBlock, @Nullable final IBlockFragment elseBlock) {
@@ -79,7 +79,7 @@ public final class IIfLetFragment implements IControlFlowFragment {
     }
 
     /**
-     * {@return the value, which can be nil}
+     * {@return the value, which can be null}
      */
     @Nonnull
     public IExpressionFragment value() {
@@ -95,7 +95,7 @@ public final class IIfLetFragment implements IControlFlowFragment {
     }
 
     /**
-     * {@return the block that runs if the value is not nil}
+     * {@return the block that runs if the value is not null}
      */
     @Nonnull
     public IBlockFragment thenBlock() {
@@ -103,7 +103,7 @@ public final class IIfLetFragment implements IControlFlowFragment {
     }
 
     /**
-     * {@return the block that runs if the value is nil, or empty if there is none}
+     * {@return the block that runs if the value is null, or empty if there is none}
      */
     @Nonnull
     public Optional<IBlockFragment> elseBlock() {

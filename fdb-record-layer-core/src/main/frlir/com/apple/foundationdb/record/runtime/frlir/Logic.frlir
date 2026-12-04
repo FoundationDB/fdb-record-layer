@@ -25,10 +25,10 @@ package com.apple.foundationdb.record.runtime.frlir
 // has is a variant. The comment after a variant names its physical operator. A call whose operands differ in their
 // nullability writes the key, as in x <<int?, int?> y: then an operand that is not nullable stands for a nullable
 // parameter. Left out for now: and, or, in, like, exists, and the physical operators for operands of the types
-// UNKNOWN, NULL, and NONE (nil and [] take their type from the context) or of ENUM, ARRAY, and VECTOR (the key of a
+// UNKNOWN, NULL, and NONE (null and [] take their type from the context) or of ENUM, ARRAY, and VECTOR (the key of a
 // variant is one concrete type).
 module Logic {
-    // nil if an operand is nil, as in BinaryPhysicalOperator.eval. Each physical operator has two variants: one for
+    // null if an operand is null, as in BinaryPhysicalOperator.eval. Each physical operator has two variants: one for
     // non-null operands with a non-null result, and one for nullable operands with a nullable result. A call with
     // non-null operands selects the first, and a call with nullable operands the second.
     @infix("==") overloaded func equals<A, B>(_ a: A, _ b: B)
@@ -311,7 +311,7 @@ module Logic {
     extern variant func gte<string, uuid>(_ a: string, _ b: uuid) -> boolean              // GTE_SID
     extern variant func gte<string?, uuid?>(_ a: string?, _ b: uuid?) -> boolean?         // GTE_SID
 
-    // In the next four functions, nil has a meaning, and the result is never nil. So each physical operator has one
+    // In the next four functions, null has a meaning, and the result is never null. So each physical operator has one
     // variant, for nullable operands. A call with a non-null operand writes the key, as in isNull<int?>(x), or it
     // converts the operand, as in isNull(#nullable(x)).
     overloaded func isDistinctFrom<A, B>(_ a: A, _ b: B)
@@ -390,7 +390,7 @@ module Logic {
     extern variant func notNull<uuid?>(_ a: uuid?) -> boolean       // IS_NOT_NULL_ID
     extern variant func notNull<version?>(_ a: version?) -> boolean // IS_NOT_NULL_VERSION
 
-    // NotValue, which has no physical operators: nil if the operand is nil.
+    // NotValue, which has no physical operators: null if the operand is null.
     @prefix("!") overloaded func not<A>(_ x: A)
     extern variant func not<boolean>(_ x: boolean) -> boolean
     extern variant func not<boolean?>(_ x: boolean?) -> boolean?

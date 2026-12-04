@@ -31,7 +31,7 @@ import java.util.Objects;
 import java.util.function.Supplier;
 
 /**
- * A literal: {@code 42}, {@code 1.5}, {@code "text"}, {@code true}, {@code nil}, or an enum value, {@code .RED}. A
+ * A literal: {@code 42}, {@code 1.5}, {@code "text"}, {@code true}, {@code null}, or an enum value, {@code .RED}. A
  * literal takes its type from its context, so the same spelling denotes values of different types: {@code 42} is an
  * int on its own and a bigint where a bigint is required, and {@code .RED} is a value of the enum type that its context
  * requires. A literal therefore holds its value as a Java object of the type it has, a bigint {@code 42} as a
@@ -49,11 +49,11 @@ public final class ILiteralFragment implements IExpressionFragment {
     /**
      * Creates a literal.
      *
-     * @param value the value, or {@code null} for {@code nil}: a {@link Boolean} for a boolean, an {@link Integer} for
+     * @param value the value, or {@code null} for {@code null}: a {@link Boolean} for a boolean, an {@link Integer} for
      *        an int, a {@link Long} for a bigint, a {@link Half} for a half, a {@link Float} for a float, a
      *        {@link Double} for a double, a {@link String} for a string, and one of the values of an enum type for that
      *        enum type
-     * @param type the type of the literal: one of these types, or its nullable version; {@code nil} can be of any
+     * @param type the type of the literal: one of these types, or its nullable version; {@code null} can be of any
      *        nullable type
      */
     public ILiteralFragment(@Nullable final Object value, @Nonnull final IType type) {
@@ -83,7 +83,7 @@ public final class ILiteralFragment implements IExpressionFragment {
     }
 
     /**
-     * {@return the value, or {@code null} if the literal is {@code nil}}
+     * {@return the value, or {@code null} if the literal is {@code null}}
      */
     @Nullable
     public Object value() {

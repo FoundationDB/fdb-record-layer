@@ -96,10 +96,10 @@ MODULE     : 'module';
 IMPORT     : 'import';
 AS         : 'as';
 
-// Literals that are keywords. `nil` is the null of every nullable type, as in Swift.
+// Literals that are keywords. `null` is a value of every nullable type, as in SQL: it stands for no value.
 TRUE  : 'true';
 FALSE : 'false';
-NIL   : 'nil';
+NULL  : 'null';
 
 LT       : '<';
 GT       : '>';

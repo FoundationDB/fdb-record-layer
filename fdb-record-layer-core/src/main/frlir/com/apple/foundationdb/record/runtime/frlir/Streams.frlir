@@ -91,7 +91,7 @@ module Streams {
     }
 
     // Whether two grouping keys are the keys of the same group, as StreamGrouping decides it with equals: field by
-    // field, and nil equals nil, as for GROUP BY.
+    // field, and null equals null, as for GROUP BY.
     extern func sameGroup<K>(_ a: K, _ b: K) -> boolean
 
     // The streaming aggregation of RecordQueryStreamingAggregationPlan, which AggregateCursor and StreamGrouping run.
@@ -108,14 +108,14 @@ module Streams {
     // A group always has an element, so a new group starts with the partial aggregates of its first element. An empty
     // upstream gives no element, as AggregateCursor does, and onEmpty below gives a default for it.
     //
-    // The state of the loop is the group in progress, and nil before the first element. A continuation of the stream
+    // The state of the loop is the group in progress, and null before the first element. A continuation of the stream
     // includes the group when the upstream stops, as an AggregateCursorContinuation includes the
     // PartialAggregationResult. After a group, it includes the place after the yield, so a resume reads the first
     // element of the next group again, as AggregateCursor does.
     func aggregate<T, K, P, R>(upstream: stream<T>, key: (T) -> K, partial: (T) -> P, combine: (P, P) -> P,
                                result: (K, P) -> R) -> stream<R> {
         stream {
-            consume upstream with group: record<key: K, state: P>? = nil {
+            consume upstream with group: record<key: K, state: P>? = null {
                 case .value(next):
                     let nextKey = key(next)
                     if let current = group {
@@ -137,7 +137,7 @@ module Streams {
 
     // The elements of the upstream or, if it has none, the one element that value gives: the
     // RecordQueryDefaultOnEmptyPlan, which RecordCursor.orElse runs. As there, the elements are nullable, so that the
-    // value can be nil, as for ON EMPTY NULL, whose NullValue has the type of the elements made nullable. The state of
+    // value can be null, as for ON EMPTY NULL, whose NullValue has the type of the elements made nullable. The state of
     // the loop says whether the upstream had no element so far. The elements of the upstream are not nullable, since T
     // occurs as T?.
     func onEmpty<T>(upstream: stream<T>, value: () -> T?) -> stream<T?> {
