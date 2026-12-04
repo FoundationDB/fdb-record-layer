@@ -84,6 +84,8 @@ public class RecordQueryPlannerConfiguration {
     private final VectorIndexEnginePreference vectorIndexEnginePreference;
     @Nonnull
     private final Set<String> disabledTransformationRules;
+    @Nonnull
+    private final Set<String> enabledTransformationRules;
     /**
      * The value index's names that {@link com.apple.foundationdb.record.query.plan.plans.RecordQueryIndexPlan} with
      * {@link com.apple.foundationdb.record.IndexScanType#BY_VALUE_OVER_SCAN} is preferred to use.
@@ -100,6 +102,7 @@ public class RecordQueryPlannerConfiguration {
         this.indexFetchMethod = FETCH_METHOD_BI_MAP.inverse().get(proto.getIndexFetchMethod());
         this.vectorIndexEnginePreference = VECTOR_INDEX_ENGINE_PREFERENCE_BI_MAP.inverse().get(proto.getVectorIndexEnginePreference());
         this.disabledTransformationRules = ImmutableSet.copyOf(proto.getDisabledTransformationRulesList());
+        this.enabledTransformationRules = ImmutableSet.copyOf(proto.getEnabledTransformationRulesList());
         this.valueIndexesOverScanNeeded = ImmutableSet.copyOf(proto.getValueIndexesOverScanNeededList());
         this.sortConfiguration = sortConfiguration;
     }
@@ -293,13 +296,16 @@ public class RecordQueryPlannerConfiguration {
     }
 
     /**
-     * Method to return if a particular rule is enabled per this configuration.
+     * Method to return if a particular rule is enabled per this configuration: it is not disabled, and it is either
+     * {@linkplain PlannerRule#isEnabledByDefault() enabled by default} or explicitly enabled.
      *
      * @param rule in question
      * @return {@code true} is enabled, {@code false} otherwise
      */
     public boolean isRuleEnabled(@Nonnull PlannerRule<?, ?> rule) {
-        return !disabledTransformationRules.contains(rule.getClass().getSimpleName());
+        final String ruleName = rule.getClass().getSimpleName();
+        return !disabledTransformationRules.contains(ruleName)
+                && (rule.isEnabledByDefault() || enabledTransformationRules.contains(ruleName));
     }
 
     /**
@@ -710,6 +716,35 @@ public class RecordQueryPlannerConfiguration {
         public Builder setDisabledTransformationRuleNames(@Nonnull final Set<String> disabledTransformationRuleNames, @Nonnull PlanningRuleSet planningRuleSet) {
             protoBuilder.clearDisabledTransformationRules()
                     .addAllDisabledTransformationRules(disabledTransformationRuleNames);
+            return this;
+        }
+
+        /**
+         * Set the rules (by simple class name) to enable even if they are not
+         * {@linkplain PlannerRule#isEnabledByDefault() enabled by default}. Disabling a rule takes precedence.
+         *
+         * @param enabledTransformationRuleNames the names of the rules to enable
+         * @return this builder
+         */
+        @CanIgnoreReturnValue
+        @Nonnull
+        public Builder setEnabledTransformationRuleNames(@Nonnull final Set<String> enabledTransformationRuleNames) {
+            protoBuilder.clearEnabledTransformationRules()
+                    .addAllEnabledTransformationRules(enabledTransformationRuleNames);
+            return this;
+        }
+
+        /**
+         * Enable a rule even if it is not {@linkplain PlannerRule#isEnabledByDefault() enabled by default}.
+         * Disabling a rule takes precedence.
+         *
+         * @param ruleClass the rule class to enable
+         * @return this builder
+         */
+        @CanIgnoreReturnValue
+        @Nonnull
+        public Builder enableTransformationRule(@Nonnull Class<? extends AbstractCascadesRule<?>> ruleClass) {
+            protoBuilder.addEnabledTransformationRules(ruleClass.getSimpleName());
             return this;
         }
 

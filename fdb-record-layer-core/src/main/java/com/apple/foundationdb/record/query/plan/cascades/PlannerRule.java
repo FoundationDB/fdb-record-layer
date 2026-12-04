@@ -57,6 +57,16 @@ public interface PlannerRule<C extends PlannerRuleCall, T> {
     BindingMatcher<T> getMatcher();
 
     /**
+     * Whether this rule runs unless disabled. A rule returning {@code false} is opt-in and only runs if enabled through
+     * {@link com.apple.foundationdb.record.query.plan.RecordQueryPlannerConfiguration.Builder#enableTransformationRule}.
+     *
+     * @return {@code true} unless the rule is opt-in
+     */
+    default boolean isEnabledByDefault() {
+        return true;
+    }
+
+    /**
      * Marker interface for rules that run in pre-order.
      */
     interface PreOrderRule {
