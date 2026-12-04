@@ -38,6 +38,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.function.ThrowingConsumer;
 
+import javax.annotation.Nonnull;
 import java.nio.charset.StandardCharsets;
 import java.sql.Array;
 import java.sql.PreparedStatement;
@@ -67,6 +68,7 @@ public class StructDataMetadataTest {
             CREATE TYPE AS STRUCT m(x n1, y n2)
             CREATE TABLE t3(id bigint, m m, PRIMARY KEY(id))
             CREATE TABLE t4(id bigint, n1 n1, n2 n2, PRIMARY KEY(id))
+            CREATE TABLE nn (k string, v bigint ARRAY NOT NULL, PRIMARY KEY(k))
             CREATE FUNCTION f1() AS SELECT (*) FROM t
             """;
 
@@ -377,14 +379,131 @@ public class StructDataMetadataTest {
     }
 
     /**
-     * Tests that the elements of {@code ARRAY_AGG} over the nullable side of an outer join remain anonymous. This pins
-     * the current behavior: a nullable row cannot stand in for the non-nullable record constructor over its fields.
+     * Tests that the elements of {@code ARRAY_AGG(N)} over the nullable side of a left outer join keep the record type
+     * name.
      */
     @Test
-    void canReadProjectedArrayAggOverNullableJoinSideHasGeneratedTypeName() throws Throwable {
-        canReadStructTypeName("SELECT ARRAY_AGG((N.*)) FROM T LEFT JOIN NT N ON T.NAME = N.T_NAME", resultSet -> {
+    void canReadProjectedArrayAggTableReferenceOverLeftJoinNullableSideKeepsRecordTypeName() throws Throwable {
+        assertArrayElementTypeName("SELECT ARRAY_AGG(N) FROM T LEFT JOIN NT N ON T.NAME = N.T_NAME", "NT");
+    }
+
+    /**
+     * Tests that the elements of {@code ARRAY_AGG((T.*))} over the preserved side of a left outer join keep the
+     * record type name.
+     */
+    @Test
+    void canReadProjectedArrayAggOverLeftJoinPreservedSideKeepsRecordTypeName() throws Throwable {
+        assertArrayElementTypeName("SELECT ARRAY_AGG((T.*)) FROM T LEFT JOIN NT N ON T.NAME = N.T_NAME", "T");
+    }
+
+    /**
+     * Tests that the elements of {@code ARRAY_AGG((NT.*))} over the nullable side of a left outer join keep the
+     * record type name when the table is not aliased.
+     */
+    @Test
+    void canReadProjectedArrayAggOverLeftJoinWithoutAliasKeepsRecordTypeName() throws Throwable {
+        assertArrayElementTypeName("SELECT ARRAY_AGG((NT.*)) FROM T LEFT JOIN NT ON T.NAME = NT.T_NAME", "NT");
+    }
+
+    /**
+     * Tests that the elements of {@code ARRAY_AGG((N.*))} over the nullable side of a right outer join keep the
+     * record type name.
+     */
+    @Test
+    void canReadProjectedArrayAggOverRightJoinNullableSideKeepsRecordTypeName() throws Throwable {
+        assertArrayElementTypeName("SELECT ARRAY_AGG((N.*)) FROM NT N RIGHT JOIN T ON T.NAME = N.T_NAME", "NT");
+    }
+
+    /**
+     * Tests that the elements of {@code ARRAY_AGG((T.*))} over the preserved side of a right outer join keep the
+     * record type name.
+     */
+    @Test
+    void canReadProjectedArrayAggOverRightJoinPreservedSideKeepsRecordTypeName() throws Throwable {
+        assertArrayElementTypeName("SELECT ARRAY_AGG((T.*)) FROM NT N RIGHT JOIN T ON T.NAME = N.T_NAME", "T");
+    }
+
+    /**
+     * Tests that the elements of a grouped {@code ARRAY_AGG((N.*))} keep the record type name for the groups
+     * with a matching record as well as for those without one.
+     */
+    @Test
+    void canReadProjectedGroupedArrayAggOverLeftJoinKeepsRecordTypeName() throws Throwable {
+        try (RelationalResultSet resultSet = statement.executeQuery(
+                "SELECT T.NAME, ARRAY_AGG((N.*)) FROM T LEFT JOIN NT N ON N.T_NAME = 'nt_record' AND T.NAME = 'test_record_1' GROUP BY T.NAME")) {
+            int rows = 0;
+            while (resultSet.next()) {
+                rows++;
+                final RelationalArray array = resultSet.getArray(2);
+                Assertions.assertEquals("NT", array.getMetaData().getElementStructMetaData().getTypeName());
+                // The null-padded record of the unmatched group has no value in any of its columns.
+                try (RelationalResultSet elements = array.getResultSet()) {
+                    Assertions.assertTrue(elements.next());
+                    Assertions.assertEquals("test_record_1".equals(resultSet.getString(1)), elements.getStruct(2).getString("T_NAME") != null);
+                }
+            }
+            Assertions.assertEquals(2, rows);
+        }
+    }
+
+    /**
+     * Tests that the elements of {@code ARRAY_AGG((N.*))} over the nullable side of a left outer join keep the record
+     * type name when a {@code WHERE} clause applies to the join.
+     */
+    @Test
+    void canReadProjectedArrayAggOverLeftJoinWithWhereKeepsRecordTypeName() throws Throwable {
+        assertArrayElementTypeName("SELECT ARRAY_AGG((N.*)) FROM T LEFT JOIN NT N ON T.NAME = N.T_NAME WHERE T.NAME IS NOT NULL", "NT");
+    }
+
+    /**
+     * Tests that a top-level {@code (N.*)} over the nullable side of a left outer join carries the record type name.
+     */
+    @Test
+    void canReadProjectedStarOverLeftJoinNullableSideKeepsRecordTypeName() throws Throwable {
+        canReadStructTypeName("SELECT (N.*) FROM T LEFT JOIN NT N ON T.NAME = N.T_NAME", resultSet -> {
+            Assertions.assertEquals("NT", resultSet.getMetaData().getStructMetaData(1).getTypeName());
+        }, 2, 0);
+    }
+
+    /**
+     * Tests that the elements of {@code ARRAY_AGG((N.*))} over the nullable side of a left outer join remain anonymous
+     * if the table has a {@code NOT NULL} array column. The null-padded record has a nullable column where the table
+     * has a non-nullable one, so it is not of the type that the table’s record type name stands for.
+     */
+    @Test
+    void canReadProjectedArrayAggOverLeftJoinNotNullColumnHasGeneratedTypeName() throws Throwable {
+        canReadStructTypeName("SELECT ARRAY_AGG((N.*)) FROM T LEFT JOIN NN N ON T.NAME = N.K", resultSet -> {
             Assertions.assertTrue(ProtoUtils.isUniqueTypeName(
                     resultSet.getArray(1).getMetaData().getElementStructMetaData().getTypeName()));
+        }, 2, 0);
+    }
+
+    /**
+     * Tests that the elements of {@code ARRAY_AGG((N.*))} over either side of an inner join carry the name of the
+     * record type. An inner join keeps its sides as separate operators, so no outer join specific handling is needed.
+     */
+    @Test
+    void canReadProjectedArrayAggOverInnerJoinKeepsRecordTypeName() throws Throwable {
+        assertArrayElementTypeName("SELECT ARRAY_AGG((N.*)) FROM T JOIN NT N ON N.T_NAME = 'nt_record'", "NT");
+        assertArrayElementTypeName("SELECT ARRAY_AGG((T.*)) FROM T JOIN NT N ON N.T_NAME = 'nt_record'", "T");
+        assertArrayElementTypeName("SELECT ARRAY_AGG(N) FROM T JOIN NT N ON N.T_NAME = 'nt_record'", "NT");
+    }
+
+    private void assertArrayElementTypeName(@Nonnull String query, @Nonnull String expectedTypeName) throws Throwable {
+        canReadStructTypeName(query, resultSet -> {
+            Assertions.assertEquals(expectedTypeName,
+                    resultSet.getArray(1).getMetaData().getElementStructMetaData().getTypeName());
+        }, 2, 0);
+    }
+
+    /**
+     * Tests that the elements of {@code ARRAY_AGG} over the nullable side of an outer join carry the name of the
+     * record type, as the null-padded record has the same fields as the stored one.
+     */
+    @Test
+    void canReadProjectedArrayAggOverNullableJoinSideKeepsRecordTypeName() throws Throwable {
+        canReadStructTypeName("SELECT ARRAY_AGG((N.*)) FROM T LEFT JOIN NT N ON T.NAME = N.T_NAME", resultSet -> {
+            Assertions.assertEquals("NT", resultSet.getArray(1).getMetaData().getElementStructMetaData().getTypeName());
         }, 2, 0);
     }
 
