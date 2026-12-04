@@ -172,6 +172,7 @@ indexDefinition
     : (UNIQUE)? INDEX indexName=uid AS queryTerm indexAttributes?                                                                  #indexAsSelectDefinition
     | (UNIQUE)? INDEX indexName=uid ON source=fullId indexColumnList includeClause? indexOptions?                                  #indexOnSourceDefinition
     | VECTOR INDEX indexName=uid USING engine=vectorEngine ON source=fullId indexColumnList includeClause? indexPartitionClause? vectorIndexOptions?   #vectorIndexDefinition
+    | SPATIAL INDEX indexName=uid USING method=spatialIndexMethod ON source=fullId indexColumnList indexPartitionClause? spatialIndexOptions?   #spatialIndexDefinition
     ;
 
 indexColumnList
@@ -220,6 +221,24 @@ vectorIndexOptionValue
     | REAL_LITERAL
     | booleanLiteral
     | hnswMetric
+    ;
+
+spatialIndexMethod
+    : RTREE
+    ;
+
+spatialIndexOptions
+    : OPTIONS '(' spatialIndexOption (COMMA spatialIndexOption)* ')'
+    ;
+
+spatialIndexOption
+    : optionName=simpleId '=' optionValue=spatialIndexOptionValue
+    ;
+
+spatialIndexOptionValue
+    : DECIMAL_LITERAL
+    | booleanLiteral
+    | simpleId
     ;
 
 hnswMetric

@@ -467,7 +467,7 @@ Where:
 - ``OPTIONS`` clause specifies HNSW-specific configuration options
 
 .. note::
-   The ``PARTITION BY`` clause is only applicable to vector indexes. It is not supported for regular value indexes
+   The ``PARTITION BY`` clause is only applicable to vector and spatial indexes. It is not supported for regular value indexes
    created with the ``INDEX ON`` syntax. Partitioning helps organize vectors by category or tenant, improving
    query performance for vector similarity searches pertaining specific category or tenant.
 
@@ -608,6 +608,89 @@ Vector Index Limitations
 - Vector dimensions must be specified at table creation time
 - INCLUDE clause is not supported for vector indexes
 - Partitioning improves performance but is optional
+
+.. _spatial_index_syntax:
+
+SPATIAL INDEX Syntax
+====================
+
+The ``SPATIAL INDEX`` syntax creates an R-tree index over a pair of latitude and longitude columns. It serves queries
+that select the rows within a given distance of a point, written with the
+:ref:`haversine_distance <haversine_distance>` function.
+
+Basic Form
+----------
+
+.. code-block:: sql
+
+    CREATE SPATIAL INDEX indexName USING RTREE ON source(latitudeColumn, longitudeColumn)
+        [PARTITION BY(partitionColumns)]
+        [OPTIONS(...)]
+
+Where:
+
+- ``source`` is a table name
+- ``latitudeColumn`` and ``longitudeColumn`` are ``DOUBLE`` columns, in that order. They hold degrees of latitude and longitude
+- ``PARTITION BY`` lists columns that split the index into one R-tree per distinct value. Queries must bind every partition column with ``=`` to use the index
+- ``OPTIONS`` sets R-tree configuration options
+
+Exactly two coordinate columns are required.
+
+Examples
+--------
+
+**Spatial Index**
+
+.. code-block:: sql
+
+    CREATE TABLE places(
+        zone string,
+        id string,
+        name string,
+        lat double,
+        lon double,
+        primary key(zone, id)
+    )
+
+    CREATE SPATIAL INDEX places_geo_idx USING RTREE ON places(lat, lon)
+
+**Spatial Index with Partitioning**
+
+.. code-block:: sql
+
+    CREATE SPATIAL INDEX places_geo_by_zone_idx USING RTREE ON places(lat, lon)
+        PARTITION BY(zone)
+
+The index serves queries such as:
+
+.. code-block:: sql
+
+    SELECT name FROM places
+    WHERE zone = 'west' AND haversine_distance(lat, lon, 37.5, -122.0) <= 100000.0
+
+Spatial Index Options
+---------------------
+
+All options are optional; when an option is omitted, the default of the underlying R-tree applies.
+
+``PRECISION_DIGITS``
+    Number of decimal digits of a coordinate that the index keeps.
+
+``MIN_M``, ``MAX_M``, ``SPLIT_S``
+    The R-tree node size bounds (minimum and maximum number of children) and its split parameter.
+
+``STORAGE``
+    The storage layout of the R-tree nodes.
+
+``STORE_HILBERT_VALUES``, ``USE_NODE_SLOT_INDEX``
+    Boolean options (``true`` or ``false``) that control which auxiliary data the R-tree stores.
+
+Spatial Index Limitations
+-------------------------
+
+- Only the ``RTREE`` method is available
+- The two coordinate columns must be of type ``DOUBLE``
+- Only the ``<=`` comparison of ``haversine_distance`` against a bound can use the index. See :ref:`haversine_distance <haversine_distance>`
 
 Comparing Both Syntaxes
 ========================

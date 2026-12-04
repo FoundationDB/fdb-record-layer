@@ -1,0 +1,26 @@
+---
+options:
+  supported_version: !current_version
+---
+schema_template:
+    create table places(zone string, id string, name string, lat double, lon double, primary key (zone, id))
+    create spatial index places_geo_idx using rtree on places(lat, lon) partition by (zone)
+---
+setup:
+  steps:
+    - query: insert into places values
+          ('west', 'sf', 'San Francisco', 37.7749, -122.4194),
+          ('west', 'pa', 'Palo Alto', 37.4419, -122.1430),
+          ('west', 'la', 'Los Angeles', 34.0522, -118.2437),
+          ('east', 'ny', 'New York', 40.7128, -74.0060)
+---
+test_block:
+  name: spatial-documentation-tests
+  preset: single_repetition_ordered
+  tests:
+    # SPATIAL INDEX with PARTITION BY: equality on the partition column and a distance bound
+    -
+      - query: SELECT name FROM places
+              WHERE zone = 'west' AND haversine_distance(lat, lon, 37.5, -122.0) <= 100000.0
+      - unorderedResult: [{name: "San Francisco"},
+                          {name: "Palo Alto"}]

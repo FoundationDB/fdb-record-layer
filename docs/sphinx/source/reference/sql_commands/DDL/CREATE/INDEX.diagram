@@ -8,6 +8,9 @@
                     ),
                     Sequence(
                         Terminal('VECTOR')
+                    ),
+                    Sequence(
+                        Terminal('SPATIAL')
                     )
                 ),
                 Terminal('INDEX'),
@@ -22,7 +25,10 @@
                     Sequence(
                         Optional(Sequence(
                            Terminal('USING'),
-                           Terminal('HNSW')
+                           Choice(0,
+                               Terminal('HNSW'),
+                               Terminal('RTREE')
+                           )
                         )),
                         Terminal('ON'),
                         NonTerminal('source'),
