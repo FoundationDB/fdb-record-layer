@@ -1815,14 +1815,15 @@ public class FDBRecordStore extends FDBStoreBase implements FDBRecordStoreBase<M
      * Return a future that is ready when all uniqueness commit checks for the given index have completed.
      * This is needed because the uniqueness checks happen in the background, and if we rebuild an index in a
      * single transaction, we need to make sure that those checks have completed prior to trying to mark the
-     * index as readable.
+     * index as readable. For the same reason, an index maintainer that changes the uniqueness violations that
+     * those checks record, needs to wait for them first.
      *
      * @param index the index to collect commit checks for
      * @return a future that will complete when all outstanding uniqueness checks for the index have completed
      */
     @Nonnull
-    @VisibleForTesting
-    CompletableFuture<Void> whenAllIndexUniquenessCommitChecks(@Nonnull Index index) {
+    @API(API.Status.INTERNAL)
+    public CompletableFuture<Void> whenAllIndexUniquenessCommitChecks(@Nonnull Index index) {
         // we need to check based on the index subspace instead of the index, in case there are two stores open in
         // the same context, and one has uniqueness violations, and the other does not
         final Subspace indexSubspace = indexSubspace(index);
