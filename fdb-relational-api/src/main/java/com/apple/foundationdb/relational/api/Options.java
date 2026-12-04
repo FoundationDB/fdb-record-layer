@@ -126,6 +126,15 @@ public final class Options {
         PLAN_CACHE_WRITE_ONLY,
 
         /**
+         * Whether the plan cache keys plans by index availability. When set, the plan cache no longer keys a plan by
+         * every readable index of the record store, but by the readable indexes its query could use, and reuses a plan
+         * made while more of those indexes were readable as long as it uses none of the missing ones. When not set,
+         * the plan cache keys plans by the record store's readable indexes, as before.
+         * Scope: Engine
+         */
+        PLAN_CACHE_INDEX_AVAILABILITY,
+
+        /**
          * An indicator for the index fetch method to use for a query or an index scan.
          * Possible values are:
          * <UL>
@@ -347,6 +356,7 @@ public final class Options {
         builder.put(Name.PLAN_CACHE_TERTIARY_MAX_ENTRIES, 8);
         builder.put(Name.PLAN_CACHE_TERTIARY_TIME_TO_LIVE_MILLIS, 30_000L);
         builder.put(Name.PLAN_CACHE_WRITE_ONLY, false);
+        builder.put(Name.PLAN_CACHE_INDEX_AVAILABILITY, false);
         builder.put(Name.REPLACE_ON_DUPLICATE_PK, false);
         builder.put(Name.LOG_QUERY, false);
         builder.put(Name.LOG_SLOW_QUERY_THRESHOLD_MICROS, 2_000_000L);
@@ -604,6 +614,7 @@ public final class Options {
         data.put(Name.PLAN_CACHE_TERTIARY_MAX_ENTRIES, List.of(TypeContract.intType(), RangeContract.of(1, Integer.MAX_VALUE)));
         data.put(Name.PLAN_CACHE_TERTIARY_TIME_TO_LIVE_MILLIS, List.of(TypeContract.longType(), RangeContract.of(10L, Long.MAX_VALUE)));
         data.put(Name.PLAN_CACHE_WRITE_ONLY, List.of(TypeContract.booleanType()));
+        data.put(Name.PLAN_CACHE_INDEX_AVAILABILITY, List.of(TypeContract.booleanType()));
         data.put(Name.REPLACE_ON_DUPLICATE_PK, List.of(TypeContract.booleanType()));
         data.put(Name.REQUIRED_METADATA_TABLE_VERSION, List.of(TypeContract.intType(), RangeContract.of(-1, Integer.MAX_VALUE)));
         data.put(Name.TRANSACTION_TIMEOUT, List.of(TypeContract.longType(), RangeContract.of(-1L, Long.MAX_VALUE)));
