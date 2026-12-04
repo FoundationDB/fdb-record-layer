@@ -21,8 +21,13 @@
 package com.apple.foundationdb.relational.recordlayer.query.visitors;
 
 import com.apple.foundationdb.annotation.API;
+import com.apple.foundationdb.async.rtree.RTree;
 import com.apple.foundationdb.linear.Metric;
+import com.apple.foundationdb.record.metadata.IndexOptions;
 import com.apple.foundationdb.record.metadata.IndexTypes;
+import com.apple.foundationdb.record.metadata.expressions.GroupingKeyExpression;
+import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
+import com.apple.foundationdb.record.metadata.expressions.KeyWithValueExpression;
 import com.apple.foundationdb.record.provider.foundationdb.indexes.VectorIndexEngineKind;
 import com.apple.foundationdb.record.provider.foundationdb.indexes.VectorIndexOptionKeys;
 import com.apple.foundationdb.record.provider.foundationdb.indexes.VectorOptionKey;
@@ -153,6 +158,29 @@ public final class DdlVisitor extends DelegatingVisitor<BaseVisitor> {
                             GUARDIANN_ONLY, DdlVisitor::parseOptionInt))
                     .put("collapse_min_duplicates", new VectorSqlOption<>(VectorIndexOptionKeys.GUARDIANN_COLLAPSE_MIN_DUPLICATES,
                             GUARDIANN_ONLY, DdlVisitor::parseOptionInt))
+                    .build();
+
+    // Curated SQL surface for GEOSPATIAL_RTREE index options. All entries are optional; record-layer defaults apply when
+    // omitted. Adding or removing an option here is the only change needed to update the SQL surface — no grammar edit.
+    // Each entry pairs the record-layer index option key with a coercion function that validates and canonicalises the
+    // SQL grammar value before it is written into the option map; a malformed value is rejected at DDL parse time rather
+    // than surfacing later as a raw NumberFormatException/IllegalArgumentException at index registration.
+    private static final Map<String, SpatialSqlOption> SUPPORTED_SPATIAL_OPTIONS =
+            ImmutableMap.<String, SpatialSqlOption>builder()
+                    .put("precision_digits", new SpatialSqlOption(IndexOptions.GEOSPATIAL_RTREE_PRECISION_DIGITS,
+                            DdlVisitor::parseSpatialOptionInt))
+                    .put("min_m", new SpatialSqlOption(IndexOptions.RTREE_MIN_M,
+                            DdlVisitor::parseSpatialOptionInt))
+                    .put("max_m", new SpatialSqlOption(IndexOptions.RTREE_MAX_M,
+                            DdlVisitor::parseSpatialOptionInt))
+                    .put("split_s", new SpatialSqlOption(IndexOptions.RTREE_SPLIT_S,
+                            DdlVisitor::parseSpatialOptionInt))
+                    .put("storage", new SpatialSqlOption(IndexOptions.RTREE_STORAGE,
+                            DdlVisitor::parseSpatialOptionStorage))
+                    .put("store_hilbert_values", new SpatialSqlOption(IndexOptions.RTREE_STORE_HILBERT_VALUES,
+                            DdlVisitor::parseSpatialOptionBoolean))
+                    .put("use_node_slot_index", new SpatialSqlOption(IndexOptions.RTREE_USE_NODE_SLOT_INDEX,
+                            DdlVisitor::parseSpatialOptionBoolean))
                     .build();
 
     @Nonnull
@@ -381,6 +409,141 @@ public final class DdlVisitor extends DelegatingVisitor<BaseVisitor> {
         final var result = indexGeneratorBuilder.build().generate();
         result.indexBuilder().setIndexType(IndexTypes.VECTOR);
         return result;
+    }
+
+    @Nonnull
+    @Override
+    public IndexGenerationResult visitSpatialIndexDefinition(final RelationalParser.SpatialIndexDefinitionContext indexDefinitionContext) {
+        final var ddlCatalog = metadataBuilder.build();
+        getDelegate().replaceSchemaTemplate(ddlCatalog);
+        getDelegate().pushPlanFragment();
+        final var sourceIdentifier = visitFullId(indexDefinitionContext.source);
+        var logicalOperator = generateSourceAccessForIndex(sourceIdentifier);
+        getDelegate().getCurrentPlanFragment().setOperator(logicalOperator);
+
+        final Identifier indexId = visitUid(indexDefinitionContext.indexName);
+        final var indexOptions = parseSpatialOptions(indexDefinitionContext.spatialIndexOptions());
+        final var indexGeneratorBuilder = OnSourceIndexGenerator.newBuilder()
+                .setIndexName(indexId)
+                .setIndexSource(getDelegate().getCurrentPlanFragment())
+                .setSemanticAnalyzer(getDelegate().getSemanticAnalyzer())
+                .addAllIndexOptions(indexOptions)
+                .setMetadataBuilder(metadataBuilder)
+                .setOptions(new IndexGenerationOptions(false, containsNullableArray, true,
+                        ExtremumEverStorage.TUPLE));
+
+        final var coordinateSpecs = indexDefinitionContext.indexColumnList().indexColumnSpec();
+        Assert.thatUnchecked(coordinateSpecs.size() == 2, ErrorCode.UNSUPPORTED_OPERATION,
+                () -> "spatial index requires exactly two coordinate columns, found " + coordinateSpecs.size());
+
+        final List<Identifier> groupingIdentifiers = new ArrayList<>();
+        if (indexDefinitionContext.indexPartitionClause() != null) {
+            indexDefinitionContext.indexPartitionClause().indexColumnSpec().forEach(colSpec -> {
+                final var col = OnSourceIndexGenerator.IndexedColumn
+                        .parseColSpec(colSpec, getDelegate().getIdentifierVisitor());
+                indexGeneratorBuilder.addKeyColumn(col);
+                groupingIdentifiers.add(col.identifier());
+            });
+        }
+
+        // Coordinate columns are key columns after the partition columns, so the generator's key is
+        // {partition columns..., latitude, longitude}. It also needs them to satisfy its requirement that
+        // non-aggregate indexes have an ORDER BY when they project more than one field.
+        final List<Identifier> coordinateIdentifiers = new ArrayList<>();
+        coordinateSpecs.forEach(colSpec -> {
+            final var col = OnSourceIndexGenerator.IndexedColumn
+                    .parseColSpec(colSpec, getDelegate().getIdentifierVisitor());
+            indexGeneratorBuilder.addKeyColumn(col);
+            coordinateIdentifiers.add(col.identifier());
+        });
+
+        for (final var coordinateId : coordinateIdentifiers) {
+            final var type = getDelegate().getSemanticAnalyzer()
+                    .resolveIdentifier(coordinateId, getDelegate().getCurrentPlanFragment())
+                    .getDataType();
+            Assert.thatUnchecked(type.getCode() == DataType.Code.DOUBLE, ErrorCode.SYNTAX_ERROR,
+                    () -> "spatial coordinate column must be of DOUBLE type, found '" + type.getCode() + "' instead");
+        }
+
+        getDelegate().popPlanFragment();
+
+        final var result = indexGeneratorBuilder.build().generate();
+
+        // The generator was given {grouping columns..., latitude, longitude} as its key columns, in that order, so its
+        // key already has every column resolved to the stored field. The R-tree maintainer needs the same columns as a
+        // GroupingKeyExpression when grouped, so only reshape the key here.
+        final KeyExpression generatedKey = Objects.requireNonNull(result.indexBuilder().getKeyExpression());
+        Assert.thatUnchecked(!(generatedKey instanceof KeyWithValueExpression) &&
+                        generatedKey.getColumnSize() == groupingIdentifiers.size() + 2,
+                ErrorCode.UNSUPPORTED_OPERATION, () -> "unexpected spatial index key shape: " + generatedKey);
+        final KeyExpression keyExpression = groupingIdentifiers.isEmpty()
+                                            ? generatedKey
+                                            : new GroupingKeyExpression(generatedKey, 2);
+        result.indexBuilder().setKeyExpression(keyExpression).setIndexType(IndexTypes.GEOSPATIAL_RTREE);
+        return result;
+    }
+
+    @Nonnull
+    private Map<String, String> parseSpatialOptions(@Nullable final RelationalParser.SpatialIndexOptionsContext optionsContext) {
+        if (optionsContext == null) {
+            return ImmutableMap.of();
+        }
+        final var builder = ImmutableMap.<String, String>builder();
+        final Set<String> seen = new HashSet<>();
+        for (final var option : optionsContext.spatialIndexOption()) {
+            final String name = option.optionName.getText().toLowerCase(Locale.ROOT);
+            final SpatialSqlOption spec = SUPPORTED_SPATIAL_OPTIONS.get(name);
+            if (spec == null) {
+                throw Assert.failUnchecked(ErrorCode.UNSUPPORTED_OPERATION,
+                        "unsupported spatial index option '" + name + "'");
+            }
+            Assert.thatUnchecked(seen.add(name), ErrorCode.SYNTAX_ERROR,
+                    () -> "duplicate spatial index option '" + name + "'");
+            try {
+                builder.put(spec.indexOptionKey(), spec.coerce().apply(option.optionValue));
+            } catch (final IllegalArgumentException e) {
+                // Covers NumberFormatException (int coercion) and RTree.Storage.valueOf / strict boolean rejections.
+                throw Assert.failUnchecked(ErrorCode.SYNTAX_ERROR,
+                        "invalid value '" + option.optionValue.getText() + "' for spatial index option '" + name + "'", e);
+            }
+        }
+        return builder.build();
+    }
+
+    /**
+     * SQL-facing binding of a single spatial index option: the record-layer {@link IndexOptions} key it maps to, and
+     * the coercion that validates and canonicalises the grammar value before it is stored. Coercers throw
+     * {@link IllegalArgumentException} (or its {@link NumberFormatException} subclass) on malformed input; the caller
+     * converts that into a {@link ErrorCode#SYNTAX_ERROR} at DDL parse time.
+     */
+    private record SpatialSqlOption(@Nonnull String indexOptionKey,
+                                       @Nonnull Function<RelationalParser.SpatialIndexOptionValueContext, String> coerce) {
+    }
+
+    @Nonnull
+    private static String parseSpatialOptionInt(@Nonnull final RelationalParser.SpatialIndexOptionValueContext value) {
+        return Integer.toString(Integer.parseInt(value.getText()));
+    }
+
+    @Nonnull
+    private static String parseSpatialOptionStorage(@Nonnull final RelationalParser.SpatialIndexOptionValueContext value) {
+        // RTree.Storage.valueOf throws IllegalArgumentException for unrecognised names; canonicalise to uppercase so the
+        // stored option text round-trips through RTree.Storage.valueOf at maintainer time.
+        return RTree.Storage.valueOf(value.getText().toUpperCase(Locale.ROOT)).name();
+    }
+
+    @Nonnull
+    private static String parseSpatialOptionBoolean(@Nonnull final RelationalParser.SpatialIndexOptionValueContext value) {
+        // Boolean.parseBoolean silently maps anything non-"true" to false; require an exact literal here so garbage such
+        // as store_hilbert_values = 5 or use_node_slot_index = maybe fails at parse time.
+        final String text = value.getText();
+        if ("true".equalsIgnoreCase(text)) {
+            return "true";
+        }
+        if ("false".equalsIgnoreCase(text)) {
+            return "false";
+        }
+        throw new IllegalArgumentException("expected true or false, got '" + text + "'");
     }
 
     @Nonnull

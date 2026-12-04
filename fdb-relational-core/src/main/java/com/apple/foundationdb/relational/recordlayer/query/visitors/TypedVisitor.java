@@ -176,6 +176,10 @@ public interface TypedVisitor extends RelationalParserVisitor<Object> {
 
     @Nonnull
     @Override
+    IndexGenerationResult visitSpatialIndexDefinition(RelationalParser.SpatialIndexDefinitionContext ctx);
+
+    @Nonnull
+    @Override
     Object visitIndexColumnList(@Nonnull RelationalParser.IndexColumnListContext ctx);
 
     @Nonnull
