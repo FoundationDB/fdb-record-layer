@@ -439,7 +439,7 @@ test_block:
                  FROM "venue", (SELECT "day", "seats" FROM "venue"."slots") AS SQ
                 WHERE SQ."day" >= 'mon' AND "venue"."city" = 'SF'
                 ORDER BY SQ."day"
-      - supported_version: !current_version
+      - supported_version: 4.19.6.0
       - explain: "ISCAN(mv_pk_in_key [[GREATER_THAN_OR_EQUALS promote(@c29 AS STRING)]]) | FILTER _.parent.city EQUALS promote(@c35 AS STRING) | MAP (_.parent.city AS city, _.unnesting_0.day AS day)"
       - result: [{city: 'SF', day: 'mon'}, {city: 'SF', day: 'tue'}]
     -
@@ -447,7 +447,7 @@ test_block:
       - query: SELECT "venue"."city", SQ."day"
                  FROM "venue", (SELECT "day", "seats" FROM "venue"."slots") AS SQ
                 WHERE SQ."day" = 'mon' AND "venue"."city" = 'SF'
-      - supported_version: !current_version
+      - supported_version: 4.19.6.0
       - explain: "ISCAN(mv_pk_in_key [EQUALS promote(@c28 AS STRING)]) | FILTER _.parent.city EQUALS promote(@c34 AS STRING) | MAP (_.parent.city AS city, _.unnesting_0.day AS day)"
       - result: [{city: 'SF', day: 'mon'}]
     -
@@ -455,7 +455,7 @@ test_block:
       - query: SELECT ("venue".*), SQ."seats"
                  FROM "venue", (SELECT "day", "seats" FROM "venue"."slots") AS SQ
                 WHERE SQ."day" = 'mon' AND "venue"."city" IS NOT NULL
-      - supported_version: !current_version
+      - supported_version: 4.19.6.0
       - explain: "ISCAN(mv_pk_in_key [EQUALS promote(@c30 AS STRING)]) | FILTER _.parent.city NOT_NULL | MAP (_.parent AS venue, _.unnesting_0.seats AS seats)"
       - result: [{venue: {venue_no: 1, city: 'SF', slots: !ignore x}, seats: 10}]
 ---
@@ -638,7 +638,7 @@ test_block:
 #   `depot`   over the element, a column that is not in the key
 #   `yard`    over the element, a column that is in the key
 schema_template:
-    - initialVersionLessThan: !current_version
+    - initialVersionLessThan: 4.19.6.0
       definition: |
           CREATE TYPE AS STRUCT "line" ("sku" STRING, "qty" BIGINT)
           CREATE TYPE AS STRUCT "stock" ("sku" STRING, "qty" BIGINT, "state" STRING)
@@ -648,7 +648,7 @@ schema_template:
           CREATE TABLE "mart" ("mart_no" BIGINT, "city" STRING, "lines" "line" ARRAY, PRIMARY KEY ("mart_no"))
           CREATE TABLE "depot" ("depot_no" BIGINT, "city" STRING, "stocks" "stock" ARRAY, PRIMARY KEY ("depot_no"))
           CREATE TABLE "yard" ("yard_no" BIGINT, "city" STRING, "lines" "line" ARRAY, PRIMARY KEY ("yard_no"))
-    - initialVersionAtLeast: !current_version
+    - initialVersionAtLeast: 4.19.6.0
       definition: |
           CREATE TYPE AS STRUCT "line" ("sku" STRING, "qty" BIGINT)
           CREATE TYPE AS STRUCT "stock" ("sku" STRING, "qty" BIGINT, "state" STRING)
@@ -706,7 +706,7 @@ test_block:
   name: index-predicates
   connect: 2
   options:
-    supported_version: !current_version
+    supported_version: 4.19.6.0
   tests:
     -
       # The query states the index's predicate, so the index answers it.
@@ -815,7 +815,7 @@ test_block:
   connect: 2
   preset: single_repetition_ordered
   options:
-    supported_version: !current_version
+    supported_version: 4.19.6.0
   tests:
     -
       # Outlet 2 moves into the region the index keeps, and outlet 3 out of it.
