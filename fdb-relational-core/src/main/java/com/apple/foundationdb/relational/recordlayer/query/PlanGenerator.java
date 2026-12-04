@@ -58,6 +58,7 @@ import com.apple.foundationdb.relational.recordlayer.metadata.DataTypeUtils;
 import com.apple.foundationdb.relational.recordlayer.metadata.RecordLayerSchemaTemplate;
 import com.apple.foundationdb.relational.recordlayer.query.AstNormalizer.NormalizationResult.QueryCachingFlags;
 import com.apple.foundationdb.relational.recordlayer.query.cache.PhysicalPlanEquivalence;
+import com.apple.foundationdb.relational.recordlayer.query.cache.QueryCacheKey;
 import com.apple.foundationdb.relational.recordlayer.query.cache.Reducer;
 import com.apple.foundationdb.relational.recordlayer.query.cache.RelationalPlanCache;
 import com.apple.foundationdb.relational.recordlayer.query.visitors.BaseVisitor;
@@ -231,10 +232,24 @@ public final class PlanGenerator {
                     : cheapestPlanReducer(astHashResult.getQueryCacheKey().getPlannerConfiguration().getRecordQueryPlannerConfiguration());
 
             final var planEquivalence = PhysicalPlanEquivalence.of(astHashResult.getQueryExecutionContext().getEvaluationContext());
+            // Keyed by index availability, the readable indexes leave the query key and select the availability entry
+            // instead; otherwise they stay in the query key, and there is a single availability entry per query key.
+            final var planCache = cache.get();
+            final QueryCacheKey queryCacheKey;
+            final Set<String> readableIndexNames;
+            if (planCache.isKeyedByIndexAvailability()) {
+                queryCacheKey = astHashResult.getQueryCacheKey().withPlannerConfiguration(
+                        astHashResult.getQueryCacheKey().getPlannerConfiguration().withoutReadableIndexes());
+                readableIndexNames = planContext.getReadableIndexNames().orElse(null);
+            } else {
+                queryCacheKey = astHashResult.getQueryCacheKey();
+                readableIndexNames = null;
+            }
             return planContext.getMetricsCollector().clock(RelationalMetric.RelationalEvent.CACHE_LOOKUP, () ->
-                    cache.get().reduce(
+                    planCache.reduce(
                             astHashResult.getSchemaTemplateName(),
-                            astHashResult.getQueryCacheKey(),
+                            queryCacheKey,
+                            readableIndexNames,
                             planEquivalence,
                             () -> {
                                 final Plan<?> physicalPlan;

@@ -746,6 +746,9 @@ public class TypeConversion {
                 case PLAN_CACHE_WRITE_ONLY:
                     builder.setPlanCacheWriteOnly((Boolean)entry.getValue());
                     break;
+                case PLAN_CACHE_INDEX_AVAILABILITY:
+                    builder.setPlanCacheIndexAvailability((Boolean)entry.getValue());
+                    break;
                 case ISOLATION_LEVEL_SNAPSHOT:
                     builder.setIsolationLevel(((Boolean)entry.getValue())
                             ? com.apple.foundationdb.relational.jdbc.grpc.v1.Options.IsolationLevel.SNAPSHOT
@@ -911,6 +914,9 @@ public class TypeConversion {
         }
         if (protoOptions.hasPlanCacheWriteOnly()) {
             builder.withOption(Options.Name.PLAN_CACHE_WRITE_ONLY, protoOptions.getPlanCacheWriteOnly());
+        }
+        if (protoOptions.hasPlanCacheIndexAvailability()) {
+            builder.withOption(Options.Name.PLAN_CACHE_INDEX_AVAILABILITY, protoOptions.getPlanCacheIndexAvailability());
         }
         if (protoOptions.hasIsolationLevel()) {
             final boolean snapshot;

@@ -36,12 +36,14 @@ import com.apple.foundationdb.relational.util.Assert;
 import com.google.common.annotations.VisibleForTesting;
 
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 import java.net.URI;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
 @API(API.Status.EXPERIMENTAL)
+@SuppressWarnings("OptionalUsedAsFieldOrParameterType")
 public final class PlanContext {
 
     // todo (yhatem) remove this if possible.
@@ -65,6 +67,13 @@ public final class PlanContext {
     private final boolean isCaseSensitive;
 
     /**
+     * The names of the readable indexes of the record store, universal indexes included, or empty if every index is
+     * readable.
+     */
+    @Nonnull
+    private final Optional<Set<String>> readableIndexNames;
+
+    /**
      * Creates a new instance of {@link PlanContext} needed for generating plans.
      *
      * @param metaData                    The record store metadata.
@@ -77,6 +86,8 @@ public final class PlanContext {
      * @param preparedStatementParameters A list of prepared statement parameters.
      * @param isCaseSensitive             {@code True} if SQL identifiers should be treated as case-sensitive, otherwise
      *                                    {@code false}.
+     * @param readableIndexNames          The names of the readable indexes of the record store, universal indexes
+     *                                    included, or empty if every index is readable.
      **/
     private PlanContext(@Nonnull RecordMetaData metaData,
                         @Nonnull MetricCollector metricCollector,
@@ -86,7 +97,8 @@ public final class PlanContext {
                         @Nonnull DdlQueryFactory ddlQueryFactory,
                         @Nonnull URI dbUri,
                         @Nonnull PreparedParams preparedStatementParameters,
-                        boolean isCaseSensitive) {
+                        boolean isCaseSensitive,
+                        @Nonnull Optional<Set<String>> readableIndexNames) {
         this.metaData = metaData;
         this.metricCollector = metricCollector;
         this.schemaTemplate = schemaTemplate;
@@ -96,6 +108,7 @@ public final class PlanContext {
         this.dbUri = dbUri;
         this.preparedStatementParameters = preparedStatementParameters;
         this.isCaseSensitive = isCaseSensitive;
+        this.readableIndexNames = readableIndexNames;
     }
 
     @Nonnull
@@ -116,6 +129,18 @@ public final class PlanContext {
     @Nonnull
     public Optional<Set<String>> getReadableIndexes() {
         return plannerConfiguration.getReadableIndexes();
+    }
+
+    /**
+     * Returns the names of the readable indexes of the record store, universal indexes included, or empty if every
+     * index is readable. Unlike {@link #getReadableIndexes()}, which is what the planner may use, this describes the
+     * record store, and is what the plan cache keys plans by when it keys them by index availability.
+     *
+     * @return the names of the readable indexes, or empty if every index is readable
+     */
+    @Nonnull
+    public Optional<Set<String>> getReadableIndexNames() {
+        return readableIndexNames;
     }
 
     @Nonnull
@@ -172,6 +197,9 @@ public final class PlanContext {
         private PreparedParams preparedStatementParameters;
 
         private boolean isCaseSensitive;
+
+        @Nullable
+        private Optional<Set<String>> readableIndexNames;
 
         private Builder() {
         }
@@ -247,6 +275,12 @@ public final class PlanContext {
         }
 
         @Nonnull
+        private Builder withReadableIndexNames(@Nonnull Optional<Set<String>> readableIndexNames) {
+            this.readableIndexNames = readableIndexNames;
+            return this;
+        }
+
+        @Nonnull
         public Builder fromRecordStore(@Nonnull FDBRecordStoreBase<?> recordStore, @Nonnull final Options options) {
             return fromMetaDataAndState(recordStore.getRecordMetaData(), recordStore.getRecordStoreState(), options);
         }
@@ -258,7 +292,13 @@ public final class PlanContext {
             final var plannerConfig = recordStoreState.allIndexesReadable() ?
                     PlannerConfiguration.ofAllAvailableIndexes(options) :
                     PlannerConfiguration.of(getReadableIndexes(metaData, recordStoreState), options);
+            final Optional<Set<String>> readableIndexNames = recordStoreState.allIndexesReadable() ?
+                    Optional.empty() :
+                    Optional.of(metaData.getAllIndexes().stream().filter(recordStoreState::isReadable)
+                            .map(com.apple.foundationdb.record.metadata.Index::getName)
+                            .collect(Collectors.toUnmodifiableSet()));
             return withPlannerConfiguration(plannerConfig)
+                    .withReadableIndexNames(readableIndexNames)
                     .withMetadata(metaData)
                     .isCaseSensitive(options.getOption(Options.Name.CASE_SENSITIVE_IDENTIFIERS));
         }
@@ -280,13 +320,17 @@ public final class PlanContext {
             if (preparedStatementParameters == null) {
                 preparedStatementParameters = PreparedParams.empty();
             }
+            if (readableIndexNames == null) {
+                // No record store state was given: fall back to what the planner configuration restricts.
+                readableIndexNames = plannerConfiguration.getReadableIndexes();
+            }
         }
 
         @Nonnull
         public PlanContext build() throws RelationalException {
             verify();
             return new PlanContext(metaData, metricCollector, schemaTemplate, plannerConfiguration, metadataOperationsFactory,
-                    ddlQueryFactory, dbUri, preparedStatementParameters, isCaseSensitive);
+                    ddlQueryFactory, dbUri, preparedStatementParameters, isCaseSensitive, readableIndexNames);
         }
 
         @Nonnull
@@ -305,7 +349,8 @@ public final class PlanContext {
                     .withDdlQueryFactory(planContext.ddlQueryFactory)
                     .withPlannerConfiguration(planContext.plannerConfiguration)
                     .withPreparedParameters(planContext.preparedStatementParameters)
-                    .isCaseSensitive(planContext.isCaseSensitive);
+                    .isCaseSensitive(planContext.isCaseSensitive)
+                    .withReadableIndexNames(planContext.readableIndexNames);
         }
     }
 }
