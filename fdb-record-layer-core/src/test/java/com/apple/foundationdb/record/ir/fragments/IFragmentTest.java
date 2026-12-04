@@ -177,7 +177,16 @@ class IFragmentTest {
                 pinned(() -> new IArrayConstructorFragment(new IArrayType(false, intType()),
                         ImmutableList.of(literal42())), 73591978),
                 pinned(() -> new IArrayConstructorFragment(new IArrayType(true, stringType()), ImmutableList.of()),
-                        570036748));
+                        570036748),
+                // resolution: references with an address, and the captures of a closure and of a stream block
+                pinned(() -> new ILocalReferenceFragment("x", intType(), 1, 2), -567364010),
+                pinned(() -> new ICaptureReferenceFragment("a", intType(), 0), 104320217),
+                pinned(() -> new IClosureFragment(ImmutableList.of(new IClosureFragment.Parameter("x", intType()),
+                        new IClosureFragment.Parameter("y", bigintType())), voidType(), emptyBlock(),
+                        ImmutableList.of(new ILocalReferenceFragment("a", intType(), 0, 0))), 37324579),
+                pinned(() -> new IStreamBlockFragment(intType(),
+                        new IBlockFragment(ImmutableList.of(new IYieldFragment(literal42()))),
+                        ImmutableList.of(new ICaptureReferenceFragment("a", intType(), 0))), 25276974));
     }
 
     @ParameterizedTest
@@ -407,11 +416,18 @@ class IFragmentTest {
                 // type aliases: the name, the type
                 Arguments.of(new ITypeAliasFragment("id", bigintType), new ITypeAliasFragment("key", bigintType)),
                 Arguments.of(new ITypeAliasFragment("id", bigintType), new ITypeAliasFragment("id", intType)),
-                // closures: the parameters, the result type, the body
+                // closures: the parameters, the result type, the body, the captures
                 Arguments.of(closure, new IClosureFragment(ImmutableList.of(), closure.resultType(), closure.body())),
                 Arguments.of(closure, new IClosureFragment(closure.parameters(), voidType(), closure.body())),
                 Arguments.of(closure, new IClosureFragment(closure.parameters(), closure.resultType(),
                         new IBlockFragment(ImmutableList.of(literal42())))),
+                // a closure before resolution differs from a closure that resolution finds to capture nothing
+                Arguments.of(closure, new IClosureFragment(closure.parameters(), closure.resultType(), closure.body(),
+                        ImmutableList.of())),
+                Arguments.of(new IClosureFragment(closure.parameters(), closure.resultType(), closure.body(),
+                                ImmutableList.of(new ILocalReferenceFragment("a", intType, 0, 0))),
+                        new IClosureFragment(closure.parameters(), closure.resultType(), closure.body(),
+                                ImmutableList.of(new ILocalReferenceFragment("a", intType, 0, 1)))),
                 // parameters of closures: the name, the type
                 Arguments.of(closureX, new IClosureFragment.Parameter("y", intType)),
                 Arguments.of(closureX, new IClosureFragment.Parameter("x", bigintType)),
@@ -425,6 +441,22 @@ class IFragmentTest {
                         new IVariableReferenceFragment("y", intType)),
                 Arguments.of(new IVariableReferenceFragment("x", intType),
                         new IVariableReferenceFragment("x", bigintType)),
+                // local references: the name, the type, the depth, the slot
+                Arguments.of(new ILocalReferenceFragment("x", intType, 0, 0),
+                        new ILocalReferenceFragment("y", intType, 0, 0)),
+                Arguments.of(new ILocalReferenceFragment("x", intType, 0, 0),
+                        new ILocalReferenceFragment("x", bigintType, 0, 0)),
+                Arguments.of(new ILocalReferenceFragment("x", intType, 0, 0),
+                        new ILocalReferenceFragment("x", intType, 1, 0)),
+                Arguments.of(new ILocalReferenceFragment("x", intType, 0, 0),
+                        new ILocalReferenceFragment("x", intType, 0, 1)),
+                // capture references: the name, the type, the index
+                Arguments.of(new ICaptureReferenceFragment("x", intType, 0),
+                        new ICaptureReferenceFragment("y", intType, 0)),
+                Arguments.of(new ICaptureReferenceFragment("x", intType, 0),
+                        new ICaptureReferenceFragment("x", bigintType, 0)),
+                Arguments.of(new ICaptureReferenceFragment("x", intType, 0),
+                        new ICaptureReferenceFragment("x", intType, 1)),
                 // references to functions: the function, the type arguments, the type
                 Arguments.of(reference, new IFunctionReferenceFragment(new IFunctionDefinitionFragment("f",
                         id.typeParameters(), id.parameters(), id.resultType(), id.body()), reference.typeArguments(),
@@ -454,11 +486,13 @@ class IFragmentTest {
                 Arguments.of(idField, IRecordConstructorFragment.Field.of(literal, "id", 1)),
                 // yields: the value
                 Arguments.of(new IYieldFragment(literal), new IYieldFragment(new ILiteralFragment(43, intType))),
-                // stream blocks: the element type, the block
+                // stream blocks: the element type, the block, the captures
                 Arguments.of(new IStreamBlockFragment(intType, emptyBlock),
                         new IStreamBlockFragment(bigintType, emptyBlock)),
                 Arguments.of(new IStreamBlockFragment(intType, emptyBlock), new IStreamBlockFragment(intType,
                         new IBlockFragment(ImmutableList.of(new IYieldFragment(literal))))),
+                Arguments.of(new IStreamBlockFragment(intType, emptyBlock),
+                        new IStreamBlockFragment(intType, emptyBlock, ImmutableList.of())),
                 // yield breaks: the reason
                 Arguments.of(new IYieldBreakFragment(null),
                         new IYieldBreakFragment(new IVariableReferenceFragment("reason", stopReasonType()))),
@@ -544,7 +578,11 @@ class IFragmentTest {
                         new ITypeDeclarationFragment("range", ImmutableList.of(), null)),
                 Arguments.of(new IModuleFragment("range", ImmutableList.of(), null),
                         new ITypeDeclarationFragment("range", ImmutableList.of(), null)),
-                Arguments.of(new ITypeAliasFragment("x", intType), new IVariableReferenceFragment("x", intType)));
+                Arguments.of(new ITypeAliasFragment("x", intType), new IVariableReferenceFragment("x", intType)),
+                Arguments.of(new IVariableReferenceFragment("x", intType),
+                        new ICaptureReferenceFragment("x", intType, 0)),
+                Arguments.of(new ILocalReferenceFragment("x", intType, 0, 0),
+                        new ICaptureReferenceFragment("x", intType, 0)));
     }
 
     @ParameterizedTest
@@ -986,6 +1024,38 @@ class IFragmentTest {
         // a package statement can only be the first statement of a program
         assertThatThrownBy(() -> new IProgramFragment(ImmutableList.of(rangeDeclaration(), abcPackage())))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void constructorIllFormedResolvedReferenceOrCapturesFails() {
+        // an address and an index are positions, so they cannot be negative
+        assertThatThrownBy(() -> new ILocalReferenceFragment("x", intType(), -1, 0))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new ILocalReferenceFragment("x", intType(), 0, -1))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new ICaptureReferenceFragment("x", intType(), -1))
+                .isInstanceOf(IllegalArgumentException.class);
+        // a closure or a stream block captures a variable once, and a closure cannot capture a variable that one of
+        // its parameters hides
+        final ILocalReferenceFragment a = new ILocalReferenceFragment("a", intType(), 0, 0);
+        final ICaptureReferenceFragment otherA = new ICaptureReferenceFragment("a", intType(), 0);
+        assertThatThrownBy(() -> new IClosureFragment(ImmutableList.of(), voidType(), emptyBlock(),
+                ImmutableList.of(a, otherA))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new IClosureFragment(ImmutableList.of(new IClosureFragment.Parameter("a", intType())),
+                voidType(), emptyBlock(), ImmutableList.of(a))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new IStreamBlockFragment(intType(), emptyBlock(), ImmutableList.of(a, otherA)))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void capturesOfClosureOrStreamBlockAreEmptyBeforeResolution() {
+        final ImmutableList<IResolvedReferenceFragment> captures =
+                ImmutableList.of(new ILocalReferenceFragment("a", intType(), 0, 0));
+        assertThat(new IClosureFragment(ImmutableList.of(), voidType(), emptyBlock()).captures()).isEmpty();
+        assertThat(new IClosureFragment(ImmutableList.of(), voidType(), emptyBlock(), captures).captures())
+                .contains(captures);
+        assertThat(new IStreamBlockFragment(intType(), emptyBlock()).captures()).isEmpty();
+        assertThat(new IStreamBlockFragment(intType(), emptyBlock(), captures).captures()).contains(captures);
     }
 
     @Test
