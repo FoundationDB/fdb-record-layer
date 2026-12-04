@@ -21,7 +21,6 @@
 import java.time.Duration
 import java.time.Instant
 import java.util.regex.Matcher
-import java.util.regex.Pattern
 
 import javax.inject.Inject
 
@@ -34,10 +33,23 @@ import org.gradle.tooling.events.OperationCompletionListener
 import org.gradle.tooling.events.task.TaskFailureResult
 import org.gradle.tooling.events.task.TaskFinishEvent
 
-import static TestReporting.betterException
+import com.apple.foundationdb.gradle.testreport.TestFailureParser
+import com.apple.foundationdb.gradle.testreport.TestReportWriter
+
 import static TestReporting.getFullDisplayName
 import static TestReporting.getMixedModeVersion
-import static TestReporting.startTestSummary
+
+buildscript {
+    repositories {
+        mavenCentral()
+    }
+    dependencies {
+        // Substituted by the `build-logic` included build (see settings.gradle). A script applied
+        // with `apply from:` does not inherit the root project's buildscript classpath, so the
+        // dependency has to be declared here, where the classes are imported.
+        classpath 'com.apple.foundationdb.build:test-report:unspecified'
+    }
+}
 
 apply plugin: 'jacoco'
 // configure for test, other *Test are configured below
@@ -120,32 +132,9 @@ tasks.register('singleVersionTest', Test) {
 
 // Helpers used from the test-listener closures below. (These live on a class rather than as script-level methods
 // because the listeners run at execution time, where a Groovy closure may no longer call back into the build script
-// under the Gradle configuration cache.)
+// under the Gradle configuration cache.) Turning a failure into a report, including collapsing junit's own frames,
+// is done by `build-logic` (see TestFailureParser), where it can be unit tested.
 class TestReporting {
-    static final Pattern SKIPPED_STACK_TRACE_ENTRIES = Pattern.compile(
-            /(?s)/ +
-            /(?<indent>\s+)at java\.base\/jdk\.internal\.reflect\.NativeMethodAccessorImpl\.invoke0\(Native Method\)/ +
-            /\s+at java\.base\/jdk\.internal\.reflect\.NativeMethodAccessorImpl\.invoke\(NativeMethodAccessorImpl\.java:\d+\)/ +
-            /\s+at java\.base\/jdk\.internal\.reflect\.DelegatingMethodAccessorImpl\.invoke\(DelegatingMethodAccessorImpl\.java:\d+\)/ +
-            /\s+at java\.base\/java\.lang\.reflect\.Method\.invoke\(Method\.java:\d+\)/ +
-            /\s+at org\.junit\.platform\.commons\.util\.ReflectionUtils\.invokeMethod\(ReflectionUtils\.java:\d+\).*?/ +
-            /(?=\s+Suppressed:|\s+Caused by:|$)/)
-
-    static String betterException(String exception) {
-        return SKIPPED_STACK_TRACE_ENTRIES.matcher(exception).replaceAll("\n\${indent}... junit stack ...")
-    }
-
-    // Creates the test summary file, starting with its table header, if it does not exist yet. Every row appended
-    // to it afterwards must be a row of this table.
-    static void startTestSummary(File summary) {
-        // This may have issues with running tasks concurrently
-        summary.parentFile.mkdirs()
-        if (!summary.exists()) {
-            summary.append("|Test run|❌|⚠️|✅|time|\n")
-            summary.append("|-|-|-|-|-|\n")
-        }
-    }
-
     static def getMixedModeVersion(descriptor) {
         while (descriptor != null) {
             // don't display this or any of the parents. Let's assume that nobody ever
@@ -192,12 +181,13 @@ class TestReporting {
     }
 }
 
-// Markdown reports written by the test tasks, which are picked up by CI (see actions/gradle-test/action.yml).
+// Reports written by the test tasks, which are picked up by CI (see actions/gradle-test/action.yml). They are written by
+// `build-logic` (see TestReportWriter), so that the exception parsing and markdown rendering can be unit tested:
 //  - test-summary.md: a table of all the test tasks we ran, with their failure/skipped/success counts & duration
-//  - test-failures.md: any test failures that happened, with the stack trace
+//  - test-failures.md: any test failures that happened, with their cause, location and stack trace
+//  - test-results.jsonl: the same information in a machine-readable form, for tools
 def markdownReports = new File(rootDir, '.out/reports')
 def testSummary = new File(markdownReports, 'test-summary.md')
-def testFailures = new File(markdownReports, 'test-failures.md')
 
 // Note: If you add to or modify these testing configurations, make sure to update `Building.md` accordingly.
 tasks.register('mixedModeTest', Test) {
@@ -332,7 +322,7 @@ abstract class TestTimeoutReporter implements BuildService<Params>, OperationCom
         def duration = Duration.ofMillis(event.result.endTime - event.result.startTime)
         def summary = getParameters().getSummaryFile().get().asFile
         // The Test task creates the file (with its header) when it starts, but be safe if it did not.
-        TestReporting.startTestSummary(summary)
+        new TestReportWriter(summary.parentFile.toPath()).initialise()
         // This must be a table row: the file is a single table that other test tasks keep appending to.
         summary.append("|⏱️ ${taskPath} **timed out** (results above may be incomplete)| | | |" +
                 "${TestDeadlineService.formatDuration(duration)}|\n")
@@ -438,6 +428,11 @@ tasks.withType(Test).configureEach { Test theTask ->
     // Raise the default heap size for the forked worker JVMs that run the tests. (Gradle’s default is only 512 MB.)
     maxHeapSize = '4g'
 
+    // Every test task reports through `build-logic`, so its own tests gate every test run: a broken
+    // reporter would otherwise silently misreport whatever failed. Up to date after the first run,
+    // so the cost is a one-off couple of seconds.
+    dependsOn gradle.includedBuild('build-logic').task(':test')
+
     configureTestTask('allTest', theTask)
     configureTestTask(theTask.name, theTask)
     configureTestTimeout(theTask)
@@ -445,9 +440,14 @@ tasks.withType(Test).configureEach { Test theTask ->
         events 'failed'
         exceptionFormat = 'full'
     }
-    // Start the markdown summary (see `testSummary` above); the test listeners below fill out the reports.
+    // The reports are written by `build-logic`, so that the exception parsing and markdown rendering
+    // can be unit tested (see build-logic/src/test). `test-summary.md` and `test-failures.md` are
+    // picked up by the gradle actions (see actions/gradle-test/action.yml); `test-results.jsonl` is
+    // the same information in a machine-readable form, for tools.
+    def report = new TestReportWriter(markdownReports.toPath())
+    def taskPath = theTask.path
     doFirst {
-        startTestSummary(testSummary)
+        report.initialise()
     }
 
     def testLogger = theTask.logger
@@ -457,16 +457,16 @@ tasks.withType(Test).configureEach { Test theTask ->
             testLogger.quiet("${Instant.now()} ${getFullDisplayName(descriptor)} STARTED")
         },
         afterTest: { TestDescriptor descriptor, TestResult result ->
-            def duration = String.format(Locale.ROOT, "%,d", result.endTime - result.startTime)
+            def durationMillis = result.endTime - result.startTime
+            def duration = String.format(Locale.ROOT, "%,d", durationMillis)
             testLogger.quiet("${Instant.now()} ${getFullDisplayName(descriptor)} ${result.resultType} (${duration}ms)")
             testLogger.quiet("")
             if (result.resultType == TestResult.ResultType.FAILURE) {
-                testFailures.append(
-                    "<details>\n" +
-                        "<summary> ❌ ${getFullDisplayName(descriptor)}</summary>\n" +
-                        "(${duration}ms)\n\n" + // blank line is required for ``` to work
-                        "```\n${betterException(result.getException().asString())}\n```\n" +
-                    "</details>\n")
+                // `getException()` is null for a failure with no recorded throwable; the parser
+                // copes with that, and must, since throwing here would fail the test task itself.
+                def trace = result.exception?.asString()
+                report.recordFailure(TestFailureParser.parse(
+                        getFullDisplayName(descriptor), taskPath, durationMillis, trace))
             }
         },
         afterSuite: { descriptor, result ->
@@ -476,10 +476,12 @@ tasks.withType(Test).configureEach { Test theTask ->
             if (descriptor.parent == null
                 && !(descriptor.toString().endsWith(":destructiveTest") && result.getTestCount() == 0)
                 && !(descriptor.toString().endsWith(":mixedModeTest") && result.getTestCount() == 0)) {
-                def duration = String.format(Locale.ROOT, "%,d", result.endTime - result.startTime)
                 def description = descriptor.toString().replaceFirst("Gradle Test Run ", "")
-                testSummary.append(
-                    "|${description}|${result.getFailedTestCount()}|${result.getSkippedTestCount()}|${result.getSuccessfulTestCount()}|${duration}ms|\n")
+                report.recordTask(description,
+                        result.getSuccessfulTestCount() as int,
+                        result.getSkippedTestCount() as int,
+                        result.getFailedTestCount() as int,
+                        result.endTime - result.startTime)
             }
         }
     ] as TestListener)
