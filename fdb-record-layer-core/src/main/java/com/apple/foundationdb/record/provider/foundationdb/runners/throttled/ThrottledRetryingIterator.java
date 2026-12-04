@@ -51,6 +51,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /**
  * An iterator that can handle resource constraints and failures.
@@ -93,6 +94,8 @@ public class ThrottledRetryingIterator<T> implements AutoCloseable {
     private final Consumer<QuotaManager> transactionInitNotification;
     private final int numOfRetries;
     private final boolean commitWhenDone;
+    @Nullable
+    private final Predicate<Throwable> shouldAbortOnFailure;
 
     private boolean closed = false;
     /** Starting time of the current/most-recent transaction. */
@@ -119,6 +122,7 @@ public class ThrottledRetryingIterator<T> implements AutoCloseable {
         this.cursorRowsLimit = 0;
         this.numOfRetries = builder.numOfRetries;
         this.commitWhenDone = builder.commitWhenDone;
+        this.shouldAbortOnFailure = builder.shouldAbortOnFailure;
         futureManager = new FutureAutoClose();
     }
 
@@ -289,6 +293,12 @@ public class ThrottledRetryingIterator<T> implements AutoCloseable {
             // Complete exceptionally, do not retry
             return CompletableFuture.failedFuture(ex);
         }
+        if (shouldAbortOnFailure != null && shouldAbortOnFailure.test(ex)) {
+            if (logger.isWarnEnabled()) {
+                logger.warn(KeyValueLogMessage.of("ThrottledIterator: non-retriable failure: will abort"), ex);
+            }
+            return CompletableFuture.failedFuture(ex);
+        }
 
         // Here: after a failure, try setting a scan quota that is smaller than the number of scanned items during the failure
         successCounter = 0;
@@ -430,6 +440,7 @@ public class ThrottledRetryingIterator<T> implements AutoCloseable {
         private int maxRecordDeletesPerSec;
         private int numOfRetries;
         private boolean commitWhenDone;
+        private Predicate<Throwable> shouldAbortOnFailure;
 
         private Builder(FDBDatabase database, FDBRecordContextConfig.Builder contextConfigBuilder, CursorFactory<T> cursorCreator, ItemHandler<T> singleItemHandler) {
             // Mandatory fields are set in the constructor. Everything else is optional.
@@ -537,6 +548,19 @@ public class ThrottledRetryingIterator<T> implements AutoCloseable {
          */
         public Builder<T> withNumOfRetries(int numOfRetries) {
             this.numOfRetries = Math.max(0, numOfRetries);
+            return this;
+        }
+
+        /**
+         * Set a predicate that identifies failures that should not be retried. If the predicate returns true for
+         * a failure, the iteration completes exceptionally with it, regardless of the number of retries left.
+         * Defaults to null (retry all failures, except a closed runner).
+         *
+         * @param shouldAbortOnFailure predicate that returns true for failures that should not be retried
+         * @return this builder
+         */
+        public Builder<T> withShouldAbortOnFailure(@Nullable Predicate<Throwable> shouldAbortOnFailure) {
+            this.shouldAbortOnFailure = shouldAbortOnFailure;
             return this;
         }
 

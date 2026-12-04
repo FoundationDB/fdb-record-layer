@@ -1190,21 +1190,20 @@ public abstract class IndexingBase {
     }
 
     public CompletableFuture<Void> mergeIndexes() {
-        return checkNoActiveIndexingSession()
-                .thenCompose(ignore -> mergeIndexes(new HashSet<>(common.getTargetIndexes())));
-    }
-
-    private CompletableFuture<Void> checkNoActiveIndexingSession() {
+        final Set<Index> indexesToMerge = new HashSet<>(common.getTargetIndexes());
         if (heartbeat != null) {
-            return AsyncUtil.DONE; // part of a build session, which already holds the heartbeat lease
+            return mergeIndexes(indexesToMerge); // part of a build session, which already holds the heartbeat lease
         }
-        // Stand-alone merge: do not start if another indexer is actively building any of the target indexes
-        final IndexingHeartbeat checker = new IndexingHeartbeat(common.getIndexerId(), "MERGE",
-                common.config.getLeaseLengthMillis(), false);
-        return getRunner().runAsync(context -> common.getRecordStoreBuilder().copyBuilder().setContext(context).openAsync()
-                .thenCompose(store -> forEachTargetIndex(index -> store.getIndexState(index).isWriteOnly() ?
-                                                                  checker.checkHeartbeats(store, index) :
-                                                                  AsyncUtil.DONE)));
+        // Stand-alone merge: hold a heartbeat lease while merging, so that it never runs alongside an active indexer.
+        // The lease is claimed here, then renewed (and checked) by the merge's pre-commit callback.
+        // Note that merges, by their nature, are non-mutual. And indexes that need merges should never be indexed mutually.
+        heartbeat = new IndexingHeartbeat(common.getIndexerId(), "MERGE", common.config.getLeaseLengthMillis(), false);
+        return MoreAsyncUtil.composeWhenComplete(
+                getRunner().runAsync(context -> openRecordStore(context)
+                                .thenCompose(store -> forEachTargetIndex(index -> updateHeartbeat(store, index))))
+                        .thenCompose(ignore -> mergeIndexes(indexesToMerge)),
+                (ignoreResult, ignoreEx) -> clearHeartbeats().handle((ignoreRet, ignoreClearEx) -> null),
+                getRunner().getDatabase()::mapAsyncToSyncException);
     }
 
     private CompletableFuture<Void> mergeIndexes(Set<Index> indexesToMerge) {
