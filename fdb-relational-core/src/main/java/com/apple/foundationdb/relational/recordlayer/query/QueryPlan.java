@@ -29,6 +29,8 @@ import com.apple.foundationdb.record.PlanSerializationContext;
 import com.apple.foundationdb.record.RecordCoreException;
 import com.apple.foundationdb.record.RecordCursor;
 import com.apple.foundationdb.record.RecordMetaData;
+import com.apple.foundationdb.record.metadata.Index;
+import com.apple.foundationdb.record.metadata.RecordType;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStoreBase;
 import com.apple.foundationdb.record.query.IndexQueryabilityFilter;
 import com.apple.foundationdb.record.query.plan.QueryPlanConstraint;
@@ -85,6 +87,7 @@ import com.apple.foundationdb.relational.util.Assert;
 import com.google.common.base.Suppliers;
 import com.google.common.base.Verify;
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSet;
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.protobuf.Message;
 
@@ -102,6 +105,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
 
+import static com.apple.foundationdb.record.query.plan.cascades.properties.QueriedRecordTypesProperty.queriedRecordTypes;
 import static com.apple.foundationdb.record.query.plan.cascades.properties.UsedTypesProperty.usedTypes;
 
 public abstract class QueryPlan extends Plan<RelationalResultSet> implements Typed {
@@ -142,6 +146,13 @@ public abstract class QueryPlan extends Plan<RelationalResultSet> implements Typ
         @Nonnull
         private final DataType.StructType semanticStructType;
 
+        /**
+         * The names of all indexes this plan's query could use: every index defined on a record type the query reads,
+         * whatever its state in a particular record store. See {@link #getPossiblyUsedIndexes()}.
+         */
+        @Nonnull
+        private final Set<String> possiblyUsedIndexes;
+
         public PhysicalQueryPlan(@Nonnull final RecordQueryPlan recordQueryPlan,
                                  @Nullable final PlannerEventStatsMaps plannerEventStatsMaps,
                                  @Nonnull final TypeRepository typeRepository,
@@ -150,7 +161,8 @@ public abstract class QueryPlan extends Plan<RelationalResultSet> implements Typ
                                  @Nonnull final QueryExecutionContext queryExecutionContext,
                                  @Nonnull final String query,
                                  @Nonnull final PlanHashMode currentPlanHashMode,
-                                 @Nonnull final DataType.StructType semanticStructType) {
+                                 @Nonnull final DataType.StructType semanticStructType,
+                                 @Nonnull final Set<String> possiblyUsedIndexes) {
             super(query);
             this.recordQueryPlan = recordQueryPlan;
             this.plannerEventStatsMaps = plannerEventStatsMaps;
@@ -161,6 +173,7 @@ public abstract class QueryPlan extends Plan<RelationalResultSet> implements Typ
             this.currentPlanHashMode = currentPlanHashMode;
             this.planHashSupplier = Suppliers.memoize(() -> recordQueryPlan.planHash(currentPlanHashMode));
             this.semanticStructType = semanticStructType;
+            this.possiblyUsedIndexes = ImmutableSet.copyOf(possiblyUsedIndexes);
         }
 
         @Nonnull
@@ -200,6 +213,24 @@ public abstract class QueryPlan extends Plan<RelationalResultSet> implements Typ
             return currentPlanHashMode;
         }
 
+        /**
+         * Returns the names of all indexes the query of this plan could use: every index defined on a record type the
+         * query reads (single-type, multi-type and universal), every index on a synthetic record type built only from
+         * those record types, and every index on a synthetic record type the query reads directly. The set comes from
+         * the record metadata alone and does not depend on the state of any index in any record store, so it is the
+         * same for every plan of the same query.
+         *
+         * <p>This is a transient attribute of the plan, meant for the plan cache to tell which index states can affect
+         * the choice of plan. It is not part of the plan's identity, its plan hash or any continuation. A plan restored
+         * from a continuation ({@link ContinuedPhysicalQueryPlan}) is never cached and reports an empty set.
+         *
+         * @return the names of the indexes the query could use
+         */
+        @Nonnull
+        public Set<String> getPossiblyUsedIndexes() {
+            return possiblyUsedIndexes;
+        }
+
         @SuppressWarnings("PMD.CompareObjectsWithEquals")
         @Override
         @Nonnull
@@ -209,7 +240,7 @@ public abstract class QueryPlan extends Plan<RelationalResultSet> implements Typ
             }
             return new PhysicalQueryPlan(recordQueryPlan, plannerEventStatsMaps, typeRepository, constraint,
                     continuationConstraint, queryExecutionContext, query, queryExecutionContext.getPlanHashMode(),
-                    semanticStructType);
+                    semanticStructType, possiblyUsedIndexes);
         }
 
         @Nonnull
@@ -528,7 +559,8 @@ public abstract class QueryPlan extends Plan<RelationalResultSet> implements Typ
                                           @Nonnull final PlanHashMode serializedPlanHashMode,
                                           @Nonnull final DataType.StructType semanticStructType) {
             super(recordQueryPlan, null, typeRepository, QueryPlanConstraint.noConstraint(),
-                    continuationConstraint, queryExecutionParameters, query, currentPlanHashMode, semanticStructType);
+                    continuationConstraint, queryExecutionParameters, query, currentPlanHashMode, semanticStructType,
+                    ImmutableSet.of());
             this.serializedPlanHashMode = serializedPlanHashMode;
             this.serializedPlanHashSupplier = Suppliers.memoize(() -> recordQueryPlan.planHash(serializedPlanHashMode));
         }
@@ -655,6 +687,10 @@ public abstract class QueryPlan extends Plan<RelationalResultSet> implements Typ
                 usedTypes.forEach(builder::addTypeIfNeeded);
                 final var evaluationContext = context.getEvaluationContext();
                 final var typedEvaluationContext = EvaluationContext.forBindingsAndTypeRepository(evaluationContext.getBindings(), builder.build());
+                // Taken from the logical graph before planning: the planner adds members to its references, and the
+                // set must not depend on which plan wins.
+                final Set<String> possiblyUsedIndexes = possiblyUsedIndexes(planContext.getMetaData(),
+                        queriedRecordTypes().evaluate(relationalExpression));
                 final QueryPlanResult planResult;
                 try {
                     planResult = planner.planGraph(() ->
@@ -683,9 +719,35 @@ public abstract class QueryPlan extends Plan<RelationalResultSet> implements Typ
                 optimizedPlan = Optional.of(
                         new PhysicalQueryPlan(minimizedPlan, statsMaps, builder.build(),
                                 constraint, continuationConstraint, context, query, currentPlanHashMode,
-                                semanticStructType));
+                                semanticStructType, possiblyUsedIndexes));
                 return optimizedPlan.get();
             });
+        }
+
+        /**
+         * Computes {@link PhysicalQueryPlan#getPossiblyUsedIndexes()} from the record types a query reads. Only the
+         * metadata is consulted, never a record store, so disabled and write-only indexes are included.
+         *
+         * @param metaData the record metadata the query is planned against
+         * @param queriedRecordTypeNames the names of the record types the query reads
+         * @return the names of all indexes the query could use
+         */
+        @Nonnull
+        static Set<String> possiblyUsedIndexes(@Nonnull final RecordMetaData metaData,
+                                               @Nonnull final Set<String> queriedRecordTypeNames) {
+            final ImmutableSet.Builder<String> indexNames = ImmutableSet.builder();
+            final List<RecordType> storedRecordTypes = new ArrayList<>();
+            for (final String recordTypeName : queriedRecordTypeNames) {
+                final RecordType recordType = metaData.getQueryableRecordType(recordTypeName);
+                recordType.getAllIndexes().stream().map(Index::getName).forEach(indexNames::add);
+                if (!recordType.isSynthetic()) {
+                    storedRecordTypes.add(recordType);
+                }
+            }
+            // A join index lives on a synthetic record type, which the query may reach without naming it.
+            metaData.getSyntheticRecordTypesFromRecordTypes(storedRecordTypes).forEach(syntheticRecordType ->
+                    syntheticRecordType.getAllIndexes().stream().map(Index::getName).forEach(indexNames::add));
+            return indexNames.build();
         }
 
         @Nonnull
