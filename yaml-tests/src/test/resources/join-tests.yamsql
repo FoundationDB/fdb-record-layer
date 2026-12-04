@@ -580,6 +580,16 @@ test_block:
       - supported_version: 4.12.4.0
       - explain: "SCAN([IS JA]) | FLATMAP q0 -> { SCAN([IS JB]) | FILTER null AS q1 RETURN (q0.C1 AS C1, q0.C2 AS C2, q1.C3 AS C3) }"
       - result: []
+    -
+      # The EXISTS in the ON clause of the first join ranges over the same table as the second join. As both of them
+      # are quantifiers over the same reference, the reference of the EXISTS is a descendant of the other quantifiers
+      # when the planner prunes references.
+      - query: select emp.fname, project.name from emp join dept on emp.dept_id = dept.id and exists (select 1 from project x where x.emp_id = emp.id) join project on project.emp_id = emp.id;
+      - supported_version: !current_version
+      - unorderedResult: [
+          {'Emily', 'OLAP'},
+          {'Daniel', 'Feedback'},
+          {'Megan', 'SEO'}]
 ---
 # All 3-way (or more) join queries from above, repeated with PLAN_RIGHT_DEEP enabled.
 test_block:
