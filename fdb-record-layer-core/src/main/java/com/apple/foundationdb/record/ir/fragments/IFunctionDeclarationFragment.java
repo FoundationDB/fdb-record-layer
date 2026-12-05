@@ -231,6 +231,11 @@ public final class IFunctionDeclarationFragment implements IFunctionFragment {
     }
 
     @Override
+    public <R> R accept(@Nonnull final IStatementVisitor<R> visitor) {
+        return visitor.visitDeclaration(this);
+    }
+
+    @Override
     public boolean equals(final Object other) {
         if (this == other) {
             return true;

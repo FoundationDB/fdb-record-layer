@@ -20,42 +20,43 @@
 
 package com.apple.foundationdb.record.ir.runtime;
 
+import com.apple.foundationdb.async.AsyncUtil;
 import com.apple.foundationdb.record.RecordCoreException;
 import com.apple.foundationdb.record.ir.fragments.IArrayConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.ICaptureReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
+import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
+import com.apple.foundationdb.record.ir.fragments.IContinueFragment;
 import com.apple.foundationdb.record.ir.fragments.IEnumType;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
+import com.apple.foundationdb.record.ir.fragments.IExpressionVisitor;
 import com.apple.foundationdb.record.ir.fragments.IFieldAccessFragment;
 import com.apple.foundationdb.record.ir.fragments.IForFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionCallFragment;
-import com.apple.foundationdb.record.ir.fragments.IFunctionFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IIfFragment;
 import com.apple.foundationdb.record.ir.fragments.IIfLetFragment;
-import com.apple.foundationdb.record.ir.fragments.IImportFragment;
 import com.apple.foundationdb.record.ir.fragments.ILiteralFragment;
 import com.apple.foundationdb.record.ir.fragments.ILocalReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IMetaConstructorFragment;
-import com.apple.foundationdb.record.ir.fragments.IModuleBlockFragment;
-import com.apple.foundationdb.record.ir.fragments.IModuleFragment;
 import com.apple.foundationdb.record.ir.fragments.INullableFieldAccessFragment;
 import com.apple.foundationdb.record.ir.fragments.INullableFragment;
-import com.apple.foundationdb.record.ir.fragments.IOverloadedFunctionFragment;
-import com.apple.foundationdb.record.ir.fragments.IPackageStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IRecordConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.IRecordType;
 import com.apple.foundationdb.record.ir.fragments.IResolvedReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IReturnFragment;
 import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
+import com.apple.foundationdb.record.ir.fragments.IStatementVisitor;
 import com.apple.foundationdb.record.ir.fragments.IStreamBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.ISubscriptFragment;
 import com.apple.foundationdb.record.ir.fragments.ISwitchFragment;
 import com.apple.foundationdb.record.ir.fragments.IType;
-import com.apple.foundationdb.record.ir.fragments.ITypeAliasFragment;
-import com.apple.foundationdb.record.ir.fragments.ITypeDeclarationFragment;
+import com.apple.foundationdb.record.ir.fragments.IVariableReferenceFragment;
+import com.apple.foundationdb.record.ir.fragments.IYieldBreakFragment;
+import com.apple.foundationdb.record.ir.fragments.IYieldFragment;
 import com.apple.foundationdb.record.ir.resolution.SlotLayout;
 import com.google.common.collect.ImmutableList;
 import com.google.protobuf.Descriptors;
@@ -67,18 +68,19 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 
 /**
  * One run of one body: of the program, or of a closure for one call. An activation holds the top of a chain of
  * environments, see {@link Environment}: the top environment is the position of the run, and the chain holds the
  * variables. It also holds the captures of the closure, which a lookup reads after the chain.
  *
- * <p>The run loop executes the statements of the top environment one at a time, in two parts. Part 1 evaluates the
- * expression of the statement, which gives a future, because a call of an extern function can wait. Part 2 finishes
- * the statement with the value: a {@code let} writes its slot, an {@code if} chooses a block, and so on. If the future
- * is complete, part 2 runs at once. Otherwise the loop registers part 2 as a callback on the future and returns, so no
- * thread waits, and the top environment stays at the statement until the callback runs. The callback finishes the
- * statement and runs the loop again.</p>
+ * <p>The run loop executes the statements of the top environment one at a time, with a visitor of statements, see
+ * {@link StatementVisitor}. The method of each kind of statement has two parts. Part 1 evaluates the expression of the
+ * statement, which gives a future, because a call of an extern function can wait. Part 2 finishes the statement with
+ * the value: a {@code let} writes its slot, an {@code if} chooses a block, and so on. If the future is complete, part
+ * 2 runs at once. Otherwise part 2 runs as a callback on the future, so no thread waits, and the top environment stays
+ * at the statement until the callback runs. The loop then continues once the statement is finished.</p>
  *
  * <p>Environments are immutable: a step creates a new environment, with the next position, instead of changing the
  * old one. So a reference to the top environment is a snapshot of the whole position. Only the slots of one run of a
@@ -93,6 +95,10 @@ final class Activation {
      */
     @Nonnull
     private final List<Object> captures;
+    @Nonnull
+    private final StatementVisitor statementVisitor = new StatementVisitor();
+    @Nonnull
+    private final ExpressionVisitor expressionVisitor = new ExpressionVisitor();
     /**
      * The position of the run, or {@code null} once the run has ended.
      */
@@ -162,120 +168,32 @@ final class Activation {
         while (top != null) {
             final Environment environment = top;
             if (environment.next == environment.statements.size()) {
-                endBlock(environment);
+                environment.owner.end(this, environment);
                 continue;
             }
-            final IStatementFragment statement = environment.statements.get(environment.next);
-            final CompletableFuture<Object> value = evaluateStatement(statement);
-            if (!value.isDone() || value.isCompletedExceptionally()) {
-                return value.thenCompose(arrived -> {
-                    finishStatement(environment, statement, arrived);
-                    return run();
-                });
+            final CompletableFuture<Void> finished = environment.statements.get(environment.next)
+                    .accept(statementVisitor);
+            if (!finished.isDone() || finished.isCompletedExceptionally()) {
+                return finished.thenCompose(ignored -> run());
             }
-            finishStatement(environment, statement, value.getNow(null));
         }
         return CompletableFuture.completedFuture(result);
     }
 
     /**
-     * Part 1 of a statement: evaluates its expression.
+     * Runs part 2 of a statement with the value of part 1: at once if the value is there, and as a callback on the
+     * future otherwise.
+     *
+     * @return a future that completes once the statement is finished
      */
     @Nonnull
-    private CompletableFuture<Object> evaluateStatement(@Nonnull final IStatementFragment statement) {
-        if (statement instanceof IExpressionFragment expression) {
-            return evaluate(expression);
+    private static CompletableFuture<Void> finish(@Nonnull final CompletableFuture<Object> value,
+                                                  @Nonnull final Consumer<Object> part2) {
+        if (value.isDone() && !value.isCompletedExceptionally()) {
+            part2.accept(value.getNow(null));
+            return AsyncUtil.DONE;
         }
-        if (statement instanceof IAssignmentFragment assignment) {
-            return evaluate(assignment.expression());
-        }
-        if (statement instanceof IIfFragment anIf) {
-            return evaluate(anIf.condition());
-        }
-        if (statement instanceof IIfLetFragment ifLet) {
-            return evaluate(ifLet.value());
-        }
-        if (statement instanceof ISwitchFragment aSwitch) {
-            return evaluate(aSwitch.value());
-        }
-        if (statement instanceof IForFragment loop) {
-            return evaluate(loop.sequence());
-        }
-        if (statement instanceof IReturnFragment aReturn) {
-            return aReturn.value().map(this::evaluate).orElseGet(() -> CompletableFuture.completedFuture(null));
-        }
-        if (isDeclaration(statement)) {
-            return CompletableFuture.completedFuture(null);
-        }
-        // a consume, a yield, a yield break, and a continue are statements of stream blocks
-        throw new IllegalStateException("the interpreter cannot run the statements of stream blocks yet");
-    }
-
-    /**
-     * Part 2 of a statement: finishes it with the value of its expression.
-     */
-    private void finishStatement(@Nonnull final Environment environment, @Nonnull final IStatementFragment statement,
-                                 @Nullable final Object value) {
-        if (statement instanceof IAssignmentFragment) {
-            environment.slots[environment.nextLetSlot()] = value;
-            top = environment.advanceAfterLet();
-        } else if (statement instanceof IIfFragment anIf) {
-            final Environment advanced = advance(environment);
-            if (Boolean.TRUE.equals(value)) {
-                push(advanced, anIf.thenBlock().statements(), Collections.emptyList(), Branch.INSTANCE);
-            } else {
-                anIf.elseBlock().ifPresent(elseBlock ->
-                        push(advanced, elseBlock.statements(), Collections.emptyList(), Branch.INSTANCE));
-            }
-        } else if (statement instanceof IIfLetFragment ifLet) {
-            final Environment advanced = advance(environment);
-            if (value != null) {
-                push(advanced, ifLet.thenBlock().statements(), Collections.singletonList(value), Branch.INSTANCE);
-            } else {
-                ifLet.elseBlock().ifPresent(elseBlock ->
-                        push(advanced, elseBlock.statements(), Collections.emptyList(), Branch.INSTANCE));
-            }
-        } else if (statement instanceof ISwitchFragment aSwitch) {
-            final Environment advanced = advance(environment);
-            final int number = ((Descriptors.EnumValueDescriptor)Objects.requireNonNull(value)).getNumber();
-            aSwitch.cases()
-                    .stream()
-                    .filter(aCase -> aCase.values().stream().anyMatch(caseValue -> caseValue.number() == number))
-                    .findFirst()
-                    .map(ISwitchFragment.Case::body)
-                    .or(aSwitch::defaultBlock)
-                    .ifPresent(block -> push(advanced, block.statements(), Collections.emptyList(), Branch.INSTANCE));
-        } else if (statement instanceof IForFragment loop) {
-            final Environment advanced = advance(environment);
-            final List<?> elements = (List<?>)Objects.requireNonNull(value);
-            if (!elements.isEmpty()) {
-                push(advanced, loop.body().statements(), Collections.singletonList(elements.get(0)),
-                        new Loop(elements, 0));
-            }
-        } else if (statement instanceof IReturnFragment) {
-            result = value;
-            top = null;
-        } else {
-            // an expression or a declaration
-            if (environment.owner instanceof Body body && environment.next == body.valueIndex()) {
-                result = value;
-            }
-            advance(environment);
-        }
-    }
-
-    /**
-     * Ends the block of an environment. The owner of the environment decides what follows.
-     */
-    private void endBlock(@Nonnull final Environment environment) {
-        if (environment.owner instanceof Loop loop && loop.index() + 1 < loop.elements().size()) {
-            final int index = loop.index() + 1;
-            push(environment.parent, environment.statements,
-                    Collections.singletonList(loop.elements().get(index)), new Loop(loop.elements(), index));
-        } else {
-            // the end of a body ends the activation, since a body has no parent
-            top = environment.parent;
-        }
+        return value.thenAccept(part2);
     }
 
     /**
@@ -302,69 +220,19 @@ final class Activation {
     }
 
     /**
-     * Evaluates an expression. The evaluation of a child comes before the evaluation of the expression, and the
-     * children are evaluated from left to right, one after the other.
+     * Pushes a new environment for a block of an if, an else, or a case of a switch, whose construct binds no
+     * variables.
+     */
+    private void pushBranch(@Nonnull final Environment parent, @Nonnull final IBlockFragment block) {
+        push(parent, block.statements(), Collections.emptyList(), Branch.INSTANCE);
+    }
+
+    /**
+     * Evaluates an expression with the visitor of expressions, see {@link ExpressionVisitor}.
      */
     @Nonnull
     private CompletableFuture<Object> evaluate(@Nonnull final IExpressionFragment expression) {
-        if (expression instanceof ILiteralFragment literal) {
-            return CompletableFuture.completedFuture(literalValue(literal));
-        }
-        if (expression instanceof IResolvedReferenceFragment reference) {
-            return CompletableFuture.completedFuture(read(reference));
-        }
-        if (expression instanceof IFunctionReferenceFragment reference) {
-            return CompletableFuture.completedFuture(execution.program().callSite(reference));
-        }
-        if (expression instanceof IFunctionCallFragment call) {
-            return evaluate(call.callee()).thenCompose(callee -> evaluateAll(call.arguments())
-                    .thenCompose(arguments -> ((FunctionValue)Objects.requireNonNull(callee))
-                            .evaluate(execution, arguments)));
-        }
-        if (expression instanceof IFieldAccessFragment access) {
-            final IExpressionFragment record = access.record();
-            // the record of a field access is not nullable
-            return evaluate(record).thenApply(message ->
-                    field(record.type(), Objects.requireNonNull(message), access.ordinal()));
-        }
-        if (expression instanceof INullableFieldAccessFragment access) {
-            final IExpressionFragment record = access.record();
-            return evaluate(record).thenApply(message -> message == null
-                    ? null
-                    : field(record.type(), message, access.ordinal()));
-        }
-        if (expression instanceof ISubscriptFragment subscript) {
-            return evaluate(subscript.array()).thenCompose(array -> evaluate(subscript.index())
-                    .thenApply(index -> element((List<?>)Objects.requireNonNull(array),
-                            (Integer)Objects.requireNonNull(index))));
-        }
-        if (expression instanceof IRecordConstructorFragment constructor) {
-            final List<IExpressionFragment> values = constructor.fields()
-                    .stream()
-                    .map(IRecordConstructorFragment.Field::value)
-                    .collect(ImmutableList.toImmutableList());
-            return evaluateAll(values).thenApply(fieldValues -> MessageValues.record(
-                    execution.program().typeRepository(),
-                    execution.program().cascadesRecordType(constructor.type()), fieldValues));
-        }
-        if (expression instanceof IArrayConstructorFragment constructor) {
-            // an array is the list of its elements, which accepts null
-            return evaluateAll(constructor.elements()).thenApply(elements -> elements);
-        }
-        if (expression instanceof IMetaConstructorFragment constructor) {
-            return CompletableFuture.completedFuture(constructor.typeArgument());
-        }
-        if (expression instanceof INullableFragment nullable) {
-            return evaluate(nullable.expression());
-        }
-        if (expression instanceof IClosureFragment closure) {
-            return CompletableFuture.completedFuture(closureValue(closure));
-        }
-        if (expression instanceof IStreamBlockFragment) {
-            throw new IllegalStateException("the interpreter cannot run stream blocks yet");
-        }
-        // linking rejects a reference by name, since resolution replaces each one
-        throw new IllegalStateException("the interpreter runs only resolved programs");
+        return expression.accept(expressionVisitor);
     }
 
     /**
@@ -409,20 +277,16 @@ final class Activation {
     }
 
     /**
-     * Reads a variable: in the environment that is as many parents away from the top as the depth of the reference
-     * says, or among the captures.
+     * Reads a variable of the current body: in the environment that is as many parents away from the top as the
+     * depth of the reference says.
      */
     @Nullable
-    private Object read(@Nonnull final IResolvedReferenceFragment reference) {
-        if (reference instanceof ICaptureReferenceFragment capture) {
-            return captures.get(capture.index());
-        }
-        final ILocalReferenceFragment local = (ILocalReferenceFragment)reference;
-        Environment environment = Objects.requireNonNull(top);
-        for (int i = 0; i < local.depth(); i++) {
+    private Object read(@Nonnull final ILocalReferenceFragment reference) {
+        Environment environment = currentEnvironment();
+        for (int i = 0; i < reference.depth(); i++) {
             environment = Objects.requireNonNull(environment.parent);
         }
-        return environment.slots[local.slot()];
+        return environment.slots[reference.slot()];
     }
 
     /**
@@ -433,7 +297,8 @@ final class Activation {
         final List<IResolvedReferenceFragment> references = closure.captures().orElseThrow();
         final List<Object> values = new ArrayList<>(references.size());
         for (final IResolvedReferenceFragment reference : references) {
-            values.add(read(reference));
+            // a reference reads a variable and does not wait, so its future is complete
+            values.add(evaluate(reference).getNow(null));
         }
         return new ClosureValue(closure, Collections.unmodifiableList(values));
     }
@@ -458,11 +323,263 @@ final class Activation {
         return array.get(index);
     }
 
-    private static boolean isDeclaration(@Nonnull final IStatementFragment statement) {
-        return statement instanceof IFunctionFragment || statement instanceof IOverloadedFunctionFragment
-                || statement instanceof ITypeDeclarationFragment || statement instanceof ITypeAliasFragment
-                || statement instanceof IPackageStatementFragment || statement instanceof IModuleFragment
-                || statement instanceof IModuleBlockFragment || statement instanceof IImportFragment;
+    @Nonnull
+    private Environment currentEnvironment() {
+        return Objects.requireNonNull(top);
+    }
+
+    /**
+     * Executes one statement of the top environment. Each method evaluates the expression of its statement, part 1,
+     * and gives {@link #finish} part 2, which runs when the value is there. Part 2 works on the environment of the
+     * statement, which the method takes before part 1 starts.
+     */
+    private final class StatementVisitor implements IStatementVisitor<CompletableFuture<Void>> {
+        @Nonnull
+        @Override
+        public CompletableFuture<Void> visitExpression(@Nonnull final IExpressionFragment expression) {
+            final Environment environment = currentEnvironment();
+            return finish(evaluate(expression), value -> {
+                // the only expression of the body of a closure, or the last statement of the program, gives the
+                // value of the body
+                if (environment.next == environment.owner.valueIndex()) {
+                    result = value;
+                }
+                advance(environment);
+            });
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Void> visitAssignment(@Nonnull final IAssignmentFragment assignment) {
+            final Environment environment = currentEnvironment();
+            return finish(evaluate(assignment.expression()), value -> {
+                environment.slots[environment.nextLetSlot()] = value;
+                top = environment.advanceAfterLet();
+            });
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Void> visitIf(@Nonnull final IIfFragment anIf) {
+            final Environment environment = currentEnvironment();
+            return finish(evaluate(anIf.condition()), value -> {
+                final Environment advanced = advance(environment);
+                if (Boolean.TRUE.equals(value)) {
+                    pushBranch(advanced, anIf.thenBlock());
+                } else {
+                    anIf.elseBlock().ifPresent(elseBlock -> pushBranch(advanced, elseBlock));
+                }
+            });
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Void> visitIfLet(@Nonnull final IIfLetFragment ifLet) {
+            final Environment environment = currentEnvironment();
+            return finish(evaluate(ifLet.value()), value -> {
+                final Environment advanced = advance(environment);
+                if (value != null) {
+                    push(advanced, ifLet.thenBlock().statements(), Collections.singletonList(value), Branch.INSTANCE);
+                } else {
+                    ifLet.elseBlock().ifPresent(elseBlock -> pushBranch(advanced, elseBlock));
+                }
+            });
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Void> visitSwitch(@Nonnull final ISwitchFragment aSwitch) {
+            final Environment environment = currentEnvironment();
+            return finish(evaluate(aSwitch.value()), value -> {
+                final Environment advanced = advance(environment);
+                final int number = ((Descriptors.EnumValueDescriptor)Objects.requireNonNull(value)).getNumber();
+                aSwitch.cases()
+                        .stream()
+                        .filter(aCase -> aCase.values().stream().anyMatch(caseValue -> caseValue.number() == number))
+                        .findFirst()
+                        .map(ISwitchFragment.Case::body)
+                        .or(aSwitch::defaultBlock)
+                        .ifPresent(block -> pushBranch(advanced, block));
+            });
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Void> visitFor(@Nonnull final IForFragment loop) {
+            final Environment environment = currentEnvironment();
+            return finish(evaluate(loop.sequence()), value -> {
+                final Environment advanced = advance(environment);
+                final List<?> elements = (List<?>)Objects.requireNonNull(value);
+                if (!elements.isEmpty()) {
+                    push(advanced, loop.body().statements(), Collections.singletonList(elements.get(0)),
+                            new Loop(elements, 0));
+                }
+            });
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Void> visitConsume(@Nonnull final IConsumeFragment consume) {
+            throw streamBlockStatement();
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Void> visitReturn(@Nonnull final IReturnFragment aReturn) {
+            final CompletableFuture<Object> value = aReturn.value()
+                    .map(Activation.this::evaluate)
+                    .orElseGet(() -> CompletableFuture.completedFuture(null));
+            return finish(value, returned -> {
+                result = returned;
+                top = null;
+            });
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Void> visitYield(@Nonnull final IYieldFragment aYield) {
+            throw streamBlockStatement();
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Void> visitYieldBreak(@Nonnull final IYieldBreakFragment yieldBreak) {
+            throw streamBlockStatement();
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Void> visitContinue(@Nonnull final IContinueFragment aContinue) {
+            throw streamBlockStatement();
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Void> visitDeclaration(@Nonnull final IStatementFragment declaration) {
+            // a declaration does not run
+            advance(currentEnvironment());
+            return AsyncUtil.DONE;
+        }
+
+        @Nonnull
+        private IllegalStateException streamBlockStatement() {
+            // a consume, a yield, a yield break, and a continue are statements of stream blocks
+            return new IllegalStateException("the interpreter cannot run the statements of stream blocks yet");
+        }
+    }
+
+    /**
+     * Evaluates an expression in the top environment. The evaluation of a child comes before the evaluation of the
+     * expression, and the children are evaluated from left to right, one after the other.
+     */
+    private final class ExpressionVisitor implements IExpressionVisitor<CompletableFuture<Object>> {
+        @Nonnull
+        @Override
+        public CompletableFuture<Object> visitLiteral(@Nonnull final ILiteralFragment literal) {
+            return CompletableFuture.completedFuture(literalValue(literal));
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Object> visitVariableReference(@Nonnull final IVariableReferenceFragment reference) {
+            // linking rejects a reference by name, since resolution replaces each one
+            throw new IllegalStateException("the interpreter runs only resolved programs");
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Object> visitLocalReference(@Nonnull final ILocalReferenceFragment reference) {
+            return CompletableFuture.completedFuture(read(reference));
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Object> visitCaptureReference(@Nonnull final ICaptureReferenceFragment reference) {
+            return CompletableFuture.completedFuture(captures.get(reference.index()));
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Object> visitFunctionReference(@Nonnull final IFunctionReferenceFragment reference) {
+            return CompletableFuture.completedFuture(execution.program().callSite(reference));
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Object> visitFunctionCall(@Nonnull final IFunctionCallFragment call) {
+            return evaluate(call.callee()).thenCompose(callee -> evaluateAll(call.arguments())
+                    .thenCompose(arguments -> ((FunctionValue)Objects.requireNonNull(callee))
+                            .evaluate(execution, arguments)));
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Object> visitFieldAccess(@Nonnull final IFieldAccessFragment access) {
+            final IExpressionFragment record = access.record();
+            // the record of a field access is not nullable
+            return evaluate(record).thenApply(message ->
+                    field(record.type(), Objects.requireNonNull(message), access.ordinal()));
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Object> visitNullableFieldAccess(@Nonnull final INullableFieldAccessFragment access) {
+            final IExpressionFragment record = access.record();
+            return evaluate(record).thenApply(message -> message == null
+                    ? null
+                    : field(record.type(), message, access.ordinal()));
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Object> visitSubscript(@Nonnull final ISubscriptFragment subscript) {
+            return evaluate(subscript.array()).thenCompose(array -> evaluate(subscript.index())
+                    .thenApply(index -> element((List<?>)Objects.requireNonNull(array),
+                            (Integer)Objects.requireNonNull(index))));
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Object> visitRecordConstructor(@Nonnull final IRecordConstructorFragment constructor) {
+            final List<IExpressionFragment> values = constructor.fields()
+                    .stream()
+                    .map(IRecordConstructorFragment.Field::value)
+                    .collect(ImmutableList.toImmutableList());
+            return evaluateAll(values).thenApply(fieldValues -> MessageValues.record(
+                    execution.program().typeRepository(),
+                    execution.program().cascadesRecordType(constructor.type()), fieldValues));
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Object> visitArrayConstructor(@Nonnull final IArrayConstructorFragment constructor) {
+            // an array is the list of its elements, which accepts null
+            return evaluateAll(constructor.elements()).thenApply(elements -> elements);
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Object> visitMetaConstructor(@Nonnull final IMetaConstructorFragment constructor) {
+            return CompletableFuture.completedFuture(constructor.typeArgument());
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Object> visitNullable(@Nonnull final INullableFragment nullable) {
+            return evaluate(nullable.expression());
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Object> visitClosure(@Nonnull final IClosureFragment closure) {
+            return CompletableFuture.completedFuture(closureValue(closure));
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Object> visitStreamBlock(@Nonnull final IStreamBlockFragment streamBlock) {
+            throw new IllegalStateException("the interpreter cannot run stream blocks yet");
+        }
     }
 
     /**
@@ -521,6 +638,23 @@ final class Activation {
      * The owner of an environment: what happens when its block ends.
      */
     private sealed interface Owner permits Body, Branch, Loop {
+        /**
+         * Ends the block of an environment of this owner, and decides which environment is the top then.
+         *
+         * @param activation the activation of the environment
+         * @param environment the environment, whose block has run its last statement
+         */
+        void end(@Nonnull Activation activation, @Nonnull Environment environment);
+
+        /**
+         * Returns the index of the statement whose value is the value of the block. Only the body of an activation has
+         * one.
+         *
+         * @return the index of the statement, or -1 if the block has no value
+         */
+        default int valueIndex() {
+            return -1;
+        }
     }
 
     /**
@@ -529,13 +663,23 @@ final class Activation {
      * @param valueIndex the index of the statement whose value is the value of the body, or -1 if it has none
      */
     private record Body(int valueIndex) implements Owner {
+        @Override
+        public void end(@Nonnull final Activation activation, @Nonnull final Environment environment) {
+            // a body has no parent, so its end ends the activation
+            activation.top = null;
+        }
     }
 
     /**
      * A block of an if, of an if let, or of a case of a switch. When it ends, the run continues in the parent.
      */
     private enum Branch implements Owner {
-        INSTANCE
+        INSTANCE;
+
+        @Override
+        public void end(@Nonnull final Activation activation, @Nonnull final Environment environment) {
+            activation.top = environment.parent;
+        }
     }
 
     /**
@@ -546,5 +690,15 @@ final class Activation {
      * @param index the position of the element of this iteration
      */
     private record Loop(@Nonnull List<?> elements, int index) implements Owner {
+        @Override
+        public void end(@Nonnull final Activation activation, @Nonnull final Environment environment) {
+            final int nextIndex = index + 1;
+            if (nextIndex < elements.size()) {
+                activation.push(environment.parent, environment.statements,
+                        Collections.singletonList(elements.get(nextIndex)), new Loop(elements, nextIndex));
+            } else {
+                activation.top = environment.parent;
+            }
+        }
     }
 }

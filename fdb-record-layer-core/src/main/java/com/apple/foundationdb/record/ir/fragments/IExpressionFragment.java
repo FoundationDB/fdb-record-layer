@@ -46,4 +46,26 @@ public sealed interface IExpressionFragment extends IStatementFragment
      */
     @Nonnull
     IType type();
+
+    /**
+     * Calls the method of the visitor for the kind of this expression.
+     *
+     * @param visitor the visitor
+     * @param <R> the type of the result of the visit
+     * @return the result of the visit
+     */
+    <R> R accept(@Nonnull IExpressionVisitor<R> visitor);
+
+    /**
+     * Calls the method of the visitor for an expression that is a statement, {@link IStatementVisitor#visitExpression},
+     * for every kind of expression.
+     *
+     * @param visitor the visitor
+     * @param <R> the type of the result of the visit
+     * @return the result of the visit
+     */
+    @Override
+    default <R> R accept(@Nonnull final IStatementVisitor<R> visitor) {
+        return visitor.visitExpression(this);
+    }
 }

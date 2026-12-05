@@ -72,6 +72,11 @@ public final class IMetaConstructorFragment implements IExpressionFragment {
     }
 
     @Override
+    public <R> R accept(@Nonnull final IExpressionVisitor<R> visitor) {
+        return visitor.visitMetaConstructor(this);
+    }
+
+    @Override
     public boolean equals(final Object other) {
         if (this == other) {
             return true;

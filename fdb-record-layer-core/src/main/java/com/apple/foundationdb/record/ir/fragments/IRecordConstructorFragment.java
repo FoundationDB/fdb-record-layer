@@ -94,6 +94,11 @@ public final class IRecordConstructorFragment implements IExpressionFragment {
     }
 
     @Override
+    public <R> R accept(@Nonnull final IExpressionVisitor<R> visitor) {
+        return visitor.visitRecordConstructor(this);
+    }
+
+    @Override
     public boolean equals(final Object other) {
         if (this == other) {
             return true;

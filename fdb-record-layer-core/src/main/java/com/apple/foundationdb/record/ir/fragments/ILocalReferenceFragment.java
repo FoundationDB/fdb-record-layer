@@ -102,6 +102,11 @@ public final class ILocalReferenceFragment implements IResolvedReferenceFragment
     }
 
     @Override
+    public <R> R accept(@Nonnull final IExpressionVisitor<R> visitor) {
+        return visitor.visitLocalReference(this);
+    }
+
+    @Override
     public boolean equals(final Object other) {
         if (this == other) {
             return true;

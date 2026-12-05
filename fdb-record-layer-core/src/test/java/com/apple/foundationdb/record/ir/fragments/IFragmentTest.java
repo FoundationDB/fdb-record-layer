@@ -23,6 +23,7 @@ package com.apple.foundationdb.record.ir.fragments;
 import com.apple.foundationdb.half.Half;
 import com.apple.foundationdb.record.RecordCursor;
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -43,6 +44,191 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * fragments that differ in one part are not equal, and the constructors reject fragments that are not well-formed.
  */
 class IFragmentTest {
+    /**
+     * The visit method of each kind of statement and expression, by the class of its fragments.
+     */
+    private static final ImmutableMap<Class<?>, String> VISIT_METHODS = ImmutableMap.<Class<?>, String>builder()
+            .put(ILiteralFragment.class, "visitLiteral")
+            .put(IVariableReferenceFragment.class, "visitVariableReference")
+            .put(ILocalReferenceFragment.class, "visitLocalReference")
+            .put(ICaptureReferenceFragment.class, "visitCaptureReference")
+            .put(IFunctionReferenceFragment.class, "visitFunctionReference")
+            .put(IFunctionCallFragment.class, "visitFunctionCall")
+            .put(IFieldAccessFragment.class, "visitFieldAccess")
+            .put(INullableFieldAccessFragment.class, "visitNullableFieldAccess")
+            .put(ISubscriptFragment.class, "visitSubscript")
+            .put(IRecordConstructorFragment.class, "visitRecordConstructor")
+            .put(IArrayConstructorFragment.class, "visitArrayConstructor")
+            .put(IMetaConstructorFragment.class, "visitMetaConstructor")
+            .put(INullableFragment.class, "visitNullable")
+            .put(IClosureFragment.class, "visitClosure")
+            .put(IStreamBlockFragment.class, "visitStreamBlock")
+            .put(IAssignmentFragment.class, "visitAssignment")
+            .put(IIfFragment.class, "visitIf")
+            .put(IIfLetFragment.class, "visitIfLet")
+            .put(ISwitchFragment.class, "visitSwitch")
+            .put(IForFragment.class, "visitFor")
+            .put(IConsumeFragment.class, "visitConsume")
+            .put(IReturnFragment.class, "visitReturn")
+            .put(IYieldFragment.class, "visitYield")
+            .put(IYieldBreakFragment.class, "visitYieldBreak")
+            .put(IContinueFragment.class, "visitContinue")
+            .put(IFunctionDefinitionFragment.class, "visitDeclaration")
+            .put(IFunctionDeclarationFragment.class, "visitDeclaration")
+            .put(IOverloadedFunctionFragment.class, "visitDeclaration")
+            .put(ITypeDeclarationFragment.class, "visitDeclaration")
+            .put(ITypeAliasFragment.class, "visitDeclaration")
+            .put(IPackageStatementFragment.class, "visitDeclaration")
+            .put(IModuleFragment.class, "visitDeclaration")
+            .put(IModuleBlockFragment.class, "visitDeclaration")
+            .put(IImportFragment.class, "visitDeclaration")
+            .build();
+
+    /**
+     * A visitor that gives the name of the method that a fragment calls.
+     */
+    private static final IStatementVisitor<String> NAMING_STATEMENT_VISITOR = new IStatementVisitor<>() {
+        @Override
+        public String visitExpression(@Nonnull final IExpressionFragment expression) {
+            return "visitExpression";
+        }
+
+        @Override
+        public String visitAssignment(@Nonnull final IAssignmentFragment assignment) {
+            return "visitAssignment";
+        }
+
+        @Override
+        public String visitIf(@Nonnull final IIfFragment anIf) {
+            return "visitIf";
+        }
+
+        @Override
+        public String visitIfLet(@Nonnull final IIfLetFragment ifLet) {
+            return "visitIfLet";
+        }
+
+        @Override
+        public String visitSwitch(@Nonnull final ISwitchFragment aSwitch) {
+            return "visitSwitch";
+        }
+
+        @Override
+        public String visitFor(@Nonnull final IForFragment loop) {
+            return "visitFor";
+        }
+
+        @Override
+        public String visitConsume(@Nonnull final IConsumeFragment consume) {
+            return "visitConsume";
+        }
+
+        @Override
+        public String visitReturn(@Nonnull final IReturnFragment aReturn) {
+            return "visitReturn";
+        }
+
+        @Override
+        public String visitYield(@Nonnull final IYieldFragment aYield) {
+            return "visitYield";
+        }
+
+        @Override
+        public String visitYieldBreak(@Nonnull final IYieldBreakFragment yieldBreak) {
+            return "visitYieldBreak";
+        }
+
+        @Override
+        public String visitContinue(@Nonnull final IContinueFragment aContinue) {
+            return "visitContinue";
+        }
+
+        @Override
+        public String visitDeclaration(@Nonnull final IStatementFragment declaration) {
+            return "visitDeclaration";
+        }
+    };
+
+    /**
+     * A visitor that gives the name of the method that a fragment calls.
+     */
+    private static final IExpressionVisitor<String> NAMING_EXPRESSION_VISITOR = new IExpressionVisitor<>() {
+        @Override
+        public String visitLiteral(@Nonnull final ILiteralFragment literal) {
+            return "visitLiteral";
+        }
+
+        @Override
+        public String visitVariableReference(@Nonnull final IVariableReferenceFragment reference) {
+            return "visitVariableReference";
+        }
+
+        @Override
+        public String visitLocalReference(@Nonnull final ILocalReferenceFragment reference) {
+            return "visitLocalReference";
+        }
+
+        @Override
+        public String visitCaptureReference(@Nonnull final ICaptureReferenceFragment reference) {
+            return "visitCaptureReference";
+        }
+
+        @Override
+        public String visitFunctionReference(@Nonnull final IFunctionReferenceFragment reference) {
+            return "visitFunctionReference";
+        }
+
+        @Override
+        public String visitFunctionCall(@Nonnull final IFunctionCallFragment call) {
+            return "visitFunctionCall";
+        }
+
+        @Override
+        public String visitFieldAccess(@Nonnull final IFieldAccessFragment access) {
+            return "visitFieldAccess";
+        }
+
+        @Override
+        public String visitNullableFieldAccess(@Nonnull final INullableFieldAccessFragment access) {
+            return "visitNullableFieldAccess";
+        }
+
+        @Override
+        public String visitSubscript(@Nonnull final ISubscriptFragment subscript) {
+            return "visitSubscript";
+        }
+
+        @Override
+        public String visitRecordConstructor(@Nonnull final IRecordConstructorFragment constructor) {
+            return "visitRecordConstructor";
+        }
+
+        @Override
+        public String visitArrayConstructor(@Nonnull final IArrayConstructorFragment constructor) {
+            return "visitArrayConstructor";
+        }
+
+        @Override
+        public String visitMetaConstructor(@Nonnull final IMetaConstructorFragment constructor) {
+            return "visitMetaConstructor";
+        }
+
+        @Override
+        public String visitNullable(@Nonnull final INullableFragment nullable) {
+            return "visitNullable";
+        }
+
+        @Override
+        public String visitClosure(@Nonnull final IClosureFragment closure) {
+            return "visitClosure";
+        }
+
+        @Override
+        public String visitStreamBlock(@Nonnull final IStreamBlockFragment streamBlock) {
+            return "visitStreamBlock";
+        }
+    };
+
 
     /**
      * Returns one fragment of every kind, a copy of it, and its hash code. The hash codes were computed from the rule
@@ -198,6 +384,20 @@ class IFragmentTest {
         assertThat(fragment).isEqualTo(copy);
         assertThat(fragment.hashCode()).isEqualTo(expectedHashCode);
         assertThat(copy.hashCode()).isEqualTo(expectedHashCode);
+    }
+
+    @ParameterizedTest
+    @MethodSource("fragmentsWithHashCodes")
+    void acceptCallsVisitMethodOfItsKind(@Nonnull final IFragment fragment, @Nonnull final IFragment copy,
+                                         final int expectedHashCode) {
+        // a kind that the map does not know fails, since the expected method is then null
+        if (fragment instanceof IExpressionFragment expression) {
+            assertThat(expression.accept(NAMING_EXPRESSION_VISITOR)).isEqualTo(VISIT_METHODS.get(fragment.getClass()));
+            // as a statement, every expression calls the same method
+            assertThat(expression.accept(NAMING_STATEMENT_VISITOR)).isEqualTo("visitExpression");
+        } else if (fragment instanceof IStatementFragment statement) {
+            assertThat(statement.accept(NAMING_STATEMENT_VISITOR)).isEqualTo(VISIT_METHODS.get(fragment.getClass()));
+        }
     }
 
     @Nonnull

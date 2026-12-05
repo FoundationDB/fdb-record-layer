@@ -86,6 +86,11 @@ public final class ISubscriptFragment implements IExpressionFragment {
     }
 
     @Override
+    public <R> R accept(@Nonnull final IExpressionVisitor<R> visitor) {
+        return visitor.visitSubscript(this);
+    }
+
+    @Override
     public boolean equals(final Object other) {
         if (this == other) {
             return true;

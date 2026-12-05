@@ -105,6 +105,11 @@ public final class INullableFieldAccessFragment implements IExpressionFragment {
     }
 
     @Override
+    public <R> R accept(@Nonnull final IExpressionVisitor<R> visitor) {
+        return visitor.visitNullableFieldAccess(this);
+    }
+
+    @Override
     public boolean equals(final Object other) {
         if (this == other) {
             return true;

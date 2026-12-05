@@ -24,36 +24,32 @@ import com.apple.foundationdb.annotation.API;
 import com.apple.foundationdb.record.ir.fragments.IArrayConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
 import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
+import com.apple.foundationdb.record.ir.fragments.ICaptureReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
 import com.apple.foundationdb.record.ir.fragments.IContinueFragment;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
+import com.apple.foundationdb.record.ir.fragments.IExpressionVisitor;
 import com.apple.foundationdb.record.ir.fragments.IFieldAccessFragment;
 import com.apple.foundationdb.record.ir.fragments.IForFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionCallFragment;
-import com.apple.foundationdb.record.ir.fragments.IFunctionFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IIfFragment;
 import com.apple.foundationdb.record.ir.fragments.IIfLetFragment;
-import com.apple.foundationdb.record.ir.fragments.IImportFragment;
 import com.apple.foundationdb.record.ir.fragments.ILiteralFragment;
+import com.apple.foundationdb.record.ir.fragments.ILocalReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IMetaConstructorFragment;
-import com.apple.foundationdb.record.ir.fragments.IModuleBlockFragment;
-import com.apple.foundationdb.record.ir.fragments.IModuleFragment;
 import com.apple.foundationdb.record.ir.fragments.INullableFieldAccessFragment;
 import com.apple.foundationdb.record.ir.fragments.INullableFragment;
-import com.apple.foundationdb.record.ir.fragments.IOverloadedFunctionFragment;
-import com.apple.foundationdb.record.ir.fragments.IPackageStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IRecordConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IReturnFragment;
 import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
+import com.apple.foundationdb.record.ir.fragments.IStatementVisitor;
 import com.apple.foundationdb.record.ir.fragments.IStreamBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.ISubscriptFragment;
 import com.apple.foundationdb.record.ir.fragments.ISwitchFragment;
-import com.apple.foundationdb.record.ir.fragments.ITypeAliasFragment;
-import com.apple.foundationdb.record.ir.fragments.ITypeDeclarationFragment;
 import com.apple.foundationdb.record.ir.fragments.IVariableReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IYieldBreakFragment;
 import com.apple.foundationdb.record.ir.fragments.IYieldFragment;
@@ -73,6 +69,9 @@ import java.util.Optional;
  * and a rewritten tree shares each subtree that did not change with its input. This is safe because fragments are
  * immutable.
  *
+ * <p>A statement or an expression reaches the method of its kind through a visitor, see {@link IStatementVisitor} and
+ * {@link IExpressionVisitor}. So a new kind of fragment is a compile error here until the rewriting handles it.</p>
+ *
  * <p>On its own, the class changes nothing, because it keeps every leaf. A subclass overrides the methods of the kinds
  * that it changes. For example, resolution replaces the references to variables. A subclass that rewrites the
  * children of a fragment in another way, for example in a scope of its own, calls the {@code rebuild} method of the
@@ -83,6 +82,180 @@ import java.util.Optional;
  */
 @API(API.Status.EXPERIMENTAL)
 public class FragmentRewriter {
+    /**
+     * Calls the {@code rewrite} method of the kind of a statement.
+     */
+    @Nonnull
+    private final IStatementVisitor<IStatementFragment> statementDispatch = new IStatementVisitor<>() {
+        @Nonnull
+        @Override
+        public IStatementFragment visitExpression(@Nonnull final IExpressionFragment expression) {
+            return rewriteExpression(expression);
+        }
+
+        @Nonnull
+        @Override
+        public IStatementFragment visitAssignment(@Nonnull final IAssignmentFragment assignment) {
+            return rewriteAssignment(assignment);
+        }
+
+        @Nonnull
+        @Override
+        public IStatementFragment visitIf(@Nonnull final IIfFragment anIf) {
+            return rewriteIf(anIf);
+        }
+
+        @Nonnull
+        @Override
+        public IStatementFragment visitIfLet(@Nonnull final IIfLetFragment ifLet) {
+            return rewriteIfLet(ifLet);
+        }
+
+        @Nonnull
+        @Override
+        public IStatementFragment visitSwitch(@Nonnull final ISwitchFragment aSwitch) {
+            return rewriteSwitch(aSwitch);
+        }
+
+        @Nonnull
+        @Override
+        public IStatementFragment visitFor(@Nonnull final IForFragment loop) {
+            return rewriteFor(loop);
+        }
+
+        @Nonnull
+        @Override
+        public IStatementFragment visitConsume(@Nonnull final IConsumeFragment consume) {
+            return rewriteConsume(consume);
+        }
+
+        @Nonnull
+        @Override
+        public IStatementFragment visitReturn(@Nonnull final IReturnFragment aReturn) {
+            return rewriteReturn(aReturn);
+        }
+
+        @Nonnull
+        @Override
+        public IStatementFragment visitYield(@Nonnull final IYieldFragment aYield) {
+            return rewriteYield(aYield);
+        }
+
+        @Nonnull
+        @Override
+        public IStatementFragment visitYieldBreak(@Nonnull final IYieldBreakFragment yieldBreak) {
+            return rewriteYieldBreak(yieldBreak);
+        }
+
+        @Nonnull
+        @Override
+        public IStatementFragment visitContinue(@Nonnull final IContinueFragment aContinue) {
+            return rewriteContinue(aContinue);
+        }
+
+        @Nonnull
+        @Override
+        public IStatementFragment visitDeclaration(@Nonnull final IStatementFragment declaration) {
+            return rewriteDeclaration(declaration);
+        }
+    };
+
+    /**
+     * Calls the {@code rewrite} method of the kind of an expression.
+     */
+    @Nonnull
+    private final IExpressionVisitor<IExpressionFragment> expressionDispatch = new IExpressionVisitor<>() {
+        @Nonnull
+        @Override
+        public IExpressionFragment visitLiteral(@Nonnull final ILiteralFragment literal) {
+            return rewriteLiteral(literal);
+        }
+
+        @Nonnull
+        @Override
+        public IExpressionFragment visitVariableReference(@Nonnull final IVariableReferenceFragment reference) {
+            return rewriteVariableReference(reference);
+        }
+
+        @Nonnull
+        @Override
+        public IExpressionFragment visitLocalReference(@Nonnull final ILocalReferenceFragment reference) {
+            return rewriteResolvedReference(reference);
+        }
+
+        @Nonnull
+        @Override
+        public IExpressionFragment visitCaptureReference(@Nonnull final ICaptureReferenceFragment reference) {
+            return rewriteResolvedReference(reference);
+        }
+
+        @Nonnull
+        @Override
+        public IExpressionFragment visitFunctionReference(@Nonnull final IFunctionReferenceFragment reference) {
+            return rewriteFunctionReference(reference);
+        }
+
+        @Nonnull
+        @Override
+        public IExpressionFragment visitFunctionCall(@Nonnull final IFunctionCallFragment call) {
+            return rewriteFunctionCall(call);
+        }
+
+        @Nonnull
+        @Override
+        public IExpressionFragment visitFieldAccess(@Nonnull final IFieldAccessFragment access) {
+            return rewriteFieldAccess(access);
+        }
+
+        @Nonnull
+        @Override
+        public IExpressionFragment visitNullableFieldAccess(@Nonnull final INullableFieldAccessFragment access) {
+            return rewriteNullableFieldAccess(access);
+        }
+
+        @Nonnull
+        @Override
+        public IExpressionFragment visitSubscript(@Nonnull final ISubscriptFragment subscript) {
+            return rewriteSubscript(subscript);
+        }
+
+        @Nonnull
+        @Override
+        public IExpressionFragment visitRecordConstructor(@Nonnull final IRecordConstructorFragment constructor) {
+            return rewriteRecordConstructor(constructor);
+        }
+
+        @Nonnull
+        @Override
+        public IExpressionFragment visitArrayConstructor(@Nonnull final IArrayConstructorFragment constructor) {
+            return rewriteArrayConstructor(constructor);
+        }
+
+        @Nonnull
+        @Override
+        public IExpressionFragment visitMetaConstructor(@Nonnull final IMetaConstructorFragment constructor) {
+            return rewriteMetaConstructor(constructor);
+        }
+
+        @Nonnull
+        @Override
+        public IExpressionFragment visitNullable(@Nonnull final INullableFragment nullable) {
+            return rewriteNullable(nullable);
+        }
+
+        @Nonnull
+        @Override
+        public IExpressionFragment visitClosure(@Nonnull final IClosureFragment closure) {
+            return rewriteClosure(closure);
+        }
+
+        @Nonnull
+        @Override
+        public IExpressionFragment visitStreamBlock(@Nonnull final IStreamBlockFragment streamBlock) {
+            return rewriteStreamBlock(streamBlock);
+        }
+    };
+
 
     /**
      * Rewrites a program.
@@ -133,46 +306,7 @@ public class FragmentRewriter {
      */
     @Nonnull
     public IStatementFragment rewriteStatement(@Nonnull final IStatementFragment statement) {
-        if (statement instanceof IExpressionFragment expression) {
-            return rewriteExpression(expression);
-        }
-        if (statement instanceof IAssignmentFragment assignment) {
-            return rewriteAssignment(assignment);
-        }
-        if (statement instanceof IIfFragment anIf) {
-            return rewriteIf(anIf);
-        }
-        if (statement instanceof IIfLetFragment ifLet) {
-            return rewriteIfLet(ifLet);
-        }
-        if (statement instanceof ISwitchFragment aSwitch) {
-            return rewriteSwitch(aSwitch);
-        }
-        if (statement instanceof IForFragment loop) {
-            return rewriteFor(loop);
-        }
-        if (statement instanceof IConsumeFragment consume) {
-            return rewriteConsume(consume);
-        }
-        if (statement instanceof IReturnFragment aReturn) {
-            return rewriteReturn(aReturn);
-        }
-        if (statement instanceof IYieldFragment aYield) {
-            return rewriteYield(aYield);
-        }
-        if (statement instanceof IYieldBreakFragment yieldBreak) {
-            return rewriteYieldBreak(yieldBreak);
-        }
-        if (statement instanceof IContinueFragment aContinue) {
-            return rewriteContinue(aContinue);
-        }
-        if (statement instanceof IFunctionFragment || statement instanceof IOverloadedFunctionFragment
-                || statement instanceof ITypeDeclarationFragment || statement instanceof ITypeAliasFragment
-                || statement instanceof IPackageStatementFragment || statement instanceof IModuleFragment
-                || statement instanceof IModuleBlockFragment || statement instanceof IImportFragment) {
-            return rewriteDeclaration(statement);
-        }
-        throw new IllegalStateException("the rewriting does not know this kind of statement");
+        return statement.accept(statementDispatch);
     }
 
     /**
@@ -183,49 +317,7 @@ public class FragmentRewriter {
      */
     @Nonnull
     public IExpressionFragment rewriteExpression(@Nonnull final IExpressionFragment expression) {
-        if (expression instanceof ILiteralFragment literal) {
-            return rewriteLiteral(literal);
-        }
-        if (expression instanceof IVariableReferenceFragment reference) {
-            return rewriteVariableReference(reference);
-        }
-        if (expression instanceof IResolvedReferenceFragment reference) {
-            return rewriteResolvedReference(reference);
-        }
-        if (expression instanceof IFunctionReferenceFragment reference) {
-            return rewriteFunctionReference(reference);
-        }
-        if (expression instanceof IFunctionCallFragment call) {
-            return rewriteFunctionCall(call);
-        }
-        if (expression instanceof IFieldAccessFragment access) {
-            return rewriteFieldAccess(access);
-        }
-        if (expression instanceof INullableFieldAccessFragment access) {
-            return rewriteNullableFieldAccess(access);
-        }
-        if (expression instanceof ISubscriptFragment subscript) {
-            return rewriteSubscript(subscript);
-        }
-        if (expression instanceof IRecordConstructorFragment constructor) {
-            return rewriteRecordConstructor(constructor);
-        }
-        if (expression instanceof IArrayConstructorFragment constructor) {
-            return rewriteArrayConstructor(constructor);
-        }
-        if (expression instanceof IMetaConstructorFragment constructor) {
-            return rewriteMetaConstructor(constructor);
-        }
-        if (expression instanceof INullableFragment nullable) {
-            return rewriteNullable(nullable);
-        }
-        if (expression instanceof IClosureFragment closure) {
-            return rewriteClosure(closure);
-        }
-        if (expression instanceof IStreamBlockFragment streamBlock) {
-            return rewriteStreamBlock(streamBlock);
-        }
-        throw new IllegalStateException("the rewriting does not know this kind of expression");
+        return expression.accept(expressionDispatch);
     }
 
     /**

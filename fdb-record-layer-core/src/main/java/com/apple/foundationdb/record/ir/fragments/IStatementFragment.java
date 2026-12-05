@@ -22,6 +22,8 @@ package com.apple.foundationdb.record.ir.fragments;
 
 import com.apple.foundationdb.annotation.API;
 
+import javax.annotation.Nonnull;
+
 /**
  * A statement in a block or a program: a function, defined or declared, an overloaded function, a type declaration, a
  * type alias, the package statement of a program, a module with or without its members, an import, an assignment,
@@ -34,4 +36,12 @@ public sealed interface IStatementFragment extends IFragment
                 IPackageStatementFragment, IModuleFragment, IModuleBlockFragment, IImportFragment,
                 IAssignmentFragment, IYieldFragment, IYieldBreakFragment, IReturnFragment, IContinueFragment,
                 IControlFlowFragment, IExpressionFragment {
+    /**
+     * Calls the method of the visitor for the kind of this statement.
+     *
+     * @param visitor the visitor
+     * @param <R> the type of the result of the visit
+     * @return the result of the visit
+     */
+    <R> R accept(@Nonnull IStatementVisitor<R> visitor);
 }

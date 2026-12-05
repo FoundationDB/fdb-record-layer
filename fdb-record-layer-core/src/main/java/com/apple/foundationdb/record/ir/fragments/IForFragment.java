@@ -108,6 +108,11 @@ public final class IForFragment implements IControlFlowFragment {
     }
 
     @Override
+    public <R> R accept(@Nonnull final IStatementVisitor<R> visitor) {
+        return visitor.visitFor(this);
+    }
+
+    @Override
     public boolean equals(final Object other) {
         if (this == other) {
             return true;
