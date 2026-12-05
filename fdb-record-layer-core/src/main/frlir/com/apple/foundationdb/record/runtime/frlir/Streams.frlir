@@ -18,6 +18,8 @@
 // limitations under the License.
 //
 
+// The Java side of the module is the class com.apple.foundationdb.record.runtime.frlir.Streams.
+@java("com.apple.foundationdb.record.runtime.frlir")
 package com.apple.foundationdb.record.runtime.frlir
 
 // The functions on streams of the runtime. Each one returns a stream block that consumes the stream it gets, so a
@@ -41,12 +43,21 @@ module Streams {
         }
     }
 
+    // withComputed gives a value that was computed from an element of a stream the other parts of the element, as
+    // QueryResult.withComputed does for the results of RecordQueryMapPlan. At run time, an element of a stream is a
+    // QueryResult. For a record that was read from the store, it also holds the queried record and the primary key, and
+    // some plans need them: a fetch needs the index entry, and a distinct by primary key needs the primary key. For the
+    // type checker, withComputed gives computed, of its type. At run time, its value is the QueryResult of the element
+    // with computed as the datum, whatever the type of computed is. So the value belongs in a yield and nowhere else.
+    extern func withComputed<T, R>(_ element: T, _ computed: R) -> R
+
+    // map gives the result of each element, as RecordQueryMapPlan does. Each result keeps the other parts of its
+    // element, see withComputed.
     func map<T, R>(upstream: stream<T>, result: (T) -> R) -> stream<R> {
         stream {
             consume upstream {
                 case .value(next):
-                    let projectedResult = result(next)
-                    yield projectedResult
+                    yield next.withComputed(result(next))
                 case .stopped(reason):
                     yield break reason
             }

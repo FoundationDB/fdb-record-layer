@@ -22,8 +22,12 @@ package com.apple.foundationdb.record.ir.runtime;
 
 import com.apple.foundationdb.record.RecordCoreException;
 import com.apple.foundationdb.record.RecordCursor;
+import com.apple.foundationdb.record.ir.cascades.CascadesTypeConverter;
+import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
 import com.apple.foundationdb.record.query.plan.plans.QueryResult;
+import com.apple.foundationdb.tuple.Tuple;
 import com.google.common.collect.ImmutableList;
+import com.google.protobuf.DynamicMessage;
 
 import javax.annotation.Nonnull;
 import java.util.Collections;
@@ -157,6 +161,40 @@ public final class TestExterns {
         final StreamValue ints = execution -> RecordCursor.fromList(ImmutableList.of(QueryResult.ofComputed(1),
                 QueryResult.ofComputed(2), QueryResult.ofComputed(3)));
         return (execution, arguments) -> CompletableFuture.completedFuture(ints);
+    }
+
+    /**
+     * Gives a record of the result type of the function, {@code record<id: int>}, with the id 7, in the form in which
+     * an element of a stream gives it: in a query result, with the primary key 42.
+     *
+     * @param specialization the specialization
+     * @return the call site
+     */
+    @Nonnull
+    public static CallSite flowed(@Nonnull final Specialization specialization) {
+        final Type type = CascadesTypeConverter.toCascades(specialization.reference().type().resultType());
+        return (execution, arguments) -> {
+            final DynamicMessage.Builder builder =
+                    Objects.requireNonNull(specialization.typeRepository().newMessageBuilder(type));
+            builder.setField(builder.getDescriptorForType().getFields().get(0), 7);
+            return CompletableFuture.completedFuture(QueryResult.ofComputed(builder.build(), Tuple.from(42L)));
+        };
+    }
+
+    /**
+     * Gives the first element of the primary key of the query result that a value came with, or null if it came with
+     * none.
+     *
+     * @param specialization the specialization
+     * @return the call site
+     */
+    @Nonnull
+    public static CallSite primaryKeyOf(@Nonnull final Specialization specialization) {
+        return (execution, arguments) -> {
+            final Tuple primaryKey =
+                    arguments.get(0) instanceof QueryResult result ? result.getPrimaryKey() : null;
+            return CompletableFuture.completedFuture(primaryKey == null ? null : primaryKey.getLong(0));
+        };
     }
 
     @Nonnull

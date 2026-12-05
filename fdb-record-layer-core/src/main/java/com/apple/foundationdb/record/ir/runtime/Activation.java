@@ -59,7 +59,6 @@ import com.apple.foundationdb.record.ir.fragments.ITypeDeclarationFragment;
 import com.apple.foundationdb.record.ir.resolution.SlotLayout;
 import com.google.common.collect.ImmutableList;
 import com.google.protobuf.Descriptors;
-import com.google.protobuf.Message;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
@@ -439,10 +438,14 @@ final class Activation {
         return new ClosureValue(closure, Collections.unmodifiableList(values));
     }
 
+    /**
+     * Reads a field of a record, which can have come with the query result of an element of a stream, see
+     * {@link RecordValues}.
+     */
     @Nullable
     private Object field(@Nonnull final IType recordType, @Nonnull final Object record, final int ordinal) {
-        return MessageValues.field((Message)record, execution.program().cascadesRecordType((IRecordType)recordType),
-                ordinal);
+        return MessageValues.field(RecordValues.message(record),
+                execution.program().cascadesRecordType((IRecordType)recordType), ordinal);
     }
 
     @Nullable

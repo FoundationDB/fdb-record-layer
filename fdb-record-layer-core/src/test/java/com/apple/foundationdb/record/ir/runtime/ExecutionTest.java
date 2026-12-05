@@ -63,6 +63,10 @@ class ExecutionTest extends FDBRecordStoreTestBase {
             extern func ints() -> stream<int>
             extern func touch(_ x: int)
             extern func failing(_ x: int) -> int
+            extern func flowed() -> record<id: int>
+            extern func primaryKeyOf<T>(_ value: T) -> bigint?
+            @java(class: "com.apple.foundationdb.record.runtime.frlir.Streams")
+            extern func withComputed<T, R>(_ element: T, _ computed: R) -> R
             """;
 
     @Test
@@ -181,6 +185,27 @@ class ExecutionTest extends FDBRecordStoreTestBase {
         // a nullable field access gives null for a null record
         assertThat(run(EXTERNS + "let r = #nullable((id: 1))\nr?.id")).isEqualTo(1);
         assertThat(run(EXTERNS + "let r: record<id: int>? = null\nr?.id")).isNull();
+    }
+
+    @Test
+    void executeRecordThatCameWithQueryResultIsReadAsItsMessage() throws Exception {
+        // a field access and a record constructor take the message out of the query result, also in an array
+        assertThat(run(EXTERNS + "flowed().id")).isEqualTo(7);
+        assertThat(run(EXTERNS + "#nullable(flowed())?.id")).isEqualTo(7);
+        assertThat(run(EXTERNS + "(inner: flowed()).inner.id")).isEqualTo(7);
+        assertThat(run(EXTERNS + "(items: [flowed(), flowed()]).items[1].id")).isEqualTo(7);
+    }
+
+    @Test
+    void executeWithComputedKeepsPrimaryKeyOfElement() throws Exception {
+        // a projection keeps the primary key of the record that it was computed from, as RecordQueryMapPlan does
+        assertThat(run(EXTERNS + """
+                let r = flowed()
+                let projected = r.withComputed((name: "x"))
+                primaryKeyOf(projected)""")).isEqualTo(42L);
+        assertThat(run(EXTERNS + "flowed().withComputed((name: \"x\")).name")).isEqualTo("x");
+        // a value that did not come from a stream has no parts to keep
+        assertThat(run(EXTERNS + "primaryKeyOf(withComputed(3, 4))")).isNull();
     }
 
     @Test

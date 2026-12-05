@@ -58,7 +58,7 @@ final class MessageValues {
      * @param typeRepository the type repository, with a descriptor for the type of the record
      * @param type the type of the record
      * @param fieldValues the values of the fields, in the order of the fields; a value is {@code null} for an unset
-     *        nullable field
+     *        nullable field, and a record can be in either of its forms, see {@link RecordValues}
      * @return the message of the record
      */
     @Nonnull
@@ -69,7 +69,8 @@ final class MessageValues {
         final List<Type.Record.Field> fields = Objects.requireNonNull(type.getFields());
         for (int i = 0; i < fields.size(); i++) {
             final Type fieldType = fields.get(i).getFieldType();
-            final Object value = RecordConstructorValue.deepCopyIfNeeded(typeRepository, fieldType, fieldValues.get(i));
+            final Object value = RecordConstructorValue.deepCopyIfNeeded(typeRepository, fieldType,
+                    plain(fieldType, fieldValues.get(i)));
             if (value != null) {
                 final Descriptors.FieldDescriptor descriptor = descriptors.get(i);
                 builder.setField(descriptor,
@@ -92,6 +93,31 @@ final class MessageValues {
         final Type fieldType = Objects.requireNonNull(type.getFields()).get(ordinal).getFieldType();
         final Object value = MessageHelpers.getFieldOnMessageByOrdinal(record, ordinal);
         return unwrap(fieldType, NullableArrayTypeUtils.unwrapIfArray(value, fieldType));
+    }
+
+    /**
+     * Returns a value in the form that a field of a message holds. A record can have come with the query result of an
+     * element of a stream, see {@link RecordValues}, also as an element of an array, and a field holds only its
+     * message.
+     */
+    @Nullable
+    private static Object plain(@Nonnull final Type type, @Nullable final Object value) {
+        if (value == null) {
+            return null;
+        }
+        if (type instanceof Type.Record) {
+            return RecordValues.message(value);
+        }
+        if (type instanceof Type.Array arrayType) {
+            final Type elementType = Objects.requireNonNull(arrayType.getElementType());
+            final List<?> elements = (List<?>)Objects.requireNonNull(RecordValues.datum(value));
+            final List<Object> plainElements = new ArrayList<>(elements.size());
+            for (final Object element : elements) {
+                plainElements.add(plain(elementType, element));
+            }
+            return plainElements;
+        }
+        return RecordValues.datum(value);
     }
 
     /**
