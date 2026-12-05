@@ -22,6 +22,9 @@ package com.apple.foundationdb.record.ir.runtime;
 
 import com.apple.foundationdb.record.RecordCoreException;
 import com.apple.foundationdb.record.RecordCursor;
+import com.apple.foundationdb.record.RecordCursorContinuation;
+import com.apple.foundationdb.record.RecordCursorResult;
+import com.apple.foundationdb.record.RecordCursorStartContinuation;
 import com.apple.foundationdb.record.ir.cascades.CascadesTypeConverter;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
 import com.apple.foundationdb.record.query.plan.plans.QueryResult;
@@ -36,6 +39,7 @@ import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * The call-site initializers of the extern functions of the runtime tests. The test programs name this class with
@@ -161,6 +165,31 @@ public final class TestExterns {
         final StreamValue ints = execution -> RecordCursor.fromList(ImmutableList.of(QueryResult.ofComputed(1),
                 QueryResult.ofComputed(2), QueryResult.ofComputed(3)));
         return (execution, arguments) -> CompletableFuture.completedFuture(ints);
+    }
+
+    /**
+     * Gives a stream of 1 and 2 that then stops at the scan limit, as a scan stops in a transaction: the stop has the
+     * continuation after the last element. Each consume opens a new cursor.
+     *
+     * @param specialization the specialization
+     * @return the call site
+     */
+    @Nonnull
+    public static CallSite stopping(@Nonnull final Specialization specialization) {
+        final StreamValue stopping = execution -> {
+            final AtomicReference<RecordCursorContinuation> last =
+                    new AtomicReference<>(RecordCursorStartContinuation.START);
+            return RecordCursor.fromList(ImmutableList.of(QueryResult.ofComputed(1), QueryResult.ofComputed(2)))
+                    .mapResult(result -> {
+                        if (result.hasNext()) {
+                            last.set(result.getContinuation());
+                            return result;
+                        }
+                        return RecordCursorResult.withoutNextValue(last.get(),
+                                RecordCursor.NoNextReason.SCAN_LIMIT_REACHED);
+                    });
+        };
+        return (execution, arguments) -> CompletableFuture.completedFuture(stopping);
     }
 
     /**

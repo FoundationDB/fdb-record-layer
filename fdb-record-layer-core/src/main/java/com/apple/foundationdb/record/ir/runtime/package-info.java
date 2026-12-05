@@ -24,6 +24,7 @@
  * {@link com.apple.foundationdb.record.ir.runtime.ExecutableProgram}. Execution runs that program against a record
  * store. The values of the program are the Java values of the corresponding Cascades types, a function is a
  * {@link com.apple.foundationdb.record.ir.runtime.FunctionValue}, and a stream is a
- * {@link com.apple.foundationdb.record.ir.runtime.StreamValue}.
+ * {@link com.apple.foundationdb.record.ir.runtime.StreamValue}. A stream block runs as a cursor on its stream is read:
+ * each read runs the block to its next yield.
  */
 package com.apple.foundationdb.record.ir.runtime;

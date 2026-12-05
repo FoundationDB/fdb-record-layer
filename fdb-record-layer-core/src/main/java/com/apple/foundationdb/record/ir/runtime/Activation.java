@@ -22,6 +22,9 @@ package com.apple.foundationdb.record.ir.runtime;
 
 import com.apple.foundationdb.async.AsyncUtil;
 import com.apple.foundationdb.record.RecordCoreException;
+import com.apple.foundationdb.record.RecordCursor;
+import com.apple.foundationdb.record.RecordCursorContinuation;
+import com.apple.foundationdb.record.RecordCursorResult;
 import com.apple.foundationdb.record.ir.fragments.IArrayConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
 import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
@@ -61,6 +64,7 @@ import com.apple.foundationdb.record.ir.fragments.IVariableReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IYieldBreakFragment;
 import com.apple.foundationdb.record.ir.fragments.IYieldFragment;
 import com.apple.foundationdb.record.ir.resolution.SlotLayout;
+import com.apple.foundationdb.record.query.plan.plans.QueryResult;
 import com.google.common.collect.ImmutableList;
 import com.google.protobuf.Descriptors;
 
@@ -70,13 +74,16 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
+import java.util.function.Function;
 
 /**
- * One run of one body: of the program, or of a closure for one call. An activation holds the top of a chain of
- * environments, see {@link Environment}: the top environment is the position of the run, and the chain holds the
- * variables. It also holds the captures of the closure, which a lookup reads after the chain.
+ * One run of one body: of the program, of a closure for one call, or of a stream block for one cursor of its stream.
+ * An activation holds the top of a chain of environments, see {@link Environment}: the top environment is the position
+ * of the run, and the chain holds the variables. It also holds the captures of the closure or the stream block, which a
+ * lookup reads after the chain.
  *
  * <p>The run loop executes the statements of the top environment one at a time, with a visitor of statements, see
  * {@link StatementVisitor}. The method of each kind of statement has two parts. Part 1 evaluates the expression of the
@@ -85,16 +92,22 @@ import java.util.function.Consumer;
  * 2 runs at once. Otherwise part 2 runs as a callback on the future, so no thread waits, and the top environment stays
  * at the statement until the callback runs. The loop then continues once the statement is finished.</p>
  *
+ * <p>The run of a stream block gives the results of a cursor, see {@link StreamBlockCursor}. Its run loop stops at a
+ * yield, at a yield break, and at the end of the block, and the top environment keeps the position. The next call of
+ * {@link #next} continues the run loop from there. A consume opens a cursor on its stream, and the end of a case of
+ * the consume pulls the next result of that cursor. So the end of a block can wait, as a statement can.</p>
+ *
  * <p>Environments are immutable: a step creates a new environment, with the next position, instead of changing the
- * old one. So a reference to the top environment is a snapshot of the whole position. Only the slots of one run of a
- * block are shared by the environments of that run, and each slot is written once, before any statement can read
- * it.</p>
+ * old one. So a reference to the top environment is a snapshot of the whole position, and the continuation of a result
+ * of a stream block keeps one, see {@link StreamBlockContinuation}. Only the slots of one run of a block are shared by
+ * the environments of that run, and each slot is written once, before any statement can read it.</p>
  */
 final class Activation {
     @Nonnull
     private final Execution execution;
     /**
-     * The values of the captures of the closure, or no values for the program. The list accepts {@code null}.
+     * The values of the captures of the closure or the stream block, or no values for the program. The list accepts
+     * {@code null}.
      */
     @Nonnull
     private final List<Object> captures;
@@ -102,6 +115,12 @@ final class Activation {
     private final StatementVisitor statementVisitor = new StatementVisitor();
     @Nonnull
     private final ExpressionVisitor expressionVisitor = new ExpressionVisitor();
+    /**
+     * The cursors that the consumes of the run opened and that have not ended. They are closed when the stream block
+     * stops or ends, or when its cursor is closed.
+     */
+    @Nonnull
+    private final List<RecordCursor<QueryResult>> openCursors = new ArrayList<>();
     /**
      * The position of the run, or {@code null} once the run has ended.
      */
@@ -112,6 +131,12 @@ final class Activation {
      */
     @Nullable
     private Object result;
+    /**
+     * The next result of the cursor of the stream block, once the run has reached a yield, a yield break, or the end of
+     * the block. The run loop stops when it is set.
+     */
+    @Nullable
+    private RecordCursorResult<QueryResult> streamResult;
 
     private Activation(@Nonnull final Execution execution, @Nonnull final List<Object> captures) {
         this.execution = execution;
@@ -149,13 +174,58 @@ final class Activation {
     }
 
     /**
-     * Runs the activation, and turns an exception of the run into a failed future, so that a caller always gets a
-     * future.
+     * Creates the activation of one cursor of the stream of a stream block, which runs the block from its start. The
+     * construct of the block binds no variables, so its first variables are its {@code let}s.
+     */
+    @Nonnull
+    static Activation ofStreamBlock(@Nonnull final Execution execution,
+                                    @Nonnull final IResolvedStreamBlockFragment streamBlock,
+                                    @Nonnull final List<Object> captures) {
+        final Activation activation = new Activation(execution, captures);
+        activation.push(null, streamBlock.body(), Collections.emptyList(), StreamBody.INSTANCE);
+        return activation;
+    }
+
+    /**
+     * Runs the activation of a program or a closure to its end.
      *
      * @return a future of the value of the run
      */
     @Nonnull
     CompletableFuture<Object> start() {
+        return guardedRun().thenApply(ignored -> result);
+    }
+
+    /**
+     * Runs the activation of a stream block to its next result: to the next yield, to a yield break, or to the end of
+     * the block. The run for the result after it continues from there.
+     *
+     * @return a future of the next result of the cursor of the stream block
+     */
+    @Nonnull
+    CompletableFuture<RecordCursorResult<QueryResult>> next() {
+        return guardedRun().thenApply(ignored -> {
+            // the run of a stream block stops only when it has a result, since a stream block cannot return
+            final RecordCursorResult<QueryResult> next = Objects.requireNonNull(streamResult);
+            streamResult = null;
+            return next;
+        });
+    }
+
+    /**
+     * Closes the cursors of the consumes that have not ended.
+     */
+    void closeCursors() {
+        openCursors.forEach(RecordCursor::close);
+        openCursors.clear();
+    }
+
+    /**
+     * Runs the run loop, and turns an exception of the run into a failed future, so that a caller always gets a
+     * future.
+     */
+    @Nonnull
+    private CompletableFuture<Void> guardedRun() {
         try {
             return run();
         } catch (final RuntimeException e) {
@@ -164,23 +234,21 @@ final class Activation {
     }
 
     /**
-     * The run loop: runs statements until the run ends, or until a statement has to wait for a future.
+     * The run loop: runs statements until the run ends, until the run of a stream block has its next result, or until
+     * a statement or the end of a block has to wait for a future.
      */
     @Nonnull
-    private CompletableFuture<Object> run() {
-        while (top != null) {
+    private CompletableFuture<Void> run() {
+        while (top != null && streamResult == null) {
             final Environment environment = top;
-            if (environment.next == environment.statements.size()) {
-                environment.owner.end(this, environment);
-                continue;
-            }
-            final CompletableFuture<Void> finished = environment.statements.get(environment.next)
-                    .accept(statementVisitor);
+            final CompletableFuture<Void> finished = environment.next == environment.statements.size()
+                    ? environment.owner.end(this, environment)
+                    : environment.statements.get(environment.next).accept(statementVisitor);
             if (!finished.isDone() || finished.isCompletedExceptionally()) {
                 return finished.thenCompose(ignored -> run());
             }
         }
-        return CompletableFuture.completedFuture(result);
+        return AsyncUtil.DONE;
     }
 
     /**
@@ -190,13 +258,28 @@ final class Activation {
      * @return a future that completes once the statement is finished
      */
     @Nonnull
-    private static CompletableFuture<Void> finish(@Nonnull final CompletableFuture<Object> value,
-                                                  @Nonnull final Consumer<Object> part2) {
+    private static <T> CompletableFuture<Void> finish(@Nonnull final CompletableFuture<T> value,
+                                                      @Nonnull final Consumer<T> part2) {
         if (value.isDone() && !value.isCompletedExceptionally()) {
             part2.accept(value.getNow(null));
             return AsyncUtil.DONE;
         }
         return value.thenAccept(part2);
+    }
+
+    /**
+     * Runs part 2 of a statement that can wait itself, as the pull of a consume does: at once if the value of part 1 is
+     * there, and as a callback on the future otherwise.
+     *
+     * @return a future that completes once the statement is finished
+     */
+    @Nonnull
+    private static <T> CompletableFuture<Void> finishAsync(@Nonnull final CompletableFuture<T> value,
+                                                           @Nonnull final Function<T, CompletableFuture<Void>> part2) {
+        if (value.isDone() && !value.isCompletedExceptionally()) {
+            return part2.apply(value.getNow(null));
+        }
+        return value.thenCompose(part2);
     }
 
     /**
@@ -247,6 +330,122 @@ final class Activation {
     @Nonnull
     private static IResolvedBlockFragment resolved(@Nonnull final IBlockFragment block) {
         return (IResolvedBlockFragment)block;
+    }
+
+    /**
+     * Opens a cursor on the stream of a consume.
+     */
+    @Nonnull
+    private Consumption open(@Nonnull final IConsumeFragment consume, @Nonnull final StreamValue stream) {
+        final RecordCursor<QueryResult> cursor = stream.open(execution);
+        openCursors.add(cursor);
+        return new Consumption(consume, cursor);
+    }
+
+    /**
+     * Pulls the next result of the stream of a consume, and pushes the case of the consume for it. The environment of
+     * the case has the parent of the consume, which continues after the consume once the loop is left.
+     */
+    @Nonnull
+    private CompletableFuture<Void> pull(@Nonnull final Environment parent, @Nonnull final Consumption consumption,
+                                         @Nullable final Object state) {
+        return finish(consumption.cursor().onNext(), next -> pushCase(parent, consumption, state, next));
+    }
+
+    /**
+     * Pushes the case of a consume for a result of its stream: the value case for an element, the end case at the end
+     * of the stream, and the stopped case for a stop before the end. Without an end case, the end of the stream leaves
+     * the loop.
+     */
+    private void pushCase(@Nonnull final Environment parent, @Nonnull final Consumption consumption,
+                          @Nullable final Object state, @Nonnull final RecordCursorResult<QueryResult> next) {
+        final IConsumeFragment consume = consumption.consume();
+        final RecordCursorContinuation continuation = next.getContinuation();
+        if (next.hasNext()) {
+            final Object element = RecordValues.value(Objects.requireNonNull(next.get()), consume.elementType());
+            push(parent, resolved(consume.valueCase().body()), caseValues(consume, state, element),
+                    new ConsumeCase(consumption, state, continuation, false));
+        } else if (next.getNoNextReason().isSourceExhausted()) {
+            final Optional<IConsumeFragment.Case> endCase = consume.endCase();
+            if (endCase.isPresent()) {
+                push(parent, resolved(endCase.get().body()), caseValues(consume, state),
+                        new ConsumeCase(consumption, state, continuation, true));
+            } else {
+                leaveLoop(parent, consumption);
+            }
+        } else {
+            push(parent, resolved(consume.stoppedCase().body()),
+                    caseValues(consume, state, stopReason(next.getNoNextReason())),
+                    new ConsumeCase(consumption, state, continuation, false));
+        }
+    }
+
+    /**
+     * Leaves the loop of a consume: closes the cursor of its stream, and continues after the consume.
+     */
+    private void leaveLoop(@Nonnull final Environment parent, @Nonnull final Consumption consumption) {
+        consumption.cursor().close();
+        openCursors.remove(consumption.cursor());
+        top = parent;
+    }
+
+    /**
+     * Ends the run of a stream block with its last result: a stop, or the end of its stream.
+     */
+    private void endStream(@Nonnull final RecordCursorResult<QueryResult> last) {
+        closeCursors();
+        streamResult = last;
+        top = null;
+    }
+
+    /**
+     * Returns the values of the variables that the end case of a consume binds: the state, if the consume has one. The
+     * list accepts {@code null}.
+     */
+    @Nonnull
+    private static List<Object> caseValues(@Nonnull final IConsumeFragment consume, @Nullable final Object state) {
+        final List<Object> values = new ArrayList<>(1);
+        if (consume.state().isPresent()) {
+            values.add(state);
+        }
+        return values;
+    }
+
+    /**
+     * Returns the values of the variables that the value case or the stopped case of a consume binds, in the order of
+     * {@link SlotLayout#boundVariables(IConsumeFragment, IConsumeFragment.Case)}: the state, if the consume has one,
+     * and then the binding of the case. The list accepts {@code null}.
+     */
+    @Nonnull
+    private static List<Object> caseValues(@Nonnull final IConsumeFragment consume, @Nullable final Object state,
+                                           @Nullable final Object binding) {
+        final List<Object> values = caseValues(consume, state);
+        values.add(binding);
+        return values;
+    }
+
+    /**
+     * Returns the value of the type of the reasons why a stream stops, see {@link IConsumeFragment#STOP_REASON_TYPE},
+     * for the reason why a cursor stopped: the value whose number is the ordinal of the reason.
+     */
+    @Nonnull
+    private Descriptors.EnumValueDescriptor stopReason(@Nonnull final RecordCursor.NoNextReason reason) {
+        final IEnumType type = IConsumeFragment.STOP_REASON_TYPE;
+        final IEnumType.Value value = type.values()
+                .stream()
+                .filter(candidate -> candidate.number() == reason.ordinal())
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException("the end of a stream is not a stop"));
+        return execution.program().enumValue(type, value);
+    }
+
+    /**
+     * Returns the reason why a cursor stops for a value of the type of the reasons: the reason whose ordinal is the
+     * number of the value.
+     */
+    @Nonnull
+    private static RecordCursor.NoNextReason noNextReason(@Nonnull final Object reason) {
+        return RecordCursor.NoNextReason.values()[((Descriptors.EnumValueDescriptor)reason).getNumber()];
     }
 
     /**
@@ -312,17 +511,18 @@ final class Activation {
     }
 
     /**
-     * Creates the value of a closure, with copies of the values of its captures.
+     * Copies the values of the captures of a closure or a stream block, where its expression is evaluated.
+     *
+     * @return the values, in a list that accepts {@code null}
      */
     @Nonnull
-    private ClosureValue closureValue(@Nonnull final IResolvedClosureFragment closure) {
-        final List<IResolvedReferenceFragment> references = closure.captures();
+    private List<Object> captureValues(@Nonnull final List<IResolvedReferenceFragment> references) {
         final List<Object> values = new ArrayList<>(references.size());
         for (final IResolvedReferenceFragment reference : references) {
             // a reference reads a variable and does not wait, so its future is complete
             values.add(evaluate(reference).getNow(null));
         }
-        return new ClosureValue(closure, Collections.unmodifiableList(values));
+        return Collections.unmodifiableList(values);
     }
 
     /**
@@ -442,7 +642,16 @@ final class Activation {
         @Nonnull
         @Override
         public CompletableFuture<Void> visitConsume(@Nonnull final IConsumeFragment consume) {
-            throw streamBlockStatement();
+            final Environment environment = currentEnvironment();
+            // the stream, and then the initial value of the state, in the order of the text
+            final ImmutableList.Builder<IExpressionFragment> expressions = ImmutableList.builder();
+            expressions.add(consume.stream());
+            consume.state().ifPresent(state -> expressions.add(state.initialValue()));
+            return finishAsync(evaluateAll(expressions.build()), values -> {
+                final Environment advanced = advance(environment);
+                final Consumption consumption = open(consume, (StreamValue)Objects.requireNonNull(values.get(0)));
+                return pull(advanced, consumption, consume.state().isPresent() ? values.get(1) : null);
+            });
         }
 
         @Nonnull
@@ -460,19 +669,36 @@ final class Activation {
         @Nonnull
         @Override
         public CompletableFuture<Void> visitYield(@Nonnull final IYieldFragment aYield) {
-            throw streamBlockStatement();
+            final Environment environment = currentEnvironment();
+            return finish(evaluate(aYield.value()), value -> {
+                // the run loop stops here, and the run for the next result continues after the yield
+                final Environment advanced = advance(environment);
+                streamResult = RecordCursorResult.withNextValue(RecordValues.element(value),
+                        new StreamBlockContinuation(advanced));
+            });
         }
 
         @Nonnull
         @Override
         public CompletableFuture<Void> visitYieldBreak(@Nonnull final IYieldBreakFragment yieldBreak) {
-            throw streamBlockStatement();
+            final Environment environment = currentEnvironment();
+            final Optional<IExpressionFragment> reason = yieldBreak.reason();
+            if (reason.isEmpty()) {
+                endStream(RecordCursorResult.exhausted());
+                return AsyncUtil.DONE;
+            }
+            return finish(evaluate(reason.get()), value -> endStream(RecordCursorResult.withoutNextValue(
+                    new StreamBlockContinuation(environment.advance()), noNextReason(Objects.requireNonNull(value)))));
         }
 
         @Nonnull
         @Override
         public CompletableFuture<Void> visitContinue(@Nonnull final IContinueFragment aContinue) {
-            throw streamBlockStatement();
+            final Environment environment = currentEnvironment();
+            // a continue ends the value case of its consume with the next state, also from the block of an if or a
+            // switch in the value case
+            return finishAsync(evaluate(aContinue.value()),
+                    state -> environment.owner.continueWith(Activation.this, environment, state));
         }
 
         @Nonnull
@@ -481,12 +707,6 @@ final class Activation {
             // a declaration does not run
             advance(currentEnvironment());
             return AsyncUtil.DONE;
-        }
-
-        @Nonnull
-        private IllegalStateException streamBlockStatement() {
-            // a consume, a yield, a yield break, and a continue are statements of stream blocks
-            return new IllegalStateException("the interpreter cannot run the statements of stream blocks yet");
         }
     }
 
@@ -603,7 +823,7 @@ final class Activation {
         @Nonnull
         @Override
         public CompletableFuture<Object> visitResolvedClosure(@Nonnull final IResolvedClosureFragment closure) {
-            return CompletableFuture.completedFuture(closureValue(closure));
+            return CompletableFuture.completedFuture(new ClosureValue(closure, captureValues(closure.captures())));
         }
 
         @Nonnull
@@ -617,7 +837,9 @@ final class Activation {
         @Override
         public CompletableFuture<Object> visitResolvedStreamBlock(
                 @Nonnull final IResolvedStreamBlockFragment streamBlock) {
-            throw new IllegalStateException("the interpreter cannot run stream blocks yet");
+            // the value of a stream block runs nothing: each consume of the stream runs the block for a new cursor
+            return CompletableFuture.completedFuture(
+                    new StreamBlockValue(streamBlock, captureValues(streamBlock.captures())));
         }
     }
 
@@ -674,38 +896,108 @@ final class Activation {
     }
 
     /**
+     * The continuation of a result of a stream block: the position of the run right after the yield or the yield
+     * break that gave the result. The position is an environment, so it holds the whole chain of the run, with the
+     * variables and with the state of each consume of the chain. Environments are immutable, so the continuation stays
+     * valid after the cursor has moved on, as a continuation of the record layer must. A continuation has no byte form
+     * yet, so a run cannot continue from it in another transaction.
+     *
+     * @param position the top environment after the statement that gave the result
+     */
+    private record StreamBlockContinuation(@Nonnull Environment position) implements RecordCursorContinuation {
+        @Nonnull
+        @Override
+        public byte[] toBytes() {
+            throw new RecordCoreException("a continuation of a stream block has no byte form yet");
+        }
+
+        @Override
+        public boolean isEnd() {
+            return false;
+        }
+    }
+
+    /**
+     * One run of a consume: the consume, and the cursor that it opened on its stream. The environments of the cases of
+     * the run share it.
+     *
+     * @param consume the consume
+     * @param cursor the cursor on the stream of the consume
+     */
+    private record Consumption(@Nonnull IConsumeFragment consume, @Nonnull RecordCursor<QueryResult> cursor) {
+    }
+
+    /**
      * The owner of an environment: what happens when its block ends.
      */
-    private sealed interface Owner permits Body, Branch, Loop {
+    private sealed interface Owner permits Body, StreamBody, Branch, Loop, ConsumeCase {
         /**
-         * Ends the block of an environment of this owner, and decides which environment is the top then.
+         * Ends the block of an environment of this owner, and decides which environment is the top then. The end of a
+         * case of a consume pulls the next result of its stream, so it can wait.
          *
          * @param activation the activation of the environment
          * @param environment the environment, whose block has run its last statement
+         * @return a future that completes once the top is decided
          */
-        void end(@Nonnull Activation activation, @Nonnull Environment environment);
+        @Nonnull
+        CompletableFuture<Void> end(@Nonnull Activation activation, @Nonnull Environment environment);
 
         /**
-         * Returns the index of the statement whose value is the value of the block. Only the body of an activation has
-         * one.
+         * Returns the index of the statement whose value is the value of the block. Only the body of an activation of a
+         * program or a closure has one.
          *
          * @return the index of the statement, or -1 if the block has no value
          */
         default int valueIndex() {
             return -1;
         }
+
+        /**
+         * Ends the block of an environment of this owner at a continue, which ends the value case of its consume with
+         * the next state. Only the value case of a consume, and the block of an if, an if let, or a case of a switch in
+         * it, can have a continue.
+         *
+         * @param activation the activation of the environment
+         * @param environment the environment of the continue, or of a block around it
+         * @param state the state for the next element of the stream of the consume
+         * @return a future that completes once the top is decided
+         */
+        @Nonnull
+        default CompletableFuture<Void> continueWith(@Nonnull final Activation activation,
+                                                     @Nonnull final Environment environment,
+                                                     @Nullable final Object state) {
+            throw new IllegalStateException("a continue must be in the value case of a consume");
+        }
     }
 
     /**
-     * The first block of an activation. When it ends, the activation ends.
+     * The first block of an activation of a program or a closure. When it ends, the activation ends.
      *
      * @param valueIndex the index of the statement whose value is the value of the body, or -1 if it has none
      */
     private record Body(int valueIndex) implements Owner {
+        @Nonnull
         @Override
-        public void end(@Nonnull final Activation activation, @Nonnull final Environment environment) {
+        public CompletableFuture<Void> end(@Nonnull final Activation activation,
+                                           @Nonnull final Environment environment) {
             // a body has no parent, so its end ends the activation
             activation.top = null;
+            return AsyncUtil.DONE;
+        }
+    }
+
+    /**
+     * The block of an activation of a stream block. When it ends, the stream ends.
+     */
+    private enum StreamBody implements Owner {
+        INSTANCE;
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Void> end(@Nonnull final Activation activation,
+                                           @Nonnull final Environment environment) {
+            activation.endStream(RecordCursorResult.exhausted());
+            return AsyncUtil.DONE;
         }
     }
 
@@ -715,9 +1007,22 @@ final class Activation {
     private enum Branch implements Owner {
         INSTANCE;
 
+        @Nonnull
         @Override
-        public void end(@Nonnull final Activation activation, @Nonnull final Environment environment) {
+        public CompletableFuture<Void> end(@Nonnull final Activation activation,
+                                           @Nonnull final Environment environment) {
             activation.top = environment.parent;
+            return AsyncUtil.DONE;
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Void> continueWith(@Nonnull final Activation activation,
+                                                    @Nonnull final Environment environment,
+                                                    @Nullable final Object state) {
+            // a continue in the block ends the block, and then the value case that the block is in
+            final Environment parent = Objects.requireNonNull(environment.parent);
+            return parent.owner.continueWith(activation, parent, state);
         }
     }
 
@@ -729,8 +1034,10 @@ final class Activation {
      * @param index the position of the element of this iteration
      */
     private record Loop(@Nonnull List<?> elements, int index) implements Owner {
+        @Nonnull
         @Override
-        public void end(@Nonnull final Activation activation, @Nonnull final Environment environment) {
+        public CompletableFuture<Void> end(@Nonnull final Activation activation,
+                                           @Nonnull final Environment environment) {
             final int nextIndex = index + 1;
             if (nextIndex < elements.size()) {
                 // the next iteration runs the same block, so it has as many slots as this one
@@ -739,6 +1046,42 @@ final class Activation {
             } else {
                 activation.top = environment.parent;
             }
+            return AsyncUtil.DONE;
+        }
+    }
+
+    /**
+     * A case of a consume, for one result of its stream. When the value case ends, or the stopped case after a resume,
+     * the consume pulls the next result, with the same state. A continue in the value case gives the next state
+     * instead. When the end case ends, the loop is left. The stopped case cannot end in a run, because it ends with a
+     * yield break on every path.
+     *
+     * @param consumption the run of the consume
+     * @param state the state of the consume, which the case binds; {@code null} if the consume has none
+     * @param continuation the continuation of the result of the stream that the case runs for, which a continuation of
+     *        the stream block needs to continue the stream in another transaction
+     * @param isEndCase whether the case is the end case
+     */
+    private record ConsumeCase(@Nonnull Consumption consumption, @Nullable Object state,
+                               @Nonnull RecordCursorContinuation continuation, boolean isEndCase) implements Owner {
+        @Nonnull
+        @Override
+        public CompletableFuture<Void> end(@Nonnull final Activation activation,
+                                           @Nonnull final Environment environment) {
+            final Environment parent = Objects.requireNonNull(environment.parent);
+            if (isEndCase) {
+                activation.leaveLoop(parent, consumption);
+                return AsyncUtil.DONE;
+            }
+            return activation.pull(parent, consumption, state);
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Void> continueWith(@Nonnull final Activation activation,
+                                                    @Nonnull final Environment environment,
+                                                    @Nullable final Object nextState) {
+            return activation.pull(Objects.requireNonNull(environment.parent), consumption, nextState);
         }
     }
 }

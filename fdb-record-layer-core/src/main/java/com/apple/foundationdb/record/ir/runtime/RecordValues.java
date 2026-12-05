@@ -21,6 +21,8 @@
 package com.apple.foundationdb.record.ir.runtime;
 
 import com.apple.foundationdb.annotation.API;
+import com.apple.foundationdb.record.ir.fragments.IRecordType;
+import com.apple.foundationdb.record.ir.fragments.IType;
 import com.apple.foundationdb.record.query.plan.plans.QueryResult;
 import com.google.protobuf.Message;
 
@@ -36,11 +38,13 @@ import javax.annotation.Nullable;
  * out of it, as {@code QuantifiedObjectValue} does in Cascades. FRL-IR does not see the difference: both forms are
  * values of the same record type.
  *
- * <p>An extern function can get a record in either form, so it reads a record with {@link #message}. An extern that
- * gives the elements of a stream for values uses {@link #element}, so that a record that came with a query result
- * keeps it. The extern function {@code withComputed} of the runtime library gives a computed value the parts of the
- * element that it was computed from, see {@link #withComputed}. Its value is a query result whatever the type of the
- * value is, so the runtime library uses it only as the value of a {@code yield}.</p>
+ * <p>An extern function can get a record in either form, so it reads a record with {@link #message}. The elements of
+ * a stream are query results. A yield, and an extern that gives the elements of a stream for values, use
+ * {@link #element}, so that a record that came with a query result keeps it. A consume, and an extern that gives the
+ * elements of a stream to FRL-IR code, use {@link #value}, which keeps the query result only for a record. The extern
+ * function {@code withComputed} of the runtime library gives a computed value the parts of the element that it was
+ * computed from, see {@link #withComputed}. Its value is a query result whatever the type of the value is, so the
+ * runtime library uses it only as the value of a {@code yield}.</p>
  */
 @API(API.Status.EXPERIMENTAL)
 public final class RecordValues {
@@ -79,6 +83,24 @@ public final class RecordValues {
     @Nonnull
     public static QueryResult element(@Nullable final Object value) {
         return value instanceof QueryResult result ? result : QueryResult.ofComputed(value);
+    }
+
+    /**
+     * Returns the value that FRL-IR code gets for an element of a stream: the element itself for a record that came
+     * with the parts of a query result, the queried record or the primary key, so that a yield of the record keeps
+     * them, and the datum of the element otherwise. A value of another type is always the datum, because FRL-IR code
+     * and extern functions read only a record in either form, see {@link #message}.
+     *
+     * @param element an element of a stream
+     * @param elementType the element type of the stream
+     * @return the element for a record that has parts, and its datum otherwise
+     */
+    @Nullable
+    public static Object value(@Nonnull final QueryResult element, @Nonnull final IType elementType) {
+        final boolean hasParts = element.getQueriedRecord() != null || element.getPrimaryKey() != null;
+        return elementType instanceof IRecordType && element.getDatum() != null && hasParts
+                ? element
+                : element.getDatum();
     }
 
     /**

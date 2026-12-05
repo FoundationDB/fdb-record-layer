@@ -23,18 +23,24 @@ package com.apple.foundationdb.record.ir.runtime;
 import com.apple.foundationdb.record.EvaluationContext;
 import com.apple.foundationdb.record.ExecuteProperties;
 import com.apple.foundationdb.record.RecordCoreException;
+import com.apple.foundationdb.record.RecordCursor;
+import com.apple.foundationdb.record.RecordCursorResult;
 import com.apple.foundationdb.record.ir.resolution.Resolution;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordContext;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStoreTestBase;
 import com.apple.foundationdb.record.provider.foundationdb.FDBStoreTimer;
 import com.apple.foundationdb.record.query.plan.plans.QueryResult;
+import com.apple.foundationdb.tuple.Tuple;
 import com.apple.test.Tags;
+import com.google.common.collect.ImmutableList;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 import static com.apple.foundationdb.record.ir.FrlIrParsing.parseProgram;
 import static com.apple.foundationdb.record.ir.FrlIrParsing.parseType;
@@ -42,8 +48,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Tests for execution, see {@link ExecutableProgram#execute}: programs that call only extern functions and closures,
- * compiled by resolution and linking, run against a record store. The extern functions are in {@link TestExterns}.
+ * Tests for execution, see {@link ExecutableProgram#execute} and {@link ExecutableProgram#executeStream}: programs
+ * that call only extern functions, closures, and stream blocks, compiled by resolution and linking, run against a
+ * record store. The extern functions are in {@link TestExterns}.
  */
 @Tag(Tags.RequiresFDB)
 class ExecutionTest extends FDBRecordStoreTestBase {
@@ -61,6 +68,7 @@ class ExecutionTest extends FDBRecordStoreTestBase {
             extern func countPresent(_ xs: [int?]) -> int
             extern func typeOf<T>(_ t: meta<T>) -> string
             extern func ints() -> stream<int>
+            extern func stopping() -> stream<int>
             extern func touch(_ x: int)
             extern func failing(_ x: int) -> int
             extern func flowed() -> record<id: int>
@@ -268,6 +276,291 @@ class ExecutionTest extends FDBRecordStoreTestBase {
                 assertThat(results).extracting(QueryResult::getDatum).containsExactly(1, 2, 3);
             }
         }
+    }
+
+    @Test
+    void executeStreamGivesValuesOfYieldsInOrder() throws Exception {
+        // a stream block reads the variables of the program as captures, and its run waits for a future
+        assertThat(elements(EXTERNS + """
+                let a = 1
+                let t = stream {
+                    yield a
+                    yield later(2)
+                    yield plus(a, 2)
+                }
+                t""")).containsExactly(1, 2, 3);
+    }
+
+    @Test
+    void executeStreamYieldsInBodyOfForLoop() throws Exception {
+        assertThat(elements(EXTERNS + """
+                let t = stream {
+                    for x in [1, 2, 3] {
+                        yield plus(x, 10)
+                    }
+                }
+                t""")).containsExactly(11, 12, 13);
+    }
+
+    @Test
+    void executeConsumeRunsValueCaseForEachElementAndThenEnds() throws Exception {
+        final List<RecordCursorResult<QueryResult>> results = results(EXTERNS + """
+                let t = stream {
+                    consume ints() {
+                        case .value(x):
+                            yield plus(x, 10)
+                        case .stopped(reason):
+                            yield break reason
+                    }
+                }
+                t""");
+        assertThat(elements(results)).containsExactly(11, 12, 13);
+        // without an end case, the end of ints() leaves the loop, and then the block ends, which ends the stream
+        final RecordCursorResult<QueryResult> last = results.get(results.size() - 1);
+        assertThat(last.getNoNextReason()).isEqualTo(RecordCursor.NoNextReason.SOURCE_EXHAUSTED);
+        assertThat(last.getContinuation().isEnd()).isTrue();
+    }
+
+    @Test
+    void executeConsumeWithStateGivesStateToEndCase() throws Exception {
+        assertThat(elements(EXTERNS + """
+                let t = stream {
+                    consume ints() with total: int = 0 {
+                        case .value(x):
+                            continue plus(total, x)
+                        case .end:
+                            yield total
+                        case .stopped(reason):
+                            yield break reason
+                    }
+                }
+                t""")).containsExactly(6);
+    }
+
+    @Test
+    void executeContinueInBlockOfIfEndsValueCase() throws Exception {
+        // the continue in the if ends the block of the if and the value case, and the second continue does not run
+        assertThat(elements(EXTERNS + """
+                let t = stream {
+                    consume ints() with count: int = 0 {
+                        case .value(x):
+                            if isPositive(plus(x, -1)) {
+                                continue plus(count, 1)
+                            }
+                            continue count
+                        case .end:
+                            yield count
+                        case .stopped(reason):
+                            yield break reason
+                    }
+                }
+                t""")).containsExactly(2);
+    }
+
+    @Test
+    void executeStopOfStreamStopsStreamBlockForSameReason() throws Exception {
+        // the stopped case binds the reason as a value of the enum of the reasons, and yield break passes it on
+        final List<RecordCursorResult<QueryResult>> results = results(EXTERNS + """
+                let t = stream {
+                    consume stopping() {
+                        case .value(x):
+                            yield x
+                        case .stopped(reason):
+                            switch reason {
+                            case .SCAN_LIMIT_REACHED:
+                                yield 0
+                            default:
+                                yield -1
+                            }
+                            yield break reason
+                    }
+                }
+                t""");
+        assertThat(elements(results)).containsExactly(1, 2, 0);
+        // a stop is not the end: a continuation could continue the stream
+        final RecordCursorResult<QueryResult> last = results.get(results.size() - 1);
+        assertThat(last.getNoNextReason()).isEqualTo(RecordCursor.NoNextReason.SCAN_LIMIT_REACHED);
+        assertThat(last.getContinuation().isEnd()).isFalse();
+    }
+
+    @Test
+    void executeYieldBreakWithoutReasonEndsStream() throws Exception {
+        // the first yield break ends the stream before the last element of ints()
+        final List<RecordCursorResult<QueryResult>> results = results(EXTERNS + """
+                let t = stream {
+                    consume ints() {
+                        case .value(x):
+                            yield x
+                            if isPositive(plus(x, -1)) {
+                                yield break
+                            }
+                        case .stopped(reason):
+                            yield break reason
+                    }
+                }
+                t""");
+        assertThat(elements(results)).containsExactly(1, 2);
+        assertThat(results.get(results.size() - 1).getNoNextReason())
+                .isEqualTo(RecordCursor.NoNextReason.SOURCE_EXHAUSTED);
+        // a stopped case can end the stream instead of passing the stop on; it binds the reason also if no
+        // expression reads it
+        final List<RecordCursorResult<QueryResult>> ended = results(EXTERNS + """
+                let t = stream {
+                    consume stopping() {
+                        case .value(x):
+                            yield x
+                        case .stopped(reason):
+                            yield break
+                    }
+                }
+                t""");
+        assertThat(elements(ended)).containsExactly(1, 2);
+        assertThat(ended.get(ended.size() - 1).getNoNextReason())
+                .isEqualTo(RecordCursor.NoNextReason.SOURCE_EXHAUSTED);
+    }
+
+    @Test
+    void executeNestedConsumeRunsInnerStreamForEachOuterElement() throws Exception {
+        // the inner stream block is created in the value case for each outer element, and captures it
+        assertThat(elements(EXTERNS + """
+                let t = stream {
+                    consume ints() {
+                        case .value(x):
+                            let inner = stream {
+                                yield x
+                                yield plus(x, 10)
+                            }
+                            consume inner {
+                                case .value(y):
+                                    yield y
+                                case .stopped(reason):
+                                    yield break reason
+                            }
+                        case .stopped(reason):
+                            yield break reason
+                    }
+                }
+                t""")).containsExactly(1, 11, 2, 12, 3, 13);
+    }
+
+    @Test
+    void executeStreamBlockConsumedTwiceRunsTwice() throws Exception {
+        assertThat(elements(EXTERNS + """
+                let s = stream {
+                    yield 1
+                    yield 2
+                }
+                let t = stream {
+                    consume s {
+                        case .value(x):
+                            yield x
+                        case .stopped(reason):
+                            yield break reason
+                    }
+                    consume s {
+                        case .value(x):
+                            yield plus(x, 10)
+                        case .stopped(reason):
+                            yield break reason
+                    }
+                }
+                t""")).containsExactly(1, 2, 11, 12);
+    }
+
+    @Test
+    void executeYieldKeepsQueryResultOfRecordElement() throws Exception {
+        // a consume binds a record that came with a primary key as its query result, so a yield of the record keeps
+        // the primary key, and so does withComputed; a new record has none. All yields give a record<id: int>, the
+        // element type of the stream.
+        final List<RecordCursorResult<QueryResult>> results = results(EXTERNS + """
+                let s = stream {
+                    yield flowed()
+                }
+                let t = stream {
+                    consume s {
+                        case .value(r):
+                            yield r
+                            yield r.withComputed((id: 8))
+                            yield (id: r.id)
+                        case .stopped(reason):
+                            yield break reason
+                    }
+                }
+                t""");
+        final List<Long> primaryKeys = new ArrayList<>();
+        for (final RecordCursorResult<QueryResult> result : results.subList(0, results.size() - 1)) {
+            final Tuple primaryKey = Objects.requireNonNull(result.get()).getPrimaryKey();
+            primaryKeys.add(primaryKey == null ? null : primaryKey.getLong(0));
+        }
+        assertThat(primaryKeys).containsExactly(42L, 42L, null);
+    }
+
+    @Test
+    void executeContinuationOfStreamBlockHasNoBytesYet() throws Exception {
+        final List<RecordCursorResult<QueryResult>> results = results(EXTERNS + """
+                let t = stream {
+                    yield 1
+                }
+                t""");
+        assertThat(results).hasSize(2);
+        assertThatThrownBy(() -> results.get(0).getContinuation().toBytes())
+                .isInstanceOf(RecordCoreException.class);
+        assertThat(results.get(0).getContinuation().isEnd()).isFalse();
+        assertThat(results.get(1).getContinuation().isEnd()).isTrue();
+    }
+
+    @Test
+    void executeStreamFailsIfStreamBlockFails() {
+        assertThatThrownBy(() -> results(EXTERNS + """
+                let t = stream {
+                    yield 1
+                    yield failing(2)
+                }
+                t""")).isInstanceOf(RecordCoreException.class)
+                .hasMessageContaining("the extern function fails");
+    }
+
+    @Test
+    void executeStreamOfProgramWithoutStreamFails() {
+        assertThatThrownBy(() -> results(EXTERNS + "plus(1, 2)")).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    /**
+     * Runs a program whose value is a stream, and gives the results of a cursor on the stream: the results with an
+     * element, and then the result without one.
+     */
+    @Nonnull
+    private List<RecordCursorResult<QueryResult>> results(@Nonnull final String text) throws Exception {
+        final ExecutableProgram program = link(text);
+        try (FDBRecordContext context = openContext()) {
+            openSimpleRecordStore(context);
+            try (RecordCursor<QueryResult> cursor = program.executeStream(recordStore, EvaluationContext.empty(),
+                    ExecuteProperties.SERIAL_EXECUTE)) {
+                final List<RecordCursorResult<QueryResult>> results = new ArrayList<>();
+                RecordCursorResult<QueryResult> result;
+                do {
+                    result = context.asyncToSync(FDBStoreTimer.Waits.WAIT_EXECUTE_QUERY, cursor.onNext());
+                    results.add(result);
+                } while (result.hasNext());
+                return results;
+            }
+        }
+    }
+
+    /**
+     * Runs a program whose value is a stream, and gives the data of the elements of the stream.
+     */
+    @Nonnull
+    private List<Object> elements(@Nonnull final String text) throws Exception {
+        return elements(results(text));
+    }
+
+    @Nonnull
+    private static List<Object> elements(@Nonnull final List<RecordCursorResult<QueryResult>> results) {
+        return results.stream()
+                .filter(RecordCursorResult::hasNext)
+                .map(result -> Objects.requireNonNull(result.get()).getDatum())
+                .collect(ImmutableList.toImmutableList());
     }
 
     @Nullable

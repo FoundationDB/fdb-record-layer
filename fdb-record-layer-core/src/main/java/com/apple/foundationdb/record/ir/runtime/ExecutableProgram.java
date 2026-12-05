@@ -24,11 +24,14 @@ import com.apple.foundationdb.annotation.API;
 import com.apple.foundationdb.record.EvaluationContext;
 import com.apple.foundationdb.record.ExecuteProperties;
 import com.apple.foundationdb.record.RecordCoreException;
+import com.apple.foundationdb.record.RecordCursor;
+import com.apple.foundationdb.record.cursors.LazyCursor;
 import com.apple.foundationdb.record.ir.JavaCoordinates;
 import com.apple.foundationdb.record.ir.cascades.CascadesTypeConverter;
 import com.apple.foundationdb.record.ir.fragments.IArrayType;
 import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
+import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
 import com.apple.foundationdb.record.ir.fragments.IEnumType;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionDeclarationFragment;
@@ -40,6 +43,7 @@ import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
 import com.apple.foundationdb.record.ir.fragments.IRecordType;
 import com.apple.foundationdb.record.ir.fragments.IResolvedBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedProgramFragment;
+import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IStreamBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IStreamType;
 import com.apple.foundationdb.record.ir.fragments.IType;
@@ -49,6 +53,7 @@ import com.apple.foundationdb.record.logging.LogMessageKeys;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStoreBase;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
 import com.apple.foundationdb.record.query.plan.cascades.typing.TypeRepository;
+import com.apple.foundationdb.record.query.plan.plans.QueryResult;
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableMap;
 import com.google.protobuf.Descriptors;
@@ -61,6 +66,7 @@ import java.lang.reflect.Modifier;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -150,10 +156,47 @@ public final class ExecutableProgram {
     public CompletableFuture<Object> execute(@Nonnull final FDBRecordStoreBase<?> store,
                                              @Nonnull final EvaluationContext evaluationContext,
                                              @Nonnull final ExecuteProperties executeProperties) {
-        final Execution execution = new Execution(this, store,
+        return Activation.ofProgram(execution(store, evaluationContext, executeProperties), program).start();
+    }
+
+    /**
+     * Runs a program whose value is a stream, and gives a cursor on the stream, as {@code executePlan} gives a cursor
+     * on the results of a Cascades plan. The run of the program builds the stream and reads nothing, since a stream
+     * block runs only as a cursor on its stream is read. So the work of the stream happens as the cursor is read.
+     *
+     * @param store the record store that the run reads from
+     * @param evaluationContext the evaluation context, whose bindings the run uses; the run replaces its type
+     *        repository with the type repository of the program
+     * @param executeProperties the execute properties of the run
+     * @return a cursor on the stream that the program gives
+     * @throws IllegalArgumentException if the value of the program is not a stream
+     */
+    @Nonnull
+    public RecordCursor<QueryResult> executeStream(@Nonnull final FDBRecordStoreBase<?> store,
+                                                   @Nonnull final EvaluationContext evaluationContext,
+                                                   @Nonnull final ExecuteProperties executeProperties) {
+        final List<IStatementFragment> statements = program.statements();
+        Preconditions.checkArgument(!statements.isEmpty()
+                        && statements.get(statements.size() - 1) instanceof IExpressionFragment value
+                        && value.type() instanceof IStreamType,
+                "the value of the program must be a stream");
+        final Execution execution = execution(store, evaluationContext, executeProperties);
+        return new LazyCursor<>(Activation.ofProgram(execution, program)
+                .start()
+                .thenApply(stream -> ((StreamValue)Objects.requireNonNull(stream)).open(execution)),
+                execution.executor());
+    }
+
+    /**
+     * Creates the execution of one run of the program.
+     */
+    @Nonnull
+    private Execution execution(@Nonnull final FDBRecordStoreBase<?> store,
+                                @Nonnull final EvaluationContext evaluationContext,
+                                @Nonnull final ExecuteProperties executeProperties) {
+        return new Execution(this, store,
                 EvaluationContext.forBindingsAndTypeRepository(evaluationContext.getBindings(), typeRepository),
                 executeProperties);
-        return Activation.ofProgram(execution, program).start();
     }
 
     /**
@@ -371,6 +414,14 @@ public final class ExecutableProgram {
         @Override
         protected IExpressionFragment rewriteVariableReference(@Nonnull final IVariableReferenceFragment reference) {
             throw new IllegalArgumentException("linking needs a resolved program, whose references have addresses");
+        }
+
+        @Nonnull
+        @Override
+        protected IStatementFragment rewriteConsume(@Nonnull final IConsumeFragment consume) {
+            // the stopped case binds a reason also if no expression reads it, so the run needs the enum of the reasons
+            types.add(IConsumeFragment.STOP_REASON_TYPE);
+            return super.rewriteConsume(consume);
         }
 
         @Nonnull
