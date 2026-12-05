@@ -24,7 +24,6 @@ import com.apple.foundationdb.annotation.API;
 import com.apple.foundationdb.record.ir.fragments.IArrayConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
 import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
-import com.apple.foundationdb.record.ir.fragments.ICaptureReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
 import com.apple.foundationdb.record.ir.fragments.IContinueFragment;
@@ -37,13 +36,18 @@ import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IIfFragment;
 import com.apple.foundationdb.record.ir.fragments.IIfLetFragment;
 import com.apple.foundationdb.record.ir.fragments.ILiteralFragment;
-import com.apple.foundationdb.record.ir.fragments.ILocalReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IMetaConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.INullableFieldAccessFragment;
 import com.apple.foundationdb.record.ir.fragments.INullableFragment;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IRecordConstructorFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedBlockFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedCaptureReferenceFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedClosureFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedLocalReferenceFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedReferenceFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedStreamBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IReturnFragment;
 import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IStatementVisitor;
@@ -67,7 +71,9 @@ import java.util.Optional;
  * itself if every rewritten child is the same object as the child that it replaces, and otherwise a new fragment with
  * the rewritten children and the other parts of the fragment. So a rewriting that changes nothing returns its input,
  * and a rewritten tree shares each subtree that did not change with its input. This is safe because fragments are
- * immutable.
+ * immutable. A rebuild keeps the kind of a fragment: a rebuilt resolved block is a resolved block with the same number
+ * of slots, see {@link IBlockFragment#withStatements}, and a rebuilt resolved closure is a resolved closure with the
+ * same captures.
  *
  * <p>A statement or an expression reaches the method of its kind through a visitor, see {@link IStatementVisitor} and
  * {@link IExpressionVisitor}. So a new kind of fragment is a compile error here until the rewriting handles it.</p>
@@ -78,7 +84,8 @@ import java.util.Optional;
  * kind itself.</p>
  *
  * <p>The rewriting covers the code that runs: the statements of a program and of blocks, and the expressions in
- * them. A declaration stays as it is, see {@link #rewriteDeclaration}, and so do types.</p>
+ * them. A declaration stays as it is, see {@link #rewriteDeclaration}, and so do types and the captures of resolved
+ * closures and resolved stream blocks, see {@link #rewriteResolvedClosure}.</p>
  */
 @API(API.Status.EXPERIMENTAL)
 public class FragmentRewriter {
@@ -179,13 +186,15 @@ public class FragmentRewriter {
 
         @Nonnull
         @Override
-        public IExpressionFragment visitLocalReference(@Nonnull final ILocalReferenceFragment reference) {
+        public IExpressionFragment visitResolvedLocalReference(
+                @Nonnull final IResolvedLocalReferenceFragment reference) {
             return rewriteResolvedReference(reference);
         }
 
         @Nonnull
         @Override
-        public IExpressionFragment visitCaptureReference(@Nonnull final ICaptureReferenceFragment reference) {
+        public IExpressionFragment visitResolvedCaptureReference(
+                @Nonnull final IResolvedCaptureReferenceFragment reference) {
             return rewriteResolvedReference(reference);
         }
 
@@ -251,8 +260,20 @@ public class FragmentRewriter {
 
         @Nonnull
         @Override
+        public IExpressionFragment visitResolvedClosure(@Nonnull final IResolvedClosureFragment closure) {
+            return rewriteResolvedClosure(closure);
+        }
+
+        @Nonnull
+        @Override
         public IExpressionFragment visitStreamBlock(@Nonnull final IStreamBlockFragment streamBlock) {
             return rewriteStreamBlock(streamBlock);
+        }
+
+        @Nonnull
+        @Override
+        public IExpressionFragment visitResolvedStreamBlock(@Nonnull final IResolvedStreamBlockFragment streamBlock) {
+            return rewriteResolvedStreamBlock(streamBlock);
         }
     };
 
@@ -269,7 +290,20 @@ public class FragmentRewriter {
     }
 
     /**
-     * Rewrites a block.
+     * Rewrites a resolved program.
+     *
+     * @param program the resolved program
+     * @return the resolved program with its statements rewritten, see {@link #rewriteStatements}, and with the same
+     *         number of slots
+     */
+    @Nonnull
+    public IResolvedProgramFragment rewriteResolvedProgram(@Nonnull final IResolvedProgramFragment program) {
+        return rebuildResolvedProgram(program, rewriteStatements(program.statements()));
+    }
+
+    /**
+     * Rewrites a block of either kind: a block of a statement of control flow, or the body of a closure or a stream
+     * block before resolution.
      *
      * @param block the block
      * @return the block with its statements rewritten, see {@link #rewriteStatements}
@@ -277,6 +311,18 @@ public class FragmentRewriter {
     @Nonnull
     public IBlockFragment rewriteBlock(@Nonnull final IBlockFragment block) {
         return rebuildBlock(block, rewriteStatements(block.statements()));
+    }
+
+    /**
+     * Rewrites the body of a resolved closure or a resolved stream block, which stays a resolved block.
+     *
+     * @param block the resolved block
+     * @return the resolved block with its statements rewritten, see {@link #rewriteStatements}, and with the same
+     *         number of slots
+     */
+    @Nonnull
+    protected IResolvedBlockFragment rewriteResolvedBlock(@Nonnull final IResolvedBlockFragment block) {
+        return rebuildResolvedBlock(block, rewriteStatements(block.statements()));
     }
 
     /**
@@ -497,28 +543,38 @@ public class FragmentRewriter {
         return rebuildNullable(nullable, rewriteExpression(nullable.expression()));
     }
 
-    /**
-     * Rewrites the body of a closure. The captures of the closure stay as they are: only resolution creates captures,
-     * and it rebuilds the closure with them itself.
-     *
-     * @param closure the closure
-     * @return the closure with its body rewritten
-     */
     @Nonnull
     protected IExpressionFragment rewriteClosure(@Nonnull final IClosureFragment closure) {
-        return rebuildClosure(closure, rewriteBlock(closure.body()), closure.captures().orElse(null));
+        return rebuildClosure(closure, rewriteBlock(closure.body()));
     }
 
     /**
-     * Rewrites the block of a stream block. The captures of the stream block stay as they are, as for a closure, see
-     * {@link #rewriteClosure}.
+     * Rewrites the body of a resolved closure. The captures of the closure stay as they are: a capture is resolved
+     * where the closure is, so it is not part of the body, and only resolution creates captures.
      *
-     * @param streamBlock the stream block
-     * @return the stream block with its block rewritten
+     * @param closure the resolved closure
+     * @return the resolved closure with its body rewritten
      */
     @Nonnull
+    protected IExpressionFragment rewriteResolvedClosure(@Nonnull final IResolvedClosureFragment closure) {
+        return rebuildResolvedClosure(closure, rewriteResolvedBlock(closure.body()));
+    }
+
+    @Nonnull
     protected IExpressionFragment rewriteStreamBlock(@Nonnull final IStreamBlockFragment streamBlock) {
-        return rebuildStreamBlock(streamBlock, rewriteBlock(streamBlock.body()), streamBlock.captures().orElse(null));
+        return rebuildStreamBlock(streamBlock, rewriteBlock(streamBlock.body()));
+    }
+
+    /**
+     * Rewrites the block of a resolved stream block. The captures of the stream block stay as they are, as for a
+     * resolved closure, see {@link #rewriteResolvedClosure}.
+     *
+     * @param streamBlock the resolved stream block
+     * @return the resolved stream block with its block rewritten
+     */
+    @Nonnull
+    protected IExpressionFragment rewriteResolvedStreamBlock(@Nonnull final IResolvedStreamBlockFragment streamBlock) {
+        return rebuildResolvedStreamBlock(streamBlock, rewriteResolvedBlock(streamBlock.body()));
     }
 
     @Nonnull
@@ -528,9 +584,23 @@ public class FragmentRewriter {
     }
 
     @Nonnull
+    protected static IResolvedProgramFragment rebuildResolvedProgram(
+            @Nonnull final IResolvedProgramFragment program, @Nonnull final List<IStatementFragment> statements) {
+        return sameElements(statements, program.statements())
+                ? program
+                : new IResolvedProgramFragment(statements, program.slotCount());
+    }
+
+    @Nonnull
     protected static IBlockFragment rebuildBlock(@Nonnull final IBlockFragment block,
                                                  @Nonnull final List<IStatementFragment> statements) {
-        return sameElements(statements, block.statements()) ? block : new IBlockFragment(statements);
+        return sameElements(statements, block.statements()) ? block : block.withStatements(statements);
+    }
+
+    @Nonnull
+    protected static IResolvedBlockFragment rebuildResolvedBlock(@Nonnull final IResolvedBlockFragment block,
+                                                                 @Nonnull final List<IStatementFragment> statements) {
+        return sameElements(statements, block.statements()) ? block : block.withStatements(statements);
     }
 
     @Nonnull
@@ -699,20 +769,32 @@ public class FragmentRewriter {
 
     @Nonnull
     protected static IClosureFragment rebuildClosure(@Nonnull final IClosureFragment closure,
-                                                     @Nonnull final IBlockFragment body,
-                                                     @Nullable final List<IResolvedReferenceFragment> captures) {
-        return body == closure.body() && sameCaptures(captures, closure.captures())
+                                                     @Nonnull final IBlockFragment body) {
+        return body == closure.body()
                 ? closure
-                : new IClosureFragment(closure.parameters(), closure.resultType(), body, captures);
+                : new IClosureFragment(closure.parameters(), closure.resultType(), body);
     }
 
     @Nonnull
-    protected static IStreamBlockFragment rebuildStreamBlock(
-            @Nonnull final IStreamBlockFragment streamBlock, @Nonnull final IBlockFragment body,
-            @Nullable final List<IResolvedReferenceFragment> captures) {
-        return body == streamBlock.body() && sameCaptures(captures, streamBlock.captures())
+    protected static IResolvedClosureFragment rebuildResolvedClosure(@Nonnull final IResolvedClosureFragment closure,
+                                                                     @Nonnull final IResolvedBlockFragment body) {
+        return body == closure.body()
+                ? closure
+                : new IResolvedClosureFragment(closure.parameters(), closure.resultType(), body, closure.captures());
+    }
+
+    @Nonnull
+    protected static IStreamBlockFragment rebuildStreamBlock(@Nonnull final IStreamBlockFragment streamBlock,
+                                                             @Nonnull final IBlockFragment body) {
+        return body == streamBlock.body() ? streamBlock : new IStreamBlockFragment(streamBlock.elementType(), body);
+    }
+
+    @Nonnull
+    protected static IResolvedStreamBlockFragment rebuildResolvedStreamBlock(
+            @Nonnull final IResolvedStreamBlockFragment streamBlock, @Nonnull final IResolvedBlockFragment body) {
+        return body == streamBlock.body()
                 ? streamBlock
-                : new IStreamBlockFragment(streamBlock.elementType(), body, captures);
+                : new IResolvedStreamBlockFragment(streamBlock.elementType(), body, streamBlock.captures());
     }
 
     /**
@@ -737,15 +819,5 @@ public class FragmentRewriter {
      */
     private static boolean sameChild(@Nullable final Object rewritten, @Nonnull final Optional<?> original) {
         return rewritten == original.orElse(null);
-    }
-
-    /**
-     * Returns whether rewritten captures are the same list as the original captures, or whether both are absent.
-     */
-    private static boolean sameCaptures(@Nullable final List<IResolvedReferenceFragment> rewritten,
-                                        @Nonnull final Optional<List<IResolvedReferenceFragment>> original) {
-        return rewritten == null
-                ? original.isEmpty()
-                : original.map(captures -> sameElements(rewritten, captures)).orElse(false);
     }
 }

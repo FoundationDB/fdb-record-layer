@@ -21,22 +21,25 @@
 package com.apple.foundationdb.record.ir.resolution;
 
 import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
-import com.apple.foundationdb.record.ir.fragments.ICaptureReferenceFragment;
-import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
 import com.apple.foundationdb.record.ir.fragments.IContinueFragment;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
 import com.apple.foundationdb.record.ir.fragments.IForFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionCallFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionType;
+import com.apple.foundationdb.record.ir.fragments.IIfFragment;
 import com.apple.foundationdb.record.ir.fragments.IIfLetFragment;
 import com.apple.foundationdb.record.ir.fragments.ILiteralFragment;
-import com.apple.foundationdb.record.ir.fragments.ILocalReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedBlockFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedCaptureReferenceFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedClosureFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedLocalReferenceFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedProgramFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedStreamBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IReturnFragment;
 import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
-import com.apple.foundationdb.record.ir.fragments.IStreamBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IStreamType;
 import com.apple.foundationdb.record.ir.fragments.IType;
 import com.apple.foundationdb.record.ir.fragments.IVariableReferenceFragment;
@@ -54,8 +57,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Tests for {@link Resolution}: the addresses of references to variables, and the captures of closures and stream
- * blocks.
+ * Tests for {@link Resolution}: the addresses of references to variables, the numbers of slots of blocks and of the
+ * program, and the captures of closures and stream blocks.
  */
 class ResolutionTest {
     private static final IType INT = new IPrimitiveType(IPrimitiveType.Kind.INT, false);
@@ -82,7 +85,7 @@ class ResolutionTest {
 
     @Test
     void resolveClosureCapturesVariableOfProgramAndLoopVariableHidesIt() {
-        final IProgramFragment program = resolve(parseProgram("""
+        final IResolvedProgramFragment program = resolve(parseProgram("""
                 extern func plus(_ a: int, _ b: int) -> int
                 extern func applyTwice(_ f: (int) -> int, _ x: int) -> int
                 let a = 1
@@ -93,14 +96,14 @@ class ResolutionTest {
                 plus(a, 2)"""));
         // the closure copies a from slot 0 of the program, and its body reads its parameter x at slot 0 and a as its
         // capture 0
-        final IClosureFragment closure = (IClosureFragment)value(program.statements().get(3));
-        assertThat(closure.captures()).contains(ImmutableList.of(local("a", 0, 0)));
+        final IResolvedClosureFragment closure = (IResolvedClosureFragment)value(program.statements().get(3));
+        assertThat(closure.captures()).containsExactly(local("a", 0, 0));
         assertThat(arguments(closure.body().statements().get(0))).containsExactly(local("x", 0, 0), capture("a", 0));
         // in the body of the loop, f is in the program, one block out, and the loop variable a hides the a of the
         // program
         final IForFragment loop = (IForFragment)program.statements().get(4);
         assertThat(arguments(value(loop.body().statements().get(0))))
-                .containsExactly(new ILocalReferenceFragment("f", INT_TO_INT, 1, 1), local("a", 0, 0));
+                .containsExactly(new IResolvedLocalReferenceFragment("f", INT_TO_INT, 1, 1), local("a", 0, 0));
         // after the loop, a is the a of the program again
         assertThat(arguments(program.statements().get(5)))
                 .containsExactly(local("a", 0, 0), new ILiteralFragment(2, INT));
@@ -108,16 +111,16 @@ class ResolutionTest {
 
     @Test
     void resolveInnerClosureCopiesCaptureOfOuterClosure() {
-        final IProgramFragment program = resolve(parseProgram("""
+        final IResolvedProgramFragment program = resolve(parseProgram("""
                 extern func plus(_ a: int, _ b: int) -> int
                 let a = 1
                 let f = { (x: int) in { (y: int) in plus(plus(x, y), a) } }"""));
         // a is a capture of both closures: the outer closure copies it from the program, and the inner closure copies
         // it from the captures of the outer closure, after the parameter x of the outer closure
-        final IClosureFragment outer = (IClosureFragment)value(program.statements().get(2));
-        assertThat(outer.captures()).contains(ImmutableList.of(local("a", 0, 0)));
-        final IClosureFragment inner = (IClosureFragment)outer.body().statements().get(0);
-        assertThat(inner.captures()).contains(ImmutableList.of(local("x", 0, 0), capture("a", 0)));
+        final IResolvedClosureFragment outer = (IResolvedClosureFragment)value(program.statements().get(2));
+        assertThat(outer.captures()).containsExactly(local("a", 0, 0));
+        final IResolvedClosureFragment inner = (IResolvedClosureFragment)outer.body().statements().get(0);
+        assertThat(inner.captures()).containsExactly(local("x", 0, 0), capture("a", 0));
         final List<IExpressionFragment> arguments = arguments(inner.body().statements().get(0));
         assertThat(arguments(arguments.get(0))).containsExactly(capture("x", 0), local("y", 0, 0));
         assertThat(arguments.get(1)).isEqualTo(capture("a", 1));
@@ -125,7 +128,7 @@ class ResolutionTest {
 
     @Test
     void resolveVariableOfBodyHidesCaptureFromNextStatementOn() {
-        final IProgramFragment program = resolve(parseProgram("""
+        final IResolvedProgramFragment program = resolve(parseProgram("""
                 extern func plus(_ a: int, _ b: int) -> int
                 let a = 1
                 let f = { () -> int in
@@ -135,8 +138,8 @@ class ResolutionTest {
                 }"""));
         // before its let, a names the a of the program, which the closure captures; after its let, a names the
         // variable of the body, at slot 1 after y
-        final IClosureFragment closure = (IClosureFragment)value(program.statements().get(2));
-        assertThat(closure.captures()).contains(ImmutableList.of(local("a", 0, 0)));
+        final IResolvedClosureFragment closure = (IResolvedClosureFragment)value(program.statements().get(2));
+        assertThat(closure.captures()).containsExactly(local("a", 0, 0));
         final List<IStatementFragment> body = closure.body().statements();
         assertThat(value(body.get(0))).isEqualTo(capture("a", 0));
         assertThat(arguments(((IReturnFragment)body.get(2)).value().orElseThrow()))
@@ -145,7 +148,7 @@ class ResolutionTest {
 
     @Test
     void resolveVariableOfBodyWithNameOfParameterTakesNextSlot() {
-        final IProgramFragment program = resolve(parseProgram("""
+        final IResolvedProgramFragment program = resolve(parseProgram("""
                 extern func plus(_ a: int, _ b: int) -> int
                 let f = { (x: int) -> int in
                     let y = x
@@ -153,8 +156,8 @@ class ResolutionTest {
                     return plus(x, y)
                 }"""));
         // the parameter x is at slot 0 and y at slot 1; the x of the body is at slot 2 and hides the parameter
-        final IClosureFragment closure = (IClosureFragment)value(program.statements().get(1));
-        assertThat(closure.captures()).contains(ImmutableList.of());
+        final IResolvedClosureFragment closure = (IResolvedClosureFragment)value(program.statements().get(1));
+        assertThat(closure.captures()).isEmpty();
         final List<IStatementFragment> body = closure.body().statements();
         assertThat(value(body.get(0))).isEqualTo(local("x", 0, 0));
         assertThat(arguments(((IReturnFragment)body.get(2)).value().orElseThrow()))
@@ -163,7 +166,7 @@ class ResolutionTest {
 
     @Test
     void resolveDepthCountsBlocksWithTheirBoundVariables() {
-        final IProgramFragment program = resolve(parseProgram("""
+        final IResolvedProgramFragment program = resolve(parseProgram("""
                 extern func plus(_ a: int, _ b: int) -> int
                 extern func maybe() -> int?
                 let a = 1
@@ -183,31 +186,59 @@ class ResolutionTest {
 
     @Test
     void resolveCasesOfConsumeHaveStateThenBinding() {
-        final IProgramFragment program = resolve(parseProgram(CONSUME_WITH_STATE));
+        final IResolvedProgramFragment program = resolve(parseProgram(CONSUME_WITH_STATE));
         // the stream block captures s; in each case, the state is at slot 0 and the binding of the case at slot 1
-        final IStreamBlockFragment streamBlock = (IStreamBlockFragment)value(program.statements().get(3));
+        final IResolvedStreamBlockFragment streamBlock =
+                (IResolvedStreamBlockFragment)value(program.statements().get(3));
         final IType ints = new IStreamType(INT);
-        assertThat(streamBlock.captures()).contains(ImmutableList.of(new ILocalReferenceFragment("s", ints, 0, 0)));
+        assertThat(streamBlock.captures()).containsExactly(new IResolvedLocalReferenceFragment("s", ints, 0, 0));
         final IConsumeFragment consume = (IConsumeFragment)streamBlock.body().statements().get(0);
-        assertThat(consume.stream()).isEqualTo(new ICaptureReferenceFragment("s", ints, 0));
-        final ILocalReferenceFragment total = new ILocalReferenceFragment("total", BIGINT, 0, 0);
+        assertThat(consume.stream()).isEqualTo(new IResolvedCaptureReferenceFragment("s", ints, 0));
+        final IResolvedLocalReferenceFragment total = new IResolvedLocalReferenceFragment("total", BIGINT, 0, 0);
         assertThat(arguments(((IContinueFragment)consume.valueCase().body().statements().get(0)).value()))
                 .containsExactly(total, local("v", 0, 1));
         assertThat(((IYieldFragment)consume.endCase().orElseThrow().body().statements().get(0)).value())
                 .isEqualTo(total);
         assertThat(((IYieldBreakFragment)consume.stoppedCase().body().statements().get(0)).reason())
-                .contains(new ILocalReferenceFragment("reason", IConsumeFragment.STOP_REASON_TYPE, 0, 1));
+                .contains(new IResolvedLocalReferenceFragment("reason", IConsumeFragment.STOP_REASON_TYPE, 0, 1));
     }
 
     @Test
-    void resolveKeepsStatementWithoutReferenceAndGivesEveryClosureCaptures() {
+    void resolveKeepsStatementWithoutReferenceAndResolvesEveryClosure() {
         final IProgramFragment checked = parseProgram("""
                 let a = 1
                 let f = { (x: int) -> int in x }""");
-        final IProgramFragment program = resolve(checked);
+        final IResolvedProgramFragment program = resolve(checked);
         assertThat(program.statements().get(0)).isSameAs(checked.statements().get(0));
-        // the closure captures nothing, which differs from a closure before resolution
-        assertThat(((IClosureFragment)value(program.statements().get(1))).captures()).contains(ImmutableList.of());
+        // the closure captures nothing, but it is a resolved closure, with its captures
+        assertThat(((IResolvedClosureFragment)value(program.statements().get(1))).captures()).isEmpty();
+    }
+
+    @Test
+    void resolveGivesProgramAndEachBlockItsNumberOfSlots() {
+        // a block has a slot for each variable that its construct binds and one for each of its lets; the let in the
+        // if has a block of its own, so it has no slot in the program, and the same holds for the loop variable
+        final IResolvedProgramFragment program = resolve(parseProgram("""
+                extern func isPositive(_ x: int) -> boolean
+                let a = 1
+                if isPositive(a) {
+                    let b = 2
+                }
+                let c = 3
+                for x in [1] {
+                    let y = x
+                    let z = y
+                }
+                let f = { (p: int, q: int) -> int in
+                    let r = p
+                    return q
+                }"""));
+        assertThat(program.slotCount()).isEqualTo(3);
+        assertThat(((IResolvedBlockFragment)((IIfFragment)program.statements().get(2)).thenBlock()).slotCount())
+                .isEqualTo(1);
+        assertThat(((IResolvedBlockFragment)((IForFragment)program.statements().get(4)).body()).slotCount())
+                .isEqualTo(3);
+        assertThat(((IResolvedClosureFragment)value(program.statements().get(5))).body().slotCount()).isEqualTo(3);
     }
 
     @Test
@@ -220,21 +251,26 @@ class ResolutionTest {
                 new IAssignmentFragment("a", new ILiteralFragment(1, INT)),
                 new IAssignmentFragment("b", new IVariableReferenceFragment("a", BIGINT))))))
                 .isInstanceOf(IllegalArgumentException.class);
-        // resolution resolves a program once
-        final IProgramFragment resolved = resolve(parseProgram("let a = 1\nlet b = a"));
-        assertThatThrownBy(() -> resolve(resolved)).isInstanceOf(IllegalArgumentException.class);
-        final IProgramFragment closure = resolve(parseProgram("let f = { (x: int) -> int in x }"));
-        assertThatThrownBy(() -> resolve(closure)).isInstanceOf(IllegalArgumentException.class);
+        // resolution resolves a program once, so the statements of a resolved program cannot be resolved again
+        final IResolvedProgramFragment resolved = resolve(parseProgram("let a = 1\nlet b = a"));
+        assertThatThrownBy(() -> resolve(new IProgramFragment(resolved.statements())))
+                .isInstanceOf(IllegalArgumentException.class);
+        final IResolvedProgramFragment closure = resolve(parseProgram("let f = { (x: int) -> int in 1 }"));
+        assertThatThrownBy(() -> resolve(new IProgramFragment(closure.statements())))
+                .isInstanceOf(IllegalArgumentException.class);
+        final IResolvedProgramFragment streamBlock = resolve(parseProgram("let s = stream {\n    yield 1\n}"));
+        assertThatThrownBy(() -> resolve(new IProgramFragment(streamBlock.statements())))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Nonnull
-    private static ILocalReferenceFragment local(@Nonnull final String name, final int depth, final int slot) {
-        return new ILocalReferenceFragment(name, INT, depth, slot);
+    private static IResolvedLocalReferenceFragment local(@Nonnull final String name, final int depth, final int slot) {
+        return new IResolvedLocalReferenceFragment(name, INT, depth, slot);
     }
 
     @Nonnull
-    private static ICaptureReferenceFragment capture(@Nonnull final String name, final int index) {
-        return new ICaptureReferenceFragment(name, INT, index);
+    private static IResolvedCaptureReferenceFragment capture(@Nonnull final String name, final int index) {
+        return new IResolvedCaptureReferenceFragment(name, INT, index);
     }
 
     @Nonnull

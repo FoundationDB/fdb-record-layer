@@ -23,6 +23,7 @@ package com.apple.foundationdb.record.ir;
 import com.apple.foundationdb.record.ir.fragments.IAnnotationFragment;
 import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
 import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
+import com.apple.foundationdb.record.ir.fragments.ICheckedBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
 import com.apple.foundationdb.record.ir.fragments.IExternType;
@@ -318,7 +319,7 @@ class FrlIrModuleParsingTest {
         final IFunctionDefinitionFragment g = new IFunctionDefinitionFragment("g", ImmutableList.of(),
                 ImmutableList.of(), INT, block(new ILiteralFragment(1, INT)));
         assertThat(scan.members()).containsExactly(new IFunctionDefinitionFragment("f", ImmutableList.of(),
-                ImmutableList.of(), INT, new IBlockFragment(ImmutableList.of(g, new IReturnFragment(
+                ImmutableList.of(), INT, new ICheckedBlockFragment(ImmutableList.of(g, new IReturnFragment(
                         new IFunctionCallFragment(new IFunctionReferenceFragment(g, ImmutableList.of(), g.type()),
                                 ImmutableList.of())))), ImmutableList.of(), null, scan.module()));
     }
@@ -610,7 +611,7 @@ class FrlIrModuleParsingTest {
     void parseProgramQualifiedNameInConditionAndInItsOwnModule() {
         final List<IStatementFragment> statements = parseProgram(SCAN + "if scan.ready() { }").statements();
         assertThat(statements.get(2)).isEqualTo(new IIfFragment(call(member(statements, "ready"), ImmutableList.of()),
-                new IBlockFragment(ImmutableList.of()), null));
+                new ICheckedBlockFragment(ImmutableList.of()), null));
         final IModuleBlockFragment scan = (IModuleBlockFragment)parseProgram("""
                 module scan {
                     extern func one() -> int
@@ -730,6 +731,6 @@ class FrlIrModuleParsingTest {
 
     @Nonnull
     private static IBlockFragment block(@Nonnull final IStatementFragment statement) {
-        return new IBlockFragment(ImmutableList.of(statement));
+        return new ICheckedBlockFragment(ImmutableList.of(statement));
     }
 }

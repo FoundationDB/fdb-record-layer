@@ -24,13 +24,10 @@ import com.apple.foundationdb.annotation.API;
 import com.google.common.base.Preconditions;
 import com.google.common.base.Suppliers;
 import com.google.common.collect.ImmutableList;
-import com.google.common.collect.ImmutableSet;
 
 import javax.annotation.Nonnull;
-import javax.annotation.Nullable;
 import java.util.List;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.function.Supplier;
 
 /**
@@ -39,13 +36,8 @@ import java.util.function.Supplier;
  * gives the result, and any other body gives it with returns, as for a function definition; a return in the closure
  * leaves the closure. The text of a closure can leave out its types, {@code { x, y in x }}; the fragment holds the
  * types that were inferred for them. Unlike a function definition, a closure has no name and no type parameters of its
- * own.
- *
- * <p>After resolution, a closure also has its captures: one reference for each variable that its body uses and that
- * an enclosing body declares, in the order of the first use in the body. Each capture is resolved where the closure
- * is, not in the body. So when the interpreter creates the value of the closure, it reads each capture there and
- * copies the value. In the body, an {@link ICaptureReferenceFragment} reads a copied value at its position in this
- * list. Checking does not give a closure captures, because lowering can change which variables a closure uses.</p>
+ * own. Resolution replaces each closure with an {@link IResolvedClosureFragment}, which also has the captures of the
+ * closure.
  */
 @API(API.Status.EXPERIMENTAL)
 public final class IClosureFragment implements IExpressionFragment {
@@ -55,24 +47,10 @@ public final class IClosureFragment implements IExpressionFragment {
     private final IType resultType;
     @Nonnull
     private final IBlockFragment body;
-    @Nullable
-    private final ImmutableList<IResolvedReferenceFragment> captures;
     @Nonnull
     private final IFunctionType type;
     @Nonnull
     private final Supplier<Integer> hashCodeSupplier = Suppliers.memoize(this::computeHashCode);
-
-    /**
-     * Creates a closure without captures, as checking makes it.
-     *
-     * @param parameters the parameters in order
-     * @param resultType the result type
-     * @param body the block that implements the closure, see {@link IBlockFragment#isBodyOf}
-     */
-    public IClosureFragment(@Nonnull final List<Parameter> parameters, @Nonnull final IType resultType,
-                            @Nonnull final IBlockFragment body) {
-        this(parameters, resultType, body, null);
-    }
 
     /**
      * Creates a closure.
@@ -80,31 +58,16 @@ public final class IClosureFragment implements IExpressionFragment {
      * @param parameters the parameters in order
      * @param resultType the result type
      * @param body the block that implements the closure, see {@link IBlockFragment#isBodyOf}
-     * @param captures the captures that resolution gives the closure, see {@link #captures()}, or {@code null} before
-     *        resolution. Their names are distinct, and no capture has the name of a parameter, since a parameter
-     *        hides an enclosing variable of its name.
      */
     public IClosureFragment(@Nonnull final List<Parameter> parameters, @Nonnull final IType resultType,
-                            @Nonnull final IBlockFragment body,
-                            @Nullable final List<IResolvedReferenceFragment> captures) {
+                            @Nonnull final IBlockFragment body) {
         this.parameters = ImmutableList.copyOf(parameters);
         this.resultType = Objects.requireNonNull(resultType);
         this.body = Objects.requireNonNull(body);
-        this.captures = captures == null ? null : ImmutableList.copyOf(captures);
         this.type = new IFunctionType(false,
                 this.parameters.stream().map(Parameter::type).collect(ImmutableList.toImmutableList()), resultType);
         Preconditions.checkArgument(body.isBodyOf(resultType), "the body of a closure must give a value of its result "
                 + "type on every path unless that is void, and it must not yield or consume");
-        if (this.captures != null) {
-            final ImmutableSet<String> captureNames = this.captures.stream()
-                    .map(IResolvedReferenceFragment::name)
-                    .collect(ImmutableSet.toImmutableSet());
-            Preconditions.checkArgument(captureNames.size() == this.captures.size(),
-                    "the captures of a closure must have distinct names");
-            Preconditions.checkArgument(this.parameters.stream().noneMatch(parameter ->
-                    captureNames.contains(parameter.name())), "a closure cannot capture a variable that one of its "
-                    + "parameters hides");
-        }
     }
 
     /**
@@ -132,17 +95,6 @@ public final class IClosureFragment implements IExpressionFragment {
     }
 
     /**
-     * Returns the captures of the closure. Each capture is a reference that is resolved where the closure is, and the
-     * captures are in the order of their first use in the body.
-     *
-     * @return the captures that resolution gives the closure, or empty before resolution
-     */
-    @Nonnull
-    public Optional<List<IResolvedReferenceFragment>> captures() {
-        return Optional.ofNullable(captures);
-    }
-
-    /**
      * Returns the type of the closure, the function type of its parameter types and its result type.
      *
      * @return the type of the closure
@@ -164,8 +116,7 @@ public final class IClosureFragment implements IExpressionFragment {
             return true;
         }
         return other instanceof IClosureFragment that && parameters.equals(that.parameters)
-                && resultType.equals(that.resultType) && body.equals(that.body)
-                && Objects.equals(captures, that.captures);
+                && resultType.equals(that.resultType) && body.equals(that.body);
     }
 
     @Override
@@ -174,18 +125,13 @@ public final class IClosureFragment implements IExpressionFragment {
     }
 
     private int computeHashCode() {
-        // the captures are a part only once resolution sets them, so the hash code of a checked closure does not
-        // depend on them
-        return captures == null
-                ? Objects.hash("closure", parameters, resultType, body)
-                : Objects.hash("closure", parameters, resultType, body, captures);
+        return Objects.hash("closure", parameters, resultType, body);
     }
 
     @Nonnull
     @Override
     public String toString() {
-        return "IClosureFragment[parameters=" + parameters + ", resultType=" + resultType + ", body=" + body
-                + (captures == null ? "" : ", captures=" + captures) + "]";
+        return "IClosureFragment[parameters=" + parameters + ", resultType=" + resultType + ", body=" + body + "]";
     }
 
     /**

@@ -19,9 +19,10 @@
  */
 
 /**
- * Resolution, the phase of the compilation of FRL-IR after lowering: it gives each reference to a variable an address
- * and each closure and stream block its captures, so that the interpreter does not look up names. The package also
- * holds {@link com.apple.foundationdb.record.ir.resolution.FragmentRewriter}, the rewriting of fragment trees that
- * resolution uses.
+ * Resolution, the phase of the compilation of FRL-IR after lowering: it gives each reference to a variable an address,
+ * each block and the program the number of their slots, and each closure and stream block its captures, so that the
+ * interpreter does not look up names. The package also holds
+ * {@link com.apple.foundationdb.record.ir.resolution.FragmentRewriter}, the rewriting of fragment trees that resolution
+ * uses.
  */
 package com.apple.foundationdb.record.ir.resolution;

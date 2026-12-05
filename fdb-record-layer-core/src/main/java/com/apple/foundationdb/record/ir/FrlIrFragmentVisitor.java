@@ -27,6 +27,7 @@ import com.apple.foundationdb.record.ir.fragments.IArrayConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.IArrayType;
 import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
 import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
+import com.apple.foundationdb.record.ir.fragments.ICheckedBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
 import com.apple.foundationdb.record.ir.fragments.IContinueFragment;
@@ -36,10 +37,10 @@ import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
 import com.apple.foundationdb.record.ir.fragments.IFieldAccessFragment;
 import com.apple.foundationdb.record.ir.fragments.IForFragment;
 import com.apple.foundationdb.record.ir.fragments.IFragment;
-import com.apple.foundationdb.record.ir.fragments.IFunctionFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionCallFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionDeclarationFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionDefinitionFragment;
+import com.apple.foundationdb.record.ir.fragments.IFunctionFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionType;
 import com.apple.foundationdb.record.ir.fragments.IGenericType;
@@ -49,10 +50,10 @@ import com.apple.foundationdb.record.ir.fragments.IImportFragment;
 import com.apple.foundationdb.record.ir.fragments.ILiteralFragment;
 import com.apple.foundationdb.record.ir.fragments.IMetaConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.IMetaType;
-import com.apple.foundationdb.record.ir.fragments.INullableFieldAccessFragment;
-import com.apple.foundationdb.record.ir.fragments.INullableFragment;
 import com.apple.foundationdb.record.ir.fragments.IModuleBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IModuleFragment;
+import com.apple.foundationdb.record.ir.fragments.INullableFieldAccessFragment;
+import com.apple.foundationdb.record.ir.fragments.INullableFragment;
 import com.apple.foundationdb.record.ir.fragments.IOverloadedFunctionFragment;
 import com.apple.foundationdb.record.ir.fragments.IPackageStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
@@ -597,7 +598,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         final Scope.ReturnTarget target = new Scope.ReturnTarget(TypeInference.known(resultType));
         final PendingStatements body = inScope(scope.enterBody(target), () -> statements(block.statements(),
                 resultType.isVoid() ? null : TypeInference.known(resultType)));
-        return new IBlockFragment(body.builder().get());
+        return new ICheckedBlockFragment(body.builder().get());
     }
 
     /**
@@ -2142,7 +2143,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             if (ctx.elseIf != null) {
                 final Supplier<IControlFlowFragment> elseIf =
                         inScope(scope.enterBlock(), () -> conditional(ctx.elseIf));
-                return () -> new IBlockFragment(ImmutableList.of(elseIf.get()));
+                return () -> new ICheckedBlockFragment(ImmutableList.of(elseIf.get()));
             }
             return ctx.elseBlock == null ? null : block(ctx.elseBlock);
         }
@@ -2313,7 +2314,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                 }
                 return inScope(scope.enterBlock(), () -> statements(ctx.statements(), null));
             });
-            return () -> new IConsumeFragment.Case(binding, new IBlockFragment(statements.builder().get()));
+            return () -> new IConsumeFragment.Case(binding, new ICheckedBlockFragment(statements.builder().get()));
         }
 
         /**
@@ -2334,7 +2335,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         @Nonnull
         private Supplier<IBlockFragment> block(@Nonnull final FrlIrParser.StatementsContext ctx) {
             final PendingStatements statements = inScope(blockScope(), () -> statements(ctx, null));
-            return () -> new IBlockFragment(statements.builder().get());
+            return () -> new ICheckedBlockFragment(statements.builder().get());
         }
 
         /**
@@ -2800,7 +2801,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             final PendingStatements block = inScope(scope.enterStream(elementType),
                     () -> statements(ctx.streamBlock().block().statements(), null));
             return new Inferred(type, () -> new IStreamBlockFragment(TypeInference.resolve(elementType),
-                    new IBlockFragment(block.builder().get())));
+                    new ICheckedBlockFragment(block.builder().get())));
         }
 
         /**
@@ -2852,7 +2853,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                         .map(parameter -> new IClosureFragment.Parameter(parameter.name(),
                                 TypeInference.resolve(parameter.type())))
                         .collect(ImmutableList.toImmutableList()), TypeInference.resolve(resultType),
-                        new IBlockFragment(body.builder().get())));
+                        new ICheckedBlockFragment(body.builder().get())));
             });
         }
 

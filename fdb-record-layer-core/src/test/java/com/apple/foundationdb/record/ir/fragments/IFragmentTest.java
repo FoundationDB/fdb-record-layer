@@ -50,8 +50,8 @@ class IFragmentTest {
     private static final ImmutableMap<Class<?>, String> VISIT_METHODS = ImmutableMap.<Class<?>, String>builder()
             .put(ILiteralFragment.class, "visitLiteral")
             .put(IVariableReferenceFragment.class, "visitVariableReference")
-            .put(ILocalReferenceFragment.class, "visitLocalReference")
-            .put(ICaptureReferenceFragment.class, "visitCaptureReference")
+            .put(IResolvedLocalReferenceFragment.class, "visitResolvedLocalReference")
+            .put(IResolvedCaptureReferenceFragment.class, "visitResolvedCaptureReference")
             .put(IFunctionReferenceFragment.class, "visitFunctionReference")
             .put(IFunctionCallFragment.class, "visitFunctionCall")
             .put(IFieldAccessFragment.class, "visitFieldAccess")
@@ -62,7 +62,9 @@ class IFragmentTest {
             .put(IMetaConstructorFragment.class, "visitMetaConstructor")
             .put(INullableFragment.class, "visitNullable")
             .put(IClosureFragment.class, "visitClosure")
+            .put(IResolvedClosureFragment.class, "visitResolvedClosure")
             .put(IStreamBlockFragment.class, "visitStreamBlock")
+            .put(IResolvedStreamBlockFragment.class, "visitResolvedStreamBlock")
             .put(IAssignmentFragment.class, "visitAssignment")
             .put(IIfFragment.class, "visitIf")
             .put(IIfLetFragment.class, "visitIfLet")
@@ -164,13 +166,13 @@ class IFragmentTest {
         }
 
         @Override
-        public String visitLocalReference(@Nonnull final ILocalReferenceFragment reference) {
-            return "visitLocalReference";
+        public String visitResolvedLocalReference(@Nonnull final IResolvedLocalReferenceFragment reference) {
+            return "visitResolvedLocalReference";
         }
 
         @Override
-        public String visitCaptureReference(@Nonnull final ICaptureReferenceFragment reference) {
-            return "visitCaptureReference";
+        public String visitResolvedCaptureReference(@Nonnull final IResolvedCaptureReferenceFragment reference) {
+            return "visitResolvedCaptureReference";
         }
 
         @Override
@@ -224,8 +226,18 @@ class IFragmentTest {
         }
 
         @Override
+        public String visitResolvedClosure(@Nonnull final IResolvedClosureFragment closure) {
+            return "visitResolvedClosure";
+        }
+
+        @Override
         public String visitStreamBlock(@Nonnull final IStreamBlockFragment streamBlock) {
             return "visitStreamBlock";
+        }
+
+        @Override
+        public String visitResolvedStreamBlock(@Nonnull final IResolvedStreamBlockFragment streamBlock) {
+            return "visitResolvedStreamBlock";
         }
     };
 
@@ -306,7 +318,7 @@ class IFragmentTest {
                 pinned(() -> new INullableFragment(new IVariableReferenceFragment("x", intType())), 1851188274),
                 pinned(() -> new IYieldFragment(literal42()), 467444080),
                 pinned(() -> new IStreamBlockFragment(intType(),
-                        new IBlockFragment(ImmutableList.of(new IYieldFragment(literal42())))), 1105828874),
+                        new ICheckedBlockFragment(ImmutableList.of(new IYieldFragment(literal42())))), 1105828874),
                 pinned(() -> new IYieldBreakFragment(null), -2130007403),
                 pinned(() -> new IReturnFragment(null), 1098476689),
                 pinned(() -> new IReturnFragment(literal42()), -1998292947),
@@ -327,7 +339,7 @@ class IFragmentTest {
                 pinned(() -> new IConsumeFragment.State("n", literal42()), 23481722),
                 pinned(() -> new IConsumeFragment(new IVariableReferenceFragment("s", new IStreamType(intType())),
                         new IConsumeFragment.State("n", literal42()), new IConsumeFragment.Case("x",
-                                new IBlockFragment(ImmutableList.of(new IContinueFragment(literal42())))), null,
+                                new ICheckedBlockFragment(ImmutableList.of(new IContinueFragment(literal42())))), null,
                         stoppedCase()), -398390312),
                 pinned(() -> new IIfLetFragment("y", nullableX(), emptyBlock(), null), -729424663),
                 pinned(() -> new IIfLetFragment("y", nullableX(), emptyBlock(), emptyBlock()), -2115588674),
@@ -353,7 +365,7 @@ class IFragmentTest {
                 pinned(IFragmentTest::overloadedIdentityOfScan, 1071478046),
                 pinned(() -> new IFunctionDefinitionFragment("id", ImmutableList.of(),
                         ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", intType())), intType(),
-                        new IBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x", intType()))),
+                        new ICheckedBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x", intType()))),
                         ImmutableList.of(), new IOverloadedFunctionFragment.Variant(overloadedIdentityOfScan(),
                                 ImmutableList.of(intType())), scanModule()), 84686548),
                 pinned(() -> new IImportFragment(scanModule(), "range", false, null), 1622863111),
@@ -364,15 +376,20 @@ class IFragmentTest {
                         ImmutableList.of(literal42())), 73591978),
                 pinned(() -> new IArrayConstructorFragment(new IArrayType(true, stringType()), ImmutableList.of()),
                         570036748),
-                // resolution: references with an address, and the captures of a closure and of a stream block
-                pinned(() -> new ILocalReferenceFragment("x", intType(), 1, 2), -567364010),
-                pinned(() -> new ICaptureReferenceFragment("a", intType(), 0), 104320217),
-                pinned(() -> new IClosureFragment(ImmutableList.of(new IClosureFragment.Parameter("x", intType()),
-                        new IClosureFragment.Parameter("y", bigintType())), voidType(), emptyBlock(),
-                        ImmutableList.of(new ILocalReferenceFragment("a", intType(), 0, 0))), 37324579),
-                pinned(() -> new IStreamBlockFragment(intType(),
-                        new IBlockFragment(ImmutableList.of(new IYieldFragment(literal42()))),
-                        ImmutableList.of(new ICaptureReferenceFragment("a", intType(), 0))), 25276974));
+                // resolution: references with an address, blocks and programs with their numbers of slots, and
+                // closures and stream blocks with their captures
+                pinned(() -> new IResolvedLocalReferenceFragment("x", intType(), 1, 2), -567364010),
+                pinned(() -> new IResolvedCaptureReferenceFragment("a", intType(), 0), 104320217),
+                pinned(() -> new IResolvedBlockFragment(ImmutableList.of(), 2), -286840411),
+                pinned(() -> new IResolvedProgramFragment(ImmutableList.of(new IAssignmentFragment("x", literal42())),
+                        1), 1958312813),
+                pinned(() -> new IResolvedClosureFragment(ImmutableList.of(new IClosureFragment.Parameter("x",
+                        intType()), new IClosureFragment.Parameter("y", bigintType())), voidType(),
+                        new IResolvedBlockFragment(ImmutableList.of(), 2),
+                        ImmutableList.of(new IResolvedLocalReferenceFragment("a", intType(), 0, 0))), 1435008043),
+                pinned(() -> new IResolvedStreamBlockFragment(intType(),
+                        new IResolvedBlockFragment(ImmutableList.of(new IYieldFragment(literal42())), 0),
+                        ImmutableList.of(new IResolvedCaptureReferenceFragment("a", intType(), 0))), -998333740));
     }
 
     @ParameterizedTest
@@ -406,7 +423,8 @@ class IFragmentTest {
         final IType bigintType = bigintType();
         final IGenericType t = typeParameter("T");
         final IBlockFragment emptyBlock = emptyBlock();
-        final IBlockFragment nonEmptyBlock = new IBlockFragment(ImmutableList.of(identityFunction()));
+        final IBlockFragment nonEmptyBlock = new ICheckedBlockFragment(ImmutableList.of(identityFunction()));
+        final IResolvedBlockFragment emptyResolvedBlock = new IResolvedBlockFragment(ImmutableList.of(), 0);
         final IRecordType.Field a = IRecordType.Field.of(intType, "a");
         final IRecordType.Field b = IRecordType.Field.of(bigintType, "b");
         final IVectorType vector = new IVectorType(false, IPrimitiveType.Kind.FLOAT, 3);
@@ -419,7 +437,10 @@ class IFragmentTest {
                 ImmutableList.of(new IFunctionDefinitionFragment.Parameter("key", bigintType)), intType);
         final IClosureFragment.Parameter closureX = new IClosureFragment.Parameter("x", intType);
         final IClosureFragment closure = new IClosureFragment(ImmutableList.of(closureX), intType,
-                new IBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x", intType))));
+                new ICheckedBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x", intType))));
+        final IResolvedClosureFragment resolvedClosure = new IResolvedClosureFragment(ImmutableList.of(closureX),
+                intType, new IResolvedBlockFragment(ImmutableList.of(new IResolvedLocalReferenceFragment("x", intType,
+                        0, 0)), 1), ImmutableList.of());
         final ILiteralFragment literal = literal42();
         final IFunctionType intToInt = new IFunctionType(false, ImmutableList.of(intType), intType);
         final IFunctionReferenceFragment reference = identityReference();
@@ -438,8 +459,8 @@ class IFragmentTest {
         final IConsumeFragment.Case valueCase = new IConsumeFragment.Case("x", emptyBlock);
         final IConsumeFragment.Case stoppedCase = stoppedCase();
         final IConsumeFragment aConsume = new IConsumeFragment(s, valueCase, null, stoppedCase);
-        final IConsumeFragment.Case breakingCase =
-                new IConsumeFragment.Case("x", new IBlockFragment(ImmutableList.of(new IYieldBreakFragment(null))));
+        final IConsumeFragment.Case breakingCase = new IConsumeFragment.Case("x",
+                new ICheckedBlockFragment(ImmutableList.of(new IYieldBreakFragment(null))));
         final IIfLetFragment anIfLet = new IIfLetFragment("y", nullableX(), emptyBlock, null);
         final IVariableReferenceFragment r = new IVariableReferenceFragment("r", recordOfIdAndString());
         final IRecordConstructorFragment aRecord = recordConstructor();
@@ -495,10 +516,21 @@ class IFragmentTest {
                 // generic types: the name, the nullability
                 Arguments.of(t, typeParameter("U")),
                 Arguments.of(t, t.withNullability(true)),
-                // blocks and programs: the statements
+                // blocks and programs: the statements, and the number of slots of the resolved kinds; a resolved
+                // block or program differs from a checked one with the same statements
                 Arguments.of(emptyBlock, nonEmptyBlock),
+                Arguments.of(emptyResolvedBlock, new IResolvedBlockFragment(nonEmptyBlock.statements(), 0)),
+                Arguments.of(emptyResolvedBlock, new IResolvedBlockFragment(ImmutableList.of(), 1)),
+                Arguments.of(emptyBlock, emptyResolvedBlock),
                 Arguments.of(new IProgramFragment(ImmutableList.of()),
                         new IProgramFragment(nonEmptyBlock.statements())),
+                Arguments.of(new IResolvedProgramFragment(ImmutableList.of(), 0),
+                        new IResolvedProgramFragment(nonEmptyBlock.statements(), 0)),
+                Arguments.of(new IResolvedProgramFragment(ImmutableList.of(), 0),
+                        new IResolvedProgramFragment(ImmutableList.of(), 1)),
+                Arguments.of(new IProgramFragment(ImmutableList.of()), new IResolvedProgramFragment(ImmutableList.of(),
+                        0)),
+                Arguments.of(emptyResolvedBlock, new IResolvedProgramFragment(ImmutableList.of(), 0)),
                 // function definitions: the name, the type parameters, the parameters, the result type, the body, the
                 // annotations
                 Arguments.of(id, new IFunctionDefinitionFragment("f", id.typeParameters(), id.parameters(),
@@ -510,7 +542,8 @@ class IFragmentTest {
                 Arguments.of(id, new IFunctionDefinitionFragment("id", id.typeParameters(), id.parameters(),
                         voidType(), id.body())),
                 Arguments.of(id, new IFunctionDefinitionFragment("id", id.typeParameters(), id.parameters(),
-                        id.resultType(), new IBlockFragment(ImmutableList.of(new IVariableReferenceFragment("y", t))))),
+                        id.resultType(),
+                        new ICheckedBlockFragment(ImmutableList.of(new IVariableReferenceFragment("y", t))))),
                 Arguments.of(id, new IFunctionDefinitionFragment("id", id.typeParameters(), id.parameters(),
                         id.resultType(), id.body(), ImmutableList.of(annotation))),
                 // parameters of function definitions: the label, the name, the type
@@ -616,18 +649,30 @@ class IFragmentTest {
                 // type aliases: the name, the type
                 Arguments.of(new ITypeAliasFragment("id", bigintType), new ITypeAliasFragment("key", bigintType)),
                 Arguments.of(new ITypeAliasFragment("id", bigintType), new ITypeAliasFragment("id", intType)),
-                // closures: the parameters, the result type, the body, the captures
+                // closures: the parameters, the result type, the body
                 Arguments.of(closure, new IClosureFragment(ImmutableList.of(), closure.resultType(), closure.body())),
                 Arguments.of(closure, new IClosureFragment(closure.parameters(), voidType(), closure.body())),
                 Arguments.of(closure, new IClosureFragment(closure.parameters(), closure.resultType(),
-                        new IBlockFragment(ImmutableList.of(literal42())))),
-                // a closure before resolution differs from a closure that resolution finds to capture nothing
-                Arguments.of(closure, new IClosureFragment(closure.parameters(), closure.resultType(), closure.body(),
-                        ImmutableList.of())),
-                Arguments.of(new IClosureFragment(closure.parameters(), closure.resultType(), closure.body(),
-                                ImmutableList.of(new ILocalReferenceFragment("a", intType, 0, 0))),
-                        new IClosureFragment(closure.parameters(), closure.resultType(), closure.body(),
-                                ImmutableList.of(new ILocalReferenceFragment("a", intType, 0, 1)))),
+                        new ICheckedBlockFragment(ImmutableList.of(literal42())))),
+                // resolved closures: the parameters, the result type, the body, the captures; a resolved closure
+                // differs from a checked one
+                Arguments.of(resolvedClosure, new IResolvedClosureFragment(ImmutableList.of(),
+                        resolvedClosure.resultType(), resolvedClosure.body(), resolvedClosure.captures())),
+                Arguments.of(resolvedClosure, new IResolvedClosureFragment(resolvedClosure.parameters(), voidType(),
+                        resolvedClosure.body(), resolvedClosure.captures())),
+                Arguments.of(resolvedClosure, new IResolvedClosureFragment(resolvedClosure.parameters(),
+                        resolvedClosure.resultType(), new IResolvedBlockFragment(resolvedClosure.body().statements(),
+                                2), resolvedClosure.captures())),
+                Arguments.of(resolvedClosure, new IResolvedClosureFragment(resolvedClosure.parameters(),
+                        resolvedClosure.resultType(), resolvedClosure.body(),
+                        ImmutableList.of(new IResolvedLocalReferenceFragment("a", intType, 0, 0)))),
+                Arguments.of(new IResolvedClosureFragment(resolvedClosure.parameters(), resolvedClosure.resultType(),
+                                resolvedClosure.body(),
+                                ImmutableList.of(new IResolvedLocalReferenceFragment("a", intType, 0, 0))),
+                        new IResolvedClosureFragment(resolvedClosure.parameters(), resolvedClosure.resultType(),
+                                resolvedClosure.body(),
+                                ImmutableList.of(new IResolvedLocalReferenceFragment("a", intType, 0, 1)))),
+                Arguments.of(closure, resolvedClosure),
                 // parameters of closures: the name, the type
                 Arguments.of(closureX, new IClosureFragment.Parameter("y", intType)),
                 Arguments.of(closureX, new IClosureFragment.Parameter("x", bigintType)),
@@ -642,21 +687,21 @@ class IFragmentTest {
                 Arguments.of(new IVariableReferenceFragment("x", intType),
                         new IVariableReferenceFragment("x", bigintType)),
                 // local references: the name, the type, the depth, the slot
-                Arguments.of(new ILocalReferenceFragment("x", intType, 0, 0),
-                        new ILocalReferenceFragment("y", intType, 0, 0)),
-                Arguments.of(new ILocalReferenceFragment("x", intType, 0, 0),
-                        new ILocalReferenceFragment("x", bigintType, 0, 0)),
-                Arguments.of(new ILocalReferenceFragment("x", intType, 0, 0),
-                        new ILocalReferenceFragment("x", intType, 1, 0)),
-                Arguments.of(new ILocalReferenceFragment("x", intType, 0, 0),
-                        new ILocalReferenceFragment("x", intType, 0, 1)),
+                Arguments.of(new IResolvedLocalReferenceFragment("x", intType, 0, 0),
+                        new IResolvedLocalReferenceFragment("y", intType, 0, 0)),
+                Arguments.of(new IResolvedLocalReferenceFragment("x", intType, 0, 0),
+                        new IResolvedLocalReferenceFragment("x", bigintType, 0, 0)),
+                Arguments.of(new IResolvedLocalReferenceFragment("x", intType, 0, 0),
+                        new IResolvedLocalReferenceFragment("x", intType, 1, 0)),
+                Arguments.of(new IResolvedLocalReferenceFragment("x", intType, 0, 0),
+                        new IResolvedLocalReferenceFragment("x", intType, 0, 1)),
                 // capture references: the name, the type, the index
-                Arguments.of(new ICaptureReferenceFragment("x", intType, 0),
-                        new ICaptureReferenceFragment("y", intType, 0)),
-                Arguments.of(new ICaptureReferenceFragment("x", intType, 0),
-                        new ICaptureReferenceFragment("x", bigintType, 0)),
-                Arguments.of(new ICaptureReferenceFragment("x", intType, 0),
-                        new ICaptureReferenceFragment("x", intType, 1)),
+                Arguments.of(new IResolvedCaptureReferenceFragment("x", intType, 0),
+                        new IResolvedCaptureReferenceFragment("y", intType, 0)),
+                Arguments.of(new IResolvedCaptureReferenceFragment("x", intType, 0),
+                        new IResolvedCaptureReferenceFragment("x", bigintType, 0)),
+                Arguments.of(new IResolvedCaptureReferenceFragment("x", intType, 0),
+                        new IResolvedCaptureReferenceFragment("x", intType, 1)),
                 // references to functions: the function, the type arguments, the type
                 Arguments.of(reference, new IFunctionReferenceFragment(new IFunctionDefinitionFragment("f",
                         id.typeParameters(), id.parameters(), id.resultType(), id.body()), reference.typeArguments(),
@@ -686,13 +731,23 @@ class IFragmentTest {
                 Arguments.of(idField, IRecordConstructorFragment.Field.of(literal, "id", 1)),
                 // yields: the value
                 Arguments.of(new IYieldFragment(literal), new IYieldFragment(new ILiteralFragment(43, intType))),
-                // stream blocks: the element type, the block, the captures
+                // stream blocks: the element type, the block
                 Arguments.of(new IStreamBlockFragment(intType, emptyBlock),
                         new IStreamBlockFragment(bigintType, emptyBlock)),
                 Arguments.of(new IStreamBlockFragment(intType, emptyBlock), new IStreamBlockFragment(intType,
-                        new IBlockFragment(ImmutableList.of(new IYieldFragment(literal))))),
+                        new ICheckedBlockFragment(ImmutableList.of(new IYieldFragment(literal))))),
+                // resolved stream blocks: the element type, the block, the captures; a resolved stream block differs
+                // from a checked one
+                Arguments.of(new IResolvedStreamBlockFragment(intType, emptyResolvedBlock, ImmutableList.of()),
+                        new IResolvedStreamBlockFragment(bigintType, emptyResolvedBlock, ImmutableList.of())),
+                Arguments.of(new IResolvedStreamBlockFragment(intType, emptyResolvedBlock, ImmutableList.of()),
+                        new IResolvedStreamBlockFragment(intType, new IResolvedBlockFragment(
+                                ImmutableList.of(new IYieldFragment(literal)), 0), ImmutableList.of())),
+                Arguments.of(new IResolvedStreamBlockFragment(intType, emptyResolvedBlock, ImmutableList.of()),
+                        new IResolvedStreamBlockFragment(intType, emptyResolvedBlock,
+                                ImmutableList.of(new IResolvedCaptureReferenceFragment("a", intType, 0)))),
                 Arguments.of(new IStreamBlockFragment(intType, emptyBlock),
-                        new IStreamBlockFragment(intType, emptyBlock, ImmutableList.of())),
+                        new IResolvedStreamBlockFragment(intType, emptyResolvedBlock, ImmutableList.of())),
                 // yield breaks: the reason
                 Arguments.of(new IYieldBreakFragment(null),
                         new IYieldBreakFragment(new IVariableReferenceFragment("reason", stopReasonType()))),
@@ -780,9 +835,9 @@ class IFragmentTest {
                         new ITypeDeclarationFragment("range", ImmutableList.of(), null)),
                 Arguments.of(new ITypeAliasFragment("x", intType), new IVariableReferenceFragment("x", intType)),
                 Arguments.of(new IVariableReferenceFragment("x", intType),
-                        new ICaptureReferenceFragment("x", intType, 0)),
-                Arguments.of(new ILocalReferenceFragment("x", intType, 0, 0),
-                        new ICaptureReferenceFragment("x", intType, 0)));
+                        new IResolvedCaptureReferenceFragment("x", intType, 0)),
+                Arguments.of(new IResolvedLocalReferenceFragment("x", intType, 0, 0),
+                        new IResolvedCaptureReferenceFragment("x", intType, 0)));
     }
 
     @ParameterizedTest
@@ -795,73 +850,75 @@ class IFragmentTest {
     @Test
     void valueOnlyStatementIsExpressionReturnsIt() {
         final IAssignmentFragment assignment = new IAssignmentFragment("x", literal42());
-        assertThat(new IBlockFragment(ImmutableList.of(literal42())).value()).contains(literal42());
+        assertThat(new ICheckedBlockFragment(ImmutableList.of(literal42())).value()).contains(literal42());
         // as in Swift, a block of more than one statement has no value, also if its last statement is an expression;
         // nor has a block whose only statement is not an expression, or that has no statements
-        assertThat(new IBlockFragment(ImmutableList.of(assignment, literal42())).value()).isEmpty();
-        assertThat(new IBlockFragment(ImmutableList.of(assignment)).value()).isEmpty();
+        assertThat(new ICheckedBlockFragment(ImmutableList.of(assignment, literal42())).value()).isEmpty();
+        assertThat(new ICheckedBlockFragment(ImmutableList.of(assignment)).value()).isEmpty();
         assertThat(emptyBlock().value()).isEmpty();
     }
 
     @Nonnull
     static Stream<Arguments> bodiesAndResultTypes() {
-        final IBlockFragment valueIsLiteral = new IBlockFragment(ImmutableList.of(literal42()));
+        final IBlockFragment valueIsLiteral = new ICheckedBlockFragment(ImmutableList.of(literal42()));
         final IVariableReferenceFragment condition = new IVariableReferenceFragment("c", booleanType());
         final IReturnFragment return42 = new IReturnFragment(literal42());
         final IReturnFragment returnNothing = new IReturnFragment(null);
         final IAssignmentFragment assignment = new IAssignmentFragment("x", literal42());
         final IClosureFragment returnsOne = new IClosureFragment(ImmutableList.of(), intType(),
-                new IBlockFragment(ImmutableList.of(new IReturnFragment(new ILiteralFragment(1, intType())))));
+                new ICheckedBlockFragment(ImmutableList.of(new IReturnFragment(new ILiteralFragment(1, intType())))));
         return Stream.of(
                 // a single expression of the result type
                 Arguments.of(valueIsLiteral, intType(), true),
                 // a return of a value of the result type on every path
-                Arguments.of(new IBlockFragment(ImmutableList.of(assignment, return42)), intType(), true),
-                Arguments.of(new IBlockFragment(ImmutableList.of(new IIfFragment(condition,
-                        new IBlockFragment(ImmutableList.of(return42)),
-                        new IBlockFragment(ImmutableList.of(new IReturnFragment(new ILiteralFragment(43,
+                Arguments.of(new ICheckedBlockFragment(ImmutableList.of(assignment, return42)), intType(), true),
+                Arguments.of(new ICheckedBlockFragment(ImmutableList.of(new IIfFragment(condition,
+                        new ICheckedBlockFragment(ImmutableList.of(return42)),
+                        new ICheckedBlockFragment(ImmutableList.of(new IReturnFragment(new ILiteralFragment(43,
                                 intType()))))))), intType(), true),
-                Arguments.of(new IBlockFragment(ImmutableList.of(new IIfFragment(condition,
-                        new IBlockFragment(ImmutableList.of(return42)), null), return42)), intType(), true),
+                Arguments.of(new ICheckedBlockFragment(ImmutableList.of(new IIfFragment(condition,
+                        new ICheckedBlockFragment(ImmutableList.of(return42)), null), return42)), intType(), true),
                 // no value, or a value of another type: there is no promotion
                 Arguments.of(emptyBlock(), intType(), false),
-                Arguments.of(new IBlockFragment(ImmutableList.of(assignment)), intType(), false),
+                Arguments.of(new ICheckedBlockFragment(ImmutableList.of(assignment)), intType(), false),
                 Arguments.of(valueIsLiteral, bigintType(), false),
                 Arguments.of(valueIsLiteral, intType().withNullability(true), false),
-                Arguments.of(new IBlockFragment(ImmutableList.of(return42)), bigintType(), false),
-                Arguments.of(new IBlockFragment(ImmutableList.of(returnNothing)), intType(), false),
+                Arguments.of(new ICheckedBlockFragment(ImmutableList.of(return42)), bigintType(), false),
+                Arguments.of(new ICheckedBlockFragment(ImmutableList.of(returnNothing)), intType(), false),
                 // as in Swift, a block of more than one statement gives its value with a return
-                Arguments.of(new IBlockFragment(ImmutableList.of(assignment, literal42())), intType(), false),
+                Arguments.of(new ICheckedBlockFragment(ImmutableList.of(assignment, literal42())), intType(), false),
                 // a path that reaches the end of the block without a return: an if without an else, and a for loop,
                 // whose array can be empty
-                Arguments.of(new IBlockFragment(ImmutableList.of(new IIfFragment(condition,
-                        new IBlockFragment(ImmutableList.of(return42)), null))), intType(), false),
-                Arguments.of(new IBlockFragment(ImmutableList.of(new IForFragment("x",
+                Arguments.of(new ICheckedBlockFragment(ImmutableList.of(new IIfFragment(condition,
+                        new ICheckedBlockFragment(ImmutableList.of(return42)), null))), intType(), false),
+                Arguments.of(new ICheckedBlockFragment(ImmutableList.of(new IForFragment("x",
                         new IVariableReferenceFragment("xs", new IArrayType(false, intType())),
-                        new IBlockFragment(ImmutableList.of(return42))))), intType(), false),
+                        new ICheckedBlockFragment(ImmutableList.of(return42))))), intType(), false),
                 // a void function discards the value of a single expression, and its returns have no value
                 Arguments.of(valueIsLiteral, voidType(), true),
                 Arguments.of(emptyBlock(), voidType(), true),
-                Arguments.of(new IBlockFragment(ImmutableList.of(assignment, returnNothing)), voidType(), true),
-                Arguments.of(new IBlockFragment(ImmutableList.of(return42)), voidType(), false),
+                Arguments.of(new ICheckedBlockFragment(ImmutableList.of(assignment, returnNothing)), voidType(), true),
+                Arguments.of(new ICheckedBlockFragment(ImmutableList.of(return42)), voidType(), false),
                 // the returns of a closure in the block leave the closure, so they do not count
-                Arguments.of(new IBlockFragment(ImmutableList.of(returnsOne, returnNothing)), voidType(), true),
-                Arguments.of(new IBlockFragment(ImmutableList.of(returnsOne)), intType(), false),
+                Arguments.of(new ICheckedBlockFragment(ImmutableList.of(returnsOne, returnNothing)), voidType(), true),
+                Arguments.of(new ICheckedBlockFragment(ImmutableList.of(returnsOne)), intType(), false),
                 // a block that yields is the body of no function or closure, since a yield belongs to a stream block
-                Arguments.of(new IBlockFragment(ImmutableList.of(new IYieldFragment(literal42()))), voidType(), false),
-                Arguments.of(new IBlockFragment(ImmutableList.of(new IYieldFragment(literal42()))),
+                Arguments.of(new ICheckedBlockFragment(ImmutableList.of(new IYieldFragment(literal42()))), voidType(),
+                        false),
+                Arguments.of(new ICheckedBlockFragment(ImmutableList.of(new IYieldFragment(literal42()))),
                         new IStreamType(intType()), false),
                 // also not in a block of a statement of control flow, and it cannot break a stream or consume one
                 // either; a statement of control flow without them is a statement like any other
-                Arguments.of(new IBlockFragment(ImmutableList.of(new IIfFragment(condition,
-                        new IBlockFragment(ImmutableList.of(new IYieldFragment(literal42()))), null))), voidType(),
+                Arguments.of(new ICheckedBlockFragment(ImmutableList.of(new IIfFragment(condition,
+                        new ICheckedBlockFragment(ImmutableList.of(new IYieldFragment(literal42()))), null))),
+                        voidType(), false),
+                Arguments.of(new ICheckedBlockFragment(ImmutableList.of(new IYieldBreakFragment(null))), voidType(),
                         false),
-                Arguments.of(new IBlockFragment(ImmutableList.of(new IYieldBreakFragment(null))), voidType(), false),
-                Arguments.of(new IBlockFragment(ImmutableList.of(new IConsumeFragment(
+                Arguments.of(new ICheckedBlockFragment(ImmutableList.of(new IConsumeFragment(
                         new IVariableReferenceFragment("s", new IStreamType(intType())),
                         new IConsumeFragment.Case("x", emptyBlock()), null, stoppedCase()))), voidType(), false),
-                Arguments.of(new IBlockFragment(ImmutableList.of(new IIfFragment(condition, valueIsLiteral, null))),
-                        voidType(), true));
+                Arguments.of(new ICheckedBlockFragment(ImmutableList.of(new IIfFragment(condition, valueIsLiteral,
+                        null))), voidType(), true));
     }
 
     @ParameterizedTest
@@ -875,25 +932,26 @@ class IFragmentTest {
     void yieldsReturnsYieldsAmongStatementsOfBlock() {
         final IYieldFragment yieldOf42 = new IYieldFragment(literal42());
         final IYieldFragment yieldOf7 = new IYieldFragment(new ILiteralFragment(7, intType()));
-        assertThat(new IBlockFragment(ImmutableList.of(yieldOf42, new IAssignmentFragment("x", literal42()), yieldOf7))
-                .yields()).containsExactly(yieldOf42, yieldOf7);
-        assertThat(new IBlockFragment(ImmutableList.of(literal42())).yields()).isEmpty();
+        assertThat(new ICheckedBlockFragment(ImmutableList.of(yieldOf42, new IAssignmentFragment("x", literal42()),
+                yieldOf7)).yields()).containsExactly(yieldOf42, yieldOf7);
+        assertThat(new ICheckedBlockFragment(ImmutableList.of(literal42())).yields()).isEmpty();
         assertThat(emptyBlock().yields()).isEmpty();
         // the yields of a nested stream block belong to that stream block
         final IStreamBlockFragment stream =
-                new IStreamBlockFragment(intType(), new IBlockFragment(ImmutableList.of(yieldOf42)));
+                new IStreamBlockFragment(intType(), new ICheckedBlockFragment(ImmutableList.of(yieldOf42)));
         assertThat(stream.body().yields()).containsExactly(yieldOf42);
-        assertThat(new IBlockFragment(ImmutableList.of(stream)).yields()).isEmpty();
+        assertThat(new ICheckedBlockFragment(ImmutableList.of(stream)).yields()).isEmpty();
         // the blocks of statements of control flow run as part of the block, so their yields are yields of the block
         final IIfFragment ifYields = new IIfFragment(new IVariableReferenceFragment("c", booleanType()),
-                new IBlockFragment(ImmutableList.of(yieldOf42)), new IBlockFragment(ImmutableList.of(yieldOf7)));
-        assertThat(new IBlockFragment(ImmutableList.of(new IForFragment("x",
+                new ICheckedBlockFragment(ImmutableList.of(yieldOf42)),
+                new ICheckedBlockFragment(ImmutableList.of(yieldOf7)));
+        assertThat(new ICheckedBlockFragment(ImmutableList.of(new IForFragment("x",
                 new IVariableReferenceFragment("xs", new IArrayType(false, intType())),
-                new IBlockFragment(ImmutableList.of(ifYields))))).yields()).containsExactly(yieldOf42, yieldOf7);
-        assertThat(new IBlockFragment(ImmutableList.of(new IConsumeFragment(
+                new ICheckedBlockFragment(ImmutableList.of(ifYields))))).yields()).containsExactly(yieldOf42, yieldOf7);
+        assertThat(new ICheckedBlockFragment(ImmutableList.of(new IConsumeFragment(
                 new IVariableReferenceFragment("s", new IStreamType(intType())),
-                new IConsumeFragment.Case("x", new IBlockFragment(ImmutableList.of(yieldOf42))),
-                new IConsumeFragment.Case(null, new IBlockFragment(ImmutableList.of(yieldOf7))), stoppedCase())))
+                new IConsumeFragment.Case("x", new ICheckedBlockFragment(ImmutableList.of(yieldOf42))),
+                new IConsumeFragment.Case(null, new ICheckedBlockFragment(ImmutableList.of(yieldOf7))), stoppedCase())))
                 .yields()).containsExactly(yieldOf42, yieldOf7);
     }
 
@@ -903,60 +961,60 @@ class IFragmentTest {
         final IReturnFragment return7 = new IReturnFragment(new ILiteralFragment(7, intType()));
         // the blocks of statements of control flow run as part of the block, so their returns are returns of the block
         final IIfFragment ifReturns = new IIfFragment(new IVariableReferenceFragment("c", booleanType()),
-                new IBlockFragment(ImmutableList.of(return42)), null);
+                new ICheckedBlockFragment(ImmutableList.of(return42)), null);
         final IForFragment forReturns = new IForFragment("x",
                 new IVariableReferenceFragment("xs", new IArrayType(false, intType())),
-                new IBlockFragment(ImmutableList.of(return7)));
-        assertThat(new IBlockFragment(ImmutableList.of(ifReturns, forReturns, return42)).returns())
+                new ICheckedBlockFragment(ImmutableList.of(return7)));
+        assertThat(new ICheckedBlockFragment(ImmutableList.of(ifReturns, forReturns, return42)).returns())
                 .containsExactly(return42, return7, return42);
-        assertThat(new IBlockFragment(ImmutableList.of(literal42())).returns()).isEmpty();
+        assertThat(new ICheckedBlockFragment(ImmutableList.of(literal42())).returns()).isEmpty();
         // the returns of a closure or a function in the block leave that closure or that function
         final IClosureFragment closure = new IClosureFragment(ImmutableList.of(), intType(),
-                new IBlockFragment(ImmutableList.of(return42)));
+                new ICheckedBlockFragment(ImmutableList.of(return42)));
         final IFunctionDefinitionFragment function = new IFunctionDefinitionFragment("f", ImmutableList.of(),
-                ImmutableList.of(), intType(), new IBlockFragment(ImmutableList.of(return7)));
-        assertThat(new IBlockFragment(ImmutableList.of(closure, function)).returns()).isEmpty();
+                ImmutableList.of(), intType(), new ICheckedBlockFragment(ImmutableList.of(return7)));
+        assertThat(new ICheckedBlockFragment(ImmutableList.of(closure, function)).returns()).isEmpty();
     }
 
     @Test
     void completesNormallyIsFalseIfNoPathReachesEndOfBlock() {
         final IVariableReferenceFragment c = new IVariableReferenceFragment("c", booleanType());
-        final IBlockFragment returns = new IBlockFragment(ImmutableList.of(new IReturnFragment(null)));
-        final IBlockFragment breaks = new IBlockFragment(ImmutableList.of(new IYieldBreakFragment(null)));
+        final IBlockFragment returns = new ICheckedBlockFragment(ImmutableList.of(new IReturnFragment(null)));
+        final IBlockFragment breaks = new ICheckedBlockFragment(ImmutableList.of(new IYieldBreakFragment(null)));
         // a return and a yield break do not complete normally, and neither does an if with an else whose blocks both
         // do not, or a consume whose end case does not
         assertThat(returns.completesNormally()).isFalse();
         assertThat(breaks.completesNormally()).isFalse();
-        assertThat(new IBlockFragment(ImmutableList.of(new IIfFragment(c, returns, breaks))).completesNormally())
+        assertThat(new ICheckedBlockFragment(ImmutableList.of(new IIfFragment(c, returns, breaks))).completesNormally())
                 .isFalse();
-        assertThat(new IBlockFragment(ImmutableList.of(consumeOfT(new IConsumeFragment.Case(null, breaks))))
+        assertThat(new ICheckedBlockFragment(ImmutableList.of(consumeOfT(new IConsumeFragment.Case(null, breaks))))
                 .completesNormally()).isFalse();
         // a path reaches the end of a block without statements, of an if without an else or with an else that
         // completes normally, of a for loop, whose array can be empty, and of a consume without an end case
         assertThat(emptyBlock().completesNormally()).isTrue();
-        assertThat(new IBlockFragment(ImmutableList.of(new IIfFragment(c, returns, null))).completesNormally())
+        assertThat(new ICheckedBlockFragment(ImmutableList.of(new IIfFragment(c, returns, null))).completesNormally())
                 .isTrue();
-        assertThat(new IBlockFragment(ImmutableList.of(new IIfFragment(c, returns, emptyBlock())))
+        assertThat(new ICheckedBlockFragment(ImmutableList.of(new IIfFragment(c, returns, emptyBlock())))
                 .completesNormally()).isTrue();
-        assertThat(new IBlockFragment(ImmutableList.of(new IForFragment("x",
+        assertThat(new ICheckedBlockFragment(ImmutableList.of(new IForFragment("x",
                 new IVariableReferenceFragment("xs", new IArrayType(false, intType())), returns)))
                 .completesNormally()).isTrue();
-        assertThat(new IBlockFragment(ImmutableList.of(consumeOfT(null))).completesNormally()).isTrue();
+        assertThat(new ICheckedBlockFragment(ImmutableList.of(consumeOfT(null))).completesNormally()).isTrue();
     }
 
     @Test
     void completesNormallyOfContinueAndIfLetFollowsTheirPaths() {
-        final IBlockFragment returns = new IBlockFragment(ImmutableList.of(new IReturnFragment(null)));
-        final IBlockFragment breaks = new IBlockFragment(ImmutableList.of(new IYieldBreakFragment(null)));
+        final IBlockFragment returns = new ICheckedBlockFragment(ImmutableList.of(new IReturnFragment(null)));
+        final IBlockFragment breaks = new ICheckedBlockFragment(ImmutableList.of(new IYieldBreakFragment(null)));
         // a continue does not complete normally, and an if let does not if both of its blocks do not, as for an if
-        assertThat(new IBlockFragment(ImmutableList.of(new IContinueFragment(literal42()))).completesNormally())
+        assertThat(new ICheckedBlockFragment(ImmutableList.of(new IContinueFragment(literal42()))).completesNormally())
                 .isFalse();
-        assertThat(new IBlockFragment(ImmutableList.of(new IIfLetFragment("y", nullableX(), returns, breaks)))
+        assertThat(new ICheckedBlockFragment(ImmutableList.of(new IIfLetFragment("y", nullableX(), returns, breaks)))
                 .completesNormally()).isFalse();
-        assertThat(new IBlockFragment(ImmutableList.of(new IIfLetFragment("y", nullableX(), returns, null)))
+        assertThat(new ICheckedBlockFragment(ImmutableList.of(new IIfLetFragment("y", nullableX(), returns, null)))
                 .completesNormally()).isTrue();
-        assertThat(new IBlockFragment(ImmutableList.of(new IIfLetFragment("y", nullableX(), returns, emptyBlock())))
-                .completesNormally()).isTrue();
+        assertThat(new ICheckedBlockFragment(ImmutableList.of(new IIfLetFragment("y", nullableX(), returns,
+                emptyBlock()))).completesNormally()).isTrue();
     }
 
     @Test
@@ -1002,13 +1060,14 @@ class IFragmentTest {
     @Test
     void continuesOfValueCaseExcludeThoseOfNestedConsume() {
         final IVariableReferenceFragment c = new IVariableReferenceFragment("c", booleanType());
-        final IBlockFragment continues = new IBlockFragment(ImmutableList.of(new IContinueFragment(literal42())));
+        final IBlockFragment continues =
+                new ICheckedBlockFragment(ImmutableList.of(new IContinueFragment(literal42())));
         final IConsumeFragment inner = new IConsumeFragment(new IVariableReferenceFragment("t",
                 new IStreamType(intType())), new IConsumeFragment.State("m", new ILiteralFragment(true, booleanType())),
-                new IConsumeFragment.Case("y", new IBlockFragment(ImmutableList.of(
+                new IConsumeFragment.Case("y", new ICheckedBlockFragment(ImmutableList.of(
                         new IContinueFragment(new ILiteralFragment(false, booleanType()))))), null, stoppedCase());
         final IBlockFragment body =
-                new IBlockFragment(ImmutableList.of(inner, new IIfFragment(c, continues, continues)));
+                new ICheckedBlockFragment(ImmutableList.of(inner, new IIfFragment(c, continues, continues)));
         // the continues of the if belong to the value case, and the continue of the inner consume to that consume,
         // so the state of the outer consume can have another type
         assertThat(body.continues()).containsExactly(new IContinueFragment(literal42()),
@@ -1023,13 +1082,14 @@ class IFragmentTest {
         final IVariableReferenceFragment s = new IVariableReferenceFragment("s", new IStreamType(intType()));
         final IVariableReferenceFragment c = new IVariableReferenceFragment("c", booleanType());
         final IConsumeFragment.State state = new IConsumeFragment.State("n", literal42());
-        final IBlockFragment continues = new IBlockFragment(ImmutableList.of(new IContinueFragment(literal42())));
+        final IBlockFragment continues =
+                new ICheckedBlockFragment(ImmutableList.of(new IContinueFragment(literal42())));
         final IConsumeFragment.Case continuingCase = new IConsumeFragment.Case("x", continues);
         // with a state, every path through the value case ends with a continue or a yield break
         assertThatThrownBy(() -> new IConsumeFragment(s, state, new IConsumeFragment.Case("x", emptyBlock()), null,
                 stoppedCase())).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new IConsumeFragment(s, state, new IConsumeFragment.Case("x",
-                new IBlockFragment(ImmutableList.of(new IIfFragment(c, continues, null)))), null, stoppedCase()))
+                new ICheckedBlockFragment(ImmutableList.of(new IIfFragment(c, continues, null)))), null, stoppedCase()))
                 .isInstanceOf(IllegalArgumentException.class);
         // a continue gives a value of the type of the state
         assertThatThrownBy(() -> new IConsumeFragment(s, new IConsumeFragment.State("n",
@@ -1042,8 +1102,8 @@ class IFragmentTest {
                 new IConsumeFragment.Case(null, continues), stoppedCase()))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new IConsumeFragment(s, state, continuingCase, null,
-                new IConsumeFragment.Case("reason", new IBlockFragment(ImmutableList.of(new IIfFragment(c, continues,
-                        new IBlockFragment(ImmutableList.of(new IYieldBreakFragment(null)))))))))
+                new IConsumeFragment.Case("reason", new ICheckedBlockFragment(ImmutableList.of(new IIfFragment(c,
+                        continues, new ICheckedBlockFragment(ImmutableList.of(new IYieldBreakFragment(null)))))))))
                 .isInstanceOf(IllegalArgumentException.class);
         // a continue in a for loop would leave the loop too, and a stream block and a program have none of their own
         assertThatThrownBy(() -> new IForFragment("x",
@@ -1061,17 +1121,17 @@ class IFragmentTest {
     @Test
     void constructorStatementAfterStatementNotCompletingNormallyFails() {
         final IVariableReferenceFragment c = new IVariableReferenceFragment("c", booleanType());
-        final IBlockFragment returns = new IBlockFragment(ImmutableList.of(new IReturnFragment(null)));
+        final IBlockFragment returns = new ICheckedBlockFragment(ImmutableList.of(new IReturnFragment(null)));
         // no statement can follow a statement that does not complete normally, since it would never run
-        assertThatThrownBy(() -> new IBlockFragment(ImmutableList.of(new IReturnFragment(null), literal42())))
+        assertThatThrownBy(() -> new ICheckedBlockFragment(ImmutableList.of(new IReturnFragment(null), literal42())))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new IBlockFragment(ImmutableList.of(new IYieldBreakFragment(null),
+        assertThatThrownBy(() -> new ICheckedBlockFragment(ImmutableList.of(new IYieldBreakFragment(null),
                 new IYieldFragment(literal42())))).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new IBlockFragment(ImmutableList.of(new IIfFragment(c, returns, returns),
+        assertThatThrownBy(() -> new ICheckedBlockFragment(ImmutableList.of(new IIfFragment(c, returns, returns),
                 literal42()))).isInstanceOf(IllegalArgumentException.class);
         // a statement can follow one that completes normally on some path
-        assertThat(new IBlockFragment(ImmutableList.of(new IIfFragment(c, returns, null), literal42())).statements())
-                .hasSize(2);
+        assertThat(new ICheckedBlockFragment(ImmutableList.of(new IIfFragment(c, returns, null), literal42()))
+                .statements()).hasSize(2);
     }
 
     @Test
@@ -1082,14 +1142,16 @@ class IFragmentTest {
         assertThatThrownBy(() -> new IProgramFragment(ImmutableList.of(returnNothing)))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new IProgramFragment(ImmutableList.of(new IIfFragment(
-                new IVariableReferenceFragment("c", booleanType()), new IBlockFragment(ImmutableList.of(returnNothing)),
-                null)))).isInstanceOf(IllegalArgumentException.class);
+                new IVariableReferenceFragment("c", booleanType()),
+                new ICheckedBlockFragment(ImmutableList.of(returnNothing)), null))))
+                .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new IStreamBlockFragment(intType(),
-                new IBlockFragment(ImmutableList.of(returnNothing)))).isInstanceOf(IllegalArgumentException.class);
+                new ICheckedBlockFragment(ImmutableList.of(returnNothing))))
+                .isInstanceOf(IllegalArgumentException.class);
         // a closure in a stream block can return
         final IClosureFragment closure = new IClosureFragment(ImmutableList.of(), voidType(),
-                new IBlockFragment(ImmutableList.of(returnNothing)));
-        assertThat(new IStreamBlockFragment(intType(), new IBlockFragment(ImmutableList.of(closure))).body()
+                new ICheckedBlockFragment(ImmutableList.of(returnNothing)));
+        assertThat(new IStreamBlockFragment(intType(), new ICheckedBlockFragment(ImmutableList.of(closure))).body()
                 .statements()).containsExactly(closure);
         // the value of a return is not void
         final IFunctionDeclarationFragment g =
@@ -1105,7 +1167,7 @@ class IFragmentTest {
         assertThatThrownBy(() -> new IFunctionDefinitionFragment("f", ImmutableList.of(), ImmutableList.of(), intType(),
                 emptyBlock())).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new IClosureFragment(ImmutableList.of(), intType(),
-                new IBlockFragment(ImmutableList.of(new ILiteralFragment(42L, bigintType())))))
+                new ICheckedBlockFragment(ImmutableList.of(new ILiteralFragment(42L, bigintType())))))
                 .isInstanceOf(IllegalArgumentException.class);
         // void is only a result type, and it is never nullable
         assertThatThrownBy(() -> new IPrimitiveType(IPrimitiveType.Kind.VOID, true))
@@ -1129,7 +1191,8 @@ class IFragmentTest {
                 .isInstanceOf(IllegalArgumentException.class);
         // a yield belongs to a stream block, so neither a function, a closure, nor a program can yield, and a stream
         // block yields values of its element type, which cannot be void
-        final IBlockFragment yieldsLiteral = new IBlockFragment(ImmutableList.of(new IYieldFragment(literal42())));
+        final IBlockFragment yieldsLiteral =
+                new ICheckedBlockFragment(ImmutableList.of(new IYieldFragment(literal42())));
         assertThatThrownBy(() -> new IFunctionDefinitionFragment("f", ImmutableList.of(), ImmutableList.of(),
                 new IStreamType(intType()), yieldsLiteral)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new IClosureFragment(ImmutableList.of(), voidType(), yieldsLiteral))
@@ -1146,12 +1209,12 @@ class IFragmentTest {
         final IVariableReferenceFragment s = new IVariableReferenceFragment("s", new IStreamType(intType()));
         assertThatThrownBy(() -> new IProgramFragment(ImmutableList.of(ifYields)))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new IStreamBlockFragment(bigintType(), new IBlockFragment(ImmutableList.of(ifYields))))
-                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new IStreamBlockFragment(bigintType(),
+                new ICheckedBlockFragment(ImmutableList.of(ifYields)))).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new IFunctionDefinitionFragment("f", ImmutableList.of(), ImmutableList.of(),
-                voidType(), new IBlockFragment(ImmutableList.of(new IYieldBreakFragment(null)))))
+                voidType(), new ICheckedBlockFragment(ImmutableList.of(new IYieldBreakFragment(null)))))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new IClosureFragment(ImmutableList.of(), voidType(), new IBlockFragment(
+        assertThatThrownBy(() -> new IClosureFragment(ImmutableList.of(), voidType(), new ICheckedBlockFragment(
                 ImmutableList.of(new IConsumeFragment(s, new IConsumeFragment.Case("x", emptyBlock()), null,
                         stoppedCase()))))).isInstanceOf(IllegalArgumentException.class);
         // the condition of an if is a boolean that is not nullable, and a for loop iterates over an array that is not
@@ -1227,35 +1290,49 @@ class IFragmentTest {
     }
 
     @Test
-    void constructorIllFormedResolvedReferenceOrCapturesFails() {
-        // an address and an index are positions, so they cannot be negative
-        assertThatThrownBy(() -> new ILocalReferenceFragment("x", intType(), -1, 0))
+    void constructorIllFormedResolvedFragmentFails() {
+        // an address, an index, and a number of slots cannot be negative
+        assertThatThrownBy(() -> new IResolvedLocalReferenceFragment("x", intType(), -1, 0))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new ILocalReferenceFragment("x", intType(), 0, -1))
+        assertThatThrownBy(() -> new IResolvedLocalReferenceFragment("x", intType(), 0, -1))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new ICaptureReferenceFragment("x", intType(), -1))
+        assertThatThrownBy(() -> new IResolvedCaptureReferenceFragment("x", intType(), -1))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new IResolvedBlockFragment(ImmutableList.of(), -1))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new IResolvedProgramFragment(ImmutableList.of(), -1))
+                .isInstanceOf(IllegalArgumentException.class);
+        // a resolved block and a resolved program check their statements as the checked kinds do
+        assertThatThrownBy(() -> new IResolvedBlockFragment(ImmutableList.of(new IReturnFragment(null), literal42()),
+                0)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new IResolvedProgramFragment(ImmutableList.of(new IReturnFragment(null)), 0))
                 .isInstanceOf(IllegalArgumentException.class);
         // a closure or a stream block captures a variable once, and a closure cannot capture a variable that one of
         // its parameters hides
-        final ILocalReferenceFragment a = new ILocalReferenceFragment("a", intType(), 0, 0);
-        final ICaptureReferenceFragment otherA = new ICaptureReferenceFragment("a", intType(), 0);
-        assertThatThrownBy(() -> new IClosureFragment(ImmutableList.of(), voidType(), emptyBlock(),
+        final IResolvedLocalReferenceFragment a = new IResolvedLocalReferenceFragment("a", intType(), 0, 0);
+        final IResolvedCaptureReferenceFragment otherA = new IResolvedCaptureReferenceFragment("a", intType(), 0);
+        final IResolvedBlockFragment emptyBlock = new IResolvedBlockFragment(ImmutableList.of(), 1);
+        assertThatThrownBy(() -> new IResolvedClosureFragment(ImmutableList.of(), voidType(), emptyBlock,
                 ImmutableList.of(a, otherA))).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new IClosureFragment(ImmutableList.of(new IClosureFragment.Parameter("a", intType())),
-                voidType(), emptyBlock(), ImmutableList.of(a))).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new IStreamBlockFragment(intType(), emptyBlock(), ImmutableList.of(a, otherA)))
+        assertThatThrownBy(() -> new IResolvedClosureFragment(ImmutableList.of(new IClosureFragment.Parameter("a",
+                intType())), voidType(), emptyBlock, ImmutableList.of(a))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new IResolvedStreamBlockFragment(intType(), emptyBlock, ImmutableList.of(a, otherA)))
+                .isInstanceOf(IllegalArgumentException.class);
+        // the body of a resolved closure gives a value of its result type, and a resolved stream block yields values
+        // of its element type, as for the checked kinds
+        assertThatThrownBy(() -> new IResolvedClosureFragment(ImmutableList.of(), intType(), emptyBlock,
+                ImmutableList.of())).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new IResolvedStreamBlockFragment(bigintType(),
+                new IResolvedBlockFragment(ImmutableList.of(new IYieldFragment(literal42())), 0), ImmutableList.of()))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
-    void capturesOfClosureOrStreamBlockAreEmptyBeforeResolution() {
-        final ImmutableList<IResolvedReferenceFragment> captures =
-                ImmutableList.of(new ILocalReferenceFragment("a", intType(), 0, 0));
-        assertThat(new IClosureFragment(ImmutableList.of(), voidType(), emptyBlock()).captures()).isEmpty();
-        assertThat(new IClosureFragment(ImmutableList.of(), voidType(), emptyBlock(), captures).captures())
-                .contains(captures);
-        assertThat(new IStreamBlockFragment(intType(), emptyBlock()).captures()).isEmpty();
-        assertThat(new IStreamBlockFragment(intType(), emptyBlock(), captures).captures()).contains(captures);
+    void withStatementsKeepsKindOfBlockAndNumberOfSlots() {
+        final ImmutableList<IStatementFragment> statements = ImmutableList.of(literal42());
+        assertThat(emptyBlock().withStatements(statements)).isEqualTo(new ICheckedBlockFragment(statements));
+        assertThat(new IResolvedBlockFragment(ImmutableList.of(), 2).withStatements(statements))
+                .isEqualTo(new IResolvedBlockFragment(statements, 2));
     }
 
     @Test
@@ -1279,7 +1356,7 @@ class IFragmentTest {
                 .isInstanceOf(IllegalArgumentException.class);
         // a variant has the name of its overloaded function, no type parameters, and the parameters for its key
         final IBlockFragment xOfIntIsValue =
-                new IBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x", intType())));
+                new ICheckedBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x", intType())));
         assertThatThrownBy(() -> new IFunctionDefinitionFragment("other", ImmutableList.of(), ImmutableList.of(xOfInt),
                 intType(), xOfIntIsValue, ImmutableList.of(), intVariant()))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -1375,7 +1452,7 @@ class IFragmentTest {
         assertThatThrownBy(() -> new IFunctionDeclarationFragment("id", ImmutableList.of(), ImmutableList.of(xOfInt),
                 intType(), ImmutableList.of(), null, variantOfScan)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new IFunctionDefinitionFragment("id", ImmutableList.of(), ImmutableList.of(xOfInt),
-                intType(), new IBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x", intType()))),
+                intType(), new ICheckedBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x", intType()))),
                 ImmutableList.of(), intVariant(), scanModule())).isInstanceOf(IllegalArgumentException.class);
         assertThat(new IFunctionDeclarationFragment("id", ImmutableList.of(), ImmutableList.of(xOfInt), intType(),
                 ImmutableList.of(), null, variantOfScan, scanModule()).module()).contains(scanModule());
@@ -1501,8 +1578,8 @@ class IFragmentTest {
 
     @Test
     void blocksOfSwitchAreCaseBodiesThenDefault() {
-        final IBlockFragment first = new IBlockFragment(ImmutableList.of(literal42()));
-        final IBlockFragment second = new IBlockFragment(ImmutableList.of(new ILiteralFragment(7, intType())));
+        final IBlockFragment first = new ICheckedBlockFragment(ImmutableList.of(literal42()));
+        final IBlockFragment second = new ICheckedBlockFragment(ImmutableList.of(new ILiteralFragment(7, intType())));
         final IEnumType.Value red = colorType().values().get(0);
         final IEnumType.Value green = colorType().values().get(1);
         final IVariableReferenceFragment c = new IVariableReferenceFragment("c", colorType());
@@ -1516,10 +1593,10 @@ class IFragmentTest {
         assertThat(exhaustive.blocks()).containsExactly(first, second);
         assertThat(exhaustive.defaultBlock()).isEmpty();
         // a switch always runs one of its blocks, so it cannot complete normally if none of them can
-        final IBlockFragment returns = new IBlockFragment(ImmutableList.of(new IReturnFragment(null)));
-        assertThat(new IBlockFragment(ImmutableList.of(new ISwitchFragment(c, ImmutableList.of(
+        final IBlockFragment returns = new ICheckedBlockFragment(ImmutableList.of(new IReturnFragment(null)));
+        assertThat(new ICheckedBlockFragment(ImmutableList.of(new ISwitchFragment(c, ImmutableList.of(
                 new ISwitchFragment.Case(ImmutableList.of(red), returns)), returns))).completesNormally()).isFalse();
-        assertThat(new IBlockFragment(ImmutableList.of(new ISwitchFragment(c, ImmutableList.of(
+        assertThat(new ICheckedBlockFragment(ImmutableList.of(new ISwitchFragment(c, ImmutableList.of(
                 new ISwitchFragment.Case(ImmutableList.of(red), returns)), emptyBlock()))).completesNormally())
                 .isTrue();
     }
@@ -1558,7 +1635,7 @@ class IFragmentTest {
                 new IFunctionType(false, ImmutableList.of(), voidType())), ImmutableList.of())))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new INullableFragment(new IStreamBlockFragment(intType(),
-                new IBlockFragment(ImmutableList.of(new IYieldFragment(literal42()))))))
+                new ICheckedBlockFragment(ImmutableList.of(new IYieldFragment(literal42()))))))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new INullableFragment(new IMetaConstructorFragment(intType())))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -1652,8 +1729,8 @@ class IFragmentTest {
 
     @Test
     void blocksOfControlFlowAreTheBlocksInOrder() {
-        final IBlockFragment first = new IBlockFragment(ImmutableList.of(literal42()));
-        final IBlockFragment second = new IBlockFragment(ImmutableList.of(new ILiteralFragment(7, intType())));
+        final IBlockFragment first = new ICheckedBlockFragment(ImmutableList.of(literal42()));
+        final IBlockFragment second = new ICheckedBlockFragment(ImmutableList.of(new ILiteralFragment(7, intType())));
         final IVariableReferenceFragment c = new IVariableReferenceFragment("c", booleanType());
         assertThat(new IIfFragment(c, first, null).blocks()).containsExactly(first);
         assertThat(new IIfFragment(c, first, second).blocks()).containsExactly(first, second);
@@ -1677,23 +1754,24 @@ class IFragmentTest {
                 new IYieldBreakFragment(new IVariableReferenceFragment("reason", stopReasonType()));
         final IYieldBreakFragment end = new IYieldBreakFragment(null);
         final IVariableReferenceFragment c = new IVariableReferenceFragment("c", booleanType());
-        final IBlockFragment elseIf = new IBlockFragment(ImmutableList.of(new IIfFragment(c,
-                new IBlockFragment(ImmutableList.of(end)), new IBlockFragment(ImmutableList.of(stop)))));
+        final IBlockFragment elseIf = new ICheckedBlockFragment(ImmutableList.of(new IIfFragment(c,
+                new ICheckedBlockFragment(ImmutableList.of(end)), new ICheckedBlockFragment(ImmutableList.of(stop)))));
         return Stream.of(
                 // a yield break with a reason stops the stream block, and one without a reason ends its stream
-                new IBlockFragment(ImmutableList.of(stop)),
-                new IBlockFragment(ImmutableList.of(end)),
+                new ICheckedBlockFragment(ImmutableList.of(stop)),
+                new ICheckedBlockFragment(ImmutableList.of(end)),
                 // what comes before the yield break does not matter
-                new IBlockFragment(ImmutableList.of(new IYieldFragment(literal42()), stop)),
+                new ICheckedBlockFragment(ImmutableList.of(new IYieldFragment(literal42()), stop)),
                 // both blocks of an if end with a yield break, also those of an else if
-                new IBlockFragment(ImmutableList.of(new IIfFragment(c, new IBlockFragment(ImmutableList.of(stop)),
-                        new IBlockFragment(ImmutableList.of(end))))),
-                new IBlockFragment(ImmutableList.of(new IIfFragment(c, new IBlockFragment(ImmutableList.of(stop)),
-                        elseIf))),
+                new ICheckedBlockFragment(ImmutableList.of(new IIfFragment(c,
+                        new ICheckedBlockFragment(ImmutableList.of(stop)),
+                        new ICheckedBlockFragment(ImmutableList.of(end))))),
+                new ICheckedBlockFragment(ImmutableList.of(new IIfFragment(c,
+                        new ICheckedBlockFragment(ImmutableList.of(stop)), elseIf))),
                 // a consume whose end case ends with a yield break: its stopped case does too, and its value case
                 // returns to its loop
-                new IBlockFragment(ImmutableList.of(consumeOfT(new IConsumeFragment.Case(null,
-                        new IBlockFragment(ImmutableList.of(stop)))))));
+                new ICheckedBlockFragment(ImmutableList.of(consumeOfT(new IConsumeFragment.Case(null,
+                        new ICheckedBlockFragment(ImmutableList.of(stop)))))));
     }
 
     @ParameterizedTest
@@ -1714,23 +1792,23 @@ class IFragmentTest {
         final IVariableReferenceFragment c = new IVariableReferenceFragment("c", booleanType());
         return Stream.of(
                 emptyBlock(),
-                new IBlockFragment(ImmutableList.of(new IYieldFragment(literal42()))),
+                new ICheckedBlockFragment(ImmutableList.of(new IYieldFragment(literal42()))),
                 // an if without an else, or with an else that completes normally
-                new IBlockFragment(ImmutableList.of(new IIfFragment(c, new IBlockFragment(ImmutableList.of(stop)),
-                        null))),
-                new IBlockFragment(ImmutableList.of(new IIfFragment(c, new IBlockFragment(ImmutableList.of(stop)),
-                        emptyBlock()))),
+                new ICheckedBlockFragment(ImmutableList.of(new IIfFragment(c,
+                        new ICheckedBlockFragment(ImmutableList.of(stop)), null))),
+                new ICheckedBlockFragment(ImmutableList.of(new IIfFragment(c,
+                        new ICheckedBlockFragment(ImmutableList.of(stop)), emptyBlock()))),
                 // a for loop completes normally after its last element
-                new IBlockFragment(ImmutableList.of(new IForFragment("x",
+                new ICheckedBlockFragment(ImmutableList.of(new IForFragment("x",
                         new IVariableReferenceFragment("xs", new IArrayType(false, intType())),
-                        new IBlockFragment(ImmutableList.of(stop))))),
+                        new ICheckedBlockFragment(ImmutableList.of(stop))))),
                 // a consume leaves its loop at the end of its stream, without an end case or after one that completes
                 // normally
-                new IBlockFragment(ImmutableList.of(consumeOfT(null))),
-                new IBlockFragment(ImmutableList.of(consumeOfT(new IConsumeFragment.Case(null, emptyBlock())))),
+                new ICheckedBlockFragment(ImmutableList.of(consumeOfT(null))),
+                new ICheckedBlockFragment(ImmutableList.of(consumeOfT(new IConsumeFragment.Case(null, emptyBlock())))),
                 // the yield breaks of a stream block end or stop the stream of that stream block
-                new IBlockFragment(ImmutableList.of(new IStreamBlockFragment(intType(),
-                        new IBlockFragment(ImmutableList.of(new IYieldBreakFragment(null)))))));
+                new ICheckedBlockFragment(ImmutableList.of(new IStreamBlockFragment(intType(),
+                        new ICheckedBlockFragment(ImmutableList.of(new IYieldBreakFragment(null)))))));
     }
 
     @ParameterizedTest
@@ -1794,7 +1872,7 @@ class IFragmentTest {
 
     @Nonnull
     private static IBlockFragment emptyBlock() {
-        return new IBlockFragment(ImmutableList.of());
+        return new ICheckedBlockFragment(ImmutableList.of());
     }
 
     /**
@@ -1805,7 +1883,7 @@ class IFragmentTest {
         return new IFunctionDefinitionFragment("id", ImmutableList.of(typeParameter("T")),
                 ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", typeParameter("T"))),
                 typeParameter("T"),
-                new IBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x", typeParameter("T")))));
+                new ICheckedBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x", typeParameter("T")))));
     }
 
     /**
@@ -1842,7 +1920,7 @@ class IFragmentTest {
     private static IFunctionDefinitionFragment intVariantDefinition() {
         return new IFunctionDefinitionFragment("id", ImmutableList.of(),
                 ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", intType())), intType(),
-                new IBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x", intType()))),
+                new ICheckedBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x", intType()))),
                 ImmutableList.of(), intVariant());
     }
 
@@ -1943,7 +2021,7 @@ class IFragmentTest {
     @Nonnull
     private static IConsumeFragment.Case stoppedCase() {
         return new IConsumeFragment.Case("reason",
-                new IBlockFragment(ImmutableList.of(new IYieldBreakFragment(null))));
+                new ICheckedBlockFragment(ImmutableList.of(new IYieldBreakFragment(null))));
     }
 
     /**
@@ -1988,7 +2066,7 @@ class IFragmentTest {
     private static IConsumeFragment consumeOfT(@Nullable final IConsumeFragment.Case endCase) {
         return new IConsumeFragment(new IVariableReferenceFragment("t", new IStreamType(intType())),
                 new IConsumeFragment.Case("y", emptyBlock()), endCase,
-                new IConsumeFragment.Case("other", new IBlockFragment(ImmutableList.of(new IYieldBreakFragment(
+                new IConsumeFragment.Case("other", new ICheckedBlockFragment(ImmutableList.of(new IYieldBreakFragment(
                         new IVariableReferenceFragment("other", stopReasonType()))))));
     }
 }

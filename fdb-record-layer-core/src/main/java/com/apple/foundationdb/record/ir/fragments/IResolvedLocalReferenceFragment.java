@@ -1,5 +1,5 @@
 /*
- * ILocalReferenceFragment.java
+ * IResolvedLocalReferenceFragment.java
  *
  * This source file is part of the FoundationDB open source project
  *
@@ -46,7 +46,7 @@ import java.util.function.Supplier;
  * {@code let} of the body of a closure can have the name of a parameter, and then hides it.
  */
 @API(API.Status.EXPERIMENTAL)
-public final class ILocalReferenceFragment implements IResolvedReferenceFragment {
+public final class IResolvedLocalReferenceFragment implements IResolvedReferenceFragment {
     @Nonnull
     private final String name;
     @Nonnull
@@ -65,8 +65,8 @@ public final class ILocalReferenceFragment implements IResolvedReferenceFragment
      *        which is not negative
      * @param slot the position of the variable in the block that declares it, which is not negative
      */
-    public ILocalReferenceFragment(@Nonnull final String name, @Nonnull final IType type, final int depth,
-                                   final int slot) {
+    public IResolvedLocalReferenceFragment(@Nonnull final String name, @Nonnull final IType type, final int depth,
+                                           final int slot) {
         this.name = Objects.requireNonNull(name);
         this.type = Objects.requireNonNull(type);
         this.depth = depth;
@@ -103,7 +103,7 @@ public final class ILocalReferenceFragment implements IResolvedReferenceFragment
 
     @Override
     public <R> R accept(@Nonnull final IExpressionVisitor<R> visitor) {
-        return visitor.visitLocalReference(this);
+        return visitor.visitResolvedLocalReference(this);
     }
 
     @Override
@@ -111,8 +111,8 @@ public final class ILocalReferenceFragment implements IResolvedReferenceFragment
         if (this == other) {
             return true;
         }
-        return other instanceof ILocalReferenceFragment that && name.equals(that.name) && type.equals(that.type)
-                && depth == that.depth && slot == that.slot;
+        return other instanceof IResolvedLocalReferenceFragment that && name.equals(that.name)
+                && type.equals(that.type) && depth == that.depth && slot == that.slot;
     }
 
     @Override
@@ -127,7 +127,7 @@ public final class ILocalReferenceFragment implements IResolvedReferenceFragment
     @Nonnull
     @Override
     public String toString() {
-        return "ILocalReferenceFragment[name=" + name + ", type=" + type + ", depth=" + depth + ", slot=" + slot
-                + "]";
+        return "IResolvedLocalReferenceFragment[name=" + name + ", type=" + type + ", depth=" + depth + ", slot="
+                + slot + "]";
     }
 }

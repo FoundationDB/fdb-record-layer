@@ -24,6 +24,7 @@ import com.apple.foundationdb.record.ir.fragments.IAnnotationFragment;
 import com.apple.foundationdb.record.ir.fragments.IArrayType;
 import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
 import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
+import com.apple.foundationdb.record.ir.fragments.ICheckedBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
 import com.apple.foundationdb.record.ir.fragments.IExternType;
@@ -280,7 +281,8 @@ class FrlIrSymbolicOperatorParsingTest {
                 let e = 1 +<int, int> 2 < 3""").statements();
         final IFunctionDefinitionFragment addIntInt = new IFunctionDefinitionFragment("add", ImmutableList.of(),
                 ImmutableList.of(parameter("a", INT), parameter("b", INT)), INT,
-                new IBlockFragment(ImmutableList.of(new IVariableReferenceFragment("a", INT))), ImmutableList.of(),
+                new ICheckedBlockFragment(ImmutableList.of(new IVariableReferenceFragment("a", INT))),
+                ImmutableList.of(),
                 new IOverloadedFunctionFragment.Variant(ADD_FUNCTION, ImmutableList.of(INT, INT)));
         assertThat(statements.get(0)).isEqualTo(ADD_FUNCTION);
         assertThat(statements.get(1)).isEqualTo(addIntInt);
@@ -400,7 +402,7 @@ class FrlIrSymbolicOperatorParsingTest {
                 + "func f() {\n    if !t { }\n    if a < b { }\n    if (!t) { }\n}").statements();
         final List<IStatementFragment> body =
                 ((IFunctionDefinitionFragment)statements.get(statements.size() - 1)).body().statements();
-        final IBlockFragment empty = new IBlockFragment(ImmutableList.of());
+        final IBlockFragment empty = new ICheckedBlockFragment(ImmutableList.of());
         // a condition in parentheses, as in the sketch, is the same condition
         assertThat(body).containsExactly(new IIfFragment(call(NOT, ImmutableList.of(VAR_T)), empty, null),
                 new IIfFragment(call(LESS, ImmutableList.of(VAR_A, VAR_B)), empty, null),
@@ -429,7 +431,7 @@ class FrlIrSymbolicOperatorParsingTest {
         final List<IStatementFragment> statements = parseProgram(text).statements();
         final int count = statements.size();
         assertThat(((IFunctionDefinitionFragment)statements.get(count - 2)).body().statements())
-                .containsExactly(new IIfFragment(comparison, new IBlockFragment(ImmutableList.of()), null));
+                .containsExactly(new IIfFragment(comparison, new ICheckedBlockFragment(ImmutableList.of()), null));
         assertThat(statements.get(count - 1)).isEqualTo(new IAssignmentFragment("e", comparison));
     }
 

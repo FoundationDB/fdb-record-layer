@@ -21,7 +21,6 @@
 package com.apple.foundationdb.record.ir.fragments;
 
 import com.apple.foundationdb.annotation.API;
-import com.google.common.base.Preconditions;
 import com.google.common.base.Suppliers;
 import com.google.common.collect.ImmutableList;
 
@@ -34,7 +33,8 @@ import java.util.function.Supplier;
 /**
  * A program, the construct that parsing FRL-IR starts from: a sequence of statements, separated by line breaks or
  * semicolons as in a block. A program can belong to a package, which its first statement then names. This is a
- * placeholder that carries the statements; what a program means is yet to be designed.
+ * placeholder that carries the statements; what a program means is yet to be designed. Resolution replaces a program
+ * with an {@link IResolvedProgramFragment}.
  */
 @API(API.Status.EXPERIMENTAL)
 public final class IProgramFragment implements IFragment {
@@ -52,13 +52,7 @@ public final class IProgramFragment implements IFragment {
      */
     public IProgramFragment(@Nonnull final List<IStatementFragment> statements) {
         this.statements = ImmutableList.copyOf(statements);
-        Preconditions.checkArgument(
-                this.statements.stream().skip(1).noneMatch(IPackageStatementFragment.class::isInstance),
-                "a package statement can only be the first statement of a program");
-        Preconditions.checkArgument(!IBlockFragment.hasStreamStatements(this.statements),
-                "a yield, a yield break, a consume, and a continue must be in a stream block");
-        Preconditions.checkArgument(!IBlockFragment.hasReturns(this.statements),
-                "a return must be in a function or a closure");
+        Statements.checkProgram(this.statements);
     }
 
     /**

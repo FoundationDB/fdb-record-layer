@@ -23,13 +23,9 @@ package com.apple.foundationdb.record.ir.fragments;
 import com.apple.foundationdb.annotation.API;
 import com.google.common.base.Preconditions;
 import com.google.common.base.Suppliers;
-import com.google.common.collect.ImmutableList;
 
 import javax.annotation.Nonnull;
-import javax.annotation.Nullable;
-import java.util.List;
 import java.util.Objects;
-import java.util.Optional;
 import java.util.function.Supplier;
 
 /**
@@ -39,12 +35,8 @@ import java.util.function.Supplier;
  * point at which the block stops until the next element is asked for; the code around the stream block runs when the
  * stream block is reached. A stream block is how FRL-IR constructs a stream, so the resumable part of a computation is
  * always the block of a stream block. The block has no value: a single expression in it is a statement. It cannot
- * return either, since a yield break ends it, as in C#.
- *
- * <p>After resolution, a stream block also has its captures, as a closure has them, see
- * {@link IClosureFragment#captures()}: one reference for each variable that its block uses and that an enclosing
- * body declares, in the order of the first use in the block. The interpreter copies the captured values when it
- * creates the value of the stream block, and each consume of the stream runs the block with these values.</p>
+ * return either, since a yield break ends it, as in C#. Resolution replaces each stream block with an
+ * {@link IResolvedStreamBlockFragment}, which also has the captures of the stream block.
  */
 @API(API.Status.EXPERIMENTAL)
 public final class IStreamBlockFragment implements IExpressionFragment {
@@ -52,23 +44,10 @@ public final class IStreamBlockFragment implements IExpressionFragment {
     private final IType elementType;
     @Nonnull
     private final IBlockFragment body;
-    @Nullable
-    private final ImmutableList<IResolvedReferenceFragment> captures;
     @Nonnull
     private final IStreamType type;
     @Nonnull
     private final Supplier<Integer> hashCodeSupplier = Suppliers.memoize(this::computeHashCode);
-
-    /**
-     * Creates a stream block without captures, as checking makes it.
-     *
-     * @param elementType the element type of the stream, which cannot be {@code void}
-     * @param body the block that produces the elements, see {@link IBlockFragment#yields()}; every value it yields
-     *        must be of the element type, and it cannot return
-     */
-    public IStreamBlockFragment(@Nonnull final IType elementType, @Nonnull final IBlockFragment body) {
-        this(elementType, body, null);
-    }
 
     /**
      * Creates a stream block.
@@ -76,14 +55,10 @@ public final class IStreamBlockFragment implements IExpressionFragment {
      * @param elementType the element type of the stream, which cannot be {@code void}
      * @param body the block that produces the elements, see {@link IBlockFragment#yields()}; every value it yields
      *        must be of the element type, and it cannot return
-     * @param captures the captures that resolution gives the stream block, see {@link #captures()}, or {@code null}
-     *        before resolution; their names are distinct
      */
-    public IStreamBlockFragment(@Nonnull final IType elementType, @Nonnull final IBlockFragment body,
-                                @Nullable final List<IResolvedReferenceFragment> captures) {
+    public IStreamBlockFragment(@Nonnull final IType elementType, @Nonnull final IBlockFragment body) {
         this.elementType = Objects.requireNonNull(elementType);
         this.body = Objects.requireNonNull(body);
-        this.captures = captures == null ? null : ImmutableList.copyOf(captures);
         this.type = new IStreamType(elementType);
         Preconditions.checkArgument(body.yields()
                         .stream()
@@ -91,11 +66,6 @@ public final class IStreamBlockFragment implements IExpressionFragment {
                 "a stream block must yield values of its element type");
         Preconditions.checkArgument(body.returns().isEmpty(), "a stream block cannot return; a yield break ends it");
         Preconditions.checkArgument(body.continues().isEmpty(), "a continue must be in the value case of a consume");
-        Preconditions.checkArgument(this.captures == null || this.captures.stream()
-                        .map(IResolvedReferenceFragment::name)
-                        .distinct()
-                        .count() == this.captures.size(),
-                "the captures of a stream block must have distinct names");
     }
 
     /**
@@ -112,17 +82,6 @@ public final class IStreamBlockFragment implements IExpressionFragment {
     @Nonnull
     public IBlockFragment body() {
         return body;
-    }
-
-    /**
-     * Returns the captures of the stream block. Each capture is a reference that is resolved where the stream block
-     * is, and the captures are in the order of their first use in the block.
-     *
-     * @return the captures that resolution gives the stream block, or empty before resolution
-     */
-    @Nonnull
-    public Optional<List<IResolvedReferenceFragment>> captures() {
-        return Optional.ofNullable(captures);
     }
 
     /**
@@ -147,7 +106,7 @@ public final class IStreamBlockFragment implements IExpressionFragment {
             return true;
         }
         return other instanceof IStreamBlockFragment that && elementType.equals(that.elementType)
-                && body.equals(that.body) && Objects.equals(captures, that.captures);
+                && body.equals(that.body);
     }
 
     @Override
@@ -156,17 +115,12 @@ public final class IStreamBlockFragment implements IExpressionFragment {
     }
 
     private int computeHashCode() {
-        // the captures are a part only once resolution sets them, so the hash code of a checked stream block does not
-        // depend on them
-        return captures == null
-                ? Objects.hash("stream", elementType, body)
-                : Objects.hash("stream", elementType, body, captures);
+        return Objects.hash("stream", elementType, body);
     }
 
     @Nonnull
     @Override
     public String toString() {
-        return "IStreamBlockFragment[elementType=" + elementType + ", body=" + body
-                + (captures == null ? "" : ", captures=" + captures) + "]";
+        return "IStreamBlockFragment[elementType=" + elementType + ", body=" + body + "]";
     }
 }

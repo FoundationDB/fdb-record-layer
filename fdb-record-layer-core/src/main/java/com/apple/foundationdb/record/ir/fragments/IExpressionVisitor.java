@@ -44,9 +44,9 @@ public interface IExpressionVisitor<R> {
      */
     R visitVariableReference(@Nonnull IVariableReferenceFragment reference);
 
-    R visitLocalReference(@Nonnull ILocalReferenceFragment reference);
+    R visitResolvedLocalReference(@Nonnull IResolvedLocalReferenceFragment reference);
 
-    R visitCaptureReference(@Nonnull ICaptureReferenceFragment reference);
+    R visitResolvedCaptureReference(@Nonnull IResolvedCaptureReferenceFragment reference);
 
     R visitFunctionReference(@Nonnull IFunctionReferenceFragment reference);
 
@@ -66,7 +66,24 @@ public interface IExpressionVisitor<R> {
 
     R visitNullable(@Nonnull INullableFragment nullable);
 
+    /**
+     * Visits a closure as checking gives it, without captures. Resolution replaces each one with a resolved closure.
+     *
+     * @param closure the closure
+     * @return the result of the visit
+     */
     R visitClosure(@Nonnull IClosureFragment closure);
 
+    R visitResolvedClosure(@Nonnull IResolvedClosureFragment closure);
+
+    /**
+     * Visits a stream block as checking gives it, without captures. Resolution replaces each one with a resolved
+     * stream block.
+     *
+     * @param streamBlock the stream block
+     * @return the result of the visit
+     */
     R visitStreamBlock(@Nonnull IStreamBlockFragment streamBlock);
+
+    R visitResolvedStreamBlock(@Nonnull IResolvedStreamBlockFragment streamBlock);
 }

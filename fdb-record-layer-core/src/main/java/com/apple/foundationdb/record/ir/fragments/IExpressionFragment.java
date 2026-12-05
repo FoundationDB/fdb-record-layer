@@ -27,8 +27,9 @@ import javax.annotation.Nonnull;
 /**
  * An expression: a literal, a reference to a variable or a function, a call, a field access, a record constructor, an
  * array constructor, a meta constructor, a nullable conversion, a closure, or a stream block. After resolution, a
- * reference to a variable is a resolved reference, see {@link IResolvedReferenceFragment}. Every expression has a
- * type, and the fragments are typed when they are built: the type of a literal is the one inferred from its context,
+ * reference to a variable is a resolved reference, see {@link IResolvedReferenceFragment}, a closure is an
+ * {@link IResolvedClosureFragment}, and a stream block is an {@link IResolvedStreamBlockFragment}. Every expression has
+ * a type, and the fragments are typed when they are built: the type of a literal is the one inferred from its context,
  * and the type of a reference to a generic function is the one for its inferred type arguments. Every expression is
  * also a statement.
  */
@@ -37,7 +38,7 @@ public sealed interface IExpressionFragment extends IStatementFragment
         permits ILiteralFragment, IVariableReferenceFragment, IResolvedReferenceFragment, IFunctionReferenceFragment,
                 IFunctionCallFragment, IFieldAccessFragment, INullableFieldAccessFragment, ISubscriptFragment,
                 IRecordConstructorFragment, IArrayConstructorFragment, IMetaConstructorFragment, INullableFragment,
-                IClosureFragment, IStreamBlockFragment {
+                IClosureFragment, IResolvedClosureFragment, IStreamBlockFragment, IResolvedStreamBlockFragment {
 
     /**
      * Returns the type of the value of this expression.

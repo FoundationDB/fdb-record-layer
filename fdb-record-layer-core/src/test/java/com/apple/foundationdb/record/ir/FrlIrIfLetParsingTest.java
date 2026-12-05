@@ -22,6 +22,7 @@ package com.apple.foundationdb.record.ir;
 
 import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
 import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
+import com.apple.foundationdb.record.ir.fragments.ICheckedBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IFieldAccessFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionCallFragment;
@@ -158,6 +159,6 @@ class FrlIrIfLetParsingTest {
      */
     @Nonnull
     private static IBlockFragment block(@Nonnull final IStatementFragment statement) {
-        return new IBlockFragment(ImmutableList.of(statement));
+        return new ICheckedBlockFragment(ImmutableList.of(statement));
     }
 }

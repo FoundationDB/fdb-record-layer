@@ -34,25 +34,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Tests for {@link SlotLayout}: the order of the variables that constructs bind, and the number of slots of a block.
+ * Tests for {@link SlotLayout}: the order of the variables that constructs bind. Resolution counts the slots of each
+ * block, see {@link ResolutionTest}.
  */
 class SlotLayoutTest {
     private static final IType INT = new IPrimitiveType(IPrimitiveType.Kind.INT, false);
     private static final IType BIGINT = new IPrimitiveType(IPrimitiveType.Kind.BIGINT, false);
-
-    @Test
-    void slotCountCountsBoundVariablesAndLetsOfBlockOnly() {
-        // the let in the if has a block of its own, so it has no slot in the program
-        final IProgramFragment program = parseProgram("""
-                extern func isPositive(_ x: int) -> boolean
-                let a = 1
-                if isPositive(a) {
-                    let b = 2
-                }
-                let c = 3""");
-        assertThat(SlotLayout.slotCount(program.statements(), 0)).isEqualTo(2);
-        assertThat(SlotLayout.slotCount(program.statements(), 2)).isEqualTo(4);
-    }
 
     @Test
     void boundVariablesOfClosureAreItsParametersInOrder() {

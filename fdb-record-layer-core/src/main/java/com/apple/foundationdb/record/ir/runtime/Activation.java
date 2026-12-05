@@ -25,7 +25,6 @@ import com.apple.foundationdb.record.RecordCoreException;
 import com.apple.foundationdb.record.ir.fragments.IArrayConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
 import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
-import com.apple.foundationdb.record.ir.fragments.ICaptureReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
 import com.apple.foundationdb.record.ir.fragments.IContinueFragment;
@@ -39,14 +38,18 @@ import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IIfFragment;
 import com.apple.foundationdb.record.ir.fragments.IIfLetFragment;
 import com.apple.foundationdb.record.ir.fragments.ILiteralFragment;
-import com.apple.foundationdb.record.ir.fragments.ILocalReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IMetaConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.INullableFieldAccessFragment;
 import com.apple.foundationdb.record.ir.fragments.INullableFragment;
-import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IRecordConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.IRecordType;
+import com.apple.foundationdb.record.ir.fragments.IResolvedBlockFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedCaptureReferenceFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedClosureFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedLocalReferenceFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedReferenceFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedStreamBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IReturnFragment;
 import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IStatementVisitor;
@@ -120,14 +123,14 @@ final class Activation {
      * statement is an expression.
      */
     @Nonnull
-    static Activation ofProgram(@Nonnull final Execution execution, @Nonnull final IProgramFragment program) {
+    static Activation ofProgram(@Nonnull final Execution execution, @Nonnull final IResolvedProgramFragment program) {
         final List<IStatementFragment> statements = program.statements();
         final int valueIndex =
                 !statements.isEmpty() && statements.get(statements.size() - 1) instanceof IExpressionFragment
                 ? statements.size() - 1
                 : -1;
         final Activation activation = new Activation(execution, Collections.emptyList());
-        activation.push(null, statements, Collections.emptyList(), new Body(valueIndex));
+        activation.push(null, statements, program.slotCount(), Collections.emptyList(), new Body(valueIndex));
         return activation;
     }
 
@@ -137,11 +140,11 @@ final class Activation {
      * its value, unless the closure returns {@code void}; any other body gives its result with a return.
      */
     @Nonnull
-    static Activation ofClosure(@Nonnull final Execution execution, @Nonnull final IClosureFragment closure,
+    static Activation ofClosure(@Nonnull final Execution execution, @Nonnull final IResolvedClosureFragment closure,
                                 @Nonnull final List<Object> captures, @Nonnull final List<Object> arguments) {
         final int valueIndex = closure.resultType().isVoid() || closure.body().value().isEmpty() ? -1 : 0;
         final Activation activation = new Activation(execution, captures);
-        activation.push(null, closure.body().statements(), arguments, new Body(valueIndex));
+        activation.push(null, closure.body(), arguments, new Body(valueIndex));
         return activation;
     }
 
@@ -208,11 +211,20 @@ final class Activation {
 
     /**
      * Pushes a new environment for a run of a block, with the values of the variables that its construct binds in
-     * its first slots, and makes it the top.
+     * its first slots, and makes it the top. Resolution counted the slots of the block.
+     */
+    private void push(@Nullable final Environment parent, @Nonnull final IResolvedBlockFragment block,
+                      @Nonnull final List<?> boundValues, @Nonnull final Owner owner) {
+        push(parent, block.statements(), block.slotCount(), boundValues, owner);
+    }
+
+    /**
+     * Pushes a new environment for a run of statements with the given number of slots, with the values of the
+     * variables that the construct of the statements binds in the first slots, and makes it the top.
      */
     private void push(@Nullable final Environment parent, @Nonnull final List<IStatementFragment> statements,
-                      @Nonnull final List<?> boundValues, @Nonnull final Owner owner) {
-        final Object[] slots = new Object[SlotLayout.slotCount(statements, boundValues.size())];
+                      final int slotCount, @Nonnull final List<?> boundValues, @Nonnull final Owner owner) {
+        final Object[] slots = new Object[slotCount];
         for (int i = 0; i < boundValues.size(); i++) {
             slots[i] = boundValues.get(i);
         }
@@ -224,7 +236,17 @@ final class Activation {
      * variables.
      */
     private void pushBranch(@Nonnull final Environment parent, @Nonnull final IBlockFragment block) {
-        push(parent, block.statements(), Collections.emptyList(), Branch.INSTANCE);
+        push(parent, resolved(block), Collections.emptyList(), Branch.INSTANCE);
+    }
+
+    /**
+     * Returns a block of a statement of control flow as the resolved block that it is. The statement holds its blocks
+     * with the type of both kinds of blocks, but linking takes only programs whose blocks are all resolved, see
+     * {@link ExecutableProgram#link}.
+     */
+    @Nonnull
+    private static IResolvedBlockFragment resolved(@Nonnull final IBlockFragment block) {
+        return (IResolvedBlockFragment)block;
     }
 
     /**
@@ -281,7 +303,7 @@ final class Activation {
      * depth of the reference says.
      */
     @Nullable
-    private Object read(@Nonnull final ILocalReferenceFragment reference) {
+    private Object read(@Nonnull final IResolvedLocalReferenceFragment reference) {
         Environment environment = currentEnvironment();
         for (int i = 0; i < reference.depth(); i++) {
             environment = Objects.requireNonNull(environment.parent);
@@ -293,8 +315,8 @@ final class Activation {
      * Creates the value of a closure, with copies of the values of its captures.
      */
     @Nonnull
-    private ClosureValue closureValue(@Nonnull final IClosureFragment closure) {
-        final List<IResolvedReferenceFragment> references = closure.captures().orElseThrow();
+    private ClosureValue closureValue(@Nonnull final IResolvedClosureFragment closure) {
+        final List<IResolvedReferenceFragment> references = closure.captures();
         final List<Object> values = new ArrayList<>(references.size());
         for (final IResolvedReferenceFragment reference : references) {
             // a reference reads a variable and does not wait, so its future is complete
@@ -379,7 +401,7 @@ final class Activation {
             return finish(evaluate(ifLet.value()), value -> {
                 final Environment advanced = advance(environment);
                 if (value != null) {
-                    push(advanced, ifLet.thenBlock().statements(), Collections.singletonList(value), Branch.INSTANCE);
+                    push(advanced, resolved(ifLet.thenBlock()), Collections.singletonList(value), Branch.INSTANCE);
                 } else {
                     ifLet.elseBlock().ifPresent(elseBlock -> pushBranch(advanced, elseBlock));
                 }
@@ -411,7 +433,7 @@ final class Activation {
                 final Environment advanced = advance(environment);
                 final List<?> elements = (List<?>)Objects.requireNonNull(value);
                 if (!elements.isEmpty()) {
-                    push(advanced, loop.body().statements(), Collections.singletonList(elements.get(0)),
+                    push(advanced, resolved(loop.body()), Collections.singletonList(elements.get(0)),
                             new Loop(elements, 0));
                 }
             });
@@ -488,13 +510,15 @@ final class Activation {
 
         @Nonnull
         @Override
-        public CompletableFuture<Object> visitLocalReference(@Nonnull final ILocalReferenceFragment reference) {
+        public CompletableFuture<Object> visitResolvedLocalReference(
+                @Nonnull final IResolvedLocalReferenceFragment reference) {
             return CompletableFuture.completedFuture(read(reference));
         }
 
         @Nonnull
         @Override
-        public CompletableFuture<Object> visitCaptureReference(@Nonnull final ICaptureReferenceFragment reference) {
+        public CompletableFuture<Object> visitResolvedCaptureReference(
+                @Nonnull final IResolvedCaptureReferenceFragment reference) {
             return CompletableFuture.completedFuture(captures.get(reference.index()));
         }
 
@@ -572,12 +596,27 @@ final class Activation {
         @Nonnull
         @Override
         public CompletableFuture<Object> visitClosure(@Nonnull final IClosureFragment closure) {
+            // linking rejects a closure without captures, since resolution replaces each one
+            throw new IllegalStateException("the interpreter runs only resolved programs");
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Object> visitResolvedClosure(@Nonnull final IResolvedClosureFragment closure) {
             return CompletableFuture.completedFuture(closureValue(closure));
         }
 
         @Nonnull
         @Override
         public CompletableFuture<Object> visitStreamBlock(@Nonnull final IStreamBlockFragment streamBlock) {
+            // linking rejects a stream block without captures, since resolution replaces each one
+            throw new IllegalStateException("the interpreter runs only resolved programs");
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Object> visitResolvedStreamBlock(
+                @Nonnull final IResolvedStreamBlockFragment streamBlock) {
             throw new IllegalStateException("the interpreter cannot run stream blocks yet");
         }
     }
@@ -694,7 +733,8 @@ final class Activation {
         public void end(@Nonnull final Activation activation, @Nonnull final Environment environment) {
             final int nextIndex = index + 1;
             if (nextIndex < elements.size()) {
-                activation.push(environment.parent, environment.statements,
+                // the next iteration runs the same block, so it has as many slots as this one
+                activation.push(environment.parent, environment.statements, environment.slots.length,
                         Collections.singletonList(elements.get(nextIndex)), new Loop(elements, nextIndex));
             } else {
                 activation.top = environment.parent;

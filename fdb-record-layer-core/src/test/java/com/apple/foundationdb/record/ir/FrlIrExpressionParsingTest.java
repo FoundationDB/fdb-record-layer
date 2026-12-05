@@ -25,6 +25,7 @@ import com.apple.foundationdb.record.ir.fragments.IArrayConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.IArrayType;
 import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
 import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
+import com.apple.foundationdb.record.ir.fragments.ICheckedBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
 import com.apple.foundationdb.record.ir.fragments.IEnumType;
@@ -32,10 +33,10 @@ import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
 import com.apple.foundationdb.record.ir.fragments.IExternType;
 import com.apple.foundationdb.record.ir.fragments.IFieldAccessFragment;
 import com.apple.foundationdb.record.ir.fragments.IForFragment;
-import com.apple.foundationdb.record.ir.fragments.IFunctionFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionCallFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionDeclarationFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionDefinitionFragment;
+import com.apple.foundationdb.record.ir.fragments.IFunctionFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionType;
 import com.apple.foundationdb.record.ir.fragments.IGenericType;
@@ -86,7 +87,7 @@ class FrlIrExpressionParsingTest {
     private static final IEnumType COLOR = new IEnumType(false,
             ImmutableList.of(new IEnumType.Value("RED", 0), new IEnumType.Value("GREEN", 1)));
     private static final IType STOP_REASON = IConsumeFragment.STOP_REASON_TYPE;
-    private static final IBlockFragment EMPTY_BLOCK = new IBlockFragment(ImmutableList.of());
+    private static final IBlockFragment EMPTY_BLOCK = new ICheckedBlockFragment(ImmutableList.of());
 
     private static final String ID = "extern func id<T>(x: T) -> T\n";
     private static final String PAIR = "extern func pair<T>(a: T, b: T)\n";
@@ -257,9 +258,9 @@ class FrlIrExpressionParsingTest {
         final IClosureFragment.Parameter c = new IClosureFragment.Parameter("c", BOOLEAN);
         final IVariableReferenceFragment cReference = new IVariableReferenceFragment("c", BOOLEAN);
         final IClosureFragment returnsOneOrTwo = new IClosureFragment(ImmutableList.of(c), INT,
-                new IBlockFragment(ImmutableList.of(new IIfFragment(cReference, new IBlockFragment(ImmutableList.of(
-                        new IReturnFragment(new ILiteralFragment(1, INT)))), null),
-                        new IReturnFragment(new ILiteralFragment(2, INT)))));
+                new ICheckedBlockFragment(ImmutableList.of(new IIfFragment(cReference,
+                        new ICheckedBlockFragment(ImmutableList.of(new IReturnFragment(new ILiteralFragment(1, INT)))),
+                        null), new IReturnFragment(new ILiteralFragment(2, INT)))));
         return Stream.of(
                 // a closure without a signature has no parameters, and a result type of the value of its body
                 Arguments.of("let e = { }", new IClosureFragment(ImmutableList.of(), VOID, EMPTY_BLOCK)),
@@ -273,14 +274,14 @@ class FrlIrExpressionParsingTest {
                 Arguments.of("let e = { (x: int) in }", new IClosureFragment(ImmutableList.of(x), VOID, EMPTY_BLOCK)),
                 // the body sees the parameters and the variables of the enclosing scopes
                 Arguments.of("let a = 42\nlet e = { (x: int) in\n    let y = x\n    let z = a\n}",
-                        new IClosureFragment(ImmutableList.of(x), VOID, new IBlockFragment(ImmutableList.of(
+                        new IClosureFragment(ImmutableList.of(x), VOID, new ICheckedBlockFragment(ImmutableList.of(
                                 new IAssignmentFragment("y", new IVariableReferenceFragment("x", INT)),
                                 new IAssignmentFragment("z", new IVariableReferenceFragment("a", INT)))))),
                 // without a context, the result type is the type of the value of the body, or void without a value
                 Arguments.of("let e = { (i: int) in i }",
                         closure(ImmutableList.of(i), INT, new IVariableReferenceFragment("i", INT))),
                 Arguments.of("let e = { (i: int) in let s = \"Hi\" }", new IClosureFragment(ImmutableList.of(i), VOID,
-                        new IBlockFragment(ImmutableList.of(
+                        new ICheckedBlockFragment(ImmutableList.of(
                                 new IAssignmentFragment("s", new ILiteralFragment("Hi", STRING)))))),
                 // a stated void result discards the value of the body
                 Arguments.of("let e = { (i: int) -> void in i }",
@@ -308,7 +309,7 @@ class FrlIrExpressionParsingTest {
                 // the statements of a closure are inferred together with the statement that the closure is in, so a
                 // later statement of the closure can still determine the type of a literal of an earlier one
                 Arguments.of("extern func f(x: bigint)\nlet e = { () -> void in\n    let a = 42\n    f(x: a)\n}",
-                        new IClosureFragment(ImmutableList.of(), VOID, new IBlockFragment(ImmutableList.of(
+                        new IClosureFragment(ImmutableList.of(), VOID, new ICheckedBlockFragment(ImmutableList.of(
                                 new IAssignmentFragment("a", new ILiteralFragment(42L, BIGINT)),
                                 new IFunctionCallFragment(reference(declaration("f", ImmutableList.of(),
                                                 ImmutableList.of(parameter("x", BIGINT)), VOID)),
@@ -319,16 +320,16 @@ class FrlIrExpressionParsingTest {
                 Arguments.of("let e = { (c: boolean) in\n    if c { return 1 }\n    return 2\n}", returnsOneOrTwo),
                 // as in Swift, a body of more than one statement without a return of a value returns void
                 Arguments.of("let e = { (i: int) in\n    let j = i\n    j\n}",
-                        new IClosureFragment(ImmutableList.of(i), VOID, new IBlockFragment(ImmutableList.of(
+                        new IClosureFragment(ImmutableList.of(i), VOID, new ICheckedBlockFragment(ImmutableList.of(
                                 new IAssignmentFragment("j", new IVariableReferenceFragment("i", INT)),
                                 new IVariableReferenceFragment("j", INT))))),
                 Arguments.of("let e = { (c: boolean) in\n    if c { return }\n    return\n}",
-                        new IClosureFragment(ImmutableList.of(c), VOID, new IBlockFragment(ImmutableList.of(
-                                new IIfFragment(cReference, new IBlockFragment(ImmutableList.of(
+                        new IClosureFragment(ImmutableList.of(c), VOID, new ICheckedBlockFragment(ImmutableList.of(
+                                new IIfFragment(cReference, new ICheckedBlockFragment(ImmutableList.of(
                                         new IReturnFragment(null))), null), new IReturnFragment(null))))),
                 // the context gives the result type, and so the type of the value of a return
                 Arguments.of("let e: (int) -> bigint = { x in\n    let y = x\n    return 42\n}",
-                        new IClosureFragment(ImmutableList.of(x), BIGINT, new IBlockFragment(ImmutableList.of(
+                        new IClosureFragment(ImmutableList.of(x), BIGINT, new ICheckedBlockFragment(ImmutableList.of(
                                 new IAssignmentFragment("y", new IVariableReferenceFragment("x", INT)),
                                 new IReturnFragment(new ILiteralFragment(42L, BIGINT)))))));
     }
@@ -385,9 +386,9 @@ class FrlIrExpressionParsingTest {
                         new IFunctionCallFragment(reference(hOfIntToVoid),
                                 ImmutableList.of(new IClosureFragment(
                                         ImmutableList.of(new IClosureFragment.Parameter("x", INT)), VOID,
-                                        new IBlockFragment(ImmutableList.of(new IFunctionDefinitionFragment("g",
+                                        new ICheckedBlockFragment(ImmutableList.of(new IFunctionDefinitionFragment("g",
                                                 ImmutableList.of(), ImmutableList.of(), INT,
-                                                new IBlockFragment(ImmutableList.of(
+                                                new ICheckedBlockFragment(ImmutableList.of(
                                                         new IVariableReferenceFragment("x", INT)))))))))));
     }
 
@@ -421,14 +422,14 @@ class FrlIrExpressionParsingTest {
                 // the block sees the variables of the enclosing scopes, and the value of its last expression is
                 // discarded
                 Arguments.of("let a = 7\nlet e = stream {\n    let b = a\n    yield b\n    \"done\"\n}",
-                        new IStreamBlockFragment(INT, new IBlockFragment(ImmutableList.of(
+                        new IStreamBlockFragment(INT, new ICheckedBlockFragment(ImmutableList.of(
                                 new IAssignmentFragment("b", new IVariableReferenceFragment("a", INT)),
                                 new IYieldFragment(new IVariableReferenceFragment("b", INT)),
                                 new ILiteralFragment("done", STRING))))),
                 // the statements of a stream block are inferred together with the statement that the stream block is
                 // in, as those of a closure are
                 Arguments.of("extern func f(x: bigint)\nlet e = stream {\n    let a = 42\n    f(x: a)\n    yield a\n}",
-                        new IStreamBlockFragment(BIGINT, new IBlockFragment(ImmutableList.of(
+                        new IStreamBlockFragment(BIGINT, new ICheckedBlockFragment(ImmutableList.of(
                                 new IAssignmentFragment("a", new ILiteralFragment(42L, BIGINT)),
                                 new IFunctionCallFragment(reference(declaration("f", ImmutableList.of(),
                                                 ImmutableList.of(parameter("x", BIGINT)), VOID)),
@@ -1409,7 +1410,7 @@ class FrlIrExpressionParsingTest {
     private static IClosureFragment closure(@Nonnull final List<IClosureFragment.Parameter> parameters,
                                             @Nonnull final IType resultType,
                                             @Nonnull final IExpressionFragment value) {
-        return new IClosureFragment(parameters, resultType, new IBlockFragment(ImmutableList.of(value)));
+        return new IClosureFragment(parameters, resultType, new ICheckedBlockFragment(ImmutableList.of(value)));
     }
 
     /**
@@ -1418,7 +1419,7 @@ class FrlIrExpressionParsingTest {
     @Nonnull
     private static IStreamBlockFragment stream(@Nonnull final IType elementType,
                                                @Nonnull final List<IExpressionFragment> values) {
-        return new IStreamBlockFragment(elementType, new IBlockFragment(values.stream()
+        return new IStreamBlockFragment(elementType, new ICheckedBlockFragment(values.stream()
                 .<IStatementFragment>map(IYieldFragment::new)
                 .collect(ImmutableList.toImmutableList())));
     }

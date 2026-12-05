@@ -27,6 +27,7 @@ import com.apple.foundationdb.record.RecordCoreException;
 import com.apple.foundationdb.record.ir.JavaCoordinates;
 import com.apple.foundationdb.record.ir.cascades.CascadesTypeConverter;
 import com.apple.foundationdb.record.ir.fragments.IArrayType;
+import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IEnumType;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
@@ -36,8 +37,9 @@ import com.apple.foundationdb.record.ir.fragments.IFunctionType;
 import com.apple.foundationdb.record.ir.fragments.IGenericType;
 import com.apple.foundationdb.record.ir.fragments.IMetaType;
 import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
-import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IRecordType;
+import com.apple.foundationdb.record.ir.fragments.IResolvedBlockFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IStreamBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IStreamType;
 import com.apple.foundationdb.record.ir.fragments.IType;
@@ -85,7 +87,7 @@ import java.util.concurrent.CompletableFuture;
 @API(API.Status.EXPERIMENTAL)
 public final class ExecutableProgram {
     @Nonnull
-    private final IProgramFragment program;
+    private final IResolvedProgramFragment program;
     @Nonnull
     private final ImmutableMap<IFunctionReferenceFragment, CallSite> callSites;
     @Nonnull
@@ -96,7 +98,7 @@ public final class ExecutableProgram {
     @Nonnull
     private final ImmutableMap<IType, Type> cascadesTypes;
 
-    private ExecutableProgram(@Nonnull final IProgramFragment program,
+    private ExecutableProgram(@Nonnull final IResolvedProgramFragment program,
                               @Nonnull final ImmutableMap<IFunctionReferenceFragment, CallSite> callSites,
                               @Nonnull final TypeRepository typeRepository,
                               @Nonnull final ImmutableMap<IType, Type> cascadesTypes) {
@@ -112,12 +114,13 @@ public final class ExecutableProgram {
      * @param program the program, after resolution, see {@link com.apple.foundationdb.record.ir.resolution.Resolution}
      * @return the executable program
      * @throws FrlIrLinkingException if linking cannot bind the program to the Java runtime
-     * @throws IllegalArgumentException if the program is not resolved
+     * @throws IllegalArgumentException if a part of the code of the program is not resolved: a reference by name, a
+     *         block, a closure, or a stream block of the kinds that checking creates
      */
     @Nonnull
-    public static ExecutableProgram link(@Nonnull final IProgramFragment program) {
+    public static ExecutableProgram link(@Nonnull final IResolvedProgramFragment program) {
         final CodeScan scan = new CodeScan();
-        scan.rewriteProgram(program);
+        scan.rewriteResolvedProgram(program);
         final TypeRepository.Builder types = TypeRepository.newBuilder();
         final Map<IType, Type> cascadesTypes = new LinkedHashMap<>();
         final Set<IType> seen = new HashSet<>();
@@ -157,7 +160,7 @@ public final class ExecutableProgram {
      * {@return the resolved program}
      */
     @Nonnull
-    public IProgramFragment program() {
+    public IResolvedProgramFragment program() {
         return program;
     }
 
@@ -341,7 +344,8 @@ public final class ExecutableProgram {
 
     /**
      * Collects what linking needs from the code of a resolved program: the references to functions, and the types of
-     * the expressions. The scan rewrites nothing.
+     * the expressions. The scan rewrites nothing. It rejects the parts that resolution replaces, which a resolved
+     * program can still hold if it was not created by resolution.
      */
     private static final class CodeScan extends FragmentRewriter {
         @Nonnull
@@ -371,18 +375,22 @@ public final class ExecutableProgram {
 
         @Nonnull
         @Override
+        public IBlockFragment rewriteBlock(@Nonnull final IBlockFragment block) {
+            Preconditions.checkArgument(block instanceof IResolvedBlockFragment,
+                    "linking needs a resolved program, whose blocks have their numbers of slots");
+            return super.rewriteBlock(block);
+        }
+
+        @Nonnull
+        @Override
         protected IExpressionFragment rewriteClosure(@Nonnull final IClosureFragment closure) {
-            Preconditions.checkArgument(closure.captures().isPresent(),
-                    "linking needs a resolved program, whose closures have captures");
-            return super.rewriteClosure(closure);
+            throw new IllegalArgumentException("linking needs a resolved program, whose closures have captures");
         }
 
         @Nonnull
         @Override
         protected IExpressionFragment rewriteStreamBlock(@Nonnull final IStreamBlockFragment streamBlock) {
-            Preconditions.checkArgument(streamBlock.captures().isPresent(),
-                    "linking needs a resolved program, whose stream blocks have captures");
-            return super.rewriteStreamBlock(streamBlock);
+            throw new IllegalArgumentException("linking needs a resolved program, whose stream blocks have captures");
         }
     }
 }

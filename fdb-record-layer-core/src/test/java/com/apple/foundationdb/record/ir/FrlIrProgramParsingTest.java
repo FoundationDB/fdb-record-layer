@@ -24,6 +24,7 @@ import com.apple.foundationdb.record.ir.fragments.IAnnotationFragment;
 import com.apple.foundationdb.record.ir.fragments.IArrayType;
 import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
 import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
+import com.apple.foundationdb.record.ir.fragments.ICheckedBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
 import com.apple.foundationdb.record.ir.fragments.IEnumType;
@@ -87,7 +88,7 @@ class FrlIrProgramParsingTest {
     private static final String COLOR_ALIAS = "typealias color = enum<RED = 0, GREEN = 1, BLUE = 2>\n";
     private static final IGenericType T = new IGenericType("T", false);
     private static final IGenericType U = new IGenericType("U", false);
-    private static final IBlockFragment EMPTY_BLOCK = new IBlockFragment(ImmutableList.of());
+    private static final IBlockFragment EMPTY_BLOCK = new ICheckedBlockFragment(ImmutableList.of());
 
     @Nonnull
     static Stream<Arguments> validPrograms() {
@@ -126,29 +127,32 @@ class FrlIrProgramParsingTest {
                 Arguments.of("func f(x: int, y: string?) -> bigint { 7 }", new IFunctionDefinitionFragment("f",
                         ImmutableList.of(), ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", INT),
                                 new IFunctionDefinitionFragment.Parameter("y", STRING.withNullability(true))),
-                        BIGINT, new IBlockFragment(ImmutableList.of(new ILiteralFragment(7L, BIGINT))))),
+                        BIGINT, new ICheckedBlockFragment(ImmutableList.of(new ILiteralFragment(7L, BIGINT))))),
                 // a trailing semicolon does not drop the value
                 Arguments.of("func f() -> int { 42; }", new IFunctionDefinitionFragment("f", ImmutableList.of(),
-                        ImmutableList.of(), INT, new IBlockFragment(ImmutableList.of(new ILiteralFragment(42, INT))))),
+                        ImmutableList.of(), INT,
+                        new ICheckedBlockFragment(ImmutableList.of(new ILiteralFragment(42, INT))))),
                 // without a result type, a function returns void, and a value of its body is discarded
                 Arguments.of("func g() { }", new IFunctionDefinitionFragment("g", ImmutableList.of(),
                         ImmutableList.of(), VOID, EMPTY_BLOCK)),
                 Arguments.of("func g() -> () { }", new IFunctionDefinitionFragment("g", ImmutableList.of(),
                         ImmutableList.of(), VOID, EMPTY_BLOCK)),
                 Arguments.of("func g() { 42 }", new IFunctionDefinitionFragment("g", ImmutableList.of(),
-                        ImmutableList.of(), VOID, new IBlockFragment(ImmutableList.of(new ILiteralFragment(42, INT))))),
+                        ImmutableList.of(), VOID,
+                        new ICheckedBlockFragment(ImmutableList.of(new ILiteralFragment(42, INT))))),
                 // a result of a function type: `->` groups to the right, and the closure takes its types from it
                 Arguments.of("func adder(x: int) -> (int) -> int { { y in x } }", new IFunctionDefinitionFragment(
                         "adder", ImmutableList.of(),
                         ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", INT)),
                         new IFunctionType(false, ImmutableList.of(INT), INT),
-                        new IBlockFragment(ImmutableList.of(new IClosureFragment(
+                        new ICheckedBlockFragment(ImmutableList.of(new IClosureFragment(
                                 ImmutableList.of(new IClosureFragment.Parameter("y", INT)), INT,
-                                new IBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x", INT)))))))),
+                                new ICheckedBlockFragment(
+                                        ImmutableList.of(new IVariableReferenceFragment("x", INT)))))))),
                 // generic functions: type parameters are types within the signature
                 Arguments.of("func id<T>(x: T) -> T { x }", new IFunctionDefinitionFragment("id", ImmutableList.of(T),
                         ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", T)), T,
-                        new IBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x", T))))),
+                        new ICheckedBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x", T))))),
                 Arguments.of("func map<T, U>(xs: [T], f: (T) -> U?, ys: [U?]) -> [U?] { ys }",
                         new IFunctionDefinitionFragment("map", ImmutableList.of(T, U),
                                 ImmutableList.of(
@@ -158,7 +162,7 @@ class FrlIrProgramParsingTest {
                                         new IFunctionDefinitionFragment.Parameter("ys",
                                                 new IArrayType(false, U.withNullability(true)))),
                                 new IArrayType(false, U.withNullability(true)),
-                                new IBlockFragment(ImmutableList.of(new IVariableReferenceFragment("ys",
+                                new ICheckedBlockFragment(ImmutableList.of(new IVariableReferenceFragment("ys",
                                         new IArrayType(false, U.withNullability(true))))))),
                 // names between backticks
                 Arguments.of("func `in`(`func`: int) { }", new IFunctionDefinitionFragment("in", ImmutableList.of(),
@@ -380,7 +384,7 @@ class FrlIrProgramParsingTest {
                 new IFunctionDefinitionFragment("c", ImmutableList.of(),
                         ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", INT),
                                 new IFunctionDefinitionFragment.Parameter("y", INT)),
-                        INT, new IBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x", INT)))),
+                        INT, new ICheckedBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x", INT)))),
                 new IFunctionDefinitionFragment("d", ImmutableList.of(T),
                         ImmutableList.of(new IFunctionDefinitionFragment.Parameter("xs",
                                 new IRecordType(false, ImmutableList.of(
@@ -399,10 +403,10 @@ class FrlIrProgramParsingTest {
         assertThat(program.statements()).containsExactly(
                 new IFunctionDefinitionFragment("outer", ImmutableList.of(T),
                         ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", T)), VOID,
-                        new IBlockFragment(ImmutableList.of(new IFunctionDefinitionFragment("inner",
+                        new ICheckedBlockFragment(ImmutableList.of(new IFunctionDefinitionFragment("inner",
                                 ImmutableList.of(U), ImmutableList.of(new IFunctionDefinitionFragment.Parameter("y", U),
                                         new IFunctionDefinitionFragment.Parameter("z", arrayOfT)), arrayOfT,
-                                new IBlockFragment(ImmutableList.of(
+                                new ICheckedBlockFragment(ImmutableList.of(
                                         new IVariableReferenceFragment("z", arrayOfT))))))));
     }
 
@@ -423,14 +427,14 @@ class FrlIrProgramParsingTest {
     static Stream<Arguments> validStreamFunctions() {
         final IStreamType streamOfInt = new IStreamType(INT);
         final IFunctionDefinitionFragment one = new IFunctionDefinitionFragment("one", ImmutableList.of(),
-                ImmutableList.of(), INT, new IBlockFragment(ImmutableList.of(new ILiteralFragment(1, INT))));
+                ImmutableList.of(), INT, new ICheckedBlockFragment(ImmutableList.of(new ILiteralFragment(1, INT))));
         return Stream.of(
                 // a function returns the stream that its stream block constructs; the result type of the function is
                 // the context of the stream block, and so of the values that the block yields
                 Arguments.of("func numbers() -> stream<bigint> {\n    stream {\n        yield 1\n"
                                 + "        yield 2\n    }\n}",
                         function("numbers", new IStreamType(BIGINT), ImmutableList.of(new IStreamBlockFragment(BIGINT,
-                                new IBlockFragment(ImmutableList.of(
+                                new ICheckedBlockFragment(ImmutableList.of(
                                         new IYieldFragment(new ILiteralFragment(1L, BIGINT)),
                                         new IYieldFragment(new ILiteralFragment(2L, BIGINT)))))))),
                 // the code before the stream block runs when the function is called, and the block sees its variables;
@@ -439,9 +443,9 @@ class FrlIrProgramParsingTest {
                                 + "    return stream {\n        yield x\n        yield y\n    }\n}",
                         new IFunctionDefinitionFragment("twice", ImmutableList.of(T),
                                 ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", T)), new IStreamType(T),
-                                new IBlockFragment(ImmutableList.of(
+                                new ICheckedBlockFragment(ImmutableList.of(
                                         new IAssignmentFragment("y", new IVariableReferenceFragment("x", T)),
-                                        new IReturnFragment(new IStreamBlockFragment(T, new IBlockFragment(
+                                        new IReturnFragment(new IStreamBlockFragment(T, new ICheckedBlockFragment(
                                                 ImmutableList.of(
                                                         new IYieldFragment(new IVariableReferenceFragment("x", T)),
                                                         new IYieldFragment(new IVariableReferenceFragment("y",
@@ -449,21 +453,22 @@ class FrlIrProgramParsingTest {
                 // a yield can be split across lines after its keyword
                 Arguments.of("func numbers() -> stream<int> {\n    stream {\n        yield\n            1\n    }\n}",
                         function("numbers", streamOfInt, ImmutableList.of(new IStreamBlockFragment(INT,
-                                new IBlockFragment(ImmutableList.of(
+                                new ICheckedBlockFragment(ImmutableList.of(
                                         new IYieldFragment(new ILiteralFragment(1, INT)))))))),
                 // a function in a stream block can compute what the block yields
                 Arguments.of("func numbers() -> stream<int> {\n    stream {\n        func one() -> int { 1 }\n"
                                 + "        yield one()\n    }\n}",
                         function("numbers", streamOfInt, ImmutableList.of(new IStreamBlockFragment(INT,
-                                new IBlockFragment(ImmutableList.of(one, new IYieldFragment(new IFunctionCallFragment(
-                                        new IFunctionReferenceFragment(one, ImmutableList.of(), one.type()),
-                                        ImmutableList.of())))))))),
+                                new ICheckedBlockFragment(ImmutableList.of(one,
+                                        new IYieldFragment(new IFunctionCallFragment(
+                                                new IFunctionReferenceFragment(one, ImmutableList.of(), one.type()),
+                                                ImmutableList.of())))))))),
                 // a closure can return a stream block
                 Arguments.of("func numbers() -> () -> stream<int> { { stream { yield 1 } } }", function("numbers",
                         new IFunctionType(false, ImmutableList.of(), streamOfInt),
                         ImmutableList.of(new IClosureFragment(ImmutableList.of(), streamOfInt,
-                                new IBlockFragment(ImmutableList.of(new IStreamBlockFragment(INT,
-                                        new IBlockFragment(ImmutableList.of(
+                                new ICheckedBlockFragment(ImmutableList.of(new IStreamBlockFragment(INT,
+                                        new ICheckedBlockFragment(ImmutableList.of(
                                                 new IYieldFragment(new ILiteralFragment(1, INT))))))))))));
     }
 
@@ -1179,7 +1184,7 @@ class FrlIrProgramParsingTest {
                 new IAssignmentFragment("x", new ILiteralFragment(42, INT)),
                 new IFunctionDefinitionFragment("f", ImmutableList.of(),
                         ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", STRING)), VOID,
-                        new IBlockFragment(ImmutableList.of(
+                        new ICheckedBlockFragment(ImmutableList.of(
                                 new IAssignmentFragment("y", new IVariableReferenceFragment("x", STRING)),
                                 new IAssignmentFragment("x", new ILiteralFragment(true, BOOLEAN)),
                                 new IAssignmentFragment("z", new IVariableReferenceFragment("x", BOOLEAN))))),
@@ -1196,7 +1201,7 @@ class FrlIrProgramParsingTest {
                 f(n: 42)""");
         final IFunctionDefinitionFragment f = new IFunctionDefinitionFragment("f", ImmutableList.of(),
                 ImmutableList.of(new IFunctionDefinitionFragment.Parameter("n", BIGINT)), BIGINT,
-                new IBlockFragment(ImmutableList.of(
+                new ICheckedBlockFragment(ImmutableList.of(
                         new IAssignmentFragment("m", new IVariableReferenceFragment("n", BIGINT)),
                         new IReturnFragment(new IVariableReferenceFragment("m", BIGINT)))));
         assertThat(program.statements()).containsExactly(f,
@@ -1217,7 +1222,7 @@ class FrlIrProgramParsingTest {
                     return f()
                 }""");
         final IFunctionDefinitionFragment innerF = new IFunctionDefinitionFragment("f", ImmutableList.of(),
-                ImmutableList.of(), INT, new IBlockFragment(ImmutableList.of(new ILiteralFragment(2, INT))));
+                ImmutableList.of(), INT, new ICheckedBlockFragment(ImmutableList.of(new ILiteralFragment(2, INT))));
         final IFunctionDefinitionFragment g = (IFunctionDefinitionFragment)program.statements().get(1);
         assertThat(g.body().statements()).containsExactly(innerF,
                 new IReturnFragment(new IFunctionCallFragment(new IFunctionReferenceFragment(innerF,
@@ -1290,7 +1295,7 @@ class FrlIrProgramParsingTest {
                                 new IAnnotationFragment.Argument("method", "scanRecords"))), abc),
                 new IFunctionDefinitionFragment("id", ImmutableList.of(), ImmutableList.of(
                         new IFunctionDefinitionFragment.Parameter("x", INT)), INT,
-                        new IBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x", INT))),
+                        new ICheckedBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x", INT))),
                         ImmutableList.of(new IAnnotationFragment("inline", ImmutableList.of()))));
     }
 
@@ -1492,7 +1497,7 @@ class FrlIrProgramParsingTest {
     private static IFunctionDefinitionFragment function(@Nonnull final String name,
                                                         @Nonnull final List<IStatementFragment> statements) {
         return new IFunctionDefinitionFragment(name, ImmutableList.of(), ImmutableList.of(), VOID,
-                new IBlockFragment(statements));
+                new ICheckedBlockFragment(statements));
     }
 
     /**
@@ -1502,7 +1507,7 @@ class FrlIrProgramParsingTest {
     private static IFunctionDefinitionFragment function(@Nonnull final String name, @Nonnull final IType resultType,
                                                         @Nonnull final List<IStatementFragment> statements) {
         return new IFunctionDefinitionFragment(name, ImmutableList.of(), ImmutableList.of(), resultType,
-                new IBlockFragment(statements));
+                new ICheckedBlockFragment(statements));
     }
 
     @Nonnull
@@ -1519,7 +1524,7 @@ class FrlIrProgramParsingTest {
 
     @Nonnull
     private static IBlockFragment block(@Nonnull final List<IStatementFragment> statements) {
-        return new IBlockFragment(statements);
+        return new ICheckedBlockFragment(statements);
     }
 
     /**

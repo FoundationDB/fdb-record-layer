@@ -1,5 +1,5 @@
 /*
- * ICaptureReferenceFragment.java
+ * IResolvedCaptureReferenceFragment.java
  *
  * This source file is part of the FoundationDB open source project
  *
@@ -31,12 +31,13 @@ import java.util.function.Supplier;
 /**
  * A reference to a captured variable: a variable that the body of a closure or a stream block uses, and that an
  * enclosing body declares. The index is the position of the variable in the captures of the closure or the stream
- * block, see {@link IClosureFragment#captures()}. When the interpreter creates the value of the closure or the stream
- * block, it copies the captured values. So the body reads a captured value at its index, also after the block that
- * declares the variable has ended. A variable is immutable, so the copy always has the value of the variable.
+ * block, see {@link IResolvedClosureFragment#captures()}. When the interpreter creates the value of the closure or
+ * the stream block, it copies the captured values. So the body reads a captured value at its index, also after the
+ * block that declares the variable has ended. A variable is immutable, so the copy always has the value of the
+ * variable.
  */
 @API(API.Status.EXPERIMENTAL)
-public final class ICaptureReferenceFragment implements IResolvedReferenceFragment {
+public final class IResolvedCaptureReferenceFragment implements IResolvedReferenceFragment {
     @Nonnull
     private final String name;
     @Nonnull
@@ -53,7 +54,8 @@ public final class ICaptureReferenceFragment implements IResolvedReferenceFragme
      * @param index the position of the variable in the captures of the closure or the stream block, which is not
      *        negative
      */
-    public ICaptureReferenceFragment(@Nonnull final String name, @Nonnull final IType type, final int index) {
+    public IResolvedCaptureReferenceFragment(@Nonnull final String name, @Nonnull final IType type,
+                                             final int index) {
         this.name = Objects.requireNonNull(name);
         this.type = Objects.requireNonNull(type);
         this.index = index;
@@ -81,7 +83,7 @@ public final class ICaptureReferenceFragment implements IResolvedReferenceFragme
 
     @Override
     public <R> R accept(@Nonnull final IExpressionVisitor<R> visitor) {
-        return visitor.visitCaptureReference(this);
+        return visitor.visitResolvedCaptureReference(this);
     }
 
     @Override
@@ -89,8 +91,8 @@ public final class ICaptureReferenceFragment implements IResolvedReferenceFragme
         if (this == other) {
             return true;
         }
-        return other instanceof ICaptureReferenceFragment that && name.equals(that.name) && type.equals(that.type)
-                && index == that.index;
+        return other instanceof IResolvedCaptureReferenceFragment that && name.equals(that.name)
+                && type.equals(that.type) && index == that.index;
     }
 
     @Override
@@ -105,6 +107,6 @@ public final class ICaptureReferenceFragment implements IResolvedReferenceFragme
     @Nonnull
     @Override
     public String toString() {
-        return "ICaptureReferenceFragment[name=" + name + ", type=" + type + ", index=" + index + "]";
+        return "IResolvedCaptureReferenceFragment[name=" + name + ", type=" + type + ", index=" + index + "]";
     }
 }

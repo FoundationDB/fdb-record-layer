@@ -20,7 +20,7 @@
 
 package com.apple.foundationdb.record.ir.runtime;
 
-import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedClosureFragment;
 import com.google.common.base.Preconditions;
 
 import javax.annotation.Nonnull;
@@ -36,14 +36,14 @@ import java.util.concurrent.CompletableFuture;
  */
 final class ClosureValue implements FunctionValue {
     @Nonnull
-    private final IClosureFragment closure;
+    private final IResolvedClosureFragment closure;
     /**
      * The values of the captures, in the order of the captures of the closure. The list accepts {@code null}.
      */
     @Nonnull
     private final List<Object> captures;
 
-    ClosureValue(@Nonnull final IClosureFragment closure, @Nonnull final List<Object> captures) {
+    ClosureValue(@Nonnull final IResolvedClosureFragment closure, @Nonnull final List<Object> captures) {
         this.closure = Objects.requireNonNull(closure);
         this.captures = Objects.requireNonNull(captures);
     }

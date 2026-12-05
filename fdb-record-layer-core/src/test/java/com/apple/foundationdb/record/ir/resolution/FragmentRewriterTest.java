@@ -22,6 +22,10 @@ package com.apple.foundationdb.record.ir.resolution;
 
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedCaptureReferenceFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedLocalReferenceFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedProgramFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IVariableReferenceFragment;
 import com.google.common.collect.ImmutableList;
 import org.junit.jupiter.api.Test;
@@ -36,7 +40,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Tests for {@link FragmentRewriter}: a rewriting reaches every child of every kind of statement and expression, a
- * rebuild keeps the other parts of a fragment, and a rewritten tree shares what did not change.
+ * rebuild keeps the other parts and the kind of a fragment, and a rewritten tree shares what did not change.
  */
 class FragmentRewriterTest {
     /**
@@ -143,6 +147,29 @@ class FragmentRewriterTest {
     }
 
     @Test
+    void rewriteResolvedProgramWithoutChangeReturnsSameProgram() {
+        final IResolvedProgramFragment program = Resolution.resolve(parseProgram(EVERY_KIND));
+        assertThat(new FragmentRewriter().rewriteResolvedProgram(program)).isSameAs(program);
+    }
+
+    @Test
+    void rewriteResolvedProgramRenamingBackGivesEqualProgram() {
+        // the rewriting reaches the resolved references in every kind of resolved fragment; a rebuild keeps the kind
+        // of a fragment and the number of slots of a block, so renaming back gives the program
+        final IResolvedProgramFragment program = Resolution.resolve(parseProgram(EVERY_KIND));
+        final List<String> names = resolvedReferences(program);
+        assertThat(names).contains("a", "m", "c", "xs", "x", "y", "n", "v", "total", "reason", "r", "mr", "g");
+        final IResolvedProgramFragment renamed =
+                new ResolvedRenaming(name -> name + "_").rewriteResolvedProgram(program);
+        assertThat(resolvedReferences(renamed))
+                .isEqualTo(names.stream().map(name -> name + "_").collect(ImmutableList.toImmutableList()));
+        assertThat(renamed).isNotEqualTo(program);
+        assertThat(new ResolvedRenaming(name -> name.substring(0, name.length() - 1)).rewriteResolvedProgram(renamed))
+                .isNotSameAs(program)
+                .isEqualTo(program);
+    }
+
+    @Test
     void rewriteProgramSharesUnchangedStatements() {
         final IProgramFragment program = parseProgram("""
                 extern func f(_ x: int) -> int
@@ -191,6 +218,24 @@ class FragmentRewriterTest {
     }
 
     /**
+     * Returns the names of the resolved references that a rewriting reaches, in the order that it reaches them.
+     */
+    @Nonnull
+    private static List<String> resolvedReferences(@Nonnull final IResolvedProgramFragment program) {
+        final List<String> names = new ArrayList<>();
+        new FragmentRewriter() {
+            @Nonnull
+            @Override
+            protected IExpressionFragment rewriteResolvedReference(
+                    @Nonnull final IResolvedReferenceFragment reference) {
+                names.add(reference.name());
+                return reference;
+            }
+        }.rewriteResolvedProgram(program);
+        return names;
+    }
+
+    /**
      * A rewriting that renames every reference to a variable. A fragment does not check that a name is in scope, so
      * the renamed references are well-formed.
      */
@@ -206,6 +251,31 @@ class FragmentRewriterTest {
         @Override
         protected IExpressionFragment rewriteVariableReference(@Nonnull final IVariableReferenceFragment reference) {
             return new IVariableReferenceFragment(rename.apply(reference.name()), reference.type());
+        }
+    }
+
+    /**
+     * A rewriting that renames every resolved reference and keeps its address. The captures of a resolved closure or
+     * a resolved stream block are not part of its body, so they keep their names.
+     */
+    private static final class ResolvedRenaming extends FragmentRewriter {
+        @Nonnull
+        private final UnaryOperator<String> rename;
+
+        private ResolvedRenaming(@Nonnull final UnaryOperator<String> rename) {
+            this.rename = rename;
+        }
+
+        @Nonnull
+        @Override
+        protected IExpressionFragment rewriteResolvedReference(@Nonnull final IResolvedReferenceFragment reference) {
+            if (reference instanceof IResolvedLocalReferenceFragment local) {
+                return new IResolvedLocalReferenceFragment(rename.apply(local.name()), local.type(), local.depth(),
+                        local.slot());
+            }
+            final IResolvedCaptureReferenceFragment capture = (IResolvedCaptureReferenceFragment)reference;
+            return new IResolvedCaptureReferenceFragment(rename.apply(capture.name()), capture.type(),
+                    capture.index());
         }
     }
 }

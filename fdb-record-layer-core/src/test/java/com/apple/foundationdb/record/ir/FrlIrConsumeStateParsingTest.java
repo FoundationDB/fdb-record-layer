@@ -20,7 +20,7 @@
 
 package com.apple.foundationdb.record.ir;
 
-import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
+import com.apple.foundationdb.record.ir.fragments.ICheckedBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
 import com.apple.foundationdb.record.ir.fragments.IContinueFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionDefinitionFragment;
@@ -86,7 +86,7 @@ class FrlIrConsumeStateParsingTest {
         assertThat(consume.valueCase().body().statements()).singleElement()
                 .isInstanceOfSatisfying(IContinueFragment.class,
                         continueStatement -> assertThat(continueStatement.value().type()).isEqualTo(BIGINT));
-        assertThat(consume.endCase().orElseThrow().body()).isEqualTo(new IBlockFragment(ImmutableList.of(
+        assertThat(consume.endCase().orElseThrow().body()).isEqualTo(new ICheckedBlockFragment(ImmutableList.of(
                 new IYieldFragment(new IVariableReferenceFragment("n", BIGINT)))));
     }
 

@@ -21,12 +21,10 @@
 package com.apple.foundationdb.record.ir.resolution;
 
 import com.apple.foundationdb.annotation.API;
-import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
 import com.apple.foundationdb.record.ir.fragments.IForFragment;
 import com.apple.foundationdb.record.ir.fragments.IIfLetFragment;
-import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IType;
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
@@ -37,8 +35,9 @@ import java.util.Objects;
 
 /**
  * The rule for the slots of a block. At run time, each run of a block has an environment with one slot for each
- * variable that the block declares. Resolution gives each reference the slot of its variable, and the interpreter puts
- * each value into its slot. So both follow this rule:
+ * variable that the block declares. Resolution gives each reference the slot of its variable and each block the number
+ * of its slots, see {@link com.apple.foundationdb.record.ir.fragments.IResolvedBlockFragment#slotCount()}. The
+ * interpreter puts each value into its slot. So both follow this rule:
  * <ol>
  *     <li>First come the variables that the construct of the block binds, in the order of {@code boundVariables}: the
  *     parameters of a closure, the variable of a for loop or of an if let, and the state and the binding of a case of
@@ -110,19 +109,6 @@ public final class SlotLayout {
         aCase.binding().ifPresent(binding -> variables.add(new Variable(binding,
                 aCase == consume.stoppedCase() ? IConsumeFragment.STOP_REASON_TYPE : consume.elementType())));
         return variables.build();
-    }
-
-    /**
-     * Returns the number of slots of a block: one for each variable that the construct of the block binds, and one
-     * for each {@code let} of the block. The {@code let}s of the blocks in the block are not counted, because each
-     * block has its own environment.
-     *
-     * @param statements the statements of the block
-     * @param boundCount the number of variables that the construct of the block binds
-     * @return the number of slots
-     */
-    public static int slotCount(@Nonnull final List<IStatementFragment> statements, final int boundCount) {
-        return boundCount + (int)statements.stream().filter(IAssignmentFragment.class::isInstance).count();
     }
 
     /**

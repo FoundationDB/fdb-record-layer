@@ -23,15 +23,19 @@ package com.apple.foundationdb.record.ir.resolution;
 import com.apple.foundationdb.annotation.API;
 import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
 import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
-import com.apple.foundationdb.record.ir.fragments.ICaptureReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
 import com.apple.foundationdb.record.ir.fragments.IForFragment;
 import com.apple.foundationdb.record.ir.fragments.IIfLetFragment;
-import com.apple.foundationdb.record.ir.fragments.ILocalReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedBlockFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedCaptureReferenceFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedClosureFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedLocalReferenceFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedReferenceFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedStreamBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IStreamBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IType;
@@ -48,21 +52,26 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.function.Supplier;
 
 /**
  * Resolution, the phase of compilation after lowering. It gives each reference to a variable the address of the
- * variable, and each closure and stream block its captures. So the interpreter reads each variable at its address and
- * never looks up a name. Resolution rewrites the program, see {@link FragmentRewriter}:
+ * variable, each block and the program the number of their slots, and each closure and stream block its captures. So
+ * the interpreter reads each variable at its address and never looks up a name. Resolution rewrites the program into
+ * the resolved kinds of fragments, see {@link FragmentRewriter}:
  * <ul>
- *     <li>A reference to a variable of the current body becomes an {@link ILocalReferenceFragment}. The current body
- *     is the program, the body of a closure, or the block of a stream block. The depth of the reference is the number
- *     of blocks between the reference and the block that declares the variable. The slot follows
+ *     <li>A reference to a variable of the current body becomes an {@link IResolvedLocalReferenceFragment}. The
+ *     current body is the program, the body of a closure, or the block of a stream block. The depth of the reference
+ *     is the number of blocks between the reference and the block that declares the variable. The slot follows
  *     {@link SlotLayout}.</li>
- *     <li>A reference to a variable of an enclosing body becomes an {@link ICaptureReferenceFragment}, and the
+ *     <li>A reference to a variable of an enclosing body becomes an {@link IResolvedCaptureReferenceFragment}, and the
  *     variable becomes a capture of the closure or the stream block, in the order of its first use. The captures are
  *     resolved where the closure or the stream block is. So a variable that a closure uses from two bodies out is a
  *     capture of both closures: the inner closure copies it from the captures of the outer closure.</li>
+ *     <li>A block becomes an {@link IResolvedBlockFragment}, and the program becomes an
+ *     {@link IResolvedProgramFragment}. Each has the number of its slots: the number of its variables after its last
+ *     statement, see {@link SlotLayout}.</li>
+ *     <li>A closure becomes an {@link IResolvedClosureFragment}, and a stream block becomes an
+ *     {@link IResolvedStreamBlockFragment}, with its captures.</li>
  * </ul>
  * A name stands for the newest variable of that name that is in scope, as in checking: the search starts at the
  * variables of the block of the reference and continues with the blocks around it. Each closure and each stream block
@@ -87,25 +96,22 @@ public final class Resolution extends FragmentRewriter {
     /**
      * Resolves a program.
      *
-     * @param program a program that is not resolved: it holds no resolved references and no captures
+     * @param program a program that is not resolved: it holds no resolved references, closures, or stream blocks
      * @return the resolved program
      * @throws IllegalArgumentException if a reference names no variable in scope or has another type than its
-     *         variable, or if the program is resolved already
+     *         variable, or if the program holds resolved fragments
      */
     @Nonnull
-    public static IProgramFragment resolve(@Nonnull final IProgramFragment program) {
-        return new Resolution().rewriteProgram(program);
+    public static IResolvedProgramFragment resolve(@Nonnull final IProgramFragment program) {
+        return new Resolution().resolveProgram(program);
     }
 
     @Nonnull
-    @Override
-    public IProgramFragment rewriteProgram(@Nonnull final IProgramFragment program) {
-        Preconditions.checkState(currentBody == null, "a program is the outermost body");
+    private IResolvedProgramFragment resolveProgram(@Nonnull final IProgramFragment program) {
         currentBody = new BodyScope(null);
-        final List<IStatementFragment> statements =
-                inBlock(ImmutableList.of(), () -> rewriteStatements(program.statements()));
+        final ResolvedStatements resolved = inBlock(ImmutableList.of(), program.statements());
         currentBody = null;
-        return rebuildProgram(program, statements);
+        return new IResolvedProgramFragment(resolved.statements(), resolved.slotCount());
     }
 
     /**
@@ -113,7 +119,7 @@ public final class Resolution extends FragmentRewriter {
      */
     @Nonnull
     @Override
-    public IBlockFragment rewriteBlock(@Nonnull final IBlockFragment block) {
+    public IResolvedBlockFragment rewriteBlock(@Nonnull final IBlockFragment block) {
         return rewriteBlockWith(ImmutableList.of(), block);
     }
 
@@ -172,28 +178,39 @@ public final class Resolution extends FragmentRewriter {
     @Nonnull
     @Override
     protected IExpressionFragment rewriteClosure(@Nonnull final IClosureFragment closure) {
-        Preconditions.checkArgument(closure.captures().isEmpty(),
-                "resolution resolves a program once, so a closure cannot have captures");
         final ResolvedBody resolved = resolveBody(SlotLayout.boundVariables(closure), closure.body());
-        return rebuildClosure(closure, resolved.block(), resolved.captures());
+        return new IResolvedClosureFragment(closure.parameters(), closure.resultType(), resolved.block(),
+                resolved.captures());
+    }
+
+    @Nonnull
+    @Override
+    protected IExpressionFragment rewriteResolvedClosure(@Nonnull final IResolvedClosureFragment closure) {
+        throw new IllegalArgumentException("resolution resolves a program once, so it cannot hold resolved closures");
     }
 
     @Nonnull
     @Override
     protected IExpressionFragment rewriteStreamBlock(@Nonnull final IStreamBlockFragment streamBlock) {
-        Preconditions.checkArgument(streamBlock.captures().isEmpty(),
-                "resolution resolves a program once, so a stream block cannot have captures");
         final ResolvedBody resolved = resolveBody(ImmutableList.of(), streamBlock.body());
-        return rebuildStreamBlock(streamBlock, resolved.block(), resolved.captures());
+        return new IResolvedStreamBlockFragment(streamBlock.elementType(), resolved.block(), resolved.captures());
+    }
+
+    @Nonnull
+    @Override
+    protected IExpressionFragment rewriteResolvedStreamBlock(@Nonnull final IResolvedStreamBlockFragment streamBlock) {
+        throw new IllegalArgumentException(
+                "resolution resolves a program once, so it cannot hold resolved stream blocks");
     }
 
     /**
      * Resolves a block in a scope of its own, which starts with the variables that the construct of the block binds.
      */
     @Nonnull
-    private IBlockFragment rewriteBlockWith(@Nonnull final List<SlotLayout.Variable> boundVariables,
-                                            @Nonnull final IBlockFragment block) {
-        return inBlock(boundVariables, () -> rebuildBlock(block, rewriteStatements(block.statements())));
+    private IResolvedBlockFragment rewriteBlockWith(@Nonnull final List<SlotLayout.Variable> boundVariables,
+                                                    @Nonnull final IBlockFragment block) {
+        final ResolvedStatements resolved = inBlock(boundVariables, block.statements());
+        return new IResolvedBlockFragment(resolved.statements(), resolved.slotCount());
     }
 
     @Nonnull
@@ -212,7 +229,7 @@ public final class Resolution extends FragmentRewriter {
         final BodyScope enclosing = currentBody();
         final BodyScope body = new BodyScope(enclosing);
         currentBody = body;
-        final IBlockFragment resolvedBlock = rewriteBlockWith(boundVariables, block);
+        final IResolvedBlockFragment resolvedBlock = rewriteBlockWith(boundVariables, block);
         currentBody = enclosing;
         final ImmutableList<IResolvedReferenceFragment> captures = body.captures.values()
                 .stream()
@@ -233,17 +250,18 @@ public final class Resolution extends FragmentRewriter {
             final Integer slot = block.slotOf(name);
             if (slot != null) {
                 checkType(block.typeOf(slot), type);
-                return new ILocalReferenceFragment(name, type, depth, slot);
+                return new IResolvedLocalReferenceFragment(name, type, depth, slot);
             }
             depth++;
         }
         Preconditions.checkArgument(body.enclosing != null, "a reference must name a variable in scope");
-        final ICaptureReferenceFragment known = body.captures.get(name);
+        final IResolvedCaptureReferenceFragment known = body.captures.get(name);
         if (known != null) {
             checkType(known.type(), type);
             return known;
         }
-        final ICaptureReferenceFragment capture = new ICaptureReferenceFragment(name, type, body.captures.size());
+        final IResolvedCaptureReferenceFragment capture =
+                new IResolvedCaptureReferenceFragment(name, type, body.captures.size());
         body.captures.put(name, capture);
         return capture;
     }
@@ -254,20 +272,21 @@ public final class Resolution extends FragmentRewriter {
     }
 
     /**
-     * Runs a rewriting in a new block of the current body, whose first variables are the bound variables.
+     * Resolves statements in a new block of the current body, whose first variables are the bound variables. Once the
+     * last statement is resolved, the block has all of its variables, so their number is the number of its slots.
      */
     @Nonnull
-    private <T> T inBlock(@Nonnull final List<SlotLayout.Variable> boundVariables,
-                          @Nonnull final Supplier<T> rewriting) {
+    private ResolvedStatements inBlock(@Nonnull final List<SlotLayout.Variable> boundVariables,
+                                       @Nonnull final List<IStatementFragment> statements) {
         final BlockScope block = new BlockScope();
         for (final SlotLayout.Variable variable : boundVariables) {
             block.declare(variable.name(), variable.type());
         }
         final Deque<BlockScope> blocks = currentBody().blocks;
         blocks.push(block);
-        final T rewritten = rewriting.get();
+        final List<IStatementFragment> resolved = rewriteStatements(statements);
         blocks.pop();
-        return rewritten;
+        return new ResolvedStatements(resolved, block.size());
     }
 
     @Nonnull
@@ -310,6 +329,10 @@ public final class Resolution extends FragmentRewriter {
         IType typeOf(final int slot) {
             return types.get(slot);
         }
+
+        int size() {
+            return types.size();
+        }
     }
 
     /**
@@ -327,7 +350,7 @@ public final class Resolution extends FragmentRewriter {
          * The captures of the body, by name, in the order of their first use.
          */
         @Nonnull
-        private final Map<String, ICaptureReferenceFragment> captures = new LinkedHashMap<>();
+        private final Map<String, IResolvedCaptureReferenceFragment> captures = new LinkedHashMap<>();
 
         BodyScope(@Nullable final BodyScope enclosing) {
             this.enclosing = enclosing;
@@ -335,8 +358,15 @@ public final class Resolution extends FragmentRewriter {
     }
 
     /**
+     * The resolved statements of a block or of the program, and the number of slots of the block or the program.
+     */
+    private record ResolvedStatements(@Nonnull List<IStatementFragment> statements, int slotCount) {
+    }
+
+    /**
      * The resolved body of a closure or of a stream block, and its captures, resolved where it is.
      */
-    private record ResolvedBody(@Nonnull IBlockFragment block, @Nonnull List<IResolvedReferenceFragment> captures) {
+    private record ResolvedBody(@Nonnull IResolvedBlockFragment block,
+                                @Nonnull List<IResolvedReferenceFragment> captures) {
     }
 }

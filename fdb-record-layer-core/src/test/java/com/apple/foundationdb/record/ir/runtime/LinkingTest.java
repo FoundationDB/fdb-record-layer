@@ -26,7 +26,7 @@ import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionCallFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
-import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IType;
 import com.apple.foundationdb.record.ir.resolution.Resolution;
 import org.junit.jupiter.api.Test;
@@ -101,7 +101,7 @@ class LinkingTest {
                 typealias color = enum<RED = 0, GREEN = 1>
                 let r = (id: 1, name: "a")
                 let c: color = .RED""");
-        final IProgramFragment resolved = program.program();
+        final IResolvedProgramFragment resolved = program.program();
         assertThat(program.typeRepository().getMessageDescriptor(
                 CascadesTypeConverter.toCascades(value(resolved, 1).type()))).isNotNull();
         assertThat(program.typeRepository().getEnumDescriptor(
@@ -142,8 +142,14 @@ class LinkingTest {
         // a half has no representation at run time outside of a vector
         assertThatThrownBy(() -> link(PACKAGE + "extern func smallFloat() -> half\nlet a = smallFloat()"))
                 .isInstanceOf(FrlIrLinkingException.class);
-        // linking needs a resolved program
-        assertThatThrownBy(() -> ExecutableProgram.link(parseProgram("let a = 1\nlet b = a")))
+        // linking needs a resolved program, also if the statements of a resolved program are those of checking: a
+        // reference by name, a checked block, a checked closure, and a checked stream block
+        assertThatThrownBy(() -> linkStatementsOf("let a = 1\nlet b = a"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> linkStatementsOf("if true {\n}")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> linkStatementsOf("let f = { (x: int) -> int in 1 }"))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> linkStatementsOf("let s = stream {\n    yield 1\n}"))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -152,13 +158,21 @@ class LinkingTest {
         return ExecutableProgram.link(Resolution.resolve(parseProgram(text)));
     }
 
+    /**
+     * Links the statements of a checked program as if they were resolved, with enough slots for the program.
+     */
+    @Nonnull
+    private static ExecutableProgram linkStatementsOf(@Nonnull final String text) {
+        return ExecutableProgram.link(new IResolvedProgramFragment(parseProgram(text).statements(), 2));
+    }
+
     @Nonnull
     private static IFunctionReferenceFragment callee(@Nonnull final ExecutableProgram program, final int statement) {
         return (IFunctionReferenceFragment)((IFunctionCallFragment)value(program.program(), statement)).callee();
     }
 
     @Nonnull
-    private static IExpressionFragment value(@Nonnull final IProgramFragment program, final int statement) {
+    private static IExpressionFragment value(@Nonnull final IResolvedProgramFragment program, final int statement) {
         return ((IAssignmentFragment)program.statements().get(statement)).expression();
     }
 }
