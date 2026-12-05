@@ -1,0 +1,397 @@
+//
+// Logic.frlir
+//
+// This source file is part of the FoundationDB open source project
+//
+// Copyright 2015-2026 Apple Inc. and the FoundationDB project authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+
+package com.apple.foundationdb.record.runtime.frlir
+
+// The logic operators of Cascades, as a module of the runtime. Each function is a built-in function of
+// RelOpValue or NotValue, with its Cascades name, and each physical operator of RelOpValue over types that FRL-IR
+// has is a variant. The comment after a variant names its physical operator. A call whose operands differ in their
+// nullability writes the key, as in x <<int?, int?> y: then an operand that is not nullable stands for a nullable
+// parameter. Left out for now: and, or, in, like, exists, and the physical operators for operands of the types
+// UNKNOWN, NULL, and NONE (null and [] take their type from the context) or of ENUM, ARRAY, and VECTOR (the key of a
+// variant is one concrete type).
+module Logic {
+    // null if an operand is null, as in BinaryPhysicalOperator.eval. Each physical operator has two variants: one for
+    // non-null operands with a non-null result, and one for nullable operands with a nullable result. A call with
+    // non-null operands selects the first, and a call with nullable operands the second.
+    @infix("==") overloaded func equals<A, B>(_ a: A, _ b: B)
+    extern variant func equals<boolean, boolean>(_ a: boolean, _ b: boolean) -> boolean      // EQ_BB
+    extern variant func equals<boolean?, boolean?>(_ a: boolean?, _ b: boolean?) -> boolean? // EQ_BB
+    extern variant func equals<int, int>(_ a: int, _ b: int) -> boolean                      // EQ_II
+    extern variant func equals<int?, int?>(_ a: int?, _ b: int?) -> boolean?                 // EQ_II
+    extern variant func equals<int, bigint>(_ a: int, _ b: bigint) -> boolean                // EQ_IL
+    extern variant func equals<int?, bigint?>(_ a: int?, _ b: bigint?) -> boolean?           // EQ_IL
+    extern variant func equals<int, float>(_ a: int, _ b: float) -> boolean                  // EQ_IF
+    extern variant func equals<int?, float?>(_ a: int?, _ b: float?) -> boolean?             // EQ_IF
+    extern variant func equals<int, double>(_ a: int, _ b: double) -> boolean                // EQ_ID
+    extern variant func equals<int?, double?>(_ a: int?, _ b: double?) -> boolean?           // EQ_ID
+    extern variant func equals<bigint, int>(_ a: bigint, _ b: int) -> boolean                // EQ_LI
+    extern variant func equals<bigint?, int?>(_ a: bigint?, _ b: int?) -> boolean?           // EQ_LI
+    extern variant func equals<bigint, bigint>(_ a: bigint, _ b: bigint) -> boolean          // EQ_LL
+    extern variant func equals<bigint?, bigint?>(_ a: bigint?, _ b: bigint?) -> boolean?     // EQ_LL
+    extern variant func equals<bigint, float>(_ a: bigint, _ b: float) -> boolean            // EQ_LF
+    extern variant func equals<bigint?, float?>(_ a: bigint?, _ b: float?) -> boolean?       // EQ_LF
+    extern variant func equals<bigint, double>(_ a: bigint, _ b: double) -> boolean          // EQ_LD
+    extern variant func equals<bigint?, double?>(_ a: bigint?, _ b: double?) -> boolean?     // EQ_LD
+    extern variant func equals<float, int>(_ a: float, _ b: int) -> boolean                  // EQ_FI
+    extern variant func equals<float?, int?>(_ a: float?, _ b: int?) -> boolean?             // EQ_FI
+    extern variant func equals<float, bigint>(_ a: float, _ b: bigint) -> boolean            // EQ_FL
+    extern variant func equals<float?, bigint?>(_ a: float?, _ b: bigint?) -> boolean?       // EQ_FL
+    extern variant func equals<float, float>(_ a: float, _ b: float) -> boolean              // EQ_FF
+    extern variant func equals<float?, float?>(_ a: float?, _ b: float?) -> boolean?         // EQ_FF
+    extern variant func equals<float, double>(_ a: float, _ b: double) -> boolean            // EQ_FD
+    extern variant func equals<float?, double?>(_ a: float?, _ b: double?) -> boolean?       // EQ_FD
+    extern variant func equals<double, int>(_ a: double, _ b: int) -> boolean                // EQ_DI
+    extern variant func equals<double?, int?>(_ a: double?, _ b: int?) -> boolean?           // EQ_DI
+    extern variant func equals<double, bigint>(_ a: double, _ b: bigint) -> boolean          // EQ_DL
+    extern variant func equals<double?, bigint?>(_ a: double?, _ b: bigint?) -> boolean?     // EQ_DL
+    extern variant func equals<double, float>(_ a: double, _ b: float) -> boolean            // EQ_DF
+    extern variant func equals<double?, float?>(_ a: double?, _ b: float?) -> boolean?       // EQ_DF
+    extern variant func equals<double, double>(_ a: double, _ b: double) -> boolean          // EQ_DD
+    extern variant func equals<double?, double?>(_ a: double?, _ b: double?) -> boolean?     // EQ_DD
+    extern variant func equals<string, string>(_ a: string, _ b: string) -> boolean          // EQ_SS
+    extern variant func equals<string?, string?>(_ a: string?, _ b: string?) -> boolean?     // EQ_SS
+    extern variant func equals<version, version>(_ a: version, _ b: version) -> boolean      // EQ_VV
+    extern variant func equals<version?, version?>(_ a: version?, _ b: version?) -> boolean? // EQ_VV
+    extern variant func equals<bytes, bytes>(_ a: bytes, _ b: bytes) -> boolean              // EQ_BYBY
+    extern variant func equals<bytes?, bytes?>(_ a: bytes?, _ b: bytes?) -> boolean?         // EQ_BYBY
+    extern variant func equals<uuid, uuid>(_ a: uuid, _ b: uuid) -> boolean                  // EQ_IDID
+    extern variant func equals<uuid?, uuid?>(_ a: uuid?, _ b: uuid?) -> boolean?             // EQ_IDID
+    extern variant func equals<uuid, string>(_ a: uuid, _ b: string) -> boolean              // EQ_IDS
+    extern variant func equals<uuid?, string?>(_ a: uuid?, _ b: string?) -> boolean?         // EQ_IDS
+    extern variant func equals<string, uuid>(_ a: string, _ b: uuid) -> boolean              // EQ_SID
+    extern variant func equals<string?, uuid?>(_ a: string?, _ b: uuid?) -> boolean?         // EQ_SID
+
+    @infix("!=") overloaded func notEquals<A, B>(_ a: A, _ b: B)
+    extern variant func notEquals<boolean, boolean>(_ a: boolean, _ b: boolean) -> boolean      // NEQ_BB
+    extern variant func notEquals<boolean?, boolean?>(_ a: boolean?, _ b: boolean?) -> boolean? // NEQ_BB
+    extern variant func notEquals<int, int>(_ a: int, _ b: int) -> boolean                      // NEQ_II
+    extern variant func notEquals<int?, int?>(_ a: int?, _ b: int?) -> boolean?                 // NEQ_II
+    extern variant func notEquals<int, bigint>(_ a: int, _ b: bigint) -> boolean                // NEQ_IL
+    extern variant func notEquals<int?, bigint?>(_ a: int?, _ b: bigint?) -> boolean?           // NEQ_IL
+    extern variant func notEquals<int, float>(_ a: int, _ b: float) -> boolean                  // NEQ_IF
+    extern variant func notEquals<int?, float?>(_ a: int?, _ b: float?) -> boolean?             // NEQ_IF
+    extern variant func notEquals<int, double>(_ a: int, _ b: double) -> boolean                // NEQ_ID
+    extern variant func notEquals<int?, double?>(_ a: int?, _ b: double?) -> boolean?           // NEQ_ID
+    extern variant func notEquals<bigint, int>(_ a: bigint, _ b: int) -> boolean                // NEQ_LI
+    extern variant func notEquals<bigint?, int?>(_ a: bigint?, _ b: int?) -> boolean?           // NEQ_LI
+    extern variant func notEquals<bigint, bigint>(_ a: bigint, _ b: bigint) -> boolean          // NEQ_LL
+    extern variant func notEquals<bigint?, bigint?>(_ a: bigint?, _ b: bigint?) -> boolean?     // NEQ_LL
+    extern variant func notEquals<bigint, float>(_ a: bigint, _ b: float) -> boolean            // NEQ_LF
+    extern variant func notEquals<bigint?, float?>(_ a: bigint?, _ b: float?) -> boolean?       // NEQ_LF
+    extern variant func notEquals<bigint, double>(_ a: bigint, _ b: double) -> boolean          // NEQ_LD
+    extern variant func notEquals<bigint?, double?>(_ a: bigint?, _ b: double?) -> boolean?     // NEQ_LD
+    extern variant func notEquals<float, int>(_ a: float, _ b: int) -> boolean                  // NEQ_FI
+    extern variant func notEquals<float?, int?>(_ a: float?, _ b: int?) -> boolean?             // NEQ_FI
+    extern variant func notEquals<float, bigint>(_ a: float, _ b: bigint) -> boolean            // NEQ_FL
+    extern variant func notEquals<float?, bigint?>(_ a: float?, _ b: bigint?) -> boolean?       // NEQ_FL
+    extern variant func notEquals<float, float>(_ a: float, _ b: float) -> boolean              // NEQ_FF
+    extern variant func notEquals<float?, float?>(_ a: float?, _ b: float?) -> boolean?         // NEQ_FF
+    extern variant func notEquals<float, double>(_ a: float, _ b: double) -> boolean            // NEQ_FD
+    extern variant func notEquals<float?, double?>(_ a: float?, _ b: double?) -> boolean?       // NEQ_FD
+    extern variant func notEquals<double, int>(_ a: double, _ b: int) -> boolean                // NEQ_DI
+    extern variant func notEquals<double?, int?>(_ a: double?, _ b: int?) -> boolean?           // NEQ_DI
+    extern variant func notEquals<double, bigint>(_ a: double, _ b: bigint) -> boolean          // NEQ_DL
+    extern variant func notEquals<double?, bigint?>(_ a: double?, _ b: bigint?) -> boolean?     // NEQ_DL
+    extern variant func notEquals<double, float>(_ a: double, _ b: float) -> boolean            // NEQ_DF
+    extern variant func notEquals<double?, float?>(_ a: double?, _ b: float?) -> boolean?       // NEQ_DF
+    extern variant func notEquals<double, double>(_ a: double, _ b: double) -> boolean          // NEQ_DD
+    extern variant func notEquals<double?, double?>(_ a: double?, _ b: double?) -> boolean?     // NEQ_DD
+    extern variant func notEquals<string, string>(_ a: string, _ b: string) -> boolean          // NEQ_SS
+    extern variant func notEquals<string?, string?>(_ a: string?, _ b: string?) -> boolean?     // NEQ_SS
+    extern variant func notEquals<version, version>(_ a: version, _ b: version) -> boolean      // NEQ_VV
+    extern variant func notEquals<version?, version?>(_ a: version?, _ b: version?) -> boolean? // NEQ_VV
+    extern variant func notEquals<bytes, bytes>(_ a: bytes, _ b: bytes) -> boolean              // NEQ_BYBY
+    extern variant func notEquals<bytes?, bytes?>(_ a: bytes?, _ b: bytes?) -> boolean?         // NEQ_BYBY
+    extern variant func notEquals<uuid, uuid>(_ a: uuid, _ b: uuid) -> boolean                  // NEQ_IDID
+    extern variant func notEquals<uuid?, uuid?>(_ a: uuid?, _ b: uuid?) -> boolean?             // NEQ_IDID
+    extern variant func notEquals<uuid, string>(_ a: uuid, _ b: string) -> boolean              // NEQ_IDS
+    extern variant func notEquals<uuid?, string?>(_ a: uuid?, _ b: string?) -> boolean?         // NEQ_IDS
+    extern variant func notEquals<string, uuid>(_ a: string, _ b: uuid) -> boolean              // NEQ_SID
+    extern variant func notEquals<string?, uuid?>(_ a: string?, _ b: uuid?) -> boolean?         // NEQ_SID
+
+    @infix("<") overloaded func lt<A, B>(_ a: A, _ b: B)
+    extern variant func lt<int, int>(_ a: int, _ b: int) -> boolean                      // LT_II
+    extern variant func lt<int?, int?>(_ a: int?, _ b: int?) -> boolean?                 // LT_II
+    extern variant func lt<int, bigint>(_ a: int, _ b: bigint) -> boolean                // LT_IL
+    extern variant func lt<int?, bigint?>(_ a: int?, _ b: bigint?) -> boolean?           // LT_IL
+    extern variant func lt<int, float>(_ a: int, _ b: float) -> boolean                  // LT_IF
+    extern variant func lt<int?, float?>(_ a: int?, _ b: float?) -> boolean?             // LT_IF
+    extern variant func lt<int, double>(_ a: int, _ b: double) -> boolean                // LT_ID
+    extern variant func lt<int?, double?>(_ a: int?, _ b: double?) -> boolean?           // LT_ID
+    extern variant func lt<bigint, int>(_ a: bigint, _ b: int) -> boolean                // LT_LI
+    extern variant func lt<bigint?, int?>(_ a: bigint?, _ b: int?) -> boolean?           // LT_LI
+    extern variant func lt<bigint, bigint>(_ a: bigint, _ b: bigint) -> boolean          // LT_LL
+    extern variant func lt<bigint?, bigint?>(_ a: bigint?, _ b: bigint?) -> boolean?     // LT_LL
+    extern variant func lt<bigint, float>(_ a: bigint, _ b: float) -> boolean            // LT_LF
+    extern variant func lt<bigint?, float?>(_ a: bigint?, _ b: float?) -> boolean?       // LT_LF
+    extern variant func lt<bigint, double>(_ a: bigint, _ b: double) -> boolean          // LT_LD
+    extern variant func lt<bigint?, double?>(_ a: bigint?, _ b: double?) -> boolean?     // LT_LD
+    extern variant func lt<float, int>(_ a: float, _ b: int) -> boolean                  // LT_FI
+    extern variant func lt<float?, int?>(_ a: float?, _ b: int?) -> boolean?             // LT_FI
+    extern variant func lt<float, bigint>(_ a: float, _ b: bigint) -> boolean            // LT_FL
+    extern variant func lt<float?, bigint?>(_ a: float?, _ b: bigint?) -> boolean?       // LT_FL
+    extern variant func lt<float, float>(_ a: float, _ b: float) -> boolean              // LT_FF
+    extern variant func lt<float?, float?>(_ a: float?, _ b: float?) -> boolean?         // LT_FF
+    extern variant func lt<float, double>(_ a: float, _ b: double) -> boolean            // LT_FD
+    extern variant func lt<float?, double?>(_ a: float?, _ b: double?) -> boolean?       // LT_FD
+    extern variant func lt<double, int>(_ a: double, _ b: int) -> boolean                // LT_DI
+    extern variant func lt<double?, int?>(_ a: double?, _ b: int?) -> boolean?           // LT_DI
+    extern variant func lt<double, bigint>(_ a: double, _ b: bigint) -> boolean          // LT_DL
+    extern variant func lt<double?, bigint?>(_ a: double?, _ b: bigint?) -> boolean?     // LT_DL
+    extern variant func lt<double, float>(_ a: double, _ b: float) -> boolean            // LT_DF
+    extern variant func lt<double?, float?>(_ a: double?, _ b: float?) -> boolean?       // LT_DF
+    extern variant func lt<double, double>(_ a: double, _ b: double) -> boolean          // LT_DD
+    extern variant func lt<double?, double?>(_ a: double?, _ b: double?) -> boolean?     // LT_DD
+    extern variant func lt<string, string>(_ a: string, _ b: string) -> boolean          // LT_SS
+    extern variant func lt<string?, string?>(_ a: string?, _ b: string?) -> boolean?     // LT_SS
+    extern variant func lt<version, version>(_ a: version, _ b: version) -> boolean      // LT_VV
+    extern variant func lt<version?, version?>(_ a: version?, _ b: version?) -> boolean? // LT_VV
+    extern variant func lt<bytes, bytes>(_ a: bytes, _ b: bytes) -> boolean              // LT_BYBY
+    extern variant func lt<bytes?, bytes?>(_ a: bytes?, _ b: bytes?) -> boolean?         // LT_BYBY
+    extern variant func lt<uuid, uuid>(_ a: uuid, _ b: uuid) -> boolean                  // LT_IDID
+    extern variant func lt<uuid?, uuid?>(_ a: uuid?, _ b: uuid?) -> boolean?             // LT_IDID
+    extern variant func lt<uuid, string>(_ a: uuid, _ b: string) -> boolean              // LT_IDS
+    extern variant func lt<uuid?, string?>(_ a: uuid?, _ b: string?) -> boolean?         // LT_IDS
+    extern variant func lt<string, uuid>(_ a: string, _ b: uuid) -> boolean              // LT_SID
+    extern variant func lt<string?, uuid?>(_ a: string?, _ b: uuid?) -> boolean?         // LT_SID
+
+    @infix("<=") overloaded func lte<A, B>(_ a: A, _ b: B)
+    extern variant func lte<int, int>(_ a: int, _ b: int) -> boolean                      // LTE_II
+    extern variant func lte<int?, int?>(_ a: int?, _ b: int?) -> boolean?                 // LTE_II
+    extern variant func lte<int, bigint>(_ a: int, _ b: bigint) -> boolean                // LTE_IL
+    extern variant func lte<int?, bigint?>(_ a: int?, _ b: bigint?) -> boolean?           // LTE_IL
+    extern variant func lte<int, float>(_ a: int, _ b: float) -> boolean                  // LTE_IF
+    extern variant func lte<int?, float?>(_ a: int?, _ b: float?) -> boolean?             // LTE_IF
+    extern variant func lte<int, double>(_ a: int, _ b: double) -> boolean                // LTE_ID
+    extern variant func lte<int?, double?>(_ a: int?, _ b: double?) -> boolean?           // LTE_ID
+    extern variant func lte<bigint, int>(_ a: bigint, _ b: int) -> boolean                // LTE_LI
+    extern variant func lte<bigint?, int?>(_ a: bigint?, _ b: int?) -> boolean?           // LTE_LI
+    extern variant func lte<bigint, bigint>(_ a: bigint, _ b: bigint) -> boolean          // LTE_LL
+    extern variant func lte<bigint?, bigint?>(_ a: bigint?, _ b: bigint?) -> boolean?     // LTE_LL
+    extern variant func lte<bigint, float>(_ a: bigint, _ b: float) -> boolean            // LTE_LF
+    extern variant func lte<bigint?, float?>(_ a: bigint?, _ b: float?) -> boolean?       // LTE_LF
+    extern variant func lte<bigint, double>(_ a: bigint, _ b: double) -> boolean          // LTE_LD
+    extern variant func lte<bigint?, double?>(_ a: bigint?, _ b: double?) -> boolean?     // LTE_LD
+    extern variant func lte<float, int>(_ a: float, _ b: int) -> boolean                  // LTE_FI
+    extern variant func lte<float?, int?>(_ a: float?, _ b: int?) -> boolean?             // LTE_FI
+    extern variant func lte<float, bigint>(_ a: float, _ b: bigint) -> boolean            // LTE_FL
+    extern variant func lte<float?, bigint?>(_ a: float?, _ b: bigint?) -> boolean?       // LTE_FL
+    extern variant func lte<float, float>(_ a: float, _ b: float) -> boolean              // LTE_FF
+    extern variant func lte<float?, float?>(_ a: float?, _ b: float?) -> boolean?         // LTE_FF
+    extern variant func lte<float, double>(_ a: float, _ b: double) -> boolean            // LTE_FD
+    extern variant func lte<float?, double?>(_ a: float?, _ b: double?) -> boolean?       // LTE_FD
+    extern variant func lte<double, int>(_ a: double, _ b: int) -> boolean                // LTE_DI
+    extern variant func lte<double?, int?>(_ a: double?, _ b: int?) -> boolean?           // LTE_DI
+    extern variant func lte<double, bigint>(_ a: double, _ b: bigint) -> boolean          // LTE_DL
+    extern variant func lte<double?, bigint?>(_ a: double?, _ b: bigint?) -> boolean?     // LTE_DL
+    extern variant func lte<double, float>(_ a: double, _ b: float) -> boolean            // LTE_DF
+    extern variant func lte<double?, float?>(_ a: double?, _ b: float?) -> boolean?       // LTE_DF
+    extern variant func lte<double, double>(_ a: double, _ b: double) -> boolean          // LTE_DD
+    extern variant func lte<double?, double?>(_ a: double?, _ b: double?) -> boolean?     // LTE_DD
+    extern variant func lte<string, string>(_ a: string, _ b: string) -> boolean          // LTE_SS
+    extern variant func lte<string?, string?>(_ a: string?, _ b: string?) -> boolean?     // LTE_SS
+    extern variant func lte<version, version>(_ a: version, _ b: version) -> boolean      // LTE_VV
+    extern variant func lte<version?, version?>(_ a: version?, _ b: version?) -> boolean? // LTE_VV
+    extern variant func lte<bytes, bytes>(_ a: bytes, _ b: bytes) -> boolean              // LTE_BYBY
+    extern variant func lte<bytes?, bytes?>(_ a: bytes?, _ b: bytes?) -> boolean?         // LTE_BYBY
+    extern variant func lte<uuid, uuid>(_ a: uuid, _ b: uuid) -> boolean                  // LTE_IDID
+    extern variant func lte<uuid?, uuid?>(_ a: uuid?, _ b: uuid?) -> boolean?             // LTE_IDID
+    extern variant func lte<uuid, string>(_ a: uuid, _ b: string) -> boolean              // LTE_IDS
+    extern variant func lte<uuid?, string?>(_ a: uuid?, _ b: string?) -> boolean?         // LTE_IDS
+    extern variant func lte<string, uuid>(_ a: string, _ b: uuid) -> boolean              // LTE_SID
+    extern variant func lte<string?, uuid?>(_ a: string?, _ b: uuid?) -> boolean?         // LTE_SID
+
+    @infix(">") overloaded func gt<A, B>(_ a: A, _ b: B)
+    extern variant func gt<int, int>(_ a: int, _ b: int) -> boolean                      // GT_II
+    extern variant func gt<int?, int?>(_ a: int?, _ b: int?) -> boolean?                 // GT_II
+    extern variant func gt<int, bigint>(_ a: int, _ b: bigint) -> boolean                // GT_IL
+    extern variant func gt<int?, bigint?>(_ a: int?, _ b: bigint?) -> boolean?           // GT_IL
+    extern variant func gt<int, float>(_ a: int, _ b: float) -> boolean                  // GT_IF
+    extern variant func gt<int?, float?>(_ a: int?, _ b: float?) -> boolean?             // GT_IF
+    extern variant func gt<int, double>(_ a: int, _ b: double) -> boolean                // GT_ID
+    extern variant func gt<int?, double?>(_ a: int?, _ b: double?) -> boolean?           // GT_ID
+    extern variant func gt<bigint, int>(_ a: bigint, _ b: int) -> boolean                // GT_LI
+    extern variant func gt<bigint?, int?>(_ a: bigint?, _ b: int?) -> boolean?           // GT_LI
+    extern variant func gt<bigint, bigint>(_ a: bigint, _ b: bigint) -> boolean          // GT_LL
+    extern variant func gt<bigint?, bigint?>(_ a: bigint?, _ b: bigint?) -> boolean?     // GT_LL
+    extern variant func gt<bigint, float>(_ a: bigint, _ b: float) -> boolean            // GT_LF
+    extern variant func gt<bigint?, float?>(_ a: bigint?, _ b: float?) -> boolean?       // GT_LF
+    extern variant func gt<bigint, double>(_ a: bigint, _ b: double) -> boolean          // GT_LD
+    extern variant func gt<bigint?, double?>(_ a: bigint?, _ b: double?) -> boolean?     // GT_LD
+    extern variant func gt<float, int>(_ a: float, _ b: int) -> boolean                  // GT_FI
+    extern variant func gt<float?, int?>(_ a: float?, _ b: int?) -> boolean?             // GT_FI
+    extern variant func gt<float, bigint>(_ a: float, _ b: bigint) -> boolean            // GT_FL
+    extern variant func gt<float?, bigint?>(_ a: float?, _ b: bigint?) -> boolean?       // GT_FL
+    extern variant func gt<float, float>(_ a: float, _ b: float) -> boolean              // GT_FF
+    extern variant func gt<float?, float?>(_ a: float?, _ b: float?) -> boolean?         // GT_FF
+    extern variant func gt<float, double>(_ a: float, _ b: double) -> boolean            // GT_FD
+    extern variant func gt<float?, double?>(_ a: float?, _ b: double?) -> boolean?       // GT_FD
+    extern variant func gt<double, int>(_ a: double, _ b: int) -> boolean                // GT_DI
+    extern variant func gt<double?, int?>(_ a: double?, _ b: int?) -> boolean?           // GT_DI
+    extern variant func gt<double, bigint>(_ a: double, _ b: bigint) -> boolean          // GT_DL
+    extern variant func gt<double?, bigint?>(_ a: double?, _ b: bigint?) -> boolean?     // GT_DL
+    extern variant func gt<double, float>(_ a: double, _ b: float) -> boolean            // GT_DF
+    extern variant func gt<double?, float?>(_ a: double?, _ b: float?) -> boolean?       // GT_DF
+    extern variant func gt<double, double>(_ a: double, _ b: double) -> boolean          // GT_DD
+    extern variant func gt<double?, double?>(_ a: double?, _ b: double?) -> boolean?     // GT_DD
+    extern variant func gt<string, string>(_ a: string, _ b: string) -> boolean          // GT_SS
+    extern variant func gt<string?, string?>(_ a: string?, _ b: string?) -> boolean?     // GT_SS
+    extern variant func gt<version, version>(_ a: version, _ b: version) -> boolean      // GT_VV
+    extern variant func gt<version?, version?>(_ a: version?, _ b: version?) -> boolean? // GT_VV
+    extern variant func gt<bytes, bytes>(_ a: bytes, _ b: bytes) -> boolean              // GT_BYBY
+    extern variant func gt<bytes?, bytes?>(_ a: bytes?, _ b: bytes?) -> boolean?         // GT_BYBY
+    extern variant func gt<uuid, uuid>(_ a: uuid, _ b: uuid) -> boolean                  // GT_IDID
+    extern variant func gt<uuid?, uuid?>(_ a: uuid?, _ b: uuid?) -> boolean?             // GT_IDID
+    extern variant func gt<uuid, string>(_ a: uuid, _ b: string) -> boolean              // GT_IDS
+    extern variant func gt<uuid?, string?>(_ a: uuid?, _ b: string?) -> boolean?         // GT_IDS
+    extern variant func gt<string, uuid>(_ a: string, _ b: uuid) -> boolean              // GT_SID
+    extern variant func gt<string?, uuid?>(_ a: string?, _ b: uuid?) -> boolean?         // GT_SID
+
+    @infix(">=") overloaded func gte<A, B>(_ a: A, _ b: B)
+    extern variant func gte<int, int>(_ a: int, _ b: int) -> boolean                      // GTE_II
+    extern variant func gte<int?, int?>(_ a: int?, _ b: int?) -> boolean?                 // GTE_II
+    extern variant func gte<int, bigint>(_ a: int, _ b: bigint) -> boolean                // GTE_IL
+    extern variant func gte<int?, bigint?>(_ a: int?, _ b: bigint?) -> boolean?           // GTE_IL
+    extern variant func gte<int, float>(_ a: int, _ b: float) -> boolean                  // GTE_IF
+    extern variant func gte<int?, float?>(_ a: int?, _ b: float?) -> boolean?             // GTE_IF
+    extern variant func gte<int, double>(_ a: int, _ b: double) -> boolean                // GTE_ID
+    extern variant func gte<int?, double?>(_ a: int?, _ b: double?) -> boolean?           // GTE_ID
+    extern variant func gte<bigint, int>(_ a: bigint, _ b: int) -> boolean                // GTE_LI
+    extern variant func gte<bigint?, int?>(_ a: bigint?, _ b: int?) -> boolean?           // GTE_LI
+    extern variant func gte<bigint, bigint>(_ a: bigint, _ b: bigint) -> boolean          // GTE_LL
+    extern variant func gte<bigint?, bigint?>(_ a: bigint?, _ b: bigint?) -> boolean?     // GTE_LL
+    extern variant func gte<bigint, float>(_ a: bigint, _ b: float) -> boolean            // GTE_LF
+    extern variant func gte<bigint?, float?>(_ a: bigint?, _ b: float?) -> boolean?       // GTE_LF
+    extern variant func gte<bigint, double>(_ a: bigint, _ b: double) -> boolean          // GTE_LD
+    extern variant func gte<bigint?, double?>(_ a: bigint?, _ b: double?) -> boolean?     // GTE_LD
+    extern variant func gte<float, int>(_ a: float, _ b: int) -> boolean                  // GTE_FI
+    extern variant func gte<float?, int?>(_ a: float?, _ b: int?) -> boolean?             // GTE_FI
+    extern variant func gte<float, bigint>(_ a: float, _ b: bigint) -> boolean            // GTE_FL
+    extern variant func gte<float?, bigint?>(_ a: float?, _ b: bigint?) -> boolean?       // GTE_FL
+    extern variant func gte<float, float>(_ a: float, _ b: float) -> boolean              // GTE_FF
+    extern variant func gte<float?, float?>(_ a: float?, _ b: float?) -> boolean?         // GTE_FF
+    extern variant func gte<float, double>(_ a: float, _ b: double) -> boolean            // GTE_FD
+    extern variant func gte<float?, double?>(_ a: float?, _ b: double?) -> boolean?       // GTE_FD
+    extern variant func gte<double, int>(_ a: double, _ b: int) -> boolean                // GTE_DI
+    extern variant func gte<double?, int?>(_ a: double?, _ b: int?) -> boolean?           // GTE_DI
+    extern variant func gte<double, bigint>(_ a: double, _ b: bigint) -> boolean          // GTE_DL
+    extern variant func gte<double?, bigint?>(_ a: double?, _ b: bigint?) -> boolean?     // GTE_DL
+    extern variant func gte<double, float>(_ a: double, _ b: float) -> boolean            // GTE_DF
+    extern variant func gte<double?, float?>(_ a: double?, _ b: float?) -> boolean?       // GTE_DF
+    extern variant func gte<double, double>(_ a: double, _ b: double) -> boolean          // GTE_DD
+    extern variant func gte<double?, double?>(_ a: double?, _ b: double?) -> boolean?     // GTE_DD
+    extern variant func gte<string, string>(_ a: string, _ b: string) -> boolean          // GTE_SS
+    extern variant func gte<string?, string?>(_ a: string?, _ b: string?) -> boolean?     // GTE_SS
+    extern variant func gte<version, version>(_ a: version, _ b: version) -> boolean      // GTE_VV
+    extern variant func gte<version?, version?>(_ a: version?, _ b: version?) -> boolean? // GTE_VV
+    extern variant func gte<bytes, bytes>(_ a: bytes, _ b: bytes) -> boolean              // GTE_BYBY
+    extern variant func gte<bytes?, bytes?>(_ a: bytes?, _ b: bytes?) -> boolean?         // GTE_BYBY
+    extern variant func gte<uuid, uuid>(_ a: uuid, _ b: uuid) -> boolean                  // GTE_IDID
+    extern variant func gte<uuid?, uuid?>(_ a: uuid?, _ b: uuid?) -> boolean?             // GTE_IDID
+    extern variant func gte<uuid, string>(_ a: uuid, _ b: string) -> boolean              // GTE_IDS
+    extern variant func gte<uuid?, string?>(_ a: uuid?, _ b: string?) -> boolean?         // GTE_IDS
+    extern variant func gte<string, uuid>(_ a: string, _ b: uuid) -> boolean              // GTE_SID
+    extern variant func gte<string?, uuid?>(_ a: string?, _ b: uuid?) -> boolean?         // GTE_SID
+
+    // In the next four functions, null has a meaning, and the result is never null. So each physical operator has one
+    // variant, for nullable operands. A call with a non-null operand writes the key, as in isNull<int?>(x), or it
+    // converts the operand, as in isNull(#nullable(x)).
+    overloaded func isDistinctFrom<A, B>(_ a: A, _ b: B)
+    extern variant func isDistinctFrom<boolean?, boolean?>(_ a: boolean?,
+                                                           _ b: boolean?) -> boolean // IS_DISTINCT_FROM_BB
+    extern variant func isDistinctFrom<int?, int?>(_ a: int?, _ b: int?) -> boolean // IS_DISTINCT_FROM_II
+    extern variant func isDistinctFrom<int?, bigint?>(_ a: int?, _ b: bigint?) -> boolean // IS_DISTINCT_FROM_IL
+    extern variant func isDistinctFrom<int?, float?>(_ a: int?, _ b: float?) -> boolean // IS_DISTINCT_FROM_IF
+    extern variant func isDistinctFrom<int?, double?>(_ a: int?, _ b: double?) -> boolean // IS_DISTINCT_FROM_ID
+    extern variant func isDistinctFrom<bigint?, int?>(_ a: bigint?, _ b: int?) -> boolean // IS_DISTINCT_FROM_LI
+    extern variant func isDistinctFrom<bigint?, bigint?>(_ a: bigint?, _ b: bigint?) -> boolean // IS_DISTINCT_FROM_LL
+    extern variant func isDistinctFrom<bigint?, float?>(_ a: bigint?, _ b: float?) -> boolean // IS_DISTINCT_FROM_LF
+    extern variant func isDistinctFrom<bigint?, double?>(_ a: bigint?, _ b: double?) -> boolean // IS_DISTINCT_FROM_LD
+    extern variant func isDistinctFrom<float?, int?>(_ a: float?, _ b: int?) -> boolean // IS_DISTINCT_FROM_FI
+    extern variant func isDistinctFrom<float?, bigint?>(_ a: float?, _ b: bigint?) -> boolean // IS_DISTINCT_FROM_FL
+    extern variant func isDistinctFrom<float?, float?>(_ a: float?, _ b: float?) -> boolean // IS_DISTINCT_FROM_FF
+    extern variant func isDistinctFrom<float?, double?>(_ a: float?, _ b: double?) -> boolean // IS_DISTINCT_FROM_FD
+    extern variant func isDistinctFrom<double?, int?>(_ a: double?, _ b: int?) -> boolean // IS_DISTINCT_FROM_DI
+    extern variant func isDistinctFrom<double?, bigint?>(_ a: double?, _ b: bigint?) -> boolean // IS_DISTINCT_FROM_DL
+    extern variant func isDistinctFrom<double?, float?>(_ a: double?, _ b: float?) -> boolean // IS_DISTINCT_FROM_DF
+    extern variant func isDistinctFrom<double?, double?>(_ a: double?, _ b: double?) -> boolean // IS_DISTINCT_FROM_DD
+    extern variant func isDistinctFrom<string?, string?>(_ a: string?, _ b: string?) -> boolean // IS_DISTINCT_FROM_SS
+    extern variant func isDistinctFrom<version?, version?>(_ a: version?,
+                                                           _ b: version?) -> boolean // IS_DISTINCT_FROM_VV
+    extern variant func isDistinctFrom<bytes?, bytes?>(_ a: bytes?, _ b: bytes?) -> boolean // IS_DISTINCT_FROM_BYBY
+    extern variant func isDistinctFrom<uuid?, uuid?>(_ a: uuid?, _ b: uuid?) -> boolean // IS_DISTINCT_FROM_IDID
+    extern variant func isDistinctFrom<uuid?, string?>(_ a: uuid?, _ b: string?) -> boolean // IS_DISTINCT_FROM_IDS
+    extern variant func isDistinctFrom<string?, uuid?>(_ a: string?, _ b: uuid?) -> boolean // IS_DISTINCT_FROM_SID
+
+    overloaded func notDistinctFrom<A, B>(_ a: A, _ b: B)
+    extern variant func notDistinctFrom<boolean?, boolean?>(_ a: boolean?,
+                                                            _ b: boolean?) -> boolean // NOT_DISTINCT_FROM_BB
+    extern variant func notDistinctFrom<int?, int?>(_ a: int?, _ b: int?) -> boolean // NOT_DISTINCT_FROM_II
+    extern variant func notDistinctFrom<int?, bigint?>(_ a: int?, _ b: bigint?) -> boolean // NOT_DISTINCT_FROM_IL
+    extern variant func notDistinctFrom<int?, float?>(_ a: int?, _ b: float?) -> boolean // NOT_DISTINCT_FROM_IF
+    extern variant func notDistinctFrom<int?, double?>(_ a: int?, _ b: double?) -> boolean // NOT_DISTINCT_FROM_ID
+    extern variant func notDistinctFrom<bigint?, int?>(_ a: bigint?, _ b: int?) -> boolean // NOT_DISTINCT_FROM_LI
+    extern variant func notDistinctFrom<bigint?, bigint?>(_ a: bigint?, _ b: bigint?) -> boolean // NOT_DISTINCT_FROM_LL
+    extern variant func notDistinctFrom<bigint?, float?>(_ a: bigint?, _ b: float?) -> boolean // NOT_DISTINCT_FROM_LF
+    extern variant func notDistinctFrom<bigint?, double?>(_ a: bigint?, _ b: double?) -> boolean // NOT_DISTINCT_FROM_LD
+    extern variant func notDistinctFrom<float?, int?>(_ a: float?, _ b: int?) -> boolean // NOT_DISTINCT_FROM_FI
+    extern variant func notDistinctFrom<float?, bigint?>(_ a: float?, _ b: bigint?) -> boolean // NOT_DISTINCT_FROM_FL
+    extern variant func notDistinctFrom<float?, float?>(_ a: float?, _ b: float?) -> boolean // NOT_DISTINCT_FROM_FF
+    extern variant func notDistinctFrom<float?, double?>(_ a: float?, _ b: double?) -> boolean // NOT_DISTINCT_FROM_FD
+    extern variant func notDistinctFrom<double?, int?>(_ a: double?, _ b: int?) -> boolean // NOT_DISTINCT_FROM_DI
+    extern variant func notDistinctFrom<double?, bigint?>(_ a: double?, _ b: bigint?) -> boolean // NOT_DISTINCT_FROM_DL
+    extern variant func notDistinctFrom<double?, float?>(_ a: double?, _ b: float?) -> boolean // NOT_DISTINCT_FROM_DF
+    extern variant func notDistinctFrom<double?, double?>(_ a: double?, _ b: double?) -> boolean // NOT_DISTINCT_FROM_DD
+    extern variant func notDistinctFrom<string?, string?>(_ a: string?, _ b: string?) -> boolean // NOT_DISTINCT_FROM_SS
+    extern variant func notDistinctFrom<version?, version?>(_ a: version?,
+                                                            _ b: version?) -> boolean // NOT_DISTINCT_FROM_VV
+    extern variant func notDistinctFrom<bytes?, bytes?>(_ a: bytes?, _ b: bytes?) -> boolean // NOT_DISTINCT_FROM_BYBY
+    extern variant func notDistinctFrom<uuid?, uuid?>(_ a: uuid?, _ b: uuid?) -> boolean // NOT_DISTINCT_FROM_IDID
+    extern variant func notDistinctFrom<uuid?, string?>(_ a: uuid?, _ b: string?) -> boolean // NOT_DISTINCT_FROM_IDS
+    extern variant func notDistinctFrom<string?, uuid?>(_ a: string?, _ b: uuid?) -> boolean // NOT_DISTINCT_FROM_SID
+
+    overloaded func isNull<A>(_ a: A)
+    extern variant func isNull<int?>(_ a: int?) -> boolean         // IS_NULL_II
+    extern variant func isNull<bigint?>(_ a: bigint?) -> boolean   // IS_NULL_LI
+    extern variant func isNull<float?>(_ a: float?) -> boolean     // IS_NULL_FI
+    extern variant func isNull<double?>(_ a: double?) -> boolean   // IS_NULL_DI
+    extern variant func isNull<string?>(_ a: string?) -> boolean   // IS_NULL_SS
+    extern variant func isNull<boolean?>(_ a: boolean?) -> boolean // IS_NULL_BI
+    extern variant func isNull<bytes?>(_ a: bytes?) -> boolean     // IS_NULL_BY
+    extern variant func isNull<uuid?>(_ a: uuid?) -> boolean       // IS_NULL_ID
+    extern variant func isNull<version?>(_ a: version?) -> boolean // IS_NULL_VERSION
+
+    overloaded func notNull<A>(_ a: A)
+    extern variant func notNull<int?>(_ a: int?) -> boolean         // IS_NOT_NULL_II
+    extern variant func notNull<bigint?>(_ a: bigint?) -> boolean   // IS_NOT_NULL_LI
+    extern variant func notNull<float?>(_ a: float?) -> boolean     // IS_NOT_NULL_FI
+    extern variant func notNull<double?>(_ a: double?) -> boolean   // IS_NOT_NULL_DI
+    extern variant func notNull<string?>(_ a: string?) -> boolean   // IS_NOT_NULL_SS
+    extern variant func notNull<boolean?>(_ a: boolean?) -> boolean // IS_NOT_NULL_BI
+    extern variant func notNull<bytes?>(_ a: bytes?) -> boolean     // IS_NOT_NULL_BY
+    extern variant func notNull<uuid?>(_ a: uuid?) -> boolean       // IS_NOT_NULL_ID
+    extern variant func notNull<version?>(_ a: version?) -> boolean // IS_NOT_NULL_VERSION
+
+    // NotValue, which has no physical operators: null if the operand is null.
+    @prefix("!") overloaded func not<A>(_ x: A)
+    extern variant func not<boolean>(_ x: boolean) -> boolean
+    extern variant func not<boolean?>(_ x: boolean?) -> boolean?
+}

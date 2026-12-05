@@ -1,0 +1,114 @@
+//
+// Sets.frlir
+//
+// This source file is part of the FoundationDB open source project
+//
+// Copyright 2015-2026 Apple Inc. and the FoundationDB project authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+
+package com.apple.foundationdb.record.runtime.frlir
+
+import com.apple.foundationdb.record.runtime.frlir.Logic.equals
+
+// The set operations of Cascades on streams that are sorted by a key, which MergeCursor and its subclasses run. The
+// runtime provides merge, which reads several sorted streams together: FRL-IR has no construct for that, since a
+// consume reads one stream to its end. Each operation is FRL-IR code: a selection function, which merge calls for
+// each key. A key that the selection drops never reaches the stream of the operation, so an operation does about as
+// much work as its cursor in Cascades.
+//
+// Each step of a merge takes one element of each leg that has the key, so the operations count the elements of a key
+// as in a multiset, as SQL does with INTERSECT ALL, UNION ALL, and EXCEPT ALL: a key that repeats in the legs is in
+// an intersection as often as in the leg where it repeats least, in a union as often as in the leg where it repeats
+// most, and in a difference n - m times if that is more than 0, where it repeats n times in the first leg and m times
+// in the other leg where it repeats most. All legs have one type, since an array has one element type, so legs of
+// different types need a map to a common type first.
+module Sets {
+    // When a merge ends: ANY_LEG ends it when any leg ends, as an intersection needs, since no key can then be in all
+    // legs; ALL_LEGS ends it when all legs end, as a union needs; and FIRST_LEG ends it when the first leg ends, as a
+    // difference needs, since the other legs can then only remove elements that the first leg does not have.
+    typealias mergeEnd = enum<ANY_LEG = 0, ALL_LEGS = 1, FIRST_LEG = 2>
+
+    // The legs, merged by their key, through a selection function. Each leg is sorted by the key, in the order of
+    // KeyComparisons.KEY_COMPARATOR on the fields of the key: field by field, with null first. If reverse is true, the
+    // legs are sorted in the reverse order. Each step takes the smallest key among the next elements of the legs, the
+    // heads. Every leg whose head has that key gives its head and advances by one element, and every other leg gives
+    // null, also a leg that has ended. Then select gets these entries, one for each leg, in the order of the legs. The
+    // merge gives each value that select returns, and nothing for null.
+    //
+    // If a leg stops before its end, the merge stops, since it cannot take the smallest key without the head of that
+    // leg. With ANY_LEG, it stops for the weakest reason of the legs, so a leg at its end ends the merge, as
+    // MergeCursor.getWeakestNoNextReason decides for an intersection. With ALL_LEGS, it stops for the strongest reason,
+    // as getStrongestNoNextReason decides for a union. With FIRST_LEG, the end of the first leg ends the merge, also if
+    // another leg has stopped, and otherwise the merge stops for the strongest reason, as with ALL_LEGS. The
+    // continuation of the merge holds the position of each leg after its last element in the merge, with a flag for
+    // whether the leg has started, as IntersectionContinuation and UnionContinuation do, so that a resume reads the
+    // heads again. select is a function of the entries only, so a resume that reads a head again selects the same
+    // value.
+    extern func merge<T, K, R>(_ legs: [stream<T>], key: (T) -> K, reverse: boolean, end: mergeEnd,
+                               select: ([T?]) -> R?) -> stream<R>
+
+    // About the entries of a step of a merge: whether every entry has a value, the first entry that has one, the number
+    // of entries that have one, and the values of the entries that have one, in the order of the entries. FRL-IR has no
+    // loop that gives a value over an array, so the runtime provides them.
+    extern func allPresent<T>(_ entries: [T?]) -> boolean
+    extern func firstPresent<T>(_ entries: [T?]) -> T?
+    extern func presentCount<T>(_ entries: [T?]) -> int
+    extern func presentValues<T>(_ entries: [T?]) -> [T]
+
+    // The multi-intersection of RecordQueryMultiIntersectionOnValuesPlan, which IntersectionMultiCursor runs: for each
+    // key that every leg has, the result of the elements of all legs, in the order of the legs. The merge ends when
+    // any leg ends, as the intersection does. result is the RETURN value of the plan: for an AVG from a SUM index and
+    // a COUNT index, COMPARE BY (_._0) WITH q0, q1 RETURN (q0._0, q0._1, q1._1) is
+    //     multiIntersection([sums, counts], key: { e in #record(e.0) }, reverse: false) { legs in
+    //         (legs[0].0, legs[0].1, legs[1].1)
+    //     }
+    func multiIntersection<T, K, R>(_ legs: [stream<T>], key: (T) -> K, reverse: boolean, result: ([T]) -> R)
+            -> stream<R> {
+        merge(legs, key: key, reverse: reverse, end: .ANY_LEG) { entries in
+            if allPresent(entries) {
+                return #nullable(result(presentValues(entries)))
+            }
+            return null
+        }
+    }
+
+    // The intersection of RecordQueryIntersectionPlan, which IntersectionCursor runs: for each key that every leg has,
+    // the element of the first leg. It is the multi-intersection whose result is that element, as IntersectionCursor
+    // returns the first of the elements that IntersectionMultiCursor returns.
+    func intersection<T, K>(_ legs: [stream<T>], key: (T) -> K, reverse: boolean) -> stream<T> {
+        multiIntersection(legs, key: key, reverse: reverse) { values in values[0] }
+    }
+
+    // The union of RecordQueryUnionPlan, which UnionCursor runs: for each key that any leg has, the element of the
+    // first leg that has it. So the union removes the duplicates across legs but not within a leg, and it stops when
+    // any leg stops at a limit, as UnionCursor does. The merge ends when all legs end.
+    func union<T, K>(_ legs: [stream<T>], key: (T) -> K, reverse: boolean) -> stream<T> {
+        merge(legs, key: key, reverse: reverse, end: .ALL_LEGS) { entries in firstPresent(entries) }
+    }
+
+    // The difference of the legs: for each key that the first leg has and no other leg has, the element of the first
+    // leg, as SQL's EXCEPT ALL gives it. Cascades has no plan for it. The merge ends when the first leg ends, so the
+    // other legs are not read to their end.
+    func difference<T, K>(_ legs: [stream<T>], key: (T) -> K, reverse: boolean) -> stream<T> {
+        merge(legs, key: key, reverse: reverse, end: .FIRST_LEG) { entries in
+            if let first = entries[0] {
+                if presentCount(entries) == 1 {
+                    return #nullable(first)
+                }
+            }
+            return null
+        }
+    }
+}
