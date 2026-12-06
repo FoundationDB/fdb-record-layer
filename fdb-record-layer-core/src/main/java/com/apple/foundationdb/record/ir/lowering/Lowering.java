@@ -51,8 +51,15 @@ import java.util.Map;
 
 /**
  * Lowering, the phase of compilation after checking and loading. It replaces each reference to a function that FRL-IR
- * defines with a closure of the function, so that the program calls only extern functions and closures. One pass in
- * the order of the text does all of it:
+ * defines with a closure of the function, so that the program calls only extern functions and closures. It has three
+ * steps:
+ * <ol>
+ *     <li>This class replaces the references, see below.</li>
+ *     <li>{@link Linearization} gives each call a statement of its own.</li>
+ *     <li>{@link Inlining} replaces each call of a closure expression with the statements of the closure where it
+ *     can.</li>
+ * </ol>
+ * One pass in the order of the text does the first step:
  * <ol>
  *     <li>It gives each variable a new name that no other variable has: the written name, {@code #}, and the number
  *     of the variable among the variables of that name, in the order of the text, for example {@code x#2}. A written
@@ -96,14 +103,42 @@ public final class Lowering extends FragmentRewriter {
     }
 
     /**
-     * Lowers a program.
+     * Lowers a program, with all three steps.
      *
      * @param program the program as checking gives it
-     * @return the program with new names for its variables and without references to functions that FRL-IR defines
+     * @return the program with new names for its variables, without references to functions that FRL-IR defines, and
+     *         with the statements of the closures that can be inlined in place of their calls
      * @throws IllegalArgumentException if the program holds resolved fragments
      */
     @Nonnull
     public static IProgramFragment lower(@Nonnull final IProgramFragment program) {
+        return Inlining.inline(lowerWithoutInlining(program));
+    }
+
+    /**
+     * Lowers a program with the first two steps only, so that each call of a function that FRL-IR defines stays a
+     * call of a closure. A run of the program gives the same results as a run of the fully lowered program, which a
+     * test can compare.
+     *
+     * @param program the program as checking gives it
+     * @return the program with new names for its variables, without references to functions that FRL-IR defines, and
+     *         with each call as the whole expression of a statement
+     * @throws IllegalArgumentException if the program holds resolved fragments
+     */
+    @Nonnull
+    public static IProgramFragment lowerWithoutInlining(@Nonnull final IProgramFragment program) {
+        return Linearization.linearize(replaceFunctions(program));
+    }
+
+    /**
+     * Runs the first step of lowering only: the new names, and the closures in place of the references to functions
+     * that FRL-IR defines.
+     *
+     * @param program the program as checking gives it
+     * @return the program with new names for its variables and without references to functions that FRL-IR defines
+     */
+    @Nonnull
+    static IProgramFragment replaceFunctions(@Nonnull final IProgramFragment program) {
         return new Lowering().lowerProgram(program);
     }
 

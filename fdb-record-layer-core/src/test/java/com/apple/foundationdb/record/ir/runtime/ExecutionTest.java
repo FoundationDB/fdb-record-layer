@@ -593,6 +593,38 @@ class ExecutionTest extends FDBRecordStoreTestBase {
     }
 
     @Test
+    void executeCallWithoutValueAtEndOfProgramGivesNoValue() throws Exception {
+        // the inlined body ends with an expression with a value, which must not become the value of the program
+        assertThat(run(EXTERNS + "func discard(x: int) { plus(x, 1) }\ndiscard(x: 2)")).isNull();
+    }
+
+    @Test
+    void executeWithAndWithoutInliningGivesSameValues() throws Exception {
+        final List<String> programs = ImmutableList.of(
+                "func addOne(x: int) -> int {\n    let one = 1\n    return plus(x, one)\n}\n"
+                        + "plus(addOne(x: 1), addOne(x: 2))",
+                "func pick(c: boolean, a: int, b: int) -> int {\n    if c {\n        return a\n    }\n    return b\n}\n"
+                        + "plus(pick(c: isPositive(1), a: 1, b: 2), pick(c: isPositive(-1), a: 10, b: 20))",
+                "func twice(x: int) -> int { plus(x, x) }\nlet f = { (y: int) -> int in twice(x: twice(x: y)) }\n"
+                        + "applyTwice(f, 1)");
+        for (final String program : programs) {
+            final Object inlined = run(EXTERNS + program);
+            assertThat(inlined).isNotNull();
+            assertThat(runWithoutInlining(EXTERNS + program)).isEqualTo(inlined);
+        }
+        final String stream = EXTERNS + """
+                let x = 1
+                func f(y: int) -> int { plus(x, y) }
+                let t = stream {
+                    for x in [10, 20] {
+                        yield f(y: x)
+                    }
+                }
+                t""";
+        assertThat(elements(results(linkWithoutInlining(stream)))).isEqualTo(elements(stream));
+    }
+
+    @Test
     void executeScriptCallsFunctionsOfLibrary(@TempDir final Path scripts) throws Exception {
         // a script of the package test.TestExterns, in the directory of that package, with the functions on streams
         // of the runtime library
@@ -664,7 +696,16 @@ class ExecutionTest extends FDBRecordStoreTestBase {
 
     @Nullable
     private Object run(@Nonnull final String text) throws Exception {
-        final ExecutableProgram program = link(text);
+        return run(link(text));
+    }
+
+    @Nullable
+    private Object runWithoutInlining(@Nonnull final String text) throws Exception {
+        return run(linkWithoutInlining(text));
+    }
+
+    @Nullable
+    private Object run(@Nonnull final ExecutableProgram program) throws Exception {
         try (FDBRecordContext context = openContext()) {
             openSimpleRecordStore(context);
             return context.asyncToSync(FDBStoreTimer.Waits.WAIT_EXECUTE_QUERY,
@@ -675,6 +716,15 @@ class ExecutionTest extends FDBRecordStoreTestBase {
     @Nonnull
     private static ExecutableProgram link(@Nonnull final String text) {
         return ExecutableProgram.link(Resolution.resolve(Lowering.lower(parseProgram(text))));
+    }
+
+    /**
+     * Compiles a program with lowering, but without its last step, so that each call of a function that FRL-IR
+     * defines stays a call of a closure.
+     */
+    @Nonnull
+    private static ExecutableProgram linkWithoutInlining(@Nonnull final String text) {
+        return ExecutableProgram.link(Resolution.resolve(Lowering.lowerWithoutInlining(parseProgram(text))));
     }
 
     /**
