@@ -20,6 +20,7 @@
 
 package com.apple.foundationdb.record.ir.runtime;
 
+import com.apple.foundationdb.record.ByteArrayContinuation;
 import com.apple.foundationdb.record.RecordCoreException;
 import com.apple.foundationdb.record.RecordCursor;
 import com.apple.foundationdb.record.RecordCursorContinuation;
@@ -162,8 +163,9 @@ public final class TestExterns {
      */
     @Nonnull
     public static CallSite ints(@Nonnull final Specialization specialization) {
-        final StreamValue ints = execution -> RecordCursor.fromList(ImmutableList.of(QueryResult.ofComputed(1),
-                QueryResult.ofComputed(2), QueryResult.ofComputed(3)));
+        final StreamValue ints = (execution, continuation) -> RecordCursor.fromList(
+                ImmutableList.of(QueryResult.ofComputed(1), QueryResult.ofComputed(2), QueryResult.ofComputed(3)),
+                continuation);
         return (execution, arguments) -> CompletableFuture.completedFuture(ints);
     }
 
@@ -176,10 +178,11 @@ public final class TestExterns {
      */
     @Nonnull
     public static CallSite stopping(@Nonnull final Specialization specialization) {
-        final StreamValue stopping = execution -> {
+        final StreamValue stopping = (execution, continuation) -> {
             final AtomicReference<RecordCursorContinuation> last =
                     new AtomicReference<>(RecordCursorStartContinuation.START);
-            return RecordCursor.fromList(ImmutableList.of(QueryResult.ofComputed(1), QueryResult.ofComputed(2)))
+            return RecordCursor.fromList(ImmutableList.of(QueryResult.ofComputed(1), QueryResult.ofComputed(2)),
+                            continuation)
                     .mapResult(result -> {
                         if (result.hasNext()) {
                             last.set(result.getContinuation());
@@ -190,6 +193,69 @@ public final class TestExterns {
                     });
         };
         return (execution, arguments) -> CompletableFuture.completedFuture(stopping);
+    }
+
+    /**
+     * Gives a stream of the numbers from 1 to the first argument, whose cursors stop at the scan limit after as many
+     * elements as the second argument says, as a scan stops in each transaction. The stop has the continuation after
+     * the last element, so a cursor from it gives the next elements. The last cursor reaches the end.
+     *
+     * @param specialization the specialization
+     * @return the call site
+     */
+    @Nonnull
+    public static CallSite limited(@Nonnull final Specialization specialization) {
+        return (execution, arguments) -> {
+            final int count = (Integer)arguments.get(0);
+            final int limit = (Integer)arguments.get(1);
+            final ImmutableList.Builder<QueryResult> numbers = ImmutableList.builder();
+            for (int i = 1; i <= count; i++) {
+                numbers.add(QueryResult.ofComputed(i));
+            }
+            final List<QueryResult> elements = numbers.build();
+            final StreamValue limited = (anExecution, continuation) -> {
+                final AtomicInteger given = new AtomicInteger();
+                final AtomicReference<RecordCursorContinuation> last = new AtomicReference<>(continuation == null
+                        ? RecordCursorStartContinuation.START
+                        : ByteArrayContinuation.fromNullable(continuation));
+                return RecordCursor.fromList(elements, continuation).mapResult(result -> {
+                    if (!result.hasNext()) {
+                        return result;
+                    }
+                    if (given.getAndIncrement() == limit) {
+                        return RecordCursorResult.withoutNextValue(last.get(),
+                                RecordCursor.NoNextReason.SCAN_LIMIT_REACHED);
+                    }
+                    last.set(result.getContinuation());
+                    return result;
+                });
+            };
+            return CompletableFuture.completedFuture(limited);
+        };
+    }
+
+    /**
+     * Gives a call site that says that it is not deterministic, which linking rejects in a program whose value is a
+     * stream. A call gives 4.
+     *
+     * @param specialization the specialization
+     * @return the call site
+     */
+    @Nonnull
+    public static CallSite random(@Nonnull final Specialization specialization) {
+        return new CallSite() {
+            @Nonnull
+            @Override
+            public CompletableFuture<Object> evaluate(@Nonnull final Execution execution,
+                                                      @Nonnull final List<Object> arguments) {
+                return CompletableFuture.completedFuture(4);
+            }
+
+            @Override
+            public boolean isDeterministic() {
+                return false;
+            }
+        };
     }
 
     /**

@@ -77,6 +77,7 @@ class ExecutionTest extends FDBRecordStoreTestBase {
             extern func typeOf<T>(_ t: meta<T>) -> string
             extern func ints() -> stream<int>
             extern func stopping() -> stream<int>
+            extern func limited(_ count: int, _ limit: int) -> stream<int>
             extern func touch(_ x: int)
             extern func failing(_ x: int) -> int
             extern func flowed() -> record<id: int>
@@ -280,7 +281,7 @@ class ExecutionTest extends FDBRecordStoreTestBase {
             // a stream can be consumed twice, and each consume reads all of its elements
             for (int i = 0; i < 2; i++) {
                 final List<QueryResult> results = context.asyncToSync(FDBStoreTimer.Waits.WAIT_EXECUTE_QUERY,
-                        stream.open(execution).asList());
+                        stream.open(execution, null).asList());
                 assertThat(results).extracting(QueryResult::getDatum).containsExactly(1, 2, 3);
             }
         }
@@ -504,17 +505,178 @@ class ExecutionTest extends FDBRecordStoreTestBase {
     }
 
     @Test
-    void executeContinuationOfStreamBlockHasNoBytesYet() throws Exception {
-        final List<RecordCursorResult<QueryResult>> results = results(EXTERNS + """
+    void executeStreamResumesAfterEveryResult() throws Exception {
+        // each program puts the yields at other places on the path of a run: in the body, in a branch of an if, an if
+        // let, and a switch, in a for loop, in the cases of a consume, and in an inner stream block
+        final List<String> streams = ImmutableList.of("""
+                let a = 1
                 let t = stream {
+                    yield a
+                    let b = plus(a, 1)
+                    yield b
+                    yield plus(b, 1)
+                }
+                t""", """
+                let t = stream {
+                    for x in [-1, 2, 3] {
+                        if let m = maybe(x) {
+                            yield m
+                            yield plus(m, 100)
+                        } else {
+                            yield 0
+                        }
+                        if isPositive(plus(x, -2)) {
+                            yield 50
+                        }
+                    }
+                }
+                t""", """
+                typealias color = enum<RED = 0, GREEN = 1>
+                let red: color = .RED
+                let green: color = .GREEN
+                let t = stream {
+                    for c in [red, green, red] {
+                        switch c {
+                        case .RED:
+                            yield 1
+                            yield 2
+                        default:
+                            yield 3
+                        }
+                    }
+                }
+                t""", """
+                let t = stream {
+                    consume ints() {
+                        case .value(x):
+                            let inner = stream {
+                                yield x
+                                yield plus(x, 10)
+                            }
+                            consume inner {
+                                case .value(y):
+                                    yield y
+                                case .stopped(reason):
+                                    yield break reason
+                            }
+                            yield plus(x, 20)
+                        case .stopped(reason):
+                            yield break reason
+                    }
+                }
+                t""", """
+                let t = stream {
+                    consume ints() with group: record<n: int, sum: int>? = null {
+                        case .value(x):
+                            if let g = group {
+                                yield g.sum
+                                continue (n: plus(g.n, 1), sum: plus(g.sum, x))
+                            }
+                            continue (n: 1, sum: x)
+                        case .end:
+                            if let g = group {
+                                yield g.n
+                                yield g.sum
+                            }
+                        case .stopped(reason):
+                            yield break reason
+                    }
+                }
+                t""", """
+                let s = stream {
                     yield 1
+                    yield 2
+                }
+                let t = stream {
+                    consume s {
+                        case .value(x):
+                            yield x
+                        case .stopped(reason):
+                            yield break reason
+                    }
+                    consume s {
+                        case .value(x):
+                            yield plus(x, 10)
+                        case .stopped(reason):
+                            yield break reason
+                    }
                 }
                 t""");
-        assertThat(results).hasSize(2);
-        assertThatThrownBy(() -> results.get(0).getContinuation().toBytes())
-                .isInstanceOf(RecordCoreException.class);
-        assertThat(results.get(0).getContinuation().isEnd()).isFalse();
-        assertThat(results.get(1).getContinuation().isEnd()).isTrue();
+        for (final String stream : streams) {
+            assertResumesAfterEveryResult(link(EXTERNS + stream));
+        }
+    }
+
+    @Test
+    void executeStreamResumesAfterEveryStopOfItsInput() throws Exception {
+        // limited(7, k) stops after every k elements of a cursor; the stopped case passes the stop on, and a resume
+        // from the stop pulls the input again after its last element, with the state of the consume
+        for (int limit = 1; limit <= 8; limit++) {
+            final ExecutableProgram program = link(EXTERNS + """
+                    let t = stream {
+                        consume limited(7, %d) with total: int = 0 {
+                            case .value(x):
+                                yield plus(total, x)
+                                continue plus(total, x)
+                            case .stopped(reason):
+                                yield break reason
+                        }
+                    }
+                    t""".formatted(limit));
+            final List<Object> elements = new ArrayList<>();
+            int stops = 0;
+            byte[] continuation = null;
+            while (true) {
+                final List<RecordCursorResult<QueryResult>> results = results(program, continuation);
+                elements.addAll(elements(results));
+                final RecordCursorResult<QueryResult> last = results.get(results.size() - 1);
+                if (last.getNoNextReason().isSourceExhausted()) {
+                    break;
+                }
+                assertThat(last.getNoNextReason()).isEqualTo(RecordCursor.NoNextReason.SCAN_LIMIT_REACHED);
+                continuation = last.getContinuation().toBytes();
+                stops++;
+            }
+            assertThat(elements).as("limit %d", limit).containsExactly(1, 3, 6, 10, 15, 21, 28);
+            assertThat(stops).as("limit %d", limit).isEqualTo((7 + limit - 1) / limit - 1);
+        }
+    }
+
+    @Test
+    void executeStreamResumesFromContinuationOfStopInInnerStream() throws Exception {
+        // the inner stream stops; the resume reads the element of the outer consume again, builds the inner stream
+        // again, and continues it after its stop
+        final ExecutableProgram program = link(EXTERNS + """
+                let t = stream {
+                    consume ints() {
+                        case .value(x):
+                            consume limited(3, 2) {
+                                case .value(y):
+                                    yield plus(x, plus(y, y))
+                                case .stopped(reason):
+                                    yield break reason
+                            }
+                        case .stopped(reason):
+                            yield break reason
+                    }
+                }
+                t""");
+        final List<Object> elements = new ArrayList<>();
+        byte[] continuation = null;
+        do {
+            final List<RecordCursorResult<QueryResult>> results = results(program, continuation);
+            elements.addAll(elements(results));
+            final RecordCursorResult<QueryResult> last = results.get(results.size() - 1);
+            continuation = last.getNoNextReason().isSourceExhausted() ? null : last.getContinuation().toBytes();
+        } while (continuation != null);
+        assertThat(elements).containsExactly(3, 5, 7, 4, 6, 8, 5, 7, 9);
+    }
+
+    @Test
+    void executeStreamFromContinuationOfOtherStreamBlockFails() throws Exception {
+        final byte[] continuation = continuationAfter(link(EXTERNS + "let t = stream {\n    yield 1\n    yield 2\n}\nt"), 0);
+        assertThatThrownBy(() -> results(link(EXTERNS + "let t = stream {\n    yield 3\n    yield 4\n}\nt"),
+                continuation)).isInstanceOf(RecordCoreException.class);
     }
 
     @Test
@@ -645,8 +807,10 @@ class ExecutionTest extends FDBRecordStoreTestBase {
         final FrlIrLibrary library =
                 FrlIrLibrary.load(resourceRoot("com/apple/foundationdb/record/runtime/frlir/Streams.frlir"));
         final IProgramFragment program = library.checkScripts(scripts).get(Path.of("test/TestExterns/streams.frlir"));
-        assertThat(elements(results(ExecutableProgram.link(Resolution.resolve(Lowering.lower(program))))))
-                .containsExactly(12, 112, 13, 113);
+        final ExecutableProgram executable = ExecutableProgram.link(Resolution.resolve(Lowering.lower(program)));
+        assertThat(elements(results(executable))).containsExactly(12, 112, 13, 113);
+        // the inlined operators of the library resume too: filter, map, and flatmap with explode as its inner stream
+        assertResumesAfterEveryResult(executable);
     }
 
     /**
@@ -663,10 +827,20 @@ class ExecutionTest extends FDBRecordStoreTestBase {
      */
     @Nonnull
     private List<RecordCursorResult<QueryResult>> results(@Nonnull final ExecutableProgram program) throws Exception {
+        return results(program, null);
+    }
+
+    /**
+     * Runs an executable program whose value is a stream, in a transaction of its own, and gives the results of a
+     * cursor on the stream from a continuation.
+     */
+    @Nonnull
+    private List<RecordCursorResult<QueryResult>> results(@Nonnull final ExecutableProgram program,
+                                                          @Nullable final byte[] continuation) throws Exception {
         try (FDBRecordContext context = openContext()) {
             openSimpleRecordStore(context);
             try (RecordCursor<QueryResult> cursor = program.executeStream(recordStore, EvaluationContext.empty(),
-                    ExecuteProperties.SERIAL_EXECUTE)) {
+                    ExecuteProperties.SERIAL_EXECUTE, continuation)) {
                 final List<RecordCursorResult<QueryResult>> results = new ArrayList<>();
                 RecordCursorResult<QueryResult> result;
                 do {
@@ -675,6 +849,40 @@ class ExecutionTest extends FDBRecordStoreTestBase {
                 } while (result.hasNext());
                 return results;
             }
+        }
+    }
+
+    /**
+     * Reads the results of a cursor on the stream of a program, in a transaction of its own, up to a result, and gives
+     * the bytes of the continuation of that result.
+     */
+    @Nonnull
+    private byte[] continuationAfter(@Nonnull final ExecutableProgram program, final int result) throws Exception {
+        try (FDBRecordContext context = openContext()) {
+            openSimpleRecordStore(context);
+            try (RecordCursor<QueryResult> cursor = program.executeStream(recordStore, EvaluationContext.empty(),
+                    ExecuteProperties.SERIAL_EXECUTE)) {
+                RecordCursorResult<QueryResult> next = null;
+                for (int i = 0; i <= result; i++) {
+                    next = context.asyncToSync(FDBStoreTimer.Waits.WAIT_EXECUTE_QUERY, cursor.onNext());
+                }
+                return Objects.requireNonNull(Objects.requireNonNull(next).getContinuation().toBytes());
+            }
+        }
+    }
+
+    /**
+     * Checks that the stream of a program resumes after each of its results: a cursor from the continuation of the
+     * result, in another transaction, gives the elements after the result, so the elements before and after are the
+     * elements of a run to the end.
+     */
+    private void assertResumesAfterEveryResult(@Nonnull final ExecutableProgram program) throws Exception {
+        final List<Object> all = elements(results(program));
+        assertThat(all).isNotEmpty();
+        for (int result = 0; result < all.size(); result++) {
+            final List<Object> resumed = new ArrayList<>(all.subList(0, result + 1));
+            resumed.addAll(elements(results(program, continuationAfter(program, result))));
+            assertThat(resumed).as("a resume after result %d", result).isEqualTo(all);
         }
     }
 

@@ -21,16 +21,20 @@
 package com.apple.foundationdb.record.ir.runtime;
 
 import com.apple.foundationdb.async.AsyncUtil;
+import com.apple.foundationdb.record.ByteArrayContinuation;
 import com.apple.foundationdb.record.RecordCoreException;
 import com.apple.foundationdb.record.RecordCursor;
 import com.apple.foundationdb.record.RecordCursorContinuation;
+import com.apple.foundationdb.record.RecordCursorEndContinuation;
 import com.apple.foundationdb.record.RecordCursorResult;
+import com.apple.foundationdb.record.RecordCursorStartContinuation;
 import com.apple.foundationdb.record.ir.fragments.IArrayConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
 import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
 import com.apple.foundationdb.record.ir.fragments.IContinueFragment;
+import com.apple.foundationdb.record.ir.fragments.IControlFlowFragment;
 import com.apple.foundationdb.record.ir.fragments.IEnumType;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
 import com.apple.foundationdb.record.ir.fragments.IExpressionVisitor;
@@ -69,8 +73,11 @@ import com.apple.foundationdb.record.ir.fragments.IYieldBreakFragment;
 import com.apple.foundationdb.record.ir.fragments.IYieldFragment;
 import com.apple.foundationdb.record.ir.resolution.SlotLayout;
 import com.apple.foundationdb.record.query.plan.plans.QueryResult;
+import com.apple.foundationdb.tuple.Tuple;
 import com.google.common.base.Preconditions;
+import com.google.common.base.Suppliers;
 import com.google.common.collect.ImmutableList;
+import com.google.protobuf.ByteString;
 import com.google.protobuf.Descriptors;
 
 import javax.annotation.Nonnull;
@@ -85,6 +92,7 @@ import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /**
  * One run of one body: of the program, of a closure for one call, or of a stream block for one cursor of its stream.
@@ -110,9 +118,16 @@ import java.util.function.Function;
  * the environments of that run, and each slot is written once, before any statement can read it.</p>
  *
  * <p>The continuation of a result of a stream block holds the state of the stream block at the yield. For each consume
- * that is running, it also holds the continuation that the input of the consume returned with the current element,
- * which the consume case stores. It holds no cursor of an input, because a cursor changes when the run reads it
- * again. So the activation keeps the cursors, see {@link #openCursors}, and not the environments.</p>
+ * that is running, it also holds the continuations that the input of the consume returned before and with the current
+ * element, which the consume case stores. It holds no cursor of an input, because a cursor changes when the run reads
+ * it again. So the activation keeps the cursors, see {@link #openCursors}, and not the environments.</p>
+ *
+ * <p>A continuation has a byte form, see {@link StreamBlockContinuation}, which a run of the program in another
+ * transaction resumes from. The bytes hold the path from the body of the stream block to the position, and only the
+ * values on the path that a resume cannot compute again: the state of each consume, the index of each for loop, the
+ * reason of a stopped case, and the continuations of the inputs. A resume replays the path, see {@link #replay}: it
+ * computes the {@code let}s on the path again, opens the inputs of the consumes on the path with their continuations,
+ * and reads the current element of a consume again where the run still needs it.</p>
  */
 final class Activation {
     @Nonnull
@@ -123,6 +138,18 @@ final class Activation {
      */
     @Nonnull
     private final List<Object> captures;
+    /**
+     * The stream block of an activation of a stream block, whose hash code each continuation holds, or {@code null}
+     * for the program and for a closure.
+     */
+    @Nullable
+    private final IResolvedStreamBlockFragment streamBlock;
+    /**
+     * The continuation that the next call of {@link #next} resumes from before it runs, see {@link #replay}, or
+     * {@code null}.
+     */
+    @Nullable
+    private Tuple resumeFrom;
     @Nonnull
     private final StatementVisitor statementVisitor = new StatementVisitor();
     @Nonnull
@@ -152,9 +179,11 @@ final class Activation {
     @Nullable
     private RecordCursorResult<QueryResult> streamResult;
 
-    private Activation(@Nonnull final Execution execution, @Nonnull final List<Object> captures) {
+    private Activation(@Nonnull final Execution execution, @Nonnull final List<Object> captures,
+                       @Nullable final IResolvedStreamBlockFragment streamBlock) {
         this.execution = execution;
         this.captures = captures;
+        this.streamBlock = streamBlock;
     }
 
     /**
@@ -168,7 +197,7 @@ final class Activation {
                 !statements.isEmpty() && statements.get(statements.size() - 1) instanceof IExpressionFragment
                 ? statements.size() - 1
                 : -1;
-        final Activation activation = new Activation(execution, Collections.emptyList());
+        final Activation activation = new Activation(execution, Collections.emptyList(), null);
         activation.push(null, statements, program.slotCount(), Collections.emptyList(), new Body(valueIndex));
         return activation;
     }
@@ -182,21 +211,32 @@ final class Activation {
     static Activation ofClosure(@Nonnull final Execution execution, @Nonnull final IResolvedClosureFragment closure,
                                 @Nonnull final List<Object> captures, @Nonnull final List<Object> arguments) {
         final int valueIndex = closure.resultType().isVoid() || closure.body().value().isEmpty() ? -1 : 0;
-        final Activation activation = new Activation(execution, captures);
+        final Activation activation = new Activation(execution, captures, null);
         activation.push(null, closure.body(), arguments, new Body(valueIndex));
         return activation;
     }
 
     /**
-     * Creates the activation of one cursor of the stream of a stream block, which runs the block from its start. The
-     * construct of the block binds no variables, so its first variables are its {@code let}s.
+     * Creates the activation of one cursor of the stream of a stream block. The activation runs the block from its
+     * start, or from the position of a continuation of a result of an earlier cursor on the stream, see
+     * {@link #replay}. The construct of the block binds no variables, so its first variables are its {@code let}s.
+     *
+     * @throws RecordCoreException if the continuation belongs to another stream block
      */
     @Nonnull
     static Activation ofStreamBlock(@Nonnull final Execution execution,
                                     @Nonnull final IResolvedStreamBlockFragment streamBlock,
-                                    @Nonnull final List<Object> captures) {
-        final Activation activation = new Activation(execution, captures);
+                                    @Nonnull final List<Object> captures, @Nullable final byte[] continuation) {
+        final Activation activation = new Activation(execution, captures, streamBlock);
         activation.push(null, streamBlock.body(), Collections.emptyList(), StreamBody.INSTANCE);
+        if (continuation != null) {
+            final Tuple resumeFrom = Tuple.fromBytes(continuation);
+            // the stable hash code of the stream block tells if the continuation belongs to it
+            if (resumeFrom.getLong(0) != streamBlock.hashCode()) {
+                throw new RecordCoreException("a continuation of a stream block can resume only that stream block");
+            }
+            activation.resumeFrom = resumeFrom;
+        }
         return activation;
     }
 
@@ -218,7 +258,15 @@ final class Activation {
      */
     @Nonnull
     CompletableFuture<RecordCursorResult<QueryResult>> next() {
-        return guardedRun().thenApply(ignored -> {
+        final Tuple continuation = resumeFrom;
+        final CompletableFuture<Void> ran;
+        if (continuation == null) {
+            ran = guardedRun();
+        } else {
+            resumeFrom = null;
+            ran = guarded(() -> replay(continuation)).thenCompose(ignored -> guardedRun());
+        }
+        return ran.thenApply(ignored -> {
             // the run of a stream block stops only when it has a result, since a stream block cannot return
             final RecordCursorResult<QueryResult> next = Objects.requireNonNull(streamResult);
             streamResult = null;
@@ -240,8 +288,16 @@ final class Activation {
      */
     @Nonnull
     private CompletableFuture<Void> guardedRun() {
+        return guarded(this::run);
+    }
+
+    /**
+     * Runs a step of the run, and turns an exception of the step into a failed future.
+     */
+    @Nonnull
+    private static CompletableFuture<Void> guarded(@Nonnull final Supplier<CompletableFuture<Void>> step) {
         try {
-            return run();
+            return step.get();
         } catch (final RuntimeException e) {
             return CompletableFuture.failedFuture(e);
         }
@@ -331,9 +387,12 @@ final class Activation {
     /**
      * Pushes a new environment for a block of an if, an else, or a case of a switch, whose construct binds no
      * variables.
+     *
+     * @param blockIndex the index of the block in the blocks of its statement, see {@link IControlFlowFragment#blocks()}
      */
-    private void pushBranch(@Nonnull final Environment parent, @Nonnull final IBlockFragment block) {
-        push(parent, resolved(block), Collections.emptyList(), Branch.INSTANCE);
+    private void pushBranch(@Nonnull final Environment parent, @Nonnull final IBlockFragment block,
+                            final int blockIndex) {
+        push(parent, resolved(block), Collections.emptyList(), new Branch(blockIndex));
     }
 
     /**
@@ -348,22 +407,30 @@ final class Activation {
 
     /**
      * Opens a cursor on the stream of a consume.
+     *
+     * @param continuation the bytes of the continuation of the input that the cursor starts after, or {@code null}, for
+     *        a cursor from the start of the stream
      */
-    private void open(@Nonnull final IResolvedConsumeFragment consume, @Nonnull final StreamValue stream) {
+    private void open(@Nonnull final IResolvedConsumeFragment consume, @Nonnull final StreamValue stream,
+                      @Nullable final byte[] continuation) {
         Preconditions.checkState(!openCursors.containsKey(consume), "a consume can run again only after its loop ends");
-        openCursors.put(consume, stream.open(execution));
+        openCursors.put(consume, stream.open(execution, continuation));
     }
 
     /**
      * Pulls the next result of the stream of a consume, and pushes the case of the consume for it. The environment of
      * the case has the parent of the consume, which continues after the consume once the loop is left.
+     *
+     * @param before the continuation of the input before the result: the continuation of the result before it, or the
+     *        continuation that the cursor of the input was opened with
      */
     @Nonnull
     private CompletableFuture<Void> pull(@Nonnull final Environment parent,
                                          @Nonnull final IResolvedConsumeFragment consume,
-                                         @Nullable final Object state) {
+                                         @Nullable final Object state,
+                                         @Nonnull final RecordCursorContinuation before) {
         return finish(Objects.requireNonNull(openCursors.get(consume)).onNext(),
-                next -> pushCase(parent, consume, state, next));
+                next -> pushCase(parent, consume, state, before, next));
     }
 
     /**
@@ -372,31 +439,33 @@ final class Activation {
      * the loop.
      */
     private void pushCase(@Nonnull final Environment parent, @Nonnull final IResolvedConsumeFragment consume,
-                          @Nullable final Object state, @Nonnull final RecordCursorResult<QueryResult> next) {
-        final RecordCursorContinuation continuation = next.getContinuation();
+                          @Nullable final Object state, @Nonnull final RecordCursorContinuation before,
+                          @Nonnull final RecordCursorResult<QueryResult> next) {
+        final RecordCursorContinuation after = next.getContinuation();
         if (next.hasNext()) {
             final Object element = RecordValues.value(Objects.requireNonNull(next.get()), consume.elementType());
             push(parent, consume.valueCase(), caseValues(consume, state, element),
-                    new ConsumeCase(consume, state, continuation, false));
+                    new ConsumeCase(consume, CaseKind.VALUE, state, before, after));
         } else if (next.getNoNextReason().isSourceExhausted()) {
             final Optional<IResolvedBlockFragment> endCase = consume.endCase();
             if (endCase.isPresent()) {
                 push(parent, endCase.get(), caseValues(consume, state),
-                        new ConsumeCase(consume, state, continuation, true));
+                        new ConsumeCase(consume, CaseKind.END, state, before, after));
             } else {
                 leaveLoop(parent, consume);
             }
         } else {
             push(parent, consume.stoppedCase(), caseValues(consume, state, stopReason(next.getNoNextReason())),
-                    new ConsumeCase(consume, state, continuation, false));
+                    new ConsumeCase(consume, CaseKind.STOPPED, state, before, after));
         }
     }
 
     /**
-     * Leaves the loop of a consume: closes the cursor of its stream, and continues after the consume.
+     * Leaves the loop of a consume: closes the cursor of its stream, and continues after the consume. A resume into
+     * the end case opens no cursor, since the input has ended, see {@link #replay}.
      */
     private void leaveLoop(@Nonnull final Environment parent, @Nonnull final IResolvedConsumeFragment consume) {
-        Objects.requireNonNull(openCursors.remove(consume)).close();
+        Optional.ofNullable(openCursors.remove(consume)).ifPresent(RecordCursor::close);
         top = parent;
     }
 
@@ -407,6 +476,205 @@ final class Activation {
         closeCursors();
         streamResult = last;
         top = null;
+    }
+
+    /**
+     * Returns the continuation of a result of the stream block at a position of its run.
+     */
+    @Nonnull
+    private StreamBlockContinuation continuationAt(@Nonnull final Environment position) {
+        return new StreamBlockContinuation(position, Objects.requireNonNull(streamBlock).hashCode(),
+                execution.program());
+    }
+
+    /**
+     * Rebuilds the position of a continuation, see {@link StreamBlockContinuation}, before the run continues from it.
+     * The body of the stream block is the top when the replay starts. For each block on the path, the replay computes
+     * the {@code let}s before the statement that started the next block again. It skips the other statements before
+     * that statement: they finished before the position, and nothing of them is left but their yields. Then it starts
+     * the next block as the statement did, with the values from the continuation:
+     * <ul>
+     *     <li>a block of an if or a switch: the block of the continuation, without the condition;</li>
+     *     <li>the then block of an if let: the value again;</li>
+     *     <li>an iteration of a for loop: the array again, and the element at the index of the continuation;</li>
+     *     <li>the value case of a consume: the stream again, opened before the element, and the element read
+     *     again;</li>
+     *     <li>the end case and the stopped case: the state and the reason from the continuation, without the
+     *     input;</li>
+     *     <li>the pull of the next result of a consume: the stream again, opened after the last result.</li>
+     * </ul>
+     * The data can have changed since the continuation was created. So the path can end early: an if let whose value
+     * is null, a for loop whose array is shorter, and a consume whose input has no element any more continue from
+     * their statement as a run does. A resume uses an element that it reads again without a check that it is the same
+     * element, as {@code flatMapPipelined} does without a check function.
+     */
+    @Nonnull
+    private CompletableFuture<Void> replay(@Nonnull final Tuple continuation) {
+        final List<Tuple> frames = new ArrayList<>(continuation.size() - 2);
+        for (int i = 2; i < continuation.size(); i++) {
+            frames.add(continuation.getNestedTuple(i));
+        }
+        return replay(Objects.requireNonNull(top), (int)continuation.getLong(1), frames, 0);
+    }
+
+    /**
+     * Replays the path in one block, whose environment is new, and then in the blocks of the frames from the index on.
+     *
+     * @param next the index of the next statement of the block at the position
+     */
+    @Nonnull
+    private CompletableFuture<Void> replay(@Nonnull final Environment environment, final int next,
+                                           @Nonnull final List<Tuple> frames, final int index) {
+        // before the last block of the path, the statement before the next one started the next block of the path
+        final boolean isLast = index == frames.size();
+        return computeLets(environment, isLast ? next : next - 1).thenCompose(atStatement -> {
+            if (isLast) {
+                top = atStatement;
+                return AsyncUtil.DONE;
+            }
+            final Tuple frame = frames.get(index);
+            return enter(atStatement, frame).thenCompose(entered -> entered == null
+                    ? AsyncUtil.DONE
+                    : replay(entered, (int)frame.getLong(1), frames, index + 1));
+        });
+    }
+
+    /**
+     * Computes the {@code let}s of a block again, up to a statement, and skips the other statements.
+     *
+     * @return a future of the environment of the block at the statement
+     */
+    @Nonnull
+    private CompletableFuture<Environment> computeLets(@Nonnull final Environment environment, final int limit) {
+        Environment current = environment;
+        while (current.next < limit) {
+            if (current.statements.get(current.next) instanceof IResolvedAssignmentFragment assignment) {
+                top = current;
+                final CompletableFuture<Object> value = evaluate(assignment.expression());
+                final Environment atLet = current;
+                if (!value.isDone() || value.isCompletedExceptionally()) {
+                    return value.thenCompose(arrived -> {
+                        atLet.slots[atLet.nextLetSlot()] = arrived;
+                        return computeLets(atLet.advanceAfterLet(), limit);
+                    });
+                }
+                current.slots[current.nextLetSlot()] = value.getNow(null);
+                current = current.advanceAfterLet();
+            } else {
+                current = current.advance();
+            }
+        }
+        return CompletableFuture.completedFuture(current);
+    }
+
+    /**
+     * Starts the next block of the path at a statement of control flow, with the values of a frame of a continuation.
+     *
+     * @return a future of the environment of the new block, or of {@code null} if the replay ends at the statement
+     */
+    @Nonnull
+    private CompletableFuture<Environment> enter(@Nonnull final Environment atStatement, @Nonnull final Tuple frame) {
+        final IStatementFragment statement = atStatement.statements.get(atStatement.next);
+        final Environment advanced = atStatement.advance();
+        // the expressions of the statement are evaluated where the statement is
+        top = atStatement;
+        final FrameKind kind = FrameKind.values()[(int)frame.getLong(0)];
+        if (kind == FrameKind.BRANCH) {
+            return enterBranch(statement, advanced, (int)frame.getLong(2));
+        }
+        if (kind == FrameKind.LOOP) {
+            return enterLoop((IResolvedForFragment)statement, advanced, (int)frame.getLong(2));
+        }
+        return enterConsume((IResolvedConsumeFragment)statement, advanced, kind, frame);
+    }
+
+    @Nonnull
+    private CompletableFuture<Environment> enterBranch(@Nonnull final IStatementFragment statement,
+                                                       @Nonnull final Environment advanced, final int blockIndex) {
+        if (statement instanceof IResolvedIfLetFragment ifLet && blockIndex == 0) {
+            return evaluate(ifLet.value()).thenApply(value -> {
+                if (value == null) {
+                    // the value is null now, so the if let runs again from the top, which is still its statement
+                    return null;
+                }
+                push(advanced, ifLet.thenBlock(), Collections.singletonList(value), new Branch(0));
+                return top;
+            });
+        }
+        pushBranch(advanced, ((IControlFlowFragment)statement).blocks().get(blockIndex), blockIndex);
+        return CompletableFuture.completedFuture(top);
+    }
+
+    @Nonnull
+    private CompletableFuture<Environment> enterLoop(@Nonnull final IResolvedForFragment loop,
+                                                     @Nonnull final Environment advanced, final int index) {
+        return evaluate(loop.sequence()).thenApply(value -> {
+            final List<?> elements = (List<?>)Objects.requireNonNull(value);
+            if (index >= elements.size()) {
+                // the array is shorter now, so the loop has ended
+                top = advanced;
+                return null;
+            }
+            push(advanced, loop.body(), Collections.singletonList(elements.get(index)), new Loop(elements, index));
+            return top;
+        });
+    }
+
+    @Nonnull
+    private CompletableFuture<Environment> enterConsume(@Nonnull final IResolvedConsumeFragment consume,
+                                                        @Nonnull final Environment advanced,
+                                                        @Nonnull final FrameKind kind, @Nonnull final Tuple frame) {
+        if (kind == FrameKind.END_CASE) {
+            // the input has ended, so the end case needs no cursor
+            final Object state = decodeState(consume, frame.get(2));
+            push(advanced, consume.endCase().orElseThrow(), caseValues(consume, state), new ConsumeCase(consume,
+                    CaseKind.END, state, RecordCursorEndContinuation.END, RecordCursorEndContinuation.END));
+            return CompletableFuture.completedFuture(top);
+        }
+        if (kind == FrameKind.STOPPED_CASE) {
+            // the stopped case ends with a yield break on every path, so it pulls no result and needs no cursor
+            final Object state = decodeState(consume, frame.get(2));
+            final RecordCursorContinuation stop = continuationOf(frame.getBytes(3));
+            final Object reason = stopReason(RecordCursor.NoNextReason.values()[(int)frame.getLong(4)]);
+            push(advanced, consume.stoppedCase(), caseValues(consume, state, reason),
+                    new ConsumeCase(consume, CaseKind.STOPPED, state, stop, stop));
+            return CompletableFuture.completedFuture(top);
+        }
+        final boolean isValueCase = kind == FrameKind.VALUE_CASE;
+        final Object state = decodeState(consume, frame.get(isValueCase ? 2 : 1));
+        final byte[] continuation = frame.getBytes(isValueCase ? 3 : 2);
+        return evaluate(consume.stream()).thenCompose(stream -> {
+            open(consume, (StreamValue)Objects.requireNonNull(stream), continuation);
+            if (!isValueCase) {
+                // the pull of the next result after the value case or the stopped case
+                top = advanced;
+                return pull(advanced, consume, state, continuationOf(continuation)).thenApply(ignored -> null);
+            }
+            // the element is read again; if it is gone, the consume continues with the result that it read instead
+            return Objects.requireNonNull(openCursors.get(consume)).onNext().thenApply(next -> {
+                pushCase(advanced, consume, state, continuationOf(continuation), next);
+                return next.hasNext() ? top : null;
+            });
+        });
+    }
+
+    /**
+     * Returns the state of a consume from the tuple form that a continuation holds.
+     */
+    @Nullable
+    private Object decodeState(@Nonnull final IResolvedConsumeFragment consume, @Nullable final Object element) {
+        final Optional<IExpressionFragment> initialState = consume.initialState();
+        return initialState.isEmpty()
+                ? null
+                : TupleValues.decode(initialState.get().type(), element, execution.program());
+    }
+
+    /**
+     * Returns the continuation of an input from its bytes. The bytes of the start of an input are {@code null}.
+     */
+    @Nonnull
+    private static RecordCursorContinuation continuationOf(@Nullable final byte[] bytes) {
+        return bytes == null ? RecordCursorStartContinuation.START : ByteArrayContinuation.fromNullable(bytes);
     }
 
     /**
@@ -606,9 +874,9 @@ final class Activation {
             return finish(evaluate(anIf.condition()), value -> {
                 final Environment advanced = advance(environment);
                 if (Boolean.TRUE.equals(value)) {
-                    pushBranch(advanced, anIf.thenBlock());
+                    pushBranch(advanced, anIf.thenBlock(), 0);
                 } else {
-                    anIf.elseBlock().ifPresent(elseBlock -> pushBranch(advanced, elseBlock));
+                    anIf.elseBlock().ifPresent(elseBlock -> pushBranch(advanced, elseBlock, 1));
                 }
             });
         }
@@ -627,9 +895,9 @@ final class Activation {
             return finish(evaluate(ifLet.value()), value -> {
                 final Environment advanced = advance(environment);
                 if (value != null) {
-                    push(advanced, ifLet.thenBlock(), Collections.singletonList(value), Branch.INSTANCE);
+                    push(advanced, ifLet.thenBlock(), Collections.singletonList(value), new Branch(0));
                 } else {
-                    ifLet.elseBlock().ifPresent(elseBlock -> pushBranch(advanced, elseBlock));
+                    ifLet.elseBlock().ifPresent(elseBlock -> pushBranch(advanced, elseBlock, 1));
                 }
             });
         }
@@ -641,13 +909,15 @@ final class Activation {
             return finish(evaluate(aSwitch.value()), value -> {
                 final Environment advanced = advance(environment);
                 final int number = ((Descriptors.EnumValueDescriptor)Objects.requireNonNull(value)).getNumber();
-                aSwitch.cases()
-                        .stream()
-                        .filter(aCase -> aCase.values().stream().anyMatch(caseValue -> caseValue.number() == number))
-                        .findFirst()
-                        .map(ISwitchFragment.Case::body)
-                        .or(aSwitch::defaultBlock)
-                        .ifPresent(block -> pushBranch(advanced, block));
+                // the blocks of a switch are the bodies of its cases in order, and then its default block
+                final List<ISwitchFragment.Case> cases = aSwitch.cases();
+                for (int i = 0; i < cases.size(); i++) {
+                    if (cases.get(i).values().stream().anyMatch(caseValue -> caseValue.number() == number)) {
+                        pushBranch(advanced, cases.get(i).body(), i);
+                        return;
+                    }
+                }
+                aSwitch.defaultBlock().ifPresent(block -> pushBranch(advanced, block, cases.size()));
             });
         }
 
@@ -688,8 +958,9 @@ final class Activation {
             consume.initialState().ifPresent(expressions::add);
             return finishAsync(evaluateAll(expressions.build()), values -> {
                 final Environment advanced = advance(environment);
-                open(consume, (StreamValue)Objects.requireNonNull(values.get(0)));
-                return pull(advanced, consume, consume.initialState().isPresent() ? values.get(1) : null);
+                open(consume, (StreamValue)Objects.requireNonNull(values.get(0)), null);
+                return pull(advanced, consume, consume.initialState().isPresent() ? values.get(1) : null,
+                        RecordCursorStartContinuation.START);
             });
         }
 
@@ -713,7 +984,7 @@ final class Activation {
                 // the run loop stops here, and the run for the next result continues after the yield
                 final Environment advanced = advance(environment);
                 streamResult = RecordCursorResult.withNextValue(RecordValues.element(value),
-                        new StreamBlockContinuation(advanced));
+                        continuationAt(advanced));
             });
         }
 
@@ -727,7 +998,7 @@ final class Activation {
                 return AsyncUtil.DONE;
             }
             return finish(evaluate(reason.get()), value -> endStream(RecordCursorResult.withoutNextValue(
-                    new StreamBlockContinuation(environment.advance()), noNextReason(Objects.requireNonNull(value)))));
+                    continuationAt(environment.advance()), noNextReason(Objects.requireNonNull(value)))));
         }
 
         @Nonnull
@@ -937,22 +1208,177 @@ final class Activation {
      * The continuation of a result of a stream block: the position of the run right after the yield or the yield
      * break that gave the result. The position is an environment, so it holds the whole chain of the run, with the
      * variables and with the state of each consume of the chain. Environments are immutable, so the continuation stays
-     * valid after the cursor has moved on, as a continuation of the record layer must. A continuation has no byte form
-     * yet, so a run cannot continue from it in another transaction.
+     * valid after the cursor has moved on, as a continuation of the record layer must.
      *
-     * @param position the top environment after the statement that gave the result
+     * <p>The byte form is an FDB tuple, which the first call of {@link #toBytes} computes, so a continuation that no
+     * one asks for costs nothing. The continuations of the inputs give their bytes then too. The tuple holds the hash
+     * code of the stream block, the index of the next statement of the body of the stream block, and one nested tuple
+     * for each block on the path from the body to the position, see {@link FrameKind}. A block at its end ends as soon
+     * as the run continues, so the tuple holds what comes after it instead:</p>
+     * <ul>
+     *     <li>after a block of an if, an if let, or a switch, and after an end case: the parent block;</li>
+     *     <li>after an iteration of a for loop: the next iteration, or the parent block after the last one;</li>
+     *     <li>after a value case or a stopped case: the pull of the next result of the consume.</li>
+     * </ul>
+     * So a resume reads the current element of a consume again only where the run still needs it.
      */
-    private record StreamBlockContinuation(@Nonnull Environment position) implements RecordCursorContinuation {
+    private static final class StreamBlockContinuation implements RecordCursorContinuation {
+        /**
+         * The top environment after the statement that gave the result.
+         */
+        @Nonnull
+        private final Environment position;
+        private final int streamBlockHash;
+        /**
+         * The program of the stream block, whose types the tuple form of a state needs, see {@link TupleValues}.
+         */
+        @Nonnull
+        private final ExecutableProgram program;
+        @Nonnull
+        private final Supplier<ByteString> bytes = Suppliers.memoize(this::encode);
+
+        private StreamBlockContinuation(@Nonnull final Environment position, final int streamBlockHash,
+                                        @Nonnull final ExecutableProgram program) {
+            this.position = position;
+            this.streamBlockHash = streamBlockHash;
+            this.program = program;
+        }
+
         @Nonnull
         @Override
         public byte[] toBytes() {
-            throw new RecordCoreException("a continuation of a stream block has no byte form yet");
+            return bytes.get().toByteArray();
+        }
+
+        @Nonnull
+        @Override
+        public ByteString toByteString() {
+            return bytes.get();
         }
 
         @Override
         public boolean isEnd() {
             return false;
         }
+
+        @Nonnull
+        private ByteString encode() {
+            final List<Environment> path = new ArrayList<>();
+            for (Environment environment = position; environment != null; environment = environment.parent) {
+                path.add(environment);
+            }
+            Collections.reverse(path);
+            // the blocks at their end end as soon as the run continues; the first owner that does not continue in the
+            // parent block gives the last frame
+            int last = path.size() - 1;
+            Tuple lastFrame = null;
+            while (last > 0 && path.get(last).next == path.get(last).statements.size()) {
+                final Owner owner = path.get(last).owner;
+                if (owner instanceof Loop loop && loop.index() + 1 < loop.elements().size()) {
+                    lastFrame = Tuple.from(FrameKind.LOOP.ordinal(), 0, loop.index() + 1);
+                    break;
+                }
+                if (owner instanceof ConsumeCase consumeCase && consumeCase.kind() != CaseKind.END) {
+                    lastFrame = Tuple.from(FrameKind.PULL.ordinal(), state(consumeCase),
+                            consumeCase.after().toBytes());
+                    break;
+                }
+                last--;
+            }
+            final List<Object> items = new ArrayList<>(path.size() + 1);
+            items.add(streamBlockHash);
+            items.add(path.get(0).next);
+            for (int i = 1; i < last; i++) {
+                items.add(frame(path.get(i)));
+            }
+            if (last > 0) {
+                items.add(lastFrame == null ? frame(path.get(last)) : lastFrame);
+            }
+            return ByteString.copyFrom(Tuple.fromList(items).pack());
+        }
+
+        /**
+         * Returns the nested tuple of a block on the path that the run is in.
+         */
+        @Nonnull
+        private Tuple frame(@Nonnull final Environment environment) {
+            final Owner owner = environment.owner;
+            if (owner instanceof Branch branch) {
+                return Tuple.from(FrameKind.BRANCH.ordinal(), environment.next, branch.blockIndex());
+            }
+            if (owner instanceof Loop loop) {
+                return Tuple.from(FrameKind.LOOP.ordinal(), environment.next, loop.index());
+            }
+            final ConsumeCase consumeCase = (ConsumeCase)owner;
+            switch (consumeCase.kind()) {
+                case VALUE:
+                    return Tuple.from(FrameKind.VALUE_CASE.ordinal(), environment.next, state(consumeCase),
+                            consumeCase.before().toBytes());
+                case END:
+                    return Tuple.from(FrameKind.END_CASE.ordinal(), environment.next, state(consumeCase));
+                default:
+                    // the reason is the variable of the case after the state
+                    final Object reason =
+                            environment.slots[consumeCase.consume().initialState().isPresent() ? 1 : 0];
+                    return Tuple.from(FrameKind.STOPPED_CASE.ordinal(), environment.next, state(consumeCase),
+                            consumeCase.after().toBytes(), ((Descriptors.EnumValueDescriptor)reason).getNumber());
+            }
+        }
+
+        /**
+         * Returns the tuple form of the state of a consume, or {@code null} if the consume has no state.
+         */
+        @Nullable
+        private Object state(@Nonnull final ConsumeCase consumeCase) {
+            final Optional<IExpressionFragment> initialState = consumeCase.consume().initialState();
+            return initialState.isEmpty()
+                    ? null
+                    : TupleValues.encode(initialState.get().type(), consumeCase.state(), program);
+        }
+    }
+
+    /**
+     * The kinds of the nested tuples in the byte form of a continuation, one for each block on the path, see
+     * {@link StreamBlockContinuation}. A tuple starts with the number of its kind, which is the ordinal, so the order of
+     * the constants is part of the byte form. The tuple of a block that the run is in then gives the index of the next
+     * statement of the block.
+     */
+    private enum FrameKind {
+        /**
+         * A block of an if, an if let, or a switch: then the index of the block in the blocks of its statement.
+         */
+        BRANCH,
+        /**
+         * An iteration of a for loop: then the index of the element.
+         */
+        LOOP,
+        /**
+         * The value case of a consume: then the state, and the continuation of the input before the element.
+         */
+        VALUE_CASE,
+        /**
+         * The end case of a consume: then the state.
+         */
+        END_CASE,
+        /**
+         * The stopped case of a consume: then the state, the continuation of the stop, and the number of the reason.
+         */
+        STOPPED_CASE,
+        /**
+         * The pull of the next result of a consume, after its value case or its stopped case: the state, and the
+         * continuation of the input after the last result. It has no index of a next statement, and it is always the
+         * last tuple.
+         */
+        PULL
+    }
+
+    /**
+     * The case of a consume that an environment runs.
+     */
+    private enum CaseKind {
+        VALUE,
+        END,
+        STOPPED
     }
 
     /**
@@ -1031,10 +1457,10 @@ final class Activation {
 
     /**
      * A block of an if, of an if let, or of a case of a switch. When it ends, the run continues in the parent.
+     *
+     * @param blockIndex the index of the block in the blocks of its statement, which a continuation holds
      */
-    private enum Branch implements Owner {
-        INSTANCE;
-
+    private record Branch(int blockIndex) implements Owner {
         @Nonnull
         @Override
         public CompletableFuture<Void> end(@Nonnull final Activation activation,
@@ -1085,23 +1511,25 @@ final class Activation {
      * yield break on every path.
      *
      * @param consume the consume, which is also the key of the cursor of its stream, see {@link #openCursors}
+     * @param kind the case
      * @param state the state of the consume, which the case binds; {@code null} if the consume has none
-     * @param continuation the continuation of the result of the stream that the case runs for, which a continuation of
-     *        the stream block needs to continue the stream in another transaction
-     * @param isEndCase whether the case is the end case
+     * @param before the continuation of the input before the result that the case runs for, from which a resume reads
+     *        the element again
+     * @param after the continuation of the result that the case runs for, from which a resume pulls the next result
      */
-    private record ConsumeCase(@Nonnull IResolvedConsumeFragment consume, @Nullable Object state,
-                               @Nonnull RecordCursorContinuation continuation, boolean isEndCase) implements Owner {
+    private record ConsumeCase(@Nonnull IResolvedConsumeFragment consume, @Nonnull CaseKind kind,
+                               @Nullable Object state, @Nonnull RecordCursorContinuation before,
+                               @Nonnull RecordCursorContinuation after) implements Owner {
         @Nonnull
         @Override
         public CompletableFuture<Void> end(@Nonnull final Activation activation,
                                            @Nonnull final Environment environment) {
             final Environment parent = Objects.requireNonNull(environment.parent);
-            if (isEndCase) {
+            if (kind == CaseKind.END) {
                 activation.leaveLoop(parent, consume);
                 return AsyncUtil.DONE;
             }
-            return activation.pull(parent, consume, state);
+            return activation.pull(parent, consume, state, after);
         }
 
         @Nonnull
@@ -1109,7 +1537,7 @@ final class Activation {
         public CompletableFuture<Void> continueWith(@Nonnull final Activation activation,
                                                     @Nonnull final Environment environment,
                                                     @Nullable final Object nextState) {
-            return activation.pull(Objects.requireNonNull(environment.parent), consume, nextState);
+            return activation.pull(Objects.requireNonNull(environment.parent), consume, nextState, after);
         }
     }
 }

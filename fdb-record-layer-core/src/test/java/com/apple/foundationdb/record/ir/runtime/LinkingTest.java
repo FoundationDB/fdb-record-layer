@@ -162,6 +162,33 @@ class LinkingTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
+    @Test
+    void linkStreamProgramThatCannotResumeFails() {
+        // a continuation holds the state of a consume in its tuple form, which a function has not
+        assertThatThrownBy(() -> link(PACKAGE + """
+                extern func ints() -> stream<int>
+                let t = stream {
+                    consume ints() with f: (int) -> int = { (x: int) -> int in x } {
+                        case .value(v):
+                            yield f(v)
+                            continue f
+                        case .stopped(reason):
+                            yield break reason
+                    }
+                }
+                t""")).isInstanceOf(FrlIrLinkingException.class);
+        // a resume computes the results of the calls again, so a call site must be deterministic
+        assertThatThrownBy(() -> link(PACKAGE + """
+                extern func random() -> int
+                let r = random()
+                let t = stream {
+                    yield r
+                }
+                t""")).isInstanceOf(FrlIrLinkingException.class);
+        // a program whose value is not a stream gives no continuation, so it can call such a function
+        assertThat(link(PACKAGE + "extern func random() -> int\nrandom()").callSites()).hasSize(1);
+    }
+
     @Nonnull
     private static ExecutableProgram link(@Nonnull final String text) {
         return ExecutableProgram.link(Resolution.resolve(Lowering.lower(parseProgram(text))));

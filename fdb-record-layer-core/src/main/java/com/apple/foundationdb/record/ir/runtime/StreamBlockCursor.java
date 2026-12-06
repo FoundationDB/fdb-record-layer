@@ -41,6 +41,8 @@ import java.util.concurrent.Executor;
  * </ul>
  * After a stop or the end, every call of {@link #onNext} gives that result again, as a cursor of the record layer
  * does. A cursor can be read only once, so each consume of the stream opens a new one, see {@link StreamBlockValue}.
+ * The continuation of each result has a byte form, from which a cursor in another run of the program starts after the
+ * result, see {@link Activation}.
  */
 final class StreamBlockCursor implements RecordCursor<QueryResult> {
     @Nonnull

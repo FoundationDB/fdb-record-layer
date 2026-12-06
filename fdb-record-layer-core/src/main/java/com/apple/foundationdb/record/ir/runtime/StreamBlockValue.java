@@ -25,6 +25,7 @@ import com.apple.foundationdb.record.ir.fragments.IResolvedStreamBlockFragment;
 import com.apple.foundationdb.record.query.plan.plans.QueryResult;
 
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 import java.util.List;
 import java.util.Objects;
 
@@ -32,8 +33,8 @@ import java.util.Objects;
  * The value of a stream block: the stream block fragment and the values of its captures, which the interpreter copies
  * when it evaluates the stream block expression, as for a closure, see {@link ClosureValue}. A variable is immutable,
  * so the copies always have the values of the variables. Each consume of the stream opens a new cursor, see
- * {@link StreamBlockCursor}, which runs the block from its start with these values. So a stream can be consumed more
- * than once.
+ * {@link StreamBlockCursor}, which runs the block with these values from its start, or from the position of a
+ * continuation, see {@link Activation}. So a stream can be consumed more than once.
  */
 final class StreamBlockValue implements StreamValue {
     @Nonnull
@@ -51,8 +52,9 @@ final class StreamBlockValue implements StreamValue {
 
     @Nonnull
     @Override
-    public RecordCursor<QueryResult> open(@Nonnull final Execution execution) {
-        return new StreamBlockCursor(execution, Activation.ofStreamBlock(execution, streamBlock, captures));
+    public RecordCursor<QueryResult> open(@Nonnull final Execution execution, @Nullable final byte[] continuation) {
+        return new StreamBlockCursor(execution,
+                Activation.ofStreamBlock(execution, streamBlock, captures, continuation));
     }
 
     @Nonnull

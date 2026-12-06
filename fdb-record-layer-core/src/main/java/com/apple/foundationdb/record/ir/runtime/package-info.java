@@ -25,6 +25,7 @@
  * store. The values of the program are the Java values of the corresponding Cascades types, a function is a
  * {@link com.apple.foundationdb.record.ir.runtime.FunctionValue}, and a stream is a
  * {@link com.apple.foundationdb.record.ir.runtime.StreamValue}. A stream block runs as a cursor on its stream is read:
- * each read runs the block to its next yield.
+ * each read runs the block to its next yield. The continuation of a result of the cursor has a byte form, so a run of
+ * the program in another transaction can resume the stream after that result.
  */
 package com.apple.foundationdb.record.ir.runtime;

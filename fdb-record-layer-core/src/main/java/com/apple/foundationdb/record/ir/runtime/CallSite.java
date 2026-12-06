@@ -39,4 +39,15 @@ import com.apple.foundationdb.annotation.API;
 @API(API.Status.EXPERIMENTAL)
 @FunctionalInterface
 public interface CallSite extends FunctionValue {
+    /**
+     * Returns whether every call gives the same result for the same arguments. A resume from a continuation runs the
+     * program again, so it computes the results of the calls again, and a continuation cannot hold the result of a
+     * call yet. So linking rejects a call site that is not deterministic in a program whose value is a stream, see
+     * {@link ExecutableProgram#link}.
+     *
+     * @return {@code true} if every call gives the same result for the same arguments
+     */
+    default boolean isDeterministic() {
+        return true;
+    }
 }

@@ -92,7 +92,9 @@ import java.util.concurrent.CompletableFuture;
  * </ul>
  * Linking rejects a program that it cannot run: a reference to a function that FRL-IR defines, which lowering must
  * replace first; an extern function without an initializer; and a type without a representation at run time, such as
- * {@code half} outside of a vector. Declarations do not run, so linking does not look into them.
+ * {@code half} outside of a vector. It also rejects a program whose value is a stream if a continuation of the stream
+ * could not resume it: a consume whose state has no tuple form, see {@link TupleValues}, and a call site that is not
+ * deterministic, see {@link CallSite#isDeterministic()}.
  */
 @API(API.Status.EXPERIMENTAL)
 public final class ExecutableProgram {
@@ -131,6 +133,13 @@ public final class ExecutableProgram {
     public static ExecutableProgram link(@Nonnull final IResolvedProgramFragment program) {
         final CodeScan scan = new CodeScan();
         scan.rewriteResolvedProgram(program);
+        for (final IType stateType : scan.stateTypes) {
+            if (!TupleValues.hasTupleForm(stateType)) {
+                throw new FrlIrLinkingException("the state of a consume must have a tuple form, so that a continuation "
+                        + "can hold it")
+                        .addLogInfo("type", stateType.toString());
+            }
+        }
         final TypeRepository.Builder types = TypeRepository.newBuilder();
         final Map<IType, Type> cascadesTypes = new LinkedHashMap<>();
         final Set<IType> seen = new HashSet<>();
@@ -140,7 +149,13 @@ public final class ExecutableProgram {
         final TypeRepository typeRepository = types.build();
         final ImmutableMap.Builder<IFunctionReferenceFragment, CallSite> callSites = ImmutableMap.builder();
         for (final IFunctionReferenceFragment reference : scan.references) {
-            callSites.put(reference, initialize(reference, typeRepository));
+            final CallSite callSite = initialize(reference, typeRepository);
+            if (hasStreamValue(program) && !callSite.isDeterministic()) {
+                throw new FrlIrLinkingException("a program whose value is a stream cannot call a function that is not "
+                        + "deterministic, because a resume computes the results of the calls again")
+                        .addLogInfo(LogMessageKeys.FUNCTION, reference.name());
+            }
+            callSites.put(reference, callSite);
         }
         return new ExecutableProgram(program, callSites.build(), typeRepository, ImmutableMap.copyOf(cascadesTypes));
     }
@@ -179,16 +194,45 @@ public final class ExecutableProgram {
     public RecordCursor<QueryResult> executeStream(@Nonnull final FDBRecordStoreBase<?> store,
                                                    @Nonnull final EvaluationContext evaluationContext,
                                                    @Nonnull final ExecuteProperties executeProperties) {
-        final List<IStatementFragment> statements = program.statements();
-        Preconditions.checkArgument(!statements.isEmpty()
-                        && statements.get(statements.size() - 1) instanceof IExpressionFragment value
-                        && value.type() instanceof IStreamType,
-                "the value of the program must be a stream");
+        return executeStream(store, evaluationContext, executeProperties, null);
+    }
+
+    /**
+     * Runs a program whose value is a stream, and gives a cursor on the stream that starts after a result of an
+     * earlier cursor, as {@code executePlan} does with a continuation. The run builds the stream again, which is cheap,
+     * because building a stream reads nothing. The cursor then starts where the earlier cursor was after the result,
+     * see {@link StreamValue#open}.
+     *
+     * @param store the record store that the run reads from
+     * @param evaluationContext the evaluation context, whose bindings the run uses; the run replaces its type
+     *        repository with the type repository of the program
+     * @param executeProperties the execute properties of the run
+     * @param continuation the bytes of the continuation of a result of an earlier cursor on the stream of the same
+     *        program, or {@code null}, for a cursor from the start of the stream
+     * @return a cursor on the stream that the program gives
+     * @throws IllegalArgumentException if the value of the program is not a stream
+     */
+    @Nonnull
+    public RecordCursor<QueryResult> executeStream(@Nonnull final FDBRecordStoreBase<?> store,
+                                                   @Nonnull final EvaluationContext evaluationContext,
+                                                   @Nonnull final ExecuteProperties executeProperties,
+                                                   @Nullable final byte[] continuation) {
+        Preconditions.checkArgument(hasStreamValue(program), "the value of the program must be a stream");
         final Execution execution = execution(store, evaluationContext, executeProperties);
         return new LazyCursor<>(Activation.ofProgram(execution, program)
                 .start()
-                .thenApply(stream -> ((StreamValue)Objects.requireNonNull(stream)).open(execution)),
+                .thenApply(stream -> ((StreamValue)Objects.requireNonNull(stream)).open(execution, continuation)),
                 execution.executor());
+    }
+
+    /**
+     * Returns whether the value of a program is a stream: whether its last statement is an expression of a stream
+     * type.
+     */
+    private static boolean hasStreamValue(@Nonnull final IResolvedProgramFragment program) {
+        final List<IStatementFragment> statements = program.statements();
+        return !statements.isEmpty() && statements.get(statements.size() - 1) instanceof IExpressionFragment value
+                && value.type() instanceof IStreamType;
     }
 
     /**
@@ -399,6 +443,11 @@ public final class ExecutableProgram {
         private final Set<IFunctionReferenceFragment> references = new LinkedHashSet<>();
         @Nonnull
         private final Set<IType> types = new LinkedHashSet<>();
+        /**
+         * The types of the states of the consumes, which a continuation holds in their tuple form.
+         */
+        @Nonnull
+        private final Set<IType> stateTypes = new LinkedHashSet<>();
 
         @Nonnull
         @Override
@@ -449,6 +498,7 @@ public final class ExecutableProgram {
         protected IStatementFragment rewriteResolvedConsume(@Nonnull final IResolvedConsumeFragment consume) {
             // the stopped case binds a reason also if no expression reads it, so the run needs the enum of the reasons
             types.add(IConsumeFragment.STOP_REASON_TYPE);
+            consume.initialState().ifPresent(initialState -> stateTypes.add(initialState.type()));
             return super.rewriteResolvedConsume(consume);
         }
 
