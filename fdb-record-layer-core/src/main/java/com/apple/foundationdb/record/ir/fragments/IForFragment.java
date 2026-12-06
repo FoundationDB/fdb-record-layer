@@ -21,7 +21,6 @@
 package com.apple.foundationdb.record.ir.fragments;
 
 import com.apple.foundationdb.annotation.API;
-import com.google.common.base.Preconditions;
 import com.google.common.base.Suppliers;
 import com.google.common.collect.ImmutableList;
 
@@ -60,10 +59,7 @@ public final class IForFragment implements IControlFlowFragment {
         this.variable = Objects.requireNonNull(variable);
         this.sequence = Objects.requireNonNull(sequence);
         this.body = Objects.requireNonNull(body);
-        Preconditions.checkArgument(sequence.type() instanceof IArrayType arrayType && !arrayType.isNullable(),
-                "a for loop must iterate over an array that is not nullable");
-        // a continue would leave the for loop, and then end the case of the consume around it
-        Preconditions.checkArgument(body.continues().isEmpty(), "a continue cannot be in a for loop");
+        Statements.checkFor(sequence, body);
     }
 
     /**

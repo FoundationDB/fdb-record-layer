@@ -30,11 +30,14 @@ import java.util.List;
  * part of the block that the statement is in. The blocks of a function, a closure, or a stream block run when the
  * function or closure is called, or as the stream is consumed, so they are not of this kind. A yield in the blocks of a
  * control-flow statement therefore belongs to the stream block that the statement is in, see
- * {@link IBlockFragment#yields()}.
+ * {@link IBlockFragment#yields()}. Resolution replaces each if let, for, and consume with its resolved kind, which has
+ * no names of variables, see {@link IResolvedIfLetFragment}, {@link IResolvedForFragment}, and
+ * {@link IResolvedConsumeFragment}.
  */
 @API(API.Status.EXPERIMENTAL)
 public sealed interface IControlFlowFragment extends IStatementFragment
-        permits IIfFragment, IIfLetFragment, IForFragment, ISwitchFragment, IConsumeFragment {
+        permits IIfFragment, IIfLetFragment, IResolvedIfLetFragment, IForFragment, IResolvedForFragment, ISwitchFragment,
+                IConsumeFragment, IResolvedConsumeFragment {
 
     /**
      * Returns the blocks of the statement, in the order in which they appear in it.

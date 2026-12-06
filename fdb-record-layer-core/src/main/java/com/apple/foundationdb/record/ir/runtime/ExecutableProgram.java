@@ -29,19 +29,23 @@ import com.apple.foundationdb.record.cursors.LazyCursor;
 import com.apple.foundationdb.record.ir.JavaCoordinates;
 import com.apple.foundationdb.record.ir.cascades.CascadesTypeConverter;
 import com.apple.foundationdb.record.ir.fragments.IArrayType;
+import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
 import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
 import com.apple.foundationdb.record.ir.fragments.IEnumType;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
+import com.apple.foundationdb.record.ir.fragments.IForFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionDeclarationFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionType;
 import com.apple.foundationdb.record.ir.fragments.IGenericType;
+import com.apple.foundationdb.record.ir.fragments.IIfLetFragment;
 import com.apple.foundationdb.record.ir.fragments.IMetaType;
 import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
 import com.apple.foundationdb.record.ir.fragments.IRecordType;
 import com.apple.foundationdb.record.ir.fragments.IResolvedBlockFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedConsumeFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IStreamBlockFragment;
@@ -387,8 +391,8 @@ public final class ExecutableProgram {
 
     /**
      * Collects what linking needs from the code of a resolved program: the references to functions, and the types of
-     * the expressions. The scan rewrites nothing. It rejects the parts that resolution replaces, which a resolved
-     * program can still hold if it was not created by resolution.
+     * the expressions. The scan rewrites nothing. It rejects the parts that resolution replaces or drops, which a
+     * resolved program can still hold if it was not created by resolution.
      */
     private static final class CodeScan extends FragmentRewriter {
         @Nonnull
@@ -418,10 +422,40 @@ public final class ExecutableProgram {
 
         @Nonnull
         @Override
+        protected IStatementFragment rewriteAssignment(@Nonnull final IAssignmentFragment assignment) {
+            throw new IllegalArgumentException("linking needs a resolved program, whose statements name no variables");
+        }
+
+        @Nonnull
+        @Override
+        protected IStatementFragment rewriteIfLet(@Nonnull final IIfLetFragment ifLet) {
+            throw new IllegalArgumentException("linking needs a resolved program, whose statements name no variables");
+        }
+
+        @Nonnull
+        @Override
+        protected IStatementFragment rewriteFor(@Nonnull final IForFragment loop) {
+            throw new IllegalArgumentException("linking needs a resolved program, whose statements name no variables");
+        }
+
+        @Nonnull
+        @Override
         protected IStatementFragment rewriteConsume(@Nonnull final IConsumeFragment consume) {
+            throw new IllegalArgumentException("linking needs a resolved program, whose statements name no variables");
+        }
+
+        @Nonnull
+        @Override
+        protected IStatementFragment rewriteResolvedConsume(@Nonnull final IResolvedConsumeFragment consume) {
             // the stopped case binds a reason also if no expression reads it, so the run needs the enum of the reasons
             types.add(IConsumeFragment.STOP_REASON_TYPE);
-            return super.rewriteConsume(consume);
+            return super.rewriteResolvedConsume(consume);
+        }
+
+        @Nonnull
+        @Override
+        protected IStatementFragment rewriteDeclaration(@Nonnull final IStatementFragment declaration) {
+            throw new IllegalArgumentException("linking needs a resolved program, which has no declarations");
         }
 
         @Nonnull

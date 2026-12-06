@@ -42,13 +42,10 @@ import java.util.function.Supplier;
  *     {@code let}s of the block follow, in the order of the statements.</li>
  * </ul>
  * At run time, each run of a block has an environment, so the interpreter reads the variable in the environment that
- * is {@code depth} parents away from the current one, at the slot. A block can have two slots for one name: a
- * {@code let} of the body of a closure can have the name of a parameter, and then hides it.
+ * is {@code depth} parents away from the current one, at the slot.
  */
 @API(API.Status.EXPERIMENTAL)
 public final class IResolvedLocalReferenceFragment implements IResolvedReferenceFragment {
-    @Nonnull
-    private final String name;
     @Nonnull
     private final IType type;
     private final int depth;
@@ -59,26 +56,17 @@ public final class IResolvedLocalReferenceFragment implements IResolvedReference
     /**
      * Creates a reference to a variable of the current body.
      *
-     * @param name the name of the variable
      * @param type the type of the variable
      * @param depth the number of blocks between the block of the reference and the block that declares the variable,
      *        which is not negative
      * @param slot the position of the variable in the block that declares it, which is not negative
      */
-    public IResolvedLocalReferenceFragment(@Nonnull final String name, @Nonnull final IType type, final int depth,
-                                           final int slot) {
-        this.name = Objects.requireNonNull(name);
+    public IResolvedLocalReferenceFragment(@Nonnull final IType type, final int depth, final int slot) {
         this.type = Objects.requireNonNull(type);
         this.depth = depth;
         this.slot = slot;
         Preconditions.checkArgument(depth >= 0, "the depth of a local reference cannot be negative");
         Preconditions.checkArgument(slot >= 0, "the slot of a local reference cannot be negative");
-    }
-
-    @Nonnull
-    @Override
-    public String name() {
-        return name;
     }
 
     @Nonnull
@@ -111,8 +99,8 @@ public final class IResolvedLocalReferenceFragment implements IResolvedReference
         if (this == other) {
             return true;
         }
-        return other instanceof IResolvedLocalReferenceFragment that && name.equals(that.name)
-                && type.equals(that.type) && depth == that.depth && slot == that.slot;
+        return other instanceof IResolvedLocalReferenceFragment that && type.equals(that.type)
+                && depth == that.depth && slot == that.slot;
     }
 
     @Override
@@ -121,13 +109,12 @@ public final class IResolvedLocalReferenceFragment implements IResolvedReference
     }
 
     private int computeHashCode() {
-        return Objects.hash("local reference", name, type, depth, slot);
+        return Objects.hash("local reference", type, depth, slot);
     }
 
     @Nonnull
     @Override
     public String toString() {
-        return "IResolvedLocalReferenceFragment[name=" + name + ", type=" + type + ", depth=" + depth + ", slot="
-                + slot + "]";
+        return "IResolvedLocalReferenceFragment[type=" + type + ", depth=" + depth + ", slot=" + slot + "]";
     }
 }

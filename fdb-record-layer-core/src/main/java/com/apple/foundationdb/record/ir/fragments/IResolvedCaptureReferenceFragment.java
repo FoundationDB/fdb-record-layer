@@ -39,8 +39,6 @@ import java.util.function.Supplier;
 @API(API.Status.EXPERIMENTAL)
 public final class IResolvedCaptureReferenceFragment implements IResolvedReferenceFragment {
     @Nonnull
-    private final String name;
-    @Nonnull
     private final IType type;
     private final int index;
     @Nonnull
@@ -49,23 +47,14 @@ public final class IResolvedCaptureReferenceFragment implements IResolvedReferen
     /**
      * Creates a reference to a captured variable.
      *
-     * @param name the name of the variable
      * @param type the type of the variable
      * @param index the position of the variable in the captures of the closure or the stream block, which is not
      *        negative
      */
-    public IResolvedCaptureReferenceFragment(@Nonnull final String name, @Nonnull final IType type,
-                                             final int index) {
-        this.name = Objects.requireNonNull(name);
+    public IResolvedCaptureReferenceFragment(@Nonnull final IType type, final int index) {
         this.type = Objects.requireNonNull(type);
         this.index = index;
         Preconditions.checkArgument(index >= 0, "the index of a capture reference cannot be negative");
-    }
-
-    @Nonnull
-    @Override
-    public String name() {
-        return name;
     }
 
     @Nonnull
@@ -91,8 +80,8 @@ public final class IResolvedCaptureReferenceFragment implements IResolvedReferen
         if (this == other) {
             return true;
         }
-        return other instanceof IResolvedCaptureReferenceFragment that && name.equals(that.name)
-                && type.equals(that.type) && index == that.index;
+        return other instanceof IResolvedCaptureReferenceFragment that && type.equals(that.type)
+                && index == that.index;
     }
 
     @Override
@@ -101,12 +90,12 @@ public final class IResolvedCaptureReferenceFragment implements IResolvedReferen
     }
 
     private int computeHashCode() {
-        return Objects.hash("capture reference", name, type, index);
+        return Objects.hash("capture reference", type, index);
     }
 
     @Nonnull
     @Override
     public String toString() {
-        return "IResolvedCaptureReferenceFragment[name=" + name + ", type=" + type + ", index=" + index + "]";
+        return "IResolvedCaptureReferenceFragment[type=" + type + ", index=" + index + "]";
     }
 }

@@ -22,8 +22,6 @@ package com.apple.foundationdb.record.ir.fragments;
 
 import com.apple.foundationdb.annotation.API;
 
-import javax.annotation.Nonnull;
-
 /**
  * A reference to a variable after resolution. Checking gives each reference only the name of its variable, see
  * {@link IVariableReferenceFragment}. Resolution replaces each such reference with one of two kinds, so that the
@@ -34,18 +32,11 @@ import javax.annotation.Nonnull;
  *     <li>an {@link IResolvedCaptureReferenceFragment}, for a variable that an enclosing body declares, with the
  *     position of the variable in the captures of the closure or the stream block.</li>
  * </ul>
- * The captures of a closure or a stream block are also resolved references, see
- * {@link IResolvedClosureFragment#captures()}.
+ * Neither kind has the name of the variable: the address or the position identifies the variable. So two programs
+ * that differ only in the names of their variables resolve to equal fragments. The captures of a closure or a stream
+ * block are also resolved references, see {@link IResolvedClosureFragment#captures()}.
  */
 @API(API.Status.EXPERIMENTAL)
 public sealed interface IResolvedReferenceFragment extends IExpressionFragment
         permits IResolvedLocalReferenceFragment, IResolvedCaptureReferenceFragment {
-    /**
-     * Returns the name of the variable. The address of the reference identifies the variable. The reference keeps the
-     * name for printing and for the checks of resolution.
-     *
-     * @return the name of the variable
-     */
-    @Nonnull
-    String name();
 }

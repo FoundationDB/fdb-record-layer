@@ -55,7 +55,9 @@ import java.util.List;
  * are. The blocks of closures and stream blocks are linearized in their own statements.
  *
  * <p>The body of a closure that is one expression gives the value of the closure. If its calls get {@code let}s, the
- * body has more than one statement and no value any more, so its expression becomes the value of a return.</p>
+ * body has more than one statement and no value any more, so its expression becomes the value of a return. If the
+ * expression is a call, the call is the whole value of the return, and it does not get a {@code let}. If the callee of
+ * that call is a closure expression, inlining can then replace the return, see {@link Inlining}.</p>
  */
 final class Linearization extends FragmentRewriter {
     /**

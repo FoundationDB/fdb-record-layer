@@ -41,9 +41,13 @@ import com.apple.foundationdb.record.ir.fragments.INullableFieldAccessFragment;
 import com.apple.foundationdb.record.ir.fragments.INullableFragment;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IRecordConstructorFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedAssignmentFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedCaptureReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedClosureFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedConsumeFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedForFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedIfLetFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedLocalReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedReferenceFragment;
@@ -72,8 +76,8 @@ import java.util.Optional;
  * the rewritten children and the other parts of the fragment. So a rewriting that changes nothing returns its input,
  * and a rewritten tree shares each subtree that did not change with its input. This is safe because fragments are
  * immutable. A rebuild keeps the kind of a fragment: a rebuilt resolved block is a resolved block with the same number
- * of slots, see {@link IBlockFragment#withStatements}, and a rebuilt resolved closure is a resolved closure with the
- * same captures.
+ * of slots, see {@link IBlockFragment#withStatements}, a rebuilt resolved closure is a resolved closure with the
+ * same captures, and the rebuilt resolved kind of a statement is of the same resolved kind.
  *
  * <p>A statement or an expression reaches the method of its kind through a visitor, see {@link IStatementVisitor} and
  * {@link IExpressionVisitor}. So a new kind of fragment is a compile error here until the rewriting handles it.</p>
@@ -108,6 +112,12 @@ public class FragmentRewriter {
 
         @Nonnull
         @Override
+        public IStatementFragment visitResolvedAssignment(@Nonnull final IResolvedAssignmentFragment assignment) {
+            return rewriteResolvedAssignment(assignment);
+        }
+
+        @Nonnull
+        @Override
         public IStatementFragment visitIf(@Nonnull final IIfFragment anIf) {
             return rewriteIf(anIf);
         }
@@ -116,6 +126,12 @@ public class FragmentRewriter {
         @Override
         public IStatementFragment visitIfLet(@Nonnull final IIfLetFragment ifLet) {
             return rewriteIfLet(ifLet);
+        }
+
+        @Nonnull
+        @Override
+        public IStatementFragment visitResolvedIfLet(@Nonnull final IResolvedIfLetFragment ifLet) {
+            return rewriteResolvedIfLet(ifLet);
         }
 
         @Nonnull
@@ -132,8 +148,20 @@ public class FragmentRewriter {
 
         @Nonnull
         @Override
+        public IStatementFragment visitResolvedFor(@Nonnull final IResolvedForFragment loop) {
+            return rewriteResolvedFor(loop);
+        }
+
+        @Nonnull
+        @Override
         public IStatementFragment visitConsume(@Nonnull final IConsumeFragment consume) {
             return rewriteConsume(consume);
+        }
+
+        @Nonnull
+        @Override
+        public IStatementFragment visitResolvedConsume(@Nonnull final IResolvedConsumeFragment consume) {
+            return rewriteResolvedConsume(consume);
         }
 
         @Nonnull
@@ -314,7 +342,8 @@ public class FragmentRewriter {
     }
 
     /**
-     * Rewrites the body of a resolved closure or a resolved stream block, which stays a resolved block.
+     * Rewrites a resolved block that a resolved fragment holds: the body of a resolved closure or a resolved stream
+     * block, or a block of a resolved if let, for, or consume. The block stays a resolved block.
      *
      * @param block the resolved block
      * @return the resolved block with its statements rewritten, see {@link #rewriteStatements}, and with the same
@@ -388,6 +417,11 @@ public class FragmentRewriter {
     }
 
     @Nonnull
+    protected IStatementFragment rewriteResolvedAssignment(@Nonnull final IResolvedAssignmentFragment assignment) {
+        return rebuildResolvedAssignment(assignment, rewriteExpression(assignment.expression()));
+    }
+
+    @Nonnull
     protected IStatementFragment rewriteIf(@Nonnull final IIfFragment anIf) {
         final IExpressionFragment condition = rewriteExpression(anIf.condition());
         final IBlockFragment thenBlock = rewriteBlock(anIf.thenBlock());
@@ -401,6 +435,14 @@ public class FragmentRewriter {
         final IBlockFragment thenBlock = rewriteBlock(ifLet.thenBlock());
         final IBlockFragment elseBlock = ifLet.elseBlock().map(this::rewriteBlock).orElse(null);
         return rebuildIfLet(ifLet, value, thenBlock, elseBlock);
+    }
+
+    @Nonnull
+    protected IStatementFragment rewriteResolvedIfLet(@Nonnull final IResolvedIfLetFragment ifLet) {
+        final IExpressionFragment value = rewriteExpression(ifLet.value());
+        final IResolvedBlockFragment thenBlock = rewriteResolvedBlock(ifLet.thenBlock());
+        final IResolvedBlockFragment elseBlock = ifLet.elseBlock().map(this::rewriteResolvedBlock).orElse(null);
+        return rebuildResolvedIfLet(ifLet, value, thenBlock, elseBlock);
     }
 
     @Nonnull
@@ -421,6 +463,12 @@ public class FragmentRewriter {
     }
 
     @Nonnull
+    protected IStatementFragment rewriteResolvedFor(@Nonnull final IResolvedForFragment loop) {
+        final IExpressionFragment sequence = rewriteExpression(loop.sequence());
+        return rebuildResolvedFor(loop, sequence, rewriteResolvedBlock(loop.body()));
+    }
+
+    @Nonnull
     protected IStatementFragment rewriteConsume(@Nonnull final IConsumeFragment consume) {
         final IExpressionFragment stream = rewriteExpression(consume.stream());
         final IConsumeFragment.State state = consume.state()
@@ -435,6 +483,16 @@ public class FragmentRewriter {
     @Nonnull
     protected IConsumeFragment.Case rewriteConsumeCase(@Nonnull final IConsumeFragment.Case aCase) {
         return rebuildConsumeCase(aCase, rewriteBlock(aCase.body()));
+    }
+
+    @Nonnull
+    protected IStatementFragment rewriteResolvedConsume(@Nonnull final IResolvedConsumeFragment consume) {
+        final IExpressionFragment stream = rewriteExpression(consume.stream());
+        final IExpressionFragment initialState = consume.initialState().map(this::rewriteExpression).orElse(null);
+        final IResolvedBlockFragment valueCase = rewriteResolvedBlock(consume.valueCase());
+        final IResolvedBlockFragment endCase = consume.endCase().map(this::rewriteResolvedBlock).orElse(null);
+        final IResolvedBlockFragment stoppedCase = rewriteResolvedBlock(consume.stoppedCase());
+        return rebuildResolvedConsume(consume, stream, initialState, valueCase, endCase, stoppedCase);
     }
 
     @Nonnull
@@ -460,7 +518,8 @@ public class FragmentRewriter {
     /**
      * Rewrites a declaration: of a function, an overloaded function, a type, a type alias, a module, an import, or the
      * package. The rewriting keeps a declaration as it is, since it does not run: lowering replaces the calls of the
-     * functions that FRL-IR defines with their bodies, so a definition is not code that runs.
+     * functions that FRL-IR defines with their bodies, so a definition is not code that runs. Resolution drops the
+     * declarations, see {@link Resolution}.
      *
      * @param declaration the declaration
      * @return the declaration itself
@@ -612,6 +671,12 @@ public class FragmentRewriter {
     }
 
     @Nonnull
+    protected static IResolvedAssignmentFragment rebuildResolvedAssignment(
+            @Nonnull final IResolvedAssignmentFragment assignment, @Nonnull final IExpressionFragment expression) {
+        return expression == assignment.expression() ? assignment : new IResolvedAssignmentFragment(expression);
+    }
+
+    @Nonnull
     protected static IIfFragment rebuildIf(@Nonnull final IIfFragment anIf,
                                            @Nonnull final IExpressionFragment condition,
                                            @Nonnull final IBlockFragment thenBlock,
@@ -629,6 +694,16 @@ public class FragmentRewriter {
         return value == ifLet.value() && thenBlock == ifLet.thenBlock() && sameChild(elseBlock, ifLet.elseBlock())
                 ? ifLet
                 : new IIfLetFragment(ifLet.variable(), value, thenBlock, elseBlock);
+    }
+
+    @Nonnull
+    protected static IResolvedIfLetFragment rebuildResolvedIfLet(@Nonnull final IResolvedIfLetFragment ifLet,
+                                                                 @Nonnull final IExpressionFragment value,
+                                                                 @Nonnull final IResolvedBlockFragment thenBlock,
+                                                                 @Nullable final IResolvedBlockFragment elseBlock) {
+        return value == ifLet.value() && thenBlock == ifLet.thenBlock() && sameChild(elseBlock, ifLet.elseBlock())
+                ? ifLet
+                : new IResolvedIfLetFragment(value, thenBlock, elseBlock);
     }
 
     @Nonnull
@@ -658,6 +733,13 @@ public class FragmentRewriter {
     }
 
     @Nonnull
+    protected static IResolvedForFragment rebuildResolvedFor(@Nonnull final IResolvedForFragment loop,
+                                                             @Nonnull final IExpressionFragment sequence,
+                                                             @Nonnull final IResolvedBlockFragment body) {
+        return sequence == loop.sequence() && body == loop.body() ? loop : new IResolvedForFragment(sequence, body);
+    }
+
+    @Nonnull
     protected static IConsumeFragment.State rebuildConsumeState(@Nonnull final IConsumeFragment.State state,
                                                                 @Nonnull final IExpressionFragment initialValue) {
         return initialValue == state.initialValue() ? state : new IConsumeFragment.State(state.name(), initialValue);
@@ -680,6 +762,20 @@ public class FragmentRewriter {
                 && sameChild(endCase, consume.endCase()) && stoppedCase == consume.stoppedCase()
                 ? consume
                 : new IConsumeFragment(stream, state, valueCase, endCase, stoppedCase);
+    }
+
+    @Nonnull
+    protected static IResolvedConsumeFragment rebuildResolvedConsume(@Nonnull final IResolvedConsumeFragment consume,
+                                                                     @Nonnull final IExpressionFragment stream,
+                                                                     @Nullable final IExpressionFragment initialState,
+                                                                     @Nonnull final IResolvedBlockFragment valueCase,
+                                                                     @Nullable final IResolvedBlockFragment endCase,
+                                                                     @Nonnull final IResolvedBlockFragment stoppedCase) {
+        return stream == consume.stream() && sameChild(initialState, consume.initialState())
+                && valueCase == consume.valueCase() && sameChild(endCase, consume.endCase())
+                && stoppedCase == consume.stoppedCase()
+                ? consume
+                : new IResolvedConsumeFragment(stream, initialState, valueCase, endCase, stoppedCase);
     }
 
     @Nonnull
@@ -780,7 +876,8 @@ public class FragmentRewriter {
                                                                      @Nonnull final IResolvedBlockFragment body) {
         return body == closure.body()
                 ? closure
-                : new IResolvedClosureFragment(closure.parameters(), closure.resultType(), body, closure.captures());
+                : new IResolvedClosureFragment(closure.parameterTypes(), closure.resultType(), body,
+                        closure.captures());
     }
 
     @Nonnull

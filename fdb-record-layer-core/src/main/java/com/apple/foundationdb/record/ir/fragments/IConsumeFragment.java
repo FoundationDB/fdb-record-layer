@@ -128,33 +128,12 @@ public final class IConsumeFragment implements IControlFlowFragment {
         this.valueCase = Objects.requireNonNull(valueCase);
         this.endCase = endCase;
         this.stoppedCase = Objects.requireNonNull(stoppedCase);
-        Preconditions.checkArgument(stream.type() instanceof IStreamType, "a consume must consume a stream");
         Preconditions.checkArgument(valueCase.binding().isPresent()
                         && (endCase == null || endCase.binding().isEmpty())
                         && stoppedCase.binding().isPresent(),
                 "the value case and the stopped case of a consume bind a name, and the end case binds none");
-        // a stream block cannot return, so a stopped case that cannot complete normally ends with a yield break on
-        // every path
-        Preconditions.checkArgument(!stoppedCase.body().completesNormally(),
-                "the stopped case of a consume must end with a yield break on every path");
-        Preconditions.checkArgument((endCase == null || endCase.body().continues().isEmpty())
-                        && stoppedCase.body().continues().isEmpty(),
-                "only the value case of a consume can continue; the loop ends in the end case and the stopped case");
-        if (state == null) {
-            Preconditions.checkArgument(valueCase.body().continues().isEmpty(),
-                    "only a consume with a state can continue, which gives the state for the next element");
-        } else {
-            // a continue and a yield break cannot complete normally, so a value case that cannot complete normally
-            // gives the next state or breaks the stream on every path
-            Preconditions.checkArgument(!valueCase.body().completesNormally(),
-                    "the value case of a consume with a state must end with a continue or a yield break on every "
-                            + "path");
-            Preconditions.checkArgument(valueCase.body()
-                            .continues()
-                            .stream()
-                            .allMatch(continueStatement -> continueStatement.value().type().equals(state.type())),
-                    "the value of a continue must be of the type of the state of its consume");
-        }
+        Statements.checkConsume(stream, state == null ? null : state.type(), valueCase.body(),
+                endCase == null ? null : endCase.body(), stoppedCase.body());
     }
 
     /**

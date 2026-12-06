@@ -20,6 +20,7 @@
 
 package com.apple.foundationdb.record.ir.resolution;
 
+import com.apple.foundationdb.record.ir.FrlIrPrinter;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedCaptureReferenceFragment;
@@ -34,6 +35,8 @@ import javax.annotation.Nonnull;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.UnaryOperator;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import static com.apple.foundationdb.record.ir.FrlIrParsing.parseProgram;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -153,20 +156,18 @@ class FragmentRewriterTest {
     }
 
     @Test
-    void rewriteResolvedProgramRenamingBackGivesEqualProgram() {
-        // the rewriting reaches the resolved references in every kind of resolved fragment; a rebuild keeps the kind
-        // of a fragment and the number of slots of a block, so renaming back gives the program
+    void rewriteResolvedProgramMovingBackGivesEqualProgram() {
+        // the rewriting reaches the resolved references in every kind of resolved fragment: once it moves each of them
+        // by 1000 slots or captures, the printer, which walks the program on its own, prints no smaller address. The
+        // printer shows the captures of closures and stream blocks in comments: they are not part of a body, so the
+        // rewriting keeps them.
         final IResolvedProgramFragment program = Resolution.resolve(parseProgram(EVERY_KIND));
-        final List<String> names = resolvedReferences(program);
-        assertThat(names).contains("a", "m", "c", "xs", "x", "y", "n", "v", "total", "reason", "r", "mr", "g");
-        final IResolvedProgramFragment renamed =
-                new ResolvedRenaming(name -> name + "_").rewriteResolvedProgram(program);
-        assertThat(resolvedReferences(renamed))
-                .isEqualTo(names.stream().map(name -> name + "_").collect(ImmutableList.toImmutableList()));
-        assertThat(renamed).isNotEqualTo(program);
-        assertThat(new ResolvedRenaming(name -> name.substring(0, name.length() - 1)).rewriteResolvedProgram(renamed))
-                .isNotSameAs(program)
-                .isEqualTo(program);
+        final IResolvedProgramFragment moved = new AddressShift(1000).rewriteResolvedProgram(program);
+        assertThat(addressesOutsideOfComments(FrlIrPrinter.print(program))).contains(0, 1);
+        assertThat(addressesOutsideOfComments(FrlIrPrinter.print(moved))).allMatch(address -> address >= 1000);
+        // a rebuild keeps the kind of a fragment and the number of slots of a block, so moving back gives the program
+        assertThat(moved).isNotEqualTo(program);
+        assertThat(new AddressShift(-1000).rewriteResolvedProgram(moved)).isNotSameAs(program).isEqualTo(program);
     }
 
     @Test
@@ -218,21 +219,22 @@ class FragmentRewriterTest {
     }
 
     /**
-     * Returns the names of the resolved references that a rewriting reaches, in the order that it reaches them.
+     * Returns the slots of the local references and the indexes of the capture references in the text of a resolved
+     * program, without its comments, see {@link FrlIrPrinter}: {@code {d:s}} gives the slot {@code s}, and
+     * {@code {cI}} gives the index {@code I}.
      */
     @Nonnull
-    private static List<String> resolvedReferences(@Nonnull final IResolvedProgramFragment program) {
-        final List<String> names = new ArrayList<>();
-        new FragmentRewriter() {
-            @Nonnull
-            @Override
-            protected IExpressionFragment rewriteResolvedReference(
-                    @Nonnull final IResolvedReferenceFragment reference) {
-                names.add(reference.name());
-                return reference;
+    private static List<Integer> addressesOutsideOfComments(@Nonnull final String text) {
+        final Pattern address = Pattern.compile("\\{(?:\\d+:|c)(\\d+)}");
+        final List<Integer> addresses = new ArrayList<>();
+        for (final String line : text.split("\n")) {
+            final int comment = line.indexOf("//");
+            final Matcher matcher = address.matcher(comment < 0 ? line : line.substring(0, comment));
+            while (matcher.find()) {
+                addresses.add(Integer.parseInt(matcher.group(1)));
             }
-        }.rewriteResolvedProgram(program);
-        return names;
+        }
+        return addresses;
     }
 
     /**
@@ -255,27 +257,26 @@ class FragmentRewriterTest {
     }
 
     /**
-     * A rewriting that renames every resolved reference and keeps its address. The captures of a resolved closure or
-     * a resolved stream block are not part of its body, so they keep their names.
+     * A rewriting that moves every resolved reference by a number of positions: a local reference to another slot of
+     * its block, and a capture reference to another capture. A fragment does not check that a slot or a capture
+     * exists, so the moved references are well-formed. The captures of a resolved closure or a resolved stream block
+     * are not part of its body, so they keep their addresses.
      */
-    private static final class ResolvedRenaming extends FragmentRewriter {
-        @Nonnull
-        private final UnaryOperator<String> rename;
+    private static final class AddressShift extends FragmentRewriter {
+        private final int shift;
 
-        private ResolvedRenaming(@Nonnull final UnaryOperator<String> rename) {
-            this.rename = rename;
+        private AddressShift(final int shift) {
+            this.shift = shift;
         }
 
         @Nonnull
         @Override
         protected IExpressionFragment rewriteResolvedReference(@Nonnull final IResolvedReferenceFragment reference) {
             if (reference instanceof IResolvedLocalReferenceFragment local) {
-                return new IResolvedLocalReferenceFragment(rename.apply(local.name()), local.type(), local.depth(),
-                        local.slot());
+                return new IResolvedLocalReferenceFragment(local.type(), local.depth(), local.slot() + shift);
             }
             final IResolvedCaptureReferenceFragment capture = (IResolvedCaptureReferenceFragment)reference;
-            return new IResolvedCaptureReferenceFragment(rename.apply(capture.name()), capture.type(),
-                    capture.index());
+            return new IResolvedCaptureReferenceFragment(capture.type(), capture.index() + shift);
         }
     }
 }

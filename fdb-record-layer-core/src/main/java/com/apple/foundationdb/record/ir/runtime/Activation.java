@@ -46,9 +46,13 @@ import com.apple.foundationdb.record.ir.fragments.INullableFieldAccessFragment;
 import com.apple.foundationdb.record.ir.fragments.INullableFragment;
 import com.apple.foundationdb.record.ir.fragments.IRecordConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.IRecordType;
+import com.apple.foundationdb.record.ir.fragments.IResolvedAssignmentFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedCaptureReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedClosureFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedConsumeFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedForFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedIfLetFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedLocalReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedReferenceFragment;
@@ -130,7 +134,7 @@ final class Activation {
      * closed.
      */
     @Nonnull
-    private final Map<IConsumeFragment, RecordCursor<QueryResult>> openCursors = new IdentityHashMap<>();
+    private final Map<IResolvedConsumeFragment, RecordCursor<QueryResult>> openCursors = new IdentityHashMap<>();
     /**
      * The position of the run, or {@code null} once the run has ended.
      */
@@ -345,7 +349,7 @@ final class Activation {
     /**
      * Opens a cursor on the stream of a consume.
      */
-    private void open(@Nonnull final IConsumeFragment consume, @Nonnull final StreamValue stream) {
+    private void open(@Nonnull final IResolvedConsumeFragment consume, @Nonnull final StreamValue stream) {
         Preconditions.checkState(!openCursors.containsKey(consume), "a consume can run again only after its loop ends");
         openCursors.put(consume, stream.open(execution));
     }
@@ -355,7 +359,8 @@ final class Activation {
      * the case has the parent of the consume, which continues after the consume once the loop is left.
      */
     @Nonnull
-    private CompletableFuture<Void> pull(@Nonnull final Environment parent, @Nonnull final IConsumeFragment consume,
+    private CompletableFuture<Void> pull(@Nonnull final Environment parent,
+                                         @Nonnull final IResolvedConsumeFragment consume,
                                          @Nullable final Object state) {
         return finish(Objects.requireNonNull(openCursors.get(consume)).onNext(),
                 next -> pushCase(parent, consume, state, next));
@@ -366,24 +371,23 @@ final class Activation {
      * of the stream, and the stopped case for a stop before the end. Without an end case, the end of the stream leaves
      * the loop.
      */
-    private void pushCase(@Nonnull final Environment parent, @Nonnull final IConsumeFragment consume,
+    private void pushCase(@Nonnull final Environment parent, @Nonnull final IResolvedConsumeFragment consume,
                           @Nullable final Object state, @Nonnull final RecordCursorResult<QueryResult> next) {
         final RecordCursorContinuation continuation = next.getContinuation();
         if (next.hasNext()) {
             final Object element = RecordValues.value(Objects.requireNonNull(next.get()), consume.elementType());
-            push(parent, resolved(consume.valueCase().body()), caseValues(consume, state, element),
+            push(parent, consume.valueCase(), caseValues(consume, state, element),
                     new ConsumeCase(consume, state, continuation, false));
         } else if (next.getNoNextReason().isSourceExhausted()) {
-            final Optional<IConsumeFragment.Case> endCase = consume.endCase();
+            final Optional<IResolvedBlockFragment> endCase = consume.endCase();
             if (endCase.isPresent()) {
-                push(parent, resolved(endCase.get().body()), caseValues(consume, state),
+                push(parent, endCase.get(), caseValues(consume, state),
                         new ConsumeCase(consume, state, continuation, true));
             } else {
                 leaveLoop(parent, consume);
             }
         } else {
-            push(parent, resolved(consume.stoppedCase().body()),
-                    caseValues(consume, state, stopReason(next.getNoNextReason())),
+            push(parent, consume.stoppedCase(), caseValues(consume, state, stopReason(next.getNoNextReason())),
                     new ConsumeCase(consume, state, continuation, false));
         }
     }
@@ -391,7 +395,7 @@ final class Activation {
     /**
      * Leaves the loop of a consume: closes the cursor of its stream, and continues after the consume.
      */
-    private void leaveLoop(@Nonnull final Environment parent, @Nonnull final IConsumeFragment consume) {
+    private void leaveLoop(@Nonnull final Environment parent, @Nonnull final IResolvedConsumeFragment consume) {
         Objects.requireNonNull(openCursors.remove(consume)).close();
         top = parent;
     }
@@ -410,9 +414,10 @@ final class Activation {
      * list accepts {@code null}.
      */
     @Nonnull
-    private static List<Object> caseValues(@Nonnull final IConsumeFragment consume, @Nullable final Object state) {
+    private static List<Object> caseValues(@Nonnull final IResolvedConsumeFragment consume,
+                                           @Nullable final Object state) {
         final List<Object> values = new ArrayList<>(1);
-        if (consume.state().isPresent()) {
+        if (consume.initialState().isPresent()) {
             values.add(state);
         }
         return values;
@@ -424,8 +429,8 @@ final class Activation {
      * and then the binding of the case. The list accepts {@code null}.
      */
     @Nonnull
-    private static List<Object> caseValues(@Nonnull final IConsumeFragment consume, @Nullable final Object state,
-                                           @Nullable final Object binding) {
+    private static List<Object> caseValues(@Nonnull final IResolvedConsumeFragment consume,
+                                           @Nullable final Object state, @Nullable final Object binding) {
         final List<Object> values = caseValues(consume, state);
         values.add(binding);
         return values;
@@ -580,6 +585,13 @@ final class Activation {
         @Nonnull
         @Override
         public CompletableFuture<Void> visitAssignment(@Nonnull final IAssignmentFragment assignment) {
+            // linking rejects an assignment with a name, since resolution replaces each one
+            throw new IllegalStateException("the interpreter runs only resolved programs");
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Void> visitResolvedAssignment(@Nonnull final IResolvedAssignmentFragment assignment) {
             final Environment environment = currentEnvironment();
             return finish(evaluate(assignment.expression()), value -> {
                 environment.slots[environment.nextLetSlot()] = value;
@@ -604,11 +616,18 @@ final class Activation {
         @Nonnull
         @Override
         public CompletableFuture<Void> visitIfLet(@Nonnull final IIfLetFragment ifLet) {
+            // linking rejects an if let with a name, since resolution replaces each one
+            throw new IllegalStateException("the interpreter runs only resolved programs");
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Void> visitResolvedIfLet(@Nonnull final IResolvedIfLetFragment ifLet) {
             final Environment environment = currentEnvironment();
             return finish(evaluate(ifLet.value()), value -> {
                 final Environment advanced = advance(environment);
                 if (value != null) {
-                    push(advanced, resolved(ifLet.thenBlock()), Collections.singletonList(value), Branch.INSTANCE);
+                    push(advanced, ifLet.thenBlock(), Collections.singletonList(value), Branch.INSTANCE);
                 } else {
                     ifLet.elseBlock().ifPresent(elseBlock -> pushBranch(advanced, elseBlock));
                 }
@@ -635,13 +654,19 @@ final class Activation {
         @Nonnull
         @Override
         public CompletableFuture<Void> visitFor(@Nonnull final IForFragment loop) {
+            // linking rejects a for loop with a name, since resolution replaces each one
+            throw new IllegalStateException("the interpreter runs only resolved programs");
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Void> visitResolvedFor(@Nonnull final IResolvedForFragment loop) {
             final Environment environment = currentEnvironment();
             return finish(evaluate(loop.sequence()), value -> {
                 final Environment advanced = advance(environment);
                 final List<?> elements = (List<?>)Objects.requireNonNull(value);
                 if (!elements.isEmpty()) {
-                    push(advanced, resolved(loop.body()), Collections.singletonList(elements.get(0)),
-                            new Loop(elements, 0));
+                    push(advanced, loop.body(), Collections.singletonList(elements.get(0)), new Loop(elements, 0));
                 }
             });
         }
@@ -649,15 +674,22 @@ final class Activation {
         @Nonnull
         @Override
         public CompletableFuture<Void> visitConsume(@Nonnull final IConsumeFragment consume) {
+            // linking rejects a consume with names, since resolution replaces each one
+            throw new IllegalStateException("the interpreter runs only resolved programs");
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Void> visitResolvedConsume(@Nonnull final IResolvedConsumeFragment consume) {
             final Environment environment = currentEnvironment();
             // the stream, and then the initial value of the state, in the order of the text
             final ImmutableList.Builder<IExpressionFragment> expressions = ImmutableList.builder();
             expressions.add(consume.stream());
-            consume.state().ifPresent(state -> expressions.add(state.initialValue()));
+            consume.initialState().ifPresent(expressions::add);
             return finishAsync(evaluateAll(expressions.build()), values -> {
                 final Environment advanced = advance(environment);
                 open(consume, (StreamValue)Objects.requireNonNull(values.get(0)));
-                return pull(advanced, consume, consume.state().isPresent() ? values.get(1) : null);
+                return pull(advanced, consume, consume.initialState().isPresent() ? values.get(1) : null);
             });
         }
 
@@ -711,9 +743,8 @@ final class Activation {
         @Nonnull
         @Override
         public CompletableFuture<Void> visitDeclaration(@Nonnull final IStatementFragment declaration) {
-            // a declaration does not run
-            advance(currentEnvironment());
-            return AsyncUtil.DONE;
+            // linking rejects a declaration, since resolution drops each one
+            throw new IllegalStateException("the interpreter runs only resolved programs");
         }
     }
 
@@ -1059,7 +1090,7 @@ final class Activation {
      *        the stream block needs to continue the stream in another transaction
      * @param isEndCase whether the case is the end case
      */
-    private record ConsumeCase(@Nonnull IConsumeFragment consume, @Nullable Object state,
+    private record ConsumeCase(@Nonnull IResolvedConsumeFragment consume, @Nullable Object state,
                                @Nonnull RecordCursorContinuation continuation, boolean isEndCase) implements Owner {
         @Nonnull
         @Override

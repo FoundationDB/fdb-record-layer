@@ -347,6 +347,21 @@ class LoweringTest {
     }
 
     @Test
+    void lowerInlinesCallThatIsValueOfReturnOfClosure() {
+        final IProgramFragment program = Lowering.lower(parseProgram("""
+                extern func plus(_ a: int, _ b: int) -> int
+                func addOne(x: int) -> int { plus(x, 1) }
+                let f = { (y: int) -> int in addOne(x: plus(y, 2)) }"""));
+        final IClosureFragment f = (IClosureFragment)((IAssignmentFragment)program.statements().get(2)).expression();
+        // the call of plus in the argument gets a let, so the call of addOne becomes the value of a return; the copy of
+        // the body of addOne takes the place of the return, and the return gets the value of the copy
+        assertThat(f.body().statements()).containsExactly(
+                new IAssignmentFragment("#1", plus(program.statements(), reference("y#1"), literal(2))),
+                new IAssignmentFragment("x#1@1", reference("#1")),
+                new IReturnFragment(plus(program.statements(), reference("x#1@1"), literal(1))));
+    }
+
+    @Test
     void lowerGivesLetToLastValueOfInlinedBodyOfFunctionWithoutValue() {
         // the program ends with a call without a value, so it has no value; the last statement of the inlined body is
         // an expression with a value, which would give the program a value, so it gets a let

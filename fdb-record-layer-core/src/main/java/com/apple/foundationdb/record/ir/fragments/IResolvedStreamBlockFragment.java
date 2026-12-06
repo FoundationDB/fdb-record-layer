@@ -24,6 +24,7 @@ import com.apple.foundationdb.annotation.API;
 import com.google.common.base.Preconditions;
 import com.google.common.base.Suppliers;
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSet;
 
 import javax.annotation.Nonnull;
 import java.util.List;
@@ -56,7 +57,8 @@ public final class IResolvedStreamBlockFragment implements IExpressionFragment {
      * @param elementType the element type of the stream, which cannot be {@code void}
      * @param body the resolved block that produces the elements, see {@link IBlockFragment#yields()}; every value it
      *        yields must be of the element type, and it cannot return
-     * @param captures the captures, see {@link #captures()}; their names are distinct
+     * @param captures the captures, see {@link #captures()}; they are distinct, because a stream block captures each
+     *        variable once
      */
     public IResolvedStreamBlockFragment(@Nonnull final IType elementType, @Nonnull final IResolvedBlockFragment body,
                                         @Nonnull final List<IResolvedReferenceFragment> captures) {
@@ -70,11 +72,8 @@ public final class IResolvedStreamBlockFragment implements IExpressionFragment {
                 "a stream block must yield values of its element type");
         Preconditions.checkArgument(body.returns().isEmpty(), "a stream block cannot return; a yield break ends it");
         Preconditions.checkArgument(body.continues().isEmpty(), "a continue must be in the value case of a consume");
-        Preconditions.checkArgument(this.captures.stream()
-                        .map(IResolvedReferenceFragment::name)
-                        .distinct()
-                        .count() == this.captures.size(),
-                "the captures of a stream block must have distinct names");
+        Preconditions.checkArgument(ImmutableSet.copyOf(this.captures).size() == this.captures.size(),
+                "a stream block must capture each variable once");
     }
 
     /**

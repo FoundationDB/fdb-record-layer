@@ -52,7 +52,7 @@ final class ClosureValue implements FunctionValue {
     @Override
     public CompletableFuture<Object> evaluate(@Nonnull final Execution execution,
                                               @Nonnull final List<Object> arguments) {
-        Preconditions.checkArgument(arguments.size() == closure.parameters().size(),
+        Preconditions.checkArgument(arguments.size() == closure.parameterTypes().size(),
                 "a call of a closure must have one argument for each parameter");
         return Activation.ofClosure(execution, closure, captures, arguments).start();
     }

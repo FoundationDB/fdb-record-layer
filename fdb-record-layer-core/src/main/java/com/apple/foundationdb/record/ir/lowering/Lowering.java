@@ -32,7 +32,11 @@ import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IIfLetFragment;
 import com.apple.foundationdb.record.ir.fragments.IModuleBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedAssignmentFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedClosureFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedConsumeFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedForFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedIfLetFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedStreamBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
@@ -242,6 +246,30 @@ public final class Lowering extends FragmentRewriter {
     @Nonnull
     @Override
     protected IExpressionFragment rewriteResolvedReference(@Nonnull final IResolvedReferenceFragment reference) {
+        throw new IllegalArgumentException("lowering comes before resolution, so a program has no resolved fragments");
+    }
+
+    @Nonnull
+    @Override
+    protected IStatementFragment rewriteResolvedAssignment(@Nonnull final IResolvedAssignmentFragment assignment) {
+        throw new IllegalArgumentException("lowering comes before resolution, so a program has no resolved fragments");
+    }
+
+    @Nonnull
+    @Override
+    protected IStatementFragment rewriteResolvedIfLet(@Nonnull final IResolvedIfLetFragment ifLet) {
+        throw new IllegalArgumentException("lowering comes before resolution, so a program has no resolved fragments");
+    }
+
+    @Nonnull
+    @Override
+    protected IStatementFragment rewriteResolvedFor(@Nonnull final IResolvedForFragment loop) {
+        throw new IllegalArgumentException("lowering comes before resolution, so a program has no resolved fragments");
+    }
+
+    @Nonnull
+    @Override
+    protected IStatementFragment rewriteResolvedConsume(@Nonnull final IResolvedConsumeFragment consume) {
         throw new IllegalArgumentException("lowering comes before resolution, so a program has no resolved fragments");
     }
 

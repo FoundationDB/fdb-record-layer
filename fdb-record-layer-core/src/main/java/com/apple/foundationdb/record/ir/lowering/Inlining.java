@@ -45,12 +45,15 @@ import java.util.Objects;
 
 /**
  * Inlining, the third step of lowering: it replaces a call of a closure expression with the statements of the
- * closure, in the block of the call. After linearization, each call is the whole expression of a {@code let} or of an
- * expression statement. So the statements of the closure take the place of that statement, in this order:
+ * closure, in the block of the call. After linearization, each call is the whole expression of a {@code let}, of an
+ * expression statement, or of a return. A call is the value of a return if the call is the value of the body of a
+ * closure, and linearization gives that body more statements, see {@link Linearization}. So the statements of the
+ * closure take the place of the statement of the call, in this order:
  * <ol>
  *     <li>a {@code let} for each parameter, with the argument as its value;</li>
  *     <li>the statements of the body, without its final return;</li>
- *     <li>the {@code let} with the value of the closure, or the value as an expression statement.</li>
+ *     <li>the value of the closure in a statement of the same kind as the statement of the call: the {@code let},
+ *     the expression statement, or the return.</li>
  * </ol>
  * The order of evaluation stays the same: the arguments, then the body, and then the value.
  *
@@ -112,23 +115,22 @@ final class Inlining extends FragmentRewriter {
 
     /**
      * Returns the statements that take the place of a statement whose expression is a call of a closure expression,
-     * or {@code null} if the statement stays.
+     * or {@code null} if the statement stays. The statement is a {@code let}, an expression statement, or a return.
      */
     @Nullable
     private List<IStatementFragment> inlined(@Nonnull final IStatementFragment statement) {
-        final IFunctionCallFragment call;
-        final String result;
-        if (statement instanceof IAssignmentFragment assignment
-                && assignment.expression() instanceof IFunctionCallFragment assigned) {
-            call = assigned;
-            result = assignment.name();
-        } else if (statement instanceof IFunctionCallFragment called) {
-            call = called;
-            result = null;
+        final IExpressionFragment expression;
+        if (statement instanceof IAssignmentFragment assignment) {
+            expression = assignment.expression();
+        } else if (statement instanceof IReturnFragment aReturn) {
+            expression = aReturn.value().orElse(null);
+        } else if (statement instanceof IExpressionFragment anExpression) {
+            expression = anExpression;
         } else {
             return null;
         }
-        if (!(call.callee() instanceof IClosureFragment closure) || hasEarlyReturn(closure.body())) {
+        if (!(expression instanceof IFunctionCallFragment call) || !(call.callee() instanceof IClosureFragment closure)
+                || hasEarlyReturn(closure.body())) {
             return null;
         }
         final CopyRenaming renaming = new CopyRenaming("@" + ++copies);
@@ -151,9 +153,13 @@ final class Inlining extends FragmentRewriter {
             before = body;
             value = null;
         }
-        if (result != null) {
+        if (statement instanceof IAssignmentFragment assignment) {
             statements.addAll(before);
-            statements.add(new IAssignmentFragment(result, Objects.requireNonNull(value)));
+            statements.add(new IAssignmentFragment(assignment.name(), Objects.requireNonNull(value)));
+        } else if (statement instanceof IReturnFragment) {
+            // the return leaves the enclosing closure with the value of the inlined body
+            statements.addAll(before);
+            statements.add(new IReturnFragment(value));
         } else if (value != null) {
             // an expression statement keeps the value of the call: it is the value of a program that ends with it
             statements.addAll(before);

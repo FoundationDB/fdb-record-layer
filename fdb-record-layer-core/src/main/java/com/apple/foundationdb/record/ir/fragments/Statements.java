@@ -23,13 +23,15 @@ package com.apple.foundationdb.record.ir.fragments;
 import com.google.common.base.Preconditions;
 
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 import java.util.List;
 import java.util.stream.Stream;
 
 /**
  * The analyses of statements that blocks and programs share. Both kinds of blocks, see {@link IBlockFragment}, and
  * both kinds of programs, see {@link IProgramFragment} and {@link IResolvedProgramFragment}, check their statements
- * with them. They are not members of {@link IBlockFragment}, because every member of an interface is public.
+ * with them. They are not members of {@link IBlockFragment}, because every member of an interface is public. The
+ * checks of for loops and consumes are here too, because both kinds of each statement share them.
  */
 final class Statements {
     private Statements() {
@@ -66,6 +68,66 @@ final class Statements {
     }
 
     /**
+     * Checks the parts of a for loop of either kind, see {@link IForFragment} and {@link IResolvedForFragment}. The
+     * array is of an array type that is not nullable, since there is no promotion. The body has no continue, because a
+     * continue would leave the for loop, and then end the case of the consume around it.
+     *
+     * @param sequence the array whose elements the loop variable takes
+     * @param body the block that runs for each element
+     * @throws IllegalArgumentException if the parts cannot be the parts of a for loop
+     */
+    static void checkFor(@Nonnull final IExpressionFragment sequence, @Nonnull final IBlockFragment body) {
+        Preconditions.checkArgument(sequence.type() instanceof IArrayType arrayType && !arrayType.isNullable(),
+                "a for loop must iterate over an array that is not nullable");
+        Preconditions.checkArgument(body.continues().isEmpty(), "a continue cannot be in a for loop");
+    }
+
+    /**
+     * Checks the parts of a consume of either kind, see {@link IConsumeFragment} and {@link IResolvedConsumeFragment}.
+     * The rules are these:
+     * <ul>
+     *     <li>The stream is of a stream type.</li>
+     *     <li>The stopped case ends with a yield break on every path.</li>
+     *     <li>Only the value case can continue.</li>
+     *     <li>Without a state, the value case cannot continue either. With a state, the value case ends with a continue
+     *     or a yield break on every path, and each continue gives a value of the type of the state.</li>
+     * </ul>
+     *
+     * @param stream the stream whose elements the consume pulls
+     * @param stateType the type of the state, or {@code null} if the consume has no state
+     * @param valueCase the block of the value case
+     * @param endCase the block of the end case, or {@code null} if there is none
+     * @param stoppedCase the block of the stopped case
+     * @throws IllegalArgumentException if the parts cannot be the parts of a consume
+     */
+    static void checkConsume(@Nonnull final IExpressionFragment stream, @Nullable final IType stateType,
+                             @Nonnull final IBlockFragment valueCase, @Nullable final IBlockFragment endCase,
+                             @Nonnull final IBlockFragment stoppedCase) {
+        Preconditions.checkArgument(stream.type() instanceof IStreamType, "a consume must consume a stream");
+        // a stream block cannot return, so a stopped case that cannot complete normally ends with a yield break on
+        // every path
+        Preconditions.checkArgument(!stoppedCase.completesNormally(),
+                "the stopped case of a consume must end with a yield break on every path");
+        Preconditions.checkArgument((endCase == null || endCase.continues().isEmpty())
+                        && stoppedCase.continues().isEmpty(),
+                "only the value case of a consume can continue; the loop ends in the end case and the stopped case");
+        if (stateType == null) {
+            Preconditions.checkArgument(valueCase.continues().isEmpty(),
+                    "only a consume with a state can continue, which gives the state for the next element");
+        } else {
+            // a continue and a yield break cannot complete normally, so a value case that cannot complete normally
+            // gives the next state or breaks the stream on every path
+            Preconditions.checkArgument(!valueCase.completesNormally(),
+                    "the value case of a consume with a state must end with a continue or a yield break on every "
+                            + "path");
+            Preconditions.checkArgument(valueCase.continues()
+                            .stream()
+                            .allMatch(continueStatement -> continueStatement.value().type().equals(stateType)),
+                    "the value of a continue must be of the type of the state of its consume");
+        }
+    }
+
+    /**
      * Returns whether a statement can complete normally, so that a statement after it can run. A return, a yield
      * break, and a continue cannot. An if or an if let with an else cannot if both of its blocks cannot, and a switch
      * cannot if none of its blocks can, since it always runs one of them. A consume cannot if it has an end case that
@@ -89,11 +151,18 @@ final class Statements {
             return binding.elseBlock().isEmpty() || binding.thenBlock().completesNormally()
                     || binding.elseBlock().get().completesNormally();
         }
+        if (statement instanceof IResolvedIfLetFragment binding) {
+            return binding.elseBlock().isEmpty() || binding.thenBlock().completesNormally()
+                    || binding.elseBlock().get().completesNormally();
+        }
         if (statement instanceof ISwitchFragment switchStatement) {
             return switchStatement.blocks().stream().anyMatch(IBlockFragment::completesNormally);
         }
         if (statement instanceof IConsumeFragment consume) {
             return consume.endCase().isEmpty() || consume.endCase().get().body().completesNormally();
+        }
+        if (statement instanceof IResolvedConsumeFragment consume) {
+            return consume.endCase().isEmpty() || consume.endCase().get().completesNormally();
         }
         return true;
     }
@@ -112,7 +181,7 @@ final class Statements {
     static boolean hasStreamStatements(@Nonnull final List<IStatementFragment> statements) {
         return runningStatements(statements).anyMatch(statement -> statement instanceof IYieldFragment
                 || statement instanceof IYieldBreakFragment || statement instanceof IConsumeFragment
-                || statement instanceof IContinueFragment);
+                || statement instanceof IResolvedConsumeFragment || statement instanceof IContinueFragment);
     }
 
     /**
@@ -157,7 +226,8 @@ final class Statements {
             if (statement instanceof IContinueFragment continueStatement) {
                 return Stream.of(continueStatement);
             }
-            if (statement instanceof IControlFlowFragment controlFlow && !(statement instanceof IConsumeFragment)) {
+            if (statement instanceof IControlFlowFragment controlFlow && !(statement instanceof IConsumeFragment)
+                    && !(statement instanceof IResolvedConsumeFragment)) {
                 return controlFlow.blocks().stream().flatMap(block -> continues(block.statements()));
             }
             return Stream.empty();

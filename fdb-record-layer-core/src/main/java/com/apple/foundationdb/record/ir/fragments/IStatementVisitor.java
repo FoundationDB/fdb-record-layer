@@ -45,17 +45,53 @@ public interface IStatementVisitor<R> {
      */
     R visitExpression(@Nonnull IExpressionFragment expression);
 
+    /**
+     * Visits an assignment as checking gives it, with the name of its variable. Resolution replaces each one with a
+     * resolved assignment.
+     *
+     * @param assignment the assignment
+     * @return the result of the visit
+     */
     R visitAssignment(@Nonnull IAssignmentFragment assignment);
+
+    R visitResolvedAssignment(@Nonnull IResolvedAssignmentFragment assignment);
 
     R visitIf(@Nonnull IIfFragment anIf);
 
+    /**
+     * Visits an optional binding as checking gives it, with the name of its variable. Resolution replaces each one
+     * with a resolved optional binding.
+     *
+     * @param ifLet the optional binding
+     * @return the result of the visit
+     */
     R visitIfLet(@Nonnull IIfLetFragment ifLet);
+
+    R visitResolvedIfLet(@Nonnull IResolvedIfLetFragment ifLet);
 
     R visitSwitch(@Nonnull ISwitchFragment aSwitch);
 
+    /**
+     * Visits a for loop as checking gives it, with the name of its loop variable. Resolution replaces each one with a
+     * resolved for loop.
+     *
+     * @param loop the for loop
+     * @return the result of the visit
+     */
     R visitFor(@Nonnull IForFragment loop);
 
+    R visitResolvedFor(@Nonnull IResolvedForFragment loop);
+
+    /**
+     * Visits a consume as checking gives it, with the names that it binds. Resolution replaces each one with a resolved
+     * consume.
+     *
+     * @param consume the consume
+     * @return the result of the visit
+     */
     R visitConsume(@Nonnull IConsumeFragment consume);
+
+    R visitResolvedConsume(@Nonnull IResolvedConsumeFragment consume);
 
     R visitReturn(@Nonnull IReturnFragment aReturn);
 
@@ -67,7 +103,8 @@ public interface IStatementVisitor<R> {
 
     /**
      * Visits a declaration: of a function, an overloaded function, a type, a type alias, a module, an import, or the
-     * package. A declaration only declares, so it does not run.
+     * package. A declaration only declares, so it does not run. Resolution drops the declarations, so a resolved
+     * program has none.
      *
      * @param declaration the declaration
      * @return the result of the visit

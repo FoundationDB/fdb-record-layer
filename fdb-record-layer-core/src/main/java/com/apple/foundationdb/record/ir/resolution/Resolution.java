@@ -27,11 +27,21 @@ import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
 import com.apple.foundationdb.record.ir.fragments.IForFragment;
+import com.apple.foundationdb.record.ir.fragments.IFunctionFragment;
 import com.apple.foundationdb.record.ir.fragments.IIfLetFragment;
+import com.apple.foundationdb.record.ir.fragments.IImportFragment;
+import com.apple.foundationdb.record.ir.fragments.IModuleBlockFragment;
+import com.apple.foundationdb.record.ir.fragments.IModuleFragment;
+import com.apple.foundationdb.record.ir.fragments.IOverloadedFunctionFragment;
+import com.apple.foundationdb.record.ir.fragments.IPackageStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedAssignmentFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedCaptureReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedClosureFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedConsumeFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedForFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedIfLetFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedLocalReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedReferenceFragment;
@@ -39,6 +49,8 @@ import com.apple.foundationdb.record.ir.fragments.IResolvedStreamBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IStreamBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IType;
+import com.apple.foundationdb.record.ir.fragments.ITypeAliasFragment;
+import com.apple.foundationdb.record.ir.fragments.ITypeDeclarationFragment;
 import com.apple.foundationdb.record.ir.fragments.IVariableReferenceFragment;
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
@@ -72,15 +84,22 @@ import java.util.Map;
  *     statement, see {@link SlotLayout}.</li>
  *     <li>A closure becomes an {@link IResolvedClosureFragment}, and a stream block becomes an
  *     {@link IResolvedStreamBlockFragment}, with its captures.</li>
+ *     <li>A {@code let}, an if let, a for loop, and a consume become an {@link IResolvedAssignmentFragment}, an
+ *     {@link IResolvedIfLetFragment}, an {@link IResolvedForFragment}, and an {@link IResolvedConsumeFragment}.</li>
  * </ul>
  * A name stands for the newest variable of that name that is in scope, as in checking: the search starts at the
  * variables of the block of the reference and continues with the blocks around it. Each closure and each stream block
  * gets its captures, also if it captures nothing.
  *
+ * <p>No resolved fragment has the name of a variable. The interpreter needs only the addresses, and a program in bytes
+ * does not need to hold the names.</p>
+ *
+ * <p>Resolution drops the declarations of the program and of its blocks. A declaration does not run, and no code needs
+ * it after lowering: lowering replaces each reference to a function that FRL-IR defines with a closure of its body,
+ * and a reference to an extern function holds the declaration of the function itself.</p>
+ *
  * <p>Resolution checks that each reference has the type of the variable that it names. Checking gives each reference
- * its type, so a mismatch means that the scopes of resolution and of checking differ. Declarations stay as they are,
- * see {@link FragmentRewriter#rewriteDeclaration}, so resolution does not resolve the body of a function definition.
- * Lowering replaces the calls of a definition with its body before resolution.</p>
+ * its type, so a mismatch means that the scopes of resolution and of checking differ.</p>
  */
 @API(API.Status.EXPERIMENTAL)
 public final class Resolution extends FragmentRewriter {
@@ -115,6 +134,28 @@ public final class Resolution extends FragmentRewriter {
     }
 
     /**
+     * Resolves statements without their declarations, see {@link Resolution}.
+     */
+    @Nonnull
+    @Override
+    protected List<IStatementFragment> rewriteStatements(@Nonnull final List<IStatementFragment> statements) {
+        return super.rewriteStatements(statements.stream()
+                .filter(statement -> !isDeclaration(statement))
+                .collect(ImmutableList.toImmutableList()));
+    }
+
+    /**
+     * Returns whether a statement is a declaration, see
+     * {@link com.apple.foundationdb.record.ir.fragments.IStatementVisitor#visitDeclaration}.
+     */
+    private static boolean isDeclaration(@Nonnull final IStatementFragment statement) {
+        return statement instanceof IFunctionFragment || statement instanceof IOverloadedFunctionFragment
+                || statement instanceof ITypeDeclarationFragment || statement instanceof ITypeAliasFragment
+                || statement instanceof IPackageStatementFragment || statement instanceof IModuleFragment
+                || statement instanceof IModuleBlockFragment || statement instanceof IImportFragment;
+    }
+
+    /**
      * Resolves a block of an if, of an else, or of a case of a switch. Their constructs bind no variables.
      */
     @Nonnull
@@ -129,23 +170,42 @@ public final class Resolution extends FragmentRewriter {
         // the variable is in scope from the next statement on, so the expression cannot name it
         final IExpressionFragment expression = rewriteExpression(assignment.expression());
         currentBlock().declare(assignment.name(), expression.type());
-        return rebuildAssignment(assignment, expression);
+        return new IResolvedAssignmentFragment(expression);
+    }
+
+    @Nonnull
+    @Override
+    protected IStatementFragment rewriteResolvedAssignment(@Nonnull final IResolvedAssignmentFragment assignment) {
+        throw new IllegalArgumentException("resolution resolves a program once, so it cannot hold resolved statements");
     }
 
     @Nonnull
     @Override
     protected IStatementFragment rewriteIfLet(@Nonnull final IIfLetFragment ifLet) {
         final IExpressionFragment value = rewriteExpression(ifLet.value());
-        final IBlockFragment thenBlock = rewriteBlockWith(SlotLayout.boundVariables(ifLet), ifLet.thenBlock());
-        final IBlockFragment elseBlock = ifLet.elseBlock().map(this::rewriteBlock).orElse(null);
-        return rebuildIfLet(ifLet, value, thenBlock, elseBlock);
+        final IResolvedBlockFragment thenBlock =
+                rewriteBlockWith(SlotLayout.boundVariables(ifLet), ifLet.thenBlock());
+        final IResolvedBlockFragment elseBlock = ifLet.elseBlock().map(this::rewriteBlock).orElse(null);
+        return new IResolvedIfLetFragment(value, thenBlock, elseBlock);
+    }
+
+    @Nonnull
+    @Override
+    protected IStatementFragment rewriteResolvedIfLet(@Nonnull final IResolvedIfLetFragment ifLet) {
+        throw new IllegalArgumentException("resolution resolves a program once, so it cannot hold resolved statements");
     }
 
     @Nonnull
     @Override
     protected IStatementFragment rewriteFor(@Nonnull final IForFragment loop) {
         final IExpressionFragment sequence = rewriteExpression(loop.sequence());
-        return rebuildFor(loop, sequence, rewriteBlockWith(SlotLayout.boundVariables(loop), loop.body()));
+        return new IResolvedForFragment(sequence, rewriteBlockWith(SlotLayout.boundVariables(loop), loop.body()));
+    }
+
+    @Nonnull
+    @Override
+    protected IStatementFragment rewriteResolvedFor(@Nonnull final IResolvedForFragment loop) {
+        throw new IllegalArgumentException("resolution resolves a program once, so it cannot hold resolved statements");
     }
 
     @Nonnull
@@ -153,14 +213,20 @@ public final class Resolution extends FragmentRewriter {
     protected IStatementFragment rewriteConsume(@Nonnull final IConsumeFragment consume) {
         final IExpressionFragment stream = rewriteExpression(consume.stream());
         // the initial value of the state is outside of the cases, so it cannot name the state
-        final IConsumeFragment.State state = consume.state()
-                .map(aState -> rebuildConsumeState(aState, rewriteExpression(aState.initialValue())))
+        final IExpressionFragment initialState = consume.state()
+                .map(state -> rewriteExpression(state.initialValue()))
                 .orElse(null);
-        final IConsumeFragment.Case valueCase = rewriteCaseOf(consume, consume.valueCase());
-        final IConsumeFragment.Case endCase =
+        final IResolvedBlockFragment valueCase = rewriteCaseOf(consume, consume.valueCase());
+        final IResolvedBlockFragment endCase =
                 consume.endCase().map(aCase -> rewriteCaseOf(consume, aCase)).orElse(null);
-        final IConsumeFragment.Case stoppedCase = rewriteCaseOf(consume, consume.stoppedCase());
-        return rebuildConsume(consume, stream, state, valueCase, endCase, stoppedCase);
+        final IResolvedBlockFragment stoppedCase = rewriteCaseOf(consume, consume.stoppedCase());
+        return new IResolvedConsumeFragment(stream, initialState, valueCase, endCase, stoppedCase);
+    }
+
+    @Nonnull
+    @Override
+    protected IStatementFragment rewriteResolvedConsume(@Nonnull final IResolvedConsumeFragment consume) {
+        throw new IllegalArgumentException("resolution resolves a program once, so it cannot hold resolved statements");
     }
 
     @Nonnull
@@ -179,7 +245,7 @@ public final class Resolution extends FragmentRewriter {
     @Override
     protected IExpressionFragment rewriteClosure(@Nonnull final IClosureFragment closure) {
         final ResolvedBody resolved = resolveBody(SlotLayout.boundVariables(closure), closure.body());
-        return new IResolvedClosureFragment(closure.parameters(), closure.resultType(), resolved.block(),
+        return new IResolvedClosureFragment(closure.type().parameterTypes(), closure.resultType(), resolved.block(),
                 resolved.captures());
     }
 
@@ -214,9 +280,9 @@ public final class Resolution extends FragmentRewriter {
     }
 
     @Nonnull
-    private IConsumeFragment.Case rewriteCaseOf(@Nonnull final IConsumeFragment consume,
-                                                @Nonnull final IConsumeFragment.Case aCase) {
-        return rebuildConsumeCase(aCase, rewriteBlockWith(SlotLayout.boundVariables(consume, aCase), aCase.body()));
+    private IResolvedBlockFragment rewriteCaseOf(@Nonnull final IConsumeFragment consume,
+                                                 @Nonnull final IConsumeFragment.Case aCase) {
+        return rewriteBlockWith(SlotLayout.boundVariables(consume, aCase), aCase.body());
     }
 
     /**
@@ -231,9 +297,9 @@ public final class Resolution extends FragmentRewriter {
         currentBody = body;
         final IResolvedBlockFragment resolvedBlock = rewriteBlockWith(boundVariables, block);
         currentBody = enclosing;
-        final ImmutableList<IResolvedReferenceFragment> captures = body.captures.values()
+        final ImmutableList<IResolvedReferenceFragment> captures = body.captures.entrySet()
                 .stream()
-                .map(capture -> resolve(capture.name(), capture.type()))
+                .map(capture -> resolve(capture.getKey(), capture.getValue().type()))
                 .collect(ImmutableList.toImmutableList());
         return new ResolvedBody(resolvedBlock, captures);
     }
@@ -250,7 +316,7 @@ public final class Resolution extends FragmentRewriter {
             final Integer slot = block.slotOf(name);
             if (slot != null) {
                 checkType(block.typeOf(slot), type);
-                return new IResolvedLocalReferenceFragment(name, type, depth, slot);
+                return new IResolvedLocalReferenceFragment(type, depth, slot);
             }
             depth++;
         }
@@ -261,7 +327,7 @@ public final class Resolution extends FragmentRewriter {
             return known;
         }
         final IResolvedCaptureReferenceFragment capture =
-                new IResolvedCaptureReferenceFragment(name, type, body.captures.size());
+                new IResolvedCaptureReferenceFragment(type, body.captures.size());
         body.captures.put(name, capture);
         return capture;
     }

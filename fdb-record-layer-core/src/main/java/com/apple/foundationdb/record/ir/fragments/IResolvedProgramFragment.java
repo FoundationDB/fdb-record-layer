@@ -34,7 +34,8 @@ import java.util.function.Supplier;
  * A program as resolution creates it, see {@link IProgramFragment}: the statements of the program and the number of
  * its slots. The program is the outermost body, and its statements run in one environment with one slot for each
  * {@code let} of the program, as a block has, see {@link IResolvedBlockFragment}. Linking takes only a program of this
- * kind.
+ * kind. Resolution drops the declarations of the program and of its blocks, because they do not run, so only the code
+ * of the program is left.
  */
 @API(API.Status.EXPERIMENTAL)
 public final class IResolvedProgramFragment implements IFragment {

@@ -26,10 +26,12 @@ import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionCallFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
+import com.apple.foundationdb.record.ir.fragments.IResolvedAssignmentFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IType;
 import com.apple.foundationdb.record.ir.lowering.Lowering;
 import com.apple.foundationdb.record.ir.resolution.Resolution;
+import com.google.common.collect.ImmutableList;
 import org.junit.jupiter.api.Test;
 
 import javax.annotation.Nonnull;
@@ -40,7 +42,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Tests for linking, see {@link ExecutableProgram#link}: the call sites of the specializations of extern functions,
- * the type repository of a program, and the programs that linking rejects. Linking needs no record store.
+ * the type repository of a program, and the programs that linking rejects. Linking needs no record store. Resolution
+ * drops the package statement and the declarations, so the index of a statement of a linked program does not count
+ * them.
  */
 class LinkingTest {
     private static final IType INT = new IPrimitiveType(IPrimitiveType.Kind.INT, false);
@@ -62,9 +66,9 @@ class LinkingTest {
         // both calls are of the same specialization, so they share one call site
         assertThat(TestExterns.countedInitializations() - before).isEqualTo(1);
         assertThat(program.callSites()).hasSize(1);
-        final TestExterns.Named callSite = (TestExterns.Named)program.callSite(callee(program, 2));
+        final TestExterns.Named callSite = (TestExterns.Named)program.callSite(callee(program, 0));
         assertThat(callSite.initializer()).isEqualTo("counted");
-        assertThat(program.callSite(callee(program, 3))).isSameAs(callSite);
+        assertThat(program.callSite(callee(program, 1))).isSameAs(callSite);
     }
 
     @Test
@@ -76,11 +80,11 @@ class LinkingTest {
                 let c = identity(2)""");
         // the calls with an int share a call site, and the call with a string has its own
         assertThat(program.callSites()).hasSize(2);
-        final TestExterns.Named ofInt = (TestExterns.Named)program.callSite(callee(program, 2));
+        final TestExterns.Named ofInt = (TestExterns.Named)program.callSite(callee(program, 0));
         assertThat(ofInt.specialization().reference().typeArguments()).containsExactly(INT);
-        assertThat(((TestExterns.Named)program.callSite(callee(program, 3))).specialization().reference()
+        assertThat(((TestExterns.Named)program.callSite(callee(program, 1))).specialization().reference()
                 .typeArguments()).containsExactly(STRING);
-        assertThat(program.callSite(callee(program, 4))).isSameAs(ofInt);
+        assertThat(program.callSite(callee(program, 2))).isSameAs(ofInt);
     }
 
     @Test
@@ -91,8 +95,8 @@ class LinkingTest {
                 @java(method: "sizeOfString") extern variant func size<string>(_ a: string) -> int
                 let a = size(1)
                 let b = size("b")""");
-        assertThat(((TestExterns.Named)program.callSite(callee(program, 4))).initializer()).isEqualTo("sizeOfInt");
-        assertThat(((TestExterns.Named)program.callSite(callee(program, 5))).initializer())
+        assertThat(((TestExterns.Named)program.callSite(callee(program, 0))).initializer()).isEqualTo("sizeOfInt");
+        assertThat(((TestExterns.Named)program.callSite(callee(program, 1))).initializer())
                 .isEqualTo("sizeOfString");
     }
 
@@ -104,9 +108,9 @@ class LinkingTest {
                 let c: color = .RED""");
         final IResolvedProgramFragment resolved = program.program();
         assertThat(program.typeRepository().getMessageDescriptor(
-                CascadesTypeConverter.toCascades(value(resolved, 1).type()))).isNotNull();
+                CascadesTypeConverter.toCascades(value(resolved, 0).type()))).isNotNull();
         assertThat(program.typeRepository().getEnumDescriptor(
-                CascadesTypeConverter.toCascades(value(resolved, 2).type()))).isNotNull();
+                CascadesTypeConverter.toCascades(value(resolved, 1).type()))).isNotNull();
     }
 
     @Test
@@ -144,14 +148,17 @@ class LinkingTest {
         // a half has no representation at run time outside of a vector
         assertThatThrownBy(() -> link(PACKAGE + "extern func smallFloat() -> half\nlet a = smallFloat()"))
                 .isInstanceOf(FrlIrLinkingException.class);
-        // linking needs a resolved program, also if the statements of a resolved program are those of checking: a
-        // reference by name, a checked block, a checked closure, and a checked stream block
-        assertThatThrownBy(() -> linkStatementsOf("let a = 1\nlet b = a"))
-                .isInstanceOf(IllegalArgumentException.class);
+        // linking needs a resolved program, also if the statements of a resolved program are those of checking: a let
+        // with a name, a checked block, a reference by name, a checked closure, and a checked stream block; and it has
+        // no declarations, which resolution drops
+        assertThatThrownBy(() -> linkStatementsOf("let a = 1")).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> linkStatementsOf("if true {\n}")).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> linkStatementsOf("let f = { (x: int) -> int in 1 }"))
+        assertThatThrownBy(() -> linkValueOf("let a = 1\nlet b = a", 1)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> linkValueOf("let f = { (x: int) -> int in 1 }", 0))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> linkStatementsOf("let s = stream {\n    yield 1\n}"))
+        assertThatThrownBy(() -> linkValueOf("let s = stream {\n    yield 1\n}", 0))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> linkStatementsOf("typealias number = int"))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -168,6 +175,16 @@ class LinkingTest {
         return ExecutableProgram.link(new IResolvedProgramFragment(parseProgram(text).statements(), 2));
     }
 
+    /**
+     * Links the value of a let of a checked program as the only statement of a resolved program.
+     */
+    @Nonnull
+    private static ExecutableProgram linkValueOf(@Nonnull final String text, final int statement) {
+        final IExpressionFragment value = ((IAssignmentFragment)parseProgram(text).statements().get(statement))
+                .expression();
+        return ExecutableProgram.link(new IResolvedProgramFragment(ImmutableList.of(value), 2));
+    }
+
     @Nonnull
     private static IFunctionReferenceFragment callee(@Nonnull final ExecutableProgram program, final int statement) {
         return (IFunctionReferenceFragment)((IFunctionCallFragment)value(program.program(), statement)).callee();
@@ -175,6 +192,6 @@ class LinkingTest {
 
     @Nonnull
     private static IExpressionFragment value(@Nonnull final IResolvedProgramFragment program, final int statement) {
-        return ((IAssignmentFragment)program.statements().get(statement)).expression();
+        return ((IResolvedAssignmentFragment)program.statements().get(statement)).expression();
     }
 }
