@@ -25,6 +25,9 @@ import com.apple.foundationdb.record.ExecuteProperties;
 import com.apple.foundationdb.record.RecordCoreException;
 import com.apple.foundationdb.record.RecordCursor;
 import com.apple.foundationdb.record.RecordCursorResult;
+import com.apple.foundationdb.record.ir.FrlIrLibrary;
+import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
+import com.apple.foundationdb.record.ir.lowering.Lowering;
 import com.apple.foundationdb.record.ir.resolution.Resolution;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordContext;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStoreTestBase;
@@ -35,9 +38,13 @@ import com.apple.test.Tags;
 import com.google.common.collect.ImmutableList;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
+import java.net.URL;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -48,9 +55,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Tests for execution, see {@link ExecutableProgram#execute} and {@link ExecutableProgram#executeStream}: programs
- * that call only extern functions, closures, and stream blocks, compiled by resolution and linking, run against a
- * record store. The extern functions are in {@link TestExterns}.
+ * Tests for execution, see {@link ExecutableProgram#execute} and {@link ExecutableProgram#executeStream}: programs,
+ * compiled by lowering, resolution, and linking, run against a record store. Lowering replaces the functions that
+ * FRL-IR defines with closures, so a run calls only extern functions and closures. The extern functions are in
+ * {@link TestExterns}.
  */
 @Tag(Tags.RequiresFDB)
 class ExecutionTest extends FDBRecordStoreTestBase {
@@ -525,13 +533,104 @@ class ExecutionTest extends FDBRecordStoreTestBase {
         assertThatThrownBy(() -> results(EXTERNS + "plus(1, 2)")).isInstanceOf(IllegalArgumentException.class);
     }
 
+    @Test
+    void executeCallOfFunctionRunsItsBody() throws Exception {
+        assertThat(run(EXTERNS + """
+                func addOne(x: int) -> int {
+                    let one = 1
+                    return plus(x, one)
+                }
+                addOne(x: 5)""")).isEqualTo(6);
+    }
+
+    @Test
+    void executeGenericFunctionWithEarlyReturnGivesValueOfItsReturn() throws Exception {
+        assertThat(run(EXTERNS + """
+                func pick<T>(c: boolean, a: T, b: T) -> T {
+                    if c {
+                        return a
+                    }
+                    return b
+                }
+                pick(c: isPositive(1), a: "first", b: "second")""")).isEqualTo("first");
+    }
+
+    @Test
+    void executeFunctionReadsVariableOfItsDefinitionWhereCallHidesItsName() throws Exception {
+        // in the loop, the x of the loop hides the x of the program, but f reads the x of the program
+        assertThat(elements(EXTERNS + """
+                let x = 1
+                func f() -> int { x }
+                let t = stream {
+                    for x in [10, 20] {
+                        yield plus(x, f())
+                    }
+                }
+                t""")).containsExactly(11, 21);
+    }
+
+    @Test
+    void executeFunctionAsValueIsClosure() throws Exception {
+        assertThat(run(EXTERNS + """
+                func twice(x: int) -> int { plus(x, x) }
+                applyTwice(twice, 3)""")).isEqualTo(12);
+    }
+
+    @Test
+    void executeGenericFunctionOfStreamsWithClosure() throws Exception {
+        assertThat(elements(EXTERNS + """
+                func mapAll<T, R>(upstream: stream<T>, result: (T) -> R) -> stream<R> {
+                    stream {
+                        consume upstream {
+                            case .value(next):
+                                yield result(next)
+                            case .stopped(reason):
+                                yield break reason
+                        }
+                    }
+                }
+                mapAll(upstream: ints(), result: { x in plus(x, 10) })""")).containsExactly(11, 12, 13);
+    }
+
+    @Test
+    void executeScriptCallsFunctionsOfLibrary(@TempDir final Path scripts) throws Exception {
+        // a script of the package test.TestExterns, in the directory of that package, with the functions on streams
+        // of the runtime library
+        final Path script = scripts.resolve("test").resolve("TestExterns").resolve("streams.frlir");
+        Files.createDirectories(script.getParent());
+        Files.writeString(script, """
+                @java("com.apple.foundationdb.record.ir.runtime") package test.TestExterns
+
+                import com.apple.foundationdb.record.runtime.frlir.Streams.*
+
+                extern func plus(_ a: int, _ b: int) -> int
+                extern func isPositive(_ x: int) -> boolean
+                extern func ints() -> stream<int>
+
+                ints().filter { x in isPositive(plus(x, -1)) }
+                        .map { x in plus(x, 10) }
+                        .flatmap { y in explode([y, plus(y, 100)]) }""");
+        final FrlIrLibrary library =
+                FrlIrLibrary.load(resourceRoot("com/apple/foundationdb/record/runtime/frlir/Streams.frlir"));
+        final IProgramFragment program = library.checkScripts(scripts).get(Path.of("test/TestExterns/streams.frlir"));
+        assertThat(elements(results(ExecutableProgram.link(Resolution.resolve(Lowering.lower(program))))))
+                .containsExactly(12, 112, 13, 113);
+    }
+
     /**
      * Runs a program whose value is a stream, and gives the results of a cursor on the stream: the results with an
      * element, and then the result without one.
      */
     @Nonnull
     private List<RecordCursorResult<QueryResult>> results(@Nonnull final String text) throws Exception {
-        final ExecutableProgram program = link(text);
+        return results(link(text));
+    }
+
+    /**
+     * Runs an executable program whose value is a stream, and gives the results of a cursor on the stream.
+     */
+    @Nonnull
+    private List<RecordCursorResult<QueryResult>> results(@Nonnull final ExecutableProgram program) throws Exception {
         try (FDBRecordContext context = openContext()) {
             openSimpleRecordStore(context);
             try (RecordCursor<QueryResult> cursor = program.executeStream(recordStore, EvaluationContext.empty(),
@@ -575,6 +674,20 @@ class ExecutionTest extends FDBRecordStoreTestBase {
 
     @Nonnull
     private static ExecutableProgram link(@Nonnull final String text) {
-        return ExecutableProgram.link(Resolution.resolve(parseProgram(text)));
+        return ExecutableProgram.link(Resolution.resolve(Lowering.lower(parseProgram(text))));
+    }
+
+    /**
+     * Returns the root of the tree that has a resource of the given path: the directory on the class path that the
+     * path of the resource starts at.
+     */
+    @Nonnull
+    private static Path resourceRoot(@Nonnull final String resource) throws Exception {
+        final URL url = Objects.requireNonNull(ExecutionTest.class.getClassLoader().getResource(resource));
+        Path root = Path.of(url.toURI());
+        for (int i = 0; i < Path.of(resource).getNameCount(); i++) {
+            root = root.getParent();
+        }
+        return root;
     }
 }

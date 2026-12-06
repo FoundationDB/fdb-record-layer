@@ -28,6 +28,7 @@ import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
 import com.apple.foundationdb.record.ir.fragments.IResolvedProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IType;
+import com.apple.foundationdb.record.ir.lowering.Lowering;
 import com.apple.foundationdb.record.ir.resolution.Resolution;
 import org.junit.jupiter.api.Test;
 
@@ -136,8 +137,9 @@ class LinkingTest {
 
     @Test
     void linkProgramThatCannotRunFails() {
-        // lowering must replace the calls of the functions that FRL-IR defines
-        assertThatThrownBy(() -> link("func k(x: int) -> int {\n    x\n}\nlet a = k(x: 1)"))
+        // without lowering, a call of a function that FRL-IR defines reaches linking
+        assertThatThrownBy(() -> ExecutableProgram.link(Resolution.resolve(
+                parseProgram("func k(x: int) -> int {\n    x\n}\nlet a = k(x: 1)"))))
                 .isInstanceOf(FrlIrLinkingException.class);
         // a half has no representation at run time outside of a vector
         assertThatThrownBy(() -> link(PACKAGE + "extern func smallFloat() -> half\nlet a = smallFloat()"))
@@ -155,7 +157,7 @@ class LinkingTest {
 
     @Nonnull
     private static ExecutableProgram link(@Nonnull final String text) {
-        return ExecutableProgram.link(Resolution.resolve(parseProgram(text)));
+        return ExecutableProgram.link(Resolution.resolve(Lowering.lower(parseProgram(text))));
     }
 
     /**
