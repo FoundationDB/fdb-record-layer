@@ -460,7 +460,7 @@ test_block:
                  FROM "venue", (SELECT "day", "seats" FROM "venue"."slots") AS SQ
                 WHERE SQ."day" = 'mon' AND "venue"."city" IS NOT NULL
       - supported_version: 4.19.6.0
-      - explain: "ISCAN(mv_pk_in_key [EQUALS promote(@c30 AS STRING)]) | FILTER _.parent.city NOT_NULL | MAP (_.parent AS venue, _.unnesting_0.seats AS seats)"
+      - explain: "ISCAN(mv_pk_in_key [EQUALS promote(@c30 AS STRING)]) | FILTER _.parent.city NOT_NULL | MAP ((_.parent.venue_no AS venue_no, _.parent.city AS city, _.parent.slots AS slots) AS venue, _.unnesting_0.seats AS seats)"
       - result: [{venue: {venue_no: 1, city: 'SF', slots: !ignore x}, seats: 10}]
     -
       # The version is a pseudo column, so `*` does not include it.
