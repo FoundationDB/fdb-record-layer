@@ -24,8 +24,11 @@ import com.apple.foundationdb.annotation.API;
 import com.apple.foundationdb.record.RecordCoreArgumentException;
 import com.apple.foundationdb.record.RecordCoreException;
 import com.apple.foundationdb.record.RecordMetaData;
+import com.apple.foundationdb.record.RecordStoreState;
+import com.apple.foundationdb.record.logging.LogMessageKeys;
 import com.apple.foundationdb.record.metadata.Index;
 import com.apple.foundationdb.record.metadata.JoinedRecordType;
+import com.apple.foundationdb.record.metadata.MetaDataException;
 import com.apple.foundationdb.record.metadata.RecordType;
 import com.apple.foundationdb.record.metadata.SyntheticRecordType;
 import com.apple.foundationdb.record.metadata.UnnestedRecordType;
@@ -90,6 +93,30 @@ public class SyntheticRecordPlanner {
      */
     public SyntheticRecordPlanner(@Nonnull FDBRecordStore store) {
         this(store, new RecordQueryPlanner(store.getRecordMetaData(), store.getRecordStoreState()));
+    }
+
+    /**
+     * Validate that the joins of a joined record type can be planned from each of its constituents. Joining to a
+     * constituent of another synthetic record type queries records of that type, which needs an index on it that
+     * can evaluate the join condition, because synthetic records cannot be scanned.
+     *
+     * @param metaData the meta-data the joined record type belongs to
+     * @param joinedRecordType the joined record type
+     * @throws com.apple.foundationdb.record.metadata.MetaDataException if a join cannot be planned
+     */
+    public static void validateJoinedRecordType(@Nonnull RecordMetaData metaData, @Nonnull JoinedRecordType joinedRecordType) {
+        // Plan as if every index were readable. Whether an index is readable in a particular store is checked when
+        // that store plans the join.
+        final RecordQueryPlanner planner = new RecordQueryPlanner(metaData, new RecordStoreState(null, null));
+        for (JoinedRecordType.JoinConstituent joinConstituent : joinedRecordType.getConstituents()) {
+            try {
+                new JoinedRecordPlanner(joinedRecordType, planner).plan(joinConstituent);
+            } catch (RecordCoreException e) {
+                throw new MetaDataException("cannot plan joins of joined record type from constituent", e)
+                        .addLogInfo(LogMessageKeys.RECORD_TYPE, joinedRecordType.getName())
+                        .addLogInfo(LogMessageKeys.CONSTITUENT, joinConstituent.getName());
+            }
+        }
     }
 
     /**

@@ -123,7 +123,10 @@ public class MetaDataPlanContext implements PlanContext {
         }
         final ImmutableList.Builder<Index> indexes = ImmutableList.builder();
         for (final var syntheticRecordType : metaData.getSyntheticRecordTypesFromRecordTypes(queriedRecordTypes)) {
-            indexes.addAll(syntheticRecordType.getIndexes());
+            // A synthetic record type composed of other synthetic record types cannot be expanded into a graph yet.
+            if (!syntheticRecordType.hasSyntheticConstituent()) {
+                indexes.addAll(syntheticRecordType.getIndexes());
+            }
         }
         return indexes.build();
     }
