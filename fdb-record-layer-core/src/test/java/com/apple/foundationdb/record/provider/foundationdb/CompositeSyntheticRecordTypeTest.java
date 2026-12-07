@@ -22,9 +22,11 @@ package com.apple.foundationdb.record.provider.foundationdb;
 
 import com.apple.foundationdb.record.IndexEntry;
 import com.apple.foundationdb.record.IndexScanType;
+import com.apple.foundationdb.record.IndexState;
 import com.apple.foundationdb.record.RecordCoreException;
 import com.apple.foundationdb.record.RecordMetaData;
 import com.apple.foundationdb.record.RecordMetaDataBuilder;
+import com.apple.foundationdb.record.RecordMetaDataProvider;
 import com.apple.foundationdb.record.ScanProperties;
 import com.apple.foundationdb.record.TestRecordsNestedMapProto;
 import com.apple.foundationdb.record.TupleRange;
@@ -42,6 +44,7 @@ import com.apple.foundationdb.record.query.expressions.Query;
 import com.apple.foundationdb.record.query.plan.synthetic.SyntheticRecordFromStoredRecordPlan;
 import com.apple.foundationdb.record.query.plan.synthetic.SyntheticRecordMultiStepPlan;
 import com.apple.foundationdb.record.query.plan.synthetic.SyntheticRecordPlanner;
+import com.apple.foundationdb.subspace.Subspace;
 import com.apple.foundationdb.tuple.Tuple;
 import com.apple.test.Tags;
 import com.google.protobuf.Message;
@@ -58,6 +61,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
 import static com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper.ENTRY_OTHER;
@@ -715,6 +719,211 @@ class CompositeSyntheticRecordTypeTest extends FDBRecordStoreQueryTestBase {
             assertThatThrownBy(() -> recordStore.deleteRecordsWhere(Query.field("rec_id").equalsValue(1L)))
                     .isInstanceOf(Query.InvalidExpressionException.class)
                     .hasMessageContaining("OuterOtherEntry$key");
+            commit(context);
+        }
+    }
+
+    /**
+     * Open the store with the indexes on composed types, mark those indexes disabled, and save records, so the indexes
+     * have to be built.
+     */
+    private void saveRecordsWithComposedTypeIndexesDisabled(@Nonnull String... otherDisabledIndexes) {
+        try (FDBRecordContext context = openContext()) {
+            createOrOpenRecordStore(context, compositeMetaDataWithIndexes());
+            for (String indexName : List.of(CompositeSyntheticRecordTypesHelper.ENTRY_OTHER_INDEX, CompositeSyntheticRecordTypesHelper.OUTER_OTHER_ENTRY_INDEX)) {
+                context.asyncToSync(FDBStoreTimer.Waits.WAIT_INDEX_OPERATION, recordStore.markIndexDisabled(indexName));
+            }
+            for (String indexName : otherDisabledIndexes) {
+                context.asyncToSync(FDBStoreTimer.Waits.WAIT_INDEX_OPERATION, recordStore.markIndexDisabled(indexName));
+            }
+            recordStore.saveRecord(outerRecord(1L, 10L, 100L, 200L));
+            recordStore.saveRecord(outerRecord(2L, 100L, 10L, 100L));
+            recordStore.saveRecord(outerRecord(3L, 200L));
+            recordStore.saveRecord(otherRecord(10L));
+            recordStore.saveRecord(otherRecord(100L));
+            recordStore.saveRecord(otherRecord(200L));
+            commit(context);
+        }
+    }
+
+    @Nonnull
+    private OnlineIndexer newIndexer(@Nonnull String indexName) {
+        try (FDBRecordContext context = openContext()) {
+            createOrOpenRecordStore(context, compositeMetaDataWithIndexes());
+            return OnlineIndexer.newBuilder()
+                    .setRecordStore(recordStore)
+                    .setIndex(indexName)
+                    .build();
+        }
+    }
+
+    private void buildIndex(@Nonnull String indexName) {
+        try (OnlineIndexer indexer = newIndexer(indexName)) {
+            indexer.buildIndex();
+        }
+    }
+
+    @Test
+    void buildIndexesOnComposedTypesOnline() {
+        saveRecordsWithComposedTypeIndexesDisabled();
+        buildIndex(CompositeSyntheticRecordTypesHelper.ENTRY_OTHER_INDEX);
+        buildIndex(CompositeSyntheticRecordTypesHelper.OUTER_OTHER_ENTRY_INDEX);
+        try (FDBRecordContext context = openContext()) {
+            createOrOpenRecordStore(context, compositeMetaDataWithIndexes());
+            assertThat(recordStore.isIndexReadable(CompositeSyntheticRecordTypesHelper.ENTRY_OTHER_INDEX)).isTrue();
+            assertThat(recordStore.isIndexReadable(CompositeSyntheticRecordTypesHelper.OUTER_OTHER_ENTRY_INDEX)).isTrue();
+            assertSyntheticIndexesMatchRecords();
+            assertThat(scanIndexKeys(CompositeSyntheticRecordTypesHelper.ENTRY_OTHER_INDEX)).hasSize(4);
+            assertThat(scanIndexKeys(CompositeSyntheticRecordTypesHelper.OUTER_OTHER_ENTRY_INDEX)).hasSize(4);
+            commit(context);
+        }
+    }
+
+    @Test
+    void buildIndexOnComposedTypeWithDisabledIndexOnConstituentType() {
+        saveRecordsWithComposedTypeIndexesDisabled(CompositeSyntheticRecordTypesHelper.OUTER_ENTRY_INT_VALUE_INDEX);
+        // Records of EntryOther are generated from an OtherRecord by looking up the OuterRecords whose entries join to it,
+        // so building the index does not need the index on OuterEntry.
+        buildIndex(CompositeSyntheticRecordTypesHelper.ENTRY_OTHER_INDEX);
+        try (FDBRecordContext context = openContext()) {
+            createOrOpenRecordStore(context, compositeMetaDataWithIndexes());
+            assertThat(recordStore.isIndexReadable(CompositeSyntheticRecordTypesHelper.ENTRY_OTHER_INDEX)).isTrue();
+            assertThat(recordStore.isIndexDisabled(CompositeSyntheticRecordTypesHelper.OUTER_ENTRY_INT_VALUE_INDEX)).isTrue();
+            assertThat(scanIndexKeys(CompositeSyntheticRecordTypesHelper.ENTRY_OTHER_INDEX)).hasSize(4);
+            commit(context);
+        }
+    }
+
+    @Nonnull
+    private OnlineIndexScrubber newScrubber(@Nonnull String indexName) {
+        try (FDBRecordContext context = openContext()) {
+            createOrOpenRecordStore(context, compositeMetaDataWithIndexes());
+            return OnlineIndexScrubber.newBuilder()
+                    .setRecordStore(recordStore)
+                    .setIndex(indexName)
+                    .setScrubbingPolicy(OnlineIndexScrubber.ScrubbingPolicy.newBuilder()
+                            .setLogWarningsLimit(Integer.MAX_VALUE)
+                            .setAllowRepair(false)
+                            .build())
+                    .build();
+        }
+    }
+
+    private long scrubMissingIndexEntries(@Nonnull String indexName) {
+        try (OnlineIndexScrubber scrubber = newScrubber(indexName)) {
+            return scrubber.scrubMissingIndexEntries();
+        }
+    }
+
+    private long scrubDanglingIndexEntries(@Nonnull String indexName) {
+        try (OnlineIndexScrubber scrubber = newScrubber(indexName)) {
+            return scrubber.scrubDanglingIndexEntries();
+        }
+    }
+
+    @Test
+    void scrubIndexesOnComposedTypesFindsMissingEntries() {
+        saveRecordsWithComposedTypeIndexesDisabled();
+        for (String indexName : List.of(CompositeSyntheticRecordTypesHelper.ENTRY_OTHER_INDEX, CompositeSyntheticRecordTypesHelper.OUTER_OTHER_ENTRY_INDEX)) {
+            buildIndex(indexName);
+            assertThat(scrubMissingIndexEntries(indexName)).as(indexName).isZero();
+            try (FDBRecordContext context = openContext()) {
+                createOrOpenRecordStore(context, compositeMetaDataWithIndexes());
+                final Index index = recordStore.getRecordMetaData().getIndex(indexName);
+                final List<Tuple> keys = scanIndexKeys(indexName);
+                assertThat(keys).as(indexName).isNotEmpty();
+                context.ensureActive().clear(recordStore.indexSubspace(index).pack(keys.get(0)));
+                commit(context);
+            }
+            assertThat(scrubMissingIndexEntries(indexName)).as(indexName).isOne();
+        }
+    }
+
+    @Test
+    void scrubIndexOnComposedTypeFindsDanglingEntries() {
+        saveRecordsWithComposedTypeIndexesDisabled();
+        final String indexName = CompositeSyntheticRecordTypesHelper.ENTRY_OTHER_INDEX;
+        buildIndex(indexName);
+        assertThat(scrubDanglingIndexEntries(indexName)).isZero();
+        try (FDBRecordContext context = openContext()) {
+            createOrOpenRecordStore(context, compositeMetaDataWithIndexes());
+            final Subspace indexSubspace = recordStore.indexSubspace(recordStore.getRecordMetaData().getIndex(indexName));
+            // The OuterRecord has no entry at position 5, and there is no OtherRecord 999.
+            context.ensureActive().set(indexSubspace.pack(Tuple.from("other10", "k5").addAll(entryOtherKey(1L, 5, 10L))), new byte[0]);
+            context.ensureActive().set(indexSubspace.pack(Tuple.from("other999", "k0").addAll(entryOtherKey(1L, 0, 999L))), new byte[0]);
+            commit(context);
+        }
+        // Scrubbing indexes on synthetic record types only reports issues, as repairing them is not supported.
+        assertThat(scrubDanglingIndexEntries(indexName)).isEqualTo(2);
+    }
+
+    /**
+     * Save records with meta-data that has no synthetic record types or indexes, so that opening the store with
+     * {@link #compositeMetaDataWithIndexes()} adds all of the indexes together.
+     */
+    private void saveRecordsWithoutIndexes() {
+        try (FDBRecordContext context = openContext()) {
+            createOrOpenRecordStore(context, CompositeSyntheticRecordTypesHelper.newMetaDataBuilder().build());
+            recordStore.saveRecord(outerRecord(1L, 10L, 100L, 200L));
+            recordStore.saveRecord(outerRecord(2L, 100L, 10L, 100L));
+            recordStore.saveRecord(otherRecord(10L));
+            recordStore.saveRecord(otherRecord(100L));
+            commit(context);
+        }
+    }
+
+    /**
+     * Open the store with {@link #compositeMetaDataWithIndexes()}, giving every index that needs rebuilding the given
+     * state, regardless of how many records there are.
+     */
+    private void openWithNewIndexState(@Nonnull FDBRecordContext context, @Nonnull IndexState newIndexState) {
+        final FDBRecordStoreBase.UserVersionChecker checker = new FDBRecordStoreBase.UserVersionChecker() {
+            @Deprecated
+            @Override
+            public CompletableFuture<Integer> checkUserVersion(int oldUserVersion, int oldMetaDataVersion, RecordMetaDataProvider metaData) {
+                return CompletableFuture.completedFuture(oldUserVersion);
+            }
+
+            @Override
+            public IndexState needRebuildIndex(Index index, long recordCount, boolean indexOnNewRecordTypes) {
+                return newIndexState;
+            }
+        };
+        recordStore = getStoreBuilder(context, compositeMetaDataWithIndexes())
+                .setUserVersionChecker(checker)
+                .createOrOpen();
+    }
+
+    @Test
+    void checkVersionBuildsIndexesOnComposedTypes() {
+        saveRecordsWithoutIndexes();
+        try (FDBRecordContext context = openContext()) {
+            openWithNewIndexState(context, IndexState.READABLE);
+            for (String indexName : List.of(CompositeSyntheticRecordTypesHelper.OUTER_ENTRY_INT_VALUE_INDEX,
+                    CompositeSyntheticRecordTypesHelper.OUTER_OTHER_ID_INDEX, CompositeSyntheticRecordTypesHelper.ENTRY_OTHER_INDEX,
+                    CompositeSyntheticRecordTypesHelper.OUTER_OTHER_ENTRY_INDEX)) {
+                assertThat(recordStore.getIndexState(indexName)).as(indexName).isEqualTo(IndexState.READABLE);
+            }
+            assertSyntheticIndexesMatchRecords();
+            assertThat(scanIndexKeys(CompositeSyntheticRecordTypesHelper.ENTRY_OTHER_INDEX)).hasSize(3);
+            commit(context);
+        }
+    }
+
+    @Test
+    void checkVersionMakesIndexesOnComposedTypesWriteOnly() {
+        saveRecordsWithoutIndexes();
+        try (FDBRecordContext context = openContext()) {
+            openWithNewIndexState(context, IndexState.WRITE_ONLY);
+            for (String indexName : List.of(CompositeSyntheticRecordTypesHelper.OUTER_ENTRY_INT_VALUE_INDEX,
+                    CompositeSyntheticRecordTypesHelper.OUTER_OTHER_ID_INDEX, CompositeSyntheticRecordTypesHelper.ENTRY_OTHER_INDEX,
+                    CompositeSyntheticRecordTypesHelper.OUTER_OTHER_ENTRY_INDEX)) {
+                assertThat(recordStore.getIndexState(indexName)).as(indexName).isEqualTo(IndexState.WRITE_ONLY);
+            }
+            // Maintaining the write-only indexes on composed types looks up the records of their synthetic constituents
+            // from stored records, so it does not need the write-only indexes on those types.
+            recordStore.saveRecord(otherRecord(200L));
+            recordStore.saveRecord(outerRecord(3L, 200L, 10L));
             commit(context);
         }
     }
