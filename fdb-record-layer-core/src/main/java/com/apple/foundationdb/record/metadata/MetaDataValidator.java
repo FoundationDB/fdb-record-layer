@@ -29,10 +29,11 @@ import com.apple.foundationdb.record.query.plan.synthetic.SyntheticRecordPlanner
 import com.google.protobuf.Descriptors;
 
 import javax.annotation.Nonnull;
-import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Validator for {@link RecordMetaData}.
@@ -80,16 +81,38 @@ public class MetaDataValidator implements RecordMetaDataProvider {
         if (!syntheticRecordType.hasSyntheticConstituent()) {
             return;
         }
-        final List<Index> indexes = new ArrayList<>(syntheticRecordType.getIndexes());
-        indexes.addAll(syntheticRecordType.getMultiTypeIndexes());
-        if (!indexes.isEmpty()) {
-            // Index maintenance does not propagate changes through more than one level of synthetic record types yet.
-            throw new MetaDataException("indexes on synthetic record types with synthetic constituents are not supported",
-                    LogMessageKeys.RECORD_TYPE, syntheticRecordType.getName(),
-                    LogMessageKeys.INDEX_NAME, indexes.get(0).getName());
-        }
         if (syntheticRecordType instanceof JoinedRecordType) {
-            SyntheticRecordPlanner.validateJoinedRecordType(metaData, (JoinedRecordType)syntheticRecordType);
+            final JoinedRecordType joinedRecordType = (JoinedRecordType)syntheticRecordType;
+            validateDisjointConstituents(joinedRecordType);
+            SyntheticRecordPlanner.validateJoinedRecordType(metaData, joinedRecordType);
+        }
+    }
+
+    /**
+     * Validate that no two constituents of a joined record type with a synthetic constituent are made of records of the
+     * same stored record type. Index maintenance relies on this: a change to a stored record then changes the records of
+     * only one constituent, so joining to the other constituents only reads records and index entries that the change
+     * does not write.
+     *
+     * @param joinedRecordType a joined record type with a synthetic constituent
+     */
+    protected void validateDisjointConstituents(@Nonnull JoinedRecordType joinedRecordType) {
+        final Map<RecordType, String> constituentByStoredType = new HashMap<>();
+        for (JoinedRecordType.JoinConstituent constituent : joinedRecordType.getConstituents()) {
+            final RecordType constituentType = constituent.getRecordType();
+            final Set<RecordType> storedTypes = constituentType instanceof SyntheticRecordType<?>
+                    ? ((SyntheticRecordType<?>)constituentType).getStoredRecordTypes()
+                    : Collections.singleton(constituentType);
+            for (RecordType storedType : storedTypes) {
+                final String otherConstituent = constituentByStoredType.put(storedType, constituent.getName());
+                if (otherConstituent != null) {
+                    throw new MetaDataException("constituents of a joined record type with synthetic constituents share a stored record type",
+                            LogMessageKeys.RECORD_TYPE, joinedRecordType.getName(),
+                            LogMessageKeys.CONSTITUENT, constituent.getName(),
+                            LogMessageKeys.EXPECTED, otherConstituent,
+                            LogMessageKeys.EXPECTED_TYPE, storedType.getName());
+                }
+            }
         }
     }
 

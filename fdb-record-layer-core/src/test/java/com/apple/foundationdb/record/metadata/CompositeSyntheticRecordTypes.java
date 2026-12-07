@@ -49,6 +49,8 @@ public final class CompositeSyntheticRecordTypes {
     public static final String OUTER_OTHER_ENTRY = "OuterOtherEntry";
     public static final String OUTER_ENTRY_INT_VALUE_INDEX = "OuterEntry$int_value";
     public static final String OUTER_OTHER_ID_INDEX = "OuterRecord$other_id";
+    public static final String ENTRY_OTHER_INDEX = "EntryOther$other_value_key";
+    public static final String OUTER_OTHER_ENTRY_INDEX = "OuterOtherEntry$value_other_value";
 
     @Nonnull
     private static final KeyExpression ENTRIES = field("map").nest(field("entry", KeyExpression.FanType.FanOut));
@@ -88,6 +90,18 @@ public final class CompositeSyntheticRecordTypes {
     @Nonnull
     public static JoinedRecordTypeBuilder addOuterOther(@Nonnull RecordMetaDataBuilder metaDataBuilder) {
         metaDataBuilder.addIndex("OuterRecord", new Index(OUTER_OTHER_ID_INDEX, field("other_id")));
+        return addOuterOtherWithoutIndex(metaDataBuilder);
+    }
+
+    /**
+     * Add {@value #OUTER_OTHER} without an index on {@code OuterRecord.other_id}, so joining from {@code OtherRecord}
+     * scans {@code OuterRecord}s.
+     *
+     * @param metaDataBuilder the meta-data builder to add the type to
+     * @return the new joined record type
+     */
+    @Nonnull
+    public static JoinedRecordTypeBuilder addOuterOtherWithoutIndex(@Nonnull RecordMetaDataBuilder metaDataBuilder) {
         final JoinedRecordTypeBuilder outerOther = metaDataBuilder.addJoinedRecordType(OUTER_OTHER);
         outerOther.addConstituent("outer", metaDataBuilder.getRecordType("OuterRecord"));
         outerOther.addConstituent("other", metaDataBuilder.getRecordType("OtherRecord"));
@@ -102,6 +116,20 @@ public final class CompositeSyntheticRecordTypes {
         outerOtherEntry.addNestedConstituent("entry", TestRecordsNestedMapProto.MapRecord.Entry.getDescriptor(), "oo",
                 field("outer").nest(ENTRIES));
         return outerOtherEntry;
+    }
+
+    /**
+     * Add an index on each of {@value #ENTRY_OTHER} and {@value #OUTER_OTHER_ENTRY}, which have synthetic constituents.
+     *
+     * @param metaDataBuilder the meta-data builder with the types to add the indexes to
+     */
+    public static void addComposedTypeIndexes(@Nonnull RecordMetaDataBuilder metaDataBuilder) {
+        metaDataBuilder.addIndex(ENTRY_OTHER, new Index(ENTRY_OTHER_INDEX, Key.Expressions.concat(
+                field("other").nest("other_value"),
+                field("oe").nest(field("entry").nest("key")))));
+        metaDataBuilder.addIndex(OUTER_OTHER_ENTRY, new Index(OUTER_OTHER_ENTRY_INDEX, Key.Expressions.concat(
+                field("entry").nest("value"),
+                field("oo").nest(field("other").nest("other_value")))));
     }
 
     /**

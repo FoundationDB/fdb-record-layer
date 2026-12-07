@@ -232,12 +232,27 @@ class CompositeSyntheticRecordTypeMetaDataTest {
     }
 
     @Test
-    void buildIndexOnCompositeTypeFails() {
+    void buildIndexesOnComposedTypes() {
         final RecordMetaDataBuilder metaDataBuilder = CompositeSyntheticRecordTypes.newMetaDataBuilder();
         CompositeSyntheticRecordTypes.addAll(metaDataBuilder);
-        metaDataBuilder.addIndex(OUTER_OTHER_ENTRY, new Index("OuterOtherEntry$key", field("entry").nest("key")));
+        CompositeSyntheticRecordTypes.addComposedTypeIndexes(metaDataBuilder);
+        final RecordMetaData metaData = metaDataBuilder.build();
+        assertThat(metaData.getSyntheticRecordType(ENTRY_OTHER).getIndexes()).hasSize(1);
+        assertThat(metaData.getSyntheticRecordType(OUTER_OTHER_ENTRY).getIndexes()).hasSize(1);
+    }
+
+    @Test
+    void buildJoinOfConstituentsSharingStoredTypeFails() {
+        final RecordMetaDataBuilder metaDataBuilder = CompositeSyntheticRecordTypes.newMetaDataBuilder();
+        CompositeSyntheticRecordTypes.addOuterEntry(metaDataBuilder);
+        CompositeSyntheticRecordTypes.addOuterEntryIntValueIndex(metaDataBuilder);
+        // Both constituents are made of OuterRecord records, so saving one OuterRecord would change both sides of the join.
+        final JoinedRecordTypeBuilder entryOuter = metaDataBuilder.addJoinedRecordType("EntryOuter");
+        entryOuter.addConstituent("oe", metaDataBuilder.getSyntheticRecordType(OUTER_ENTRY));
+        entryOuter.addConstituent("outer", metaDataBuilder.getRecordType("OuterRecord"));
+        entryOuter.addJoin("oe", field("entry").nest("int_value"), "outer", field("rec_id"));
         assertThatThrownBy(metaDataBuilder::build)
                 .isInstanceOf(MetaDataException.class)
-                .hasMessageContaining("indexes on synthetic record types with synthetic constituents are not supported");
+                .hasMessageContaining("constituents of a joined record type with synthetic constituents share a stored record type");
     }
 }
