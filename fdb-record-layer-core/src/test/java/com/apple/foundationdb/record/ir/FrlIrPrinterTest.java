@@ -35,9 +35,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 class FrlIrPrinterTest {
     /**
      * A program with a closure that captures a variable, a stream block, a consume with a state, and a for loop in a
-     * case of the consume.
+     * case of the consume. An extern function calls the closure, so inlining keeps the closure.
      */
     private static final String PROGRAM = """
+            extern func apply(_ f: (int) -> int, _ x: int) -> int
             extern func ints() -> stream<int>
             extern func plus(_ a: int, _ b: int) -> int
             let one = 1
@@ -46,7 +47,7 @@ class FrlIrPrinterTest {
                 consume ints() with total: int = 0 {
                     case .value(v):
                         for w in [v] {
-                            yield addOne(w)
+                            yield apply(addOne, w)
                         }
                         continue plus(total, v)
                     case .stopped(reason):
@@ -58,6 +59,7 @@ class FrlIrPrinterTest {
     void printWritesCheckedProgramAsTextWritesIt() {
         // only the declarations and the body of the closure differ from the text
         assertThat(FrlIrPrinter.print(parseProgram(PROGRAM))).isEqualTo("""
+                // extern func apply(_ f: (int) -> int, _ x: int) -> int
                 // extern func ints() -> stream<int>
                 // extern func plus(_ a: int, _ b: int) -> int
                 let one = 1
@@ -68,7 +70,7 @@ class FrlIrPrinterTest {
                     consume ints() with total: int = 0 {
                         case .value(v):
                             for w in [v] {
-                                yield addOne(w)
+                                yield apply(addOne, w)
                             }
                             continue plus(total, v)
                         case .stopped(reason):
@@ -94,7 +96,7 @@ class FrlIrPrinterTest {
                     consume {0:0} with {0}: int = 0 {
                         case .value({1}):  // 3 slots
                             for {0} in [{0:1}] {  // 2 slots
-                                let {1} = {c0}({0:0})
+                                let {1} = apply({c0}, {0:0})
                                 yield {0:1}
                             }
                             let {2} = plus({0:0}, {0:1})

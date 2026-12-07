@@ -57,21 +57,38 @@ import java.util.Objects;
  * </ol>
  * The order of evaluation stays the same: the arguments, then the body, and then the value.
  *
+ * <p>A call of a variable that a {@code let} binds to a closure expression is inlined as a call of that closure. A
+ * {@code let} cannot change, so the variable always holds the closure. The new names of lowering are unique, and the
+ * call is in the scope of the {@code let}, so each variable that the closure uses has the same meaning at the call. A
+ * {@code let} of such a variable binds its variable to the same closure. The {@code let}s of the parameters of a copy
+ * can be such {@code let}s, so the inlining runs over the statements of each copy again: a function that takes a
+ * closure, such as {@code filter}, then has the closure inlined too.</p>
+ *
  * <p>Two calls stay calls of their closures:</p>
  * <ul>
  *     <li>A call of a closure that returns before its last statement, because the statements of a block cannot leave
  *     the block early.</li>
- *     <li>A call of a closure that is a value, such as a variable or a parameter, because the call does not hold the
- *     closure.</li>
+ *     <li>A call of any other value, such as a parameter of a closure that is not inlined, or the variable of a for
+ *     loop, because nothing tells which closure the value is.</li>
  * </ul>
  * Each copy of a body gives its variables new names: the name, {@code @}, and the number of the copy. Two copies can be
  * in one block, as in {@code plus(g(1), g(2))}, so without these names a copy could name a variable of the other copy.
+ *
+ * <p>The inlining can leave a {@code let} of a closure without a use, when it inlines all calls of its variable. Such a
+ * {@code let} stays until {@link UnusedLets} drops it, after inlining.</p>
  */
 final class Inlining extends FragmentRewriter {
     /**
      * The number of the last copy of a body.
      */
     private int copies;
+    /**
+     * The closure of each {@code let} that binds its variable to a closure, by the name of the variable: the closure
+     * expression of the {@code let} after the calls in the closure are inlined, or the closure of the variable that
+     * the {@code let} reads. The new names of lowering are unique, so one map serves the whole program.
+     */
+    @Nonnull
+    private final Map<String, IClosureFragment> letClosures = new HashMap<>();
 
     private Inlining() {
     }
@@ -98,9 +115,16 @@ final class Inlining extends FragmentRewriter {
             final IStatementFragment inner = rewriteStatement(statement);
             final List<IStatementFragment> inlined = inlined(inner);
             if (inlined == null) {
+                if (inner instanceof IAssignmentFragment assignment) {
+                    final IClosureFragment closure = closureOf(assignment.expression());
+                    if (closure != null) {
+                        letClosures.put(assignment.name(), closure);
+                    }
+                }
                 rewritten.add(inner);
             } else {
-                rewritten.addAll(inlined);
+                // the copy can call the closures of the lets of its parameters, which are known only now
+                rewritten.addAll(rewriteStatements(inlined));
             }
         }
         return rewritten.build();
@@ -115,7 +139,8 @@ final class Inlining extends FragmentRewriter {
 
     /**
      * Returns the statements that take the place of a statement whose expression is a call of a closure expression,
-     * or {@code null} if the statement stays. The statement is a {@code let}, an expression statement, or a return.
+     * or of a variable that a {@code let} binds to one, or {@code null} if the statement stays. The statement is a
+     * {@code let}, an expression statement, or a return.
      */
     @Nullable
     private List<IStatementFragment> inlined(@Nonnull final IStatementFragment statement) {
@@ -129,8 +154,11 @@ final class Inlining extends FragmentRewriter {
         } else {
             return null;
         }
-        if (!(expression instanceof IFunctionCallFragment call) || !(call.callee() instanceof IClosureFragment closure)
-                || hasEarlyReturn(closure.body())) {
+        if (!(expression instanceof IFunctionCallFragment call)) {
+            return null;
+        }
+        final IClosureFragment closure = closureOf(call.callee());
+        if (closure == null || hasEarlyReturn(closure.body())) {
             return null;
         }
         final CopyRenaming renaming = new CopyRenaming("@" + ++copies);
@@ -168,6 +196,18 @@ final class Inlining extends FragmentRewriter {
             statements.addAll(withoutValue(before, renaming.suffix));
         }
         return statements.build();
+    }
+
+    /**
+     * Returns the closure that the value of an expression is: the closure of a closure expression, or of a variable
+     * that a {@code let} binds to a closure, or {@code null} if the value can be another value.
+     */
+    @Nullable
+    private IClosureFragment closureOf(@Nonnull final IExpressionFragment expression) {
+        if (expression instanceof IClosureFragment closure) {
+            return closure;
+        }
+        return expression instanceof IVariableReferenceFragment reference ? letClosures.get(reference.name()) : null;
     }
 
     /**

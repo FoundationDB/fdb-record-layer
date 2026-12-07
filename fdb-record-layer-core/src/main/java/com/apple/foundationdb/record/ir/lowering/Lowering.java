@@ -55,13 +55,16 @@ import java.util.Map;
 
 /**
  * Lowering, the phase of compilation after checking and loading. It replaces each reference to a function that FRL-IR
- * defines with a closure of the function, so that the program calls only extern functions and closures. It has three
+ * defines with a closure of the function, so that the program calls only extern functions and closures. It has five
  * steps:
  * <ol>
  *     <li>This class replaces the references, see below.</li>
  *     <li>{@link Linearization} gives each call a statement of its own.</li>
  *     <li>{@link Inlining} replaces each call of a closure expression with the statements of the closure where it
  *     can.</li>
+ *     <li>{@link CopyLets} gives each reference to the variable of a {@code let} whose value is a variable the name
+ *     of that variable.</li>
+ *     <li>{@link UnusedLets} drops the {@code let}s that nothing names any more, if their values have no effect.</li>
  * </ol>
  * One pass in the order of the text does the first step:
  * <ol>
@@ -107,16 +110,17 @@ public final class Lowering extends FragmentRewriter {
     }
 
     /**
-     * Lowers a program, with all three steps.
+     * Lowers a program, with all of its steps.
      *
      * @param program the program as checking gives it
-     * @return the program with new names for its variables, without references to functions that FRL-IR defines, and
-     *         with the statements of the closures that can be inlined in place of their calls
+     * @return the program with new names for its variables, without references to functions that FRL-IR defines,
+     *         with the statements of the closures that can be inlined in place of their calls, and without the
+     *         {@code let}s that only copy a variable or create a closure that nothing names
      * @throws IllegalArgumentException if the program holds resolved fragments
      */
     @Nonnull
     public static IProgramFragment lower(@Nonnull final IProgramFragment program) {
-        return Inlining.inline(lowerWithoutInlining(program));
+        return UnusedLets.drop(CopyLets.substitute(Inlining.inline(lowerWithoutInlining(program))));
     }
 
     /**

@@ -26,6 +26,7 @@ import com.apple.foundationdb.record.RecordCoreException;
 import com.apple.foundationdb.record.RecordCursor;
 import com.apple.foundationdb.record.RecordCursorResult;
 import com.apple.foundationdb.record.ir.FrlIrLibrary;
+import com.apple.foundationdb.record.ir.FrlIrResources;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
 import com.apple.foundationdb.record.ir.lowering.Lowering;
 import com.apple.foundationdb.record.ir.resolution.Resolution;
@@ -42,7 +43,6 @@ import org.junit.jupiter.api.io.TempDir;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
-import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -768,22 +768,27 @@ class ExecutionTest extends FDBRecordStoreTestBase {
                 "func pick(c: boolean, a: int, b: int) -> int {\n    if c {\n        return a\n    }\n    return b\n}\n"
                         + "plus(pick(c: isPositive(1), a: 1, b: 2), pick(c: isPositive(-1), a: 10, b: 20))",
                 "func twice(x: int) -> int { plus(x, x) }\nlet f = { (y: int) -> int in twice(x: twice(x: y)) }\n"
-                        + "applyTwice(f, 1)");
+                        + "applyTwice(f, 1)",
+                "let one = 1\nlet addOne = { (x: int) -> int in plus(x, one) }\naddOne(addOne(1))",
+                "func applyTo(f: (int) -> int, x: int) -> int { f(x) }\n"
+                        + "let addTen = { (y: int) -> int in plus(y, 10) }\n"
+                        + "plus(applyTo(f: addTen, x: 1), applyTo(f: { (y: int) -> int in plus(y, 100) }, x: 2))");
         for (final String program : programs) {
             final Object inlined = run(EXTERNS + program);
             assertThat(inlined).isNotNull();
             assertThat(runWithoutInlining(EXTERNS + program)).isEqualTo(inlined);
         }
-        final String stream = EXTERNS + """
-                let x = 1
-                func f(y: int) -> int { plus(x, y) }
-                let t = stream {
-                    for x in [10, 20] {
-                        yield f(y: x)
-                    }
-                }
-                t""";
-        assertThat(elements(results(linkWithoutInlining(stream)))).isEqualTo(elements(stream));
+        // a stream block that calls a function, and one that calls the closure of a let; in both, the variable of the
+        // for loop hides the x that the function or the closure reads
+        final List<String> streams = ImmutableList.of(
+                "let x = 1\nfunc f(y: int) -> int { plus(x, y) }\n"
+                        + "let t = stream {\n    for x in [10, 20] {\n        yield f(y: x)\n    }\n}\nt",
+                "let x = 1\nlet f = { (y: int) -> int in plus(x, y) }\n"
+                        + "let t = stream {\n    for x in [10, 20] {\n        yield f(x)\n    }\n}\nt");
+        for (final String stream : streams) {
+            assertThat(elements(EXTERNS + stream)).containsExactly(11, 21);
+            assertThat(elements(results(linkWithoutInlining(EXTERNS + stream)))).containsExactly(11, 21);
+        }
     }
 
     @Test
@@ -804,8 +809,7 @@ class ExecutionTest extends FDBRecordStoreTestBase {
                 ints().filter { x in isPositive(plus(x, -1)) }
                         .map { x in plus(x, 10) }
                         .flatmap { y in explode([y, plus(y, 100)]) }""");
-        final FrlIrLibrary library =
-                FrlIrLibrary.load(resourceRoot("com/apple/foundationdb/record/runtime/frlir/Streams.frlir"));
+        final FrlIrLibrary library = FrlIrResources.runtimeLibrary();
         final IProgramFragment program = library.checkScripts(scripts).get(Path.of("test/TestExterns/streams.frlir"));
         final ExecutableProgram executable = ExecutableProgram.link(Resolution.resolve(Lowering.lower(program)));
         assertThat(elements(results(executable))).containsExactly(12, 112, 13, 113);
@@ -933,19 +937,5 @@ class ExecutionTest extends FDBRecordStoreTestBase {
     @Nonnull
     private static ExecutableProgram linkWithoutInlining(@Nonnull final String text) {
         return ExecutableProgram.link(Resolution.resolve(Lowering.lowerWithoutInlining(parseProgram(text))));
-    }
-
-    /**
-     * Returns the root of the tree that has a resource of the given path: the directory on the class path that the
-     * path of the resource starts at.
-     */
-    @Nonnull
-    private static Path resourceRoot(@Nonnull final String resource) throws Exception {
-        final URL url = Objects.requireNonNull(ExecutionTest.class.getClassLoader().getResource(resource));
-        Path root = Path.of(url.toURI());
-        for (int i = 0; i < Path.of(resource).getNameCount(); i++) {
-            root = root.getParent();
-        }
-        return root;
     }
 }

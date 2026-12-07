@@ -26,9 +26,10 @@ import com.apple.foundationdb.record.RecordCursor;
 import com.apple.foundationdb.record.RecordCursorResult;
 import com.apple.foundationdb.record.RecordMetaData;
 import com.apple.foundationdb.record.RecordMetaDataBuilder;
-import com.apple.foundationdb.record.ir.FrlIrLibrary;
 import com.apple.foundationdb.record.ir.FrlIrPrinter;
+import com.apple.foundationdb.record.ir.FrlIrResources;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedProgramFragment;
 import com.apple.foundationdb.record.ir.lowering.Lowering;
 import com.apple.foundationdb.record.ir.resolution.Resolution;
 import com.apple.foundationdb.record.ir.runtime.ExecutableProgram;
@@ -46,19 +47,20 @@ import org.junit.jupiter.api.Test;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
-import java.net.URL;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
+import static com.apple.foundationdb.record.ir.FrlIrResources.RUNTIME;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Runs the example scanRestaurants.frlir of the runtime library against restaurants in a record store: the scan of the
  * restaurants, the explode of their reviews, the filter of the bad reviews, and the map to the name of the restaurant
  * and the rating. The scan uses the Java sides of the modules {@code Comparisons}, {@code Scan}, {@code Logic}, and
- * {@code Streams}. The test is also a demo, so it prints the lowered program and the results.
+ * {@code Streams}. The test is also a demo, so it prints the lowered program, the resolved program, and the results.
+ * The resolved program has the addresses of the variables instead of their names, see {@link FrlIrPrinter}.
  *
  * <p>The comparisons of the script are an equality with 10 on the first field of the primary key and the range from 5
  * to 10 on the second field. So the primary key of a restaurant is its record type key, 10, and then its id, and the
@@ -66,7 +68,6 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @Tag(Tags.RequiresFDB)
 class ScanRestaurantsTest extends FDBRecordStoreTestBase {
-    private static final String RUNTIME = "com/apple/foundationdb/record/runtime/frlir/";
     private static final String SCAN_RESTAURANTS = RUNTIME + "examples/scanRestaurants.frlir";
     private static final List<FrlIrRestaurantsProto.Restaurant> RESTAURANTS = ImmutableList.of(
             restaurant(3, "Pasta Palace", ImmutableList.of(review(2, "bland"), review(5, "great"))),
@@ -80,9 +81,12 @@ class ScanRestaurantsTest extends FDBRecordStoreTestBase {
     void scanRestaurantsGivesNameAndRatingOfEachBadReview() throws Exception {
         saveRestaurants();
         final IProgramFragment lowered = Lowering.lower(script());
-        final List<String> results = results(ExecutableProgram.link(Resolution.resolve(lowered)), null);
+        final IResolvedProgramFragment resolved = Resolution.resolve(lowered);
+        final List<String> results = results(ExecutableProgram.link(resolved), null);
         System.out.println("==== scanRestaurants.frlir, lowered ====");
         System.out.println(FrlIrPrinter.print(lowered));
+        System.out.println("==== scanRestaurants.frlir, resolved ====");
+        System.out.println(FrlIrPrinter.print(resolved));
         System.out.println("==== results ====");
         results.forEach(System.out::println);
         // the ids from 5 to 9, and of their reviews those with a rating below 3
@@ -105,8 +109,8 @@ class ScanRestaurantsTest extends FDBRecordStoreTestBase {
 
     @Nonnull
     private static IProgramFragment script() throws Exception {
-        return Objects.requireNonNull(FrlIrLibrary.load(resourceRoot(RUNTIME + "Logic.frlir"))
-                .checkScripts(resourceRoot(SCAN_RESTAURANTS))
+        return Objects.requireNonNull(FrlIrResources.runtimeLibrary()
+                .checkScripts(FrlIrResources.scriptsRoot())
                 .get(Path.of(SCAN_RESTAURANTS)));
     }
 
@@ -172,15 +176,5 @@ class ScanRestaurantsTest extends FDBRecordStoreTestBase {
     @Nonnull
     private static FrlIrRestaurantsProto.Review review(final int rating, @Nonnull final String opinion) {
         return FrlIrRestaurantsProto.Review.newBuilder().setRating(rating).setOpinion(opinion).build();
-    }
-
-    @Nonnull
-    private static Path resourceRoot(@Nonnull final String resource) throws Exception {
-        final URL url = Objects.requireNonNull(ScanRestaurantsTest.class.getClassLoader().getResource(resource));
-        Path root = Path.of(url.toURI());
-        for (int i = 0; i < Path.of(resource).getNameCount(); i++) {
-            root = root.getParent();
-        }
-        return root;
     }
 }

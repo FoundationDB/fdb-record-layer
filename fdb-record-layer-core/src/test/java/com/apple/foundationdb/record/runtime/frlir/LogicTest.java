@@ -21,7 +21,7 @@
 package com.apple.foundationdb.record.runtime.frlir;
 
 import com.apple.foundationdb.record.EvaluationContext;
-import com.apple.foundationdb.record.ir.FrlIrLibrary;
+import com.apple.foundationdb.record.ir.FrlIrResources;
 import com.apple.foundationdb.record.ir.cascades.CascadesTypeConverter;
 import com.apple.foundationdb.record.ir.fragments.IFunctionDeclarationFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
@@ -47,7 +47,6 @@ import org.junit.jupiter.api.Test;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
-import java.net.URL;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -56,6 +55,7 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Supplier;
 
+import static com.apple.foundationdb.record.ir.FrlIrResources.RUNTIME;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -65,7 +65,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * that lose their value when they become a float or a double.
  */
 class LogicTest {
-    private static final String LOGIC = "com/apple/foundationdb/record/runtime/frlir/Logic.frlir";
+    private static final String LOGIC = RUNTIME + "Logic.frlir";
     private static final String NOT_A_UUID = "not a uuid";
     private static final Map<String, Supplier<BuiltInFunction<Value>>> CASCADES_FUNCTIONS =
             ImmutableMap.<String, Supplier<BuiltInFunction<Value>>>builder()
@@ -113,7 +113,7 @@ class LogicTest {
      */
     @Nonnull
     private static List<IFunctionDeclarationFragment> variants() throws Exception {
-        final IProgramFragment logic = FrlIrLibrary.load(resourceRoot(LOGIC)).programs().get(Path.of(LOGIC));
+        final IProgramFragment logic = FrlIrResources.runtimeLibrary().programs().get(Path.of(LOGIC));
         final List<IFunctionDeclarationFragment> variants = new ArrayList<>();
         for (final IStatementFragment statement : Objects.requireNonNull(logic).statements()) {
             if (statement instanceof IModuleBlockFragment module) {
@@ -212,15 +212,5 @@ class LogicTest {
     @Nonnull
     private static IPrimitiveType.Kind kind(@Nonnull final IType type) {
         return ((IPrimitiveType)type).kind();
-    }
-
-    @Nonnull
-    private static Path resourceRoot(@Nonnull final String resource) throws Exception {
-        final URL url = Objects.requireNonNull(LogicTest.class.getClassLoader().getResource(resource));
-        Path root = Path.of(url.toURI());
-        for (int i = 0; i < Path.of(resource).getNameCount(); i++) {
-            root = root.getParent();
-        }
-        return root;
     }
 }

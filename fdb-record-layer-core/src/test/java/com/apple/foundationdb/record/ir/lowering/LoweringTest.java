@@ -295,7 +295,8 @@ class LoweringTest {
                 let y = addOne(x: 5)"""));
         final List<IStatementFragment> statements = program.statements();
         // the argument for the parameter, the statements of the body, and the value of its return; linearization gave
-        // the call of the return a let in the body, so the copy has it too
+        // the call of the return a let in the body, so the copy has it too; the let of y only copies #1@1, but it is
+        // the last statement of the program, so it stays
         assertThat(statements.subList(2, statements.size())).containsExactly(
                 new IAssignmentFragment("x#1@1", literal(5)),
                 new IAssignmentFragment("one#1@1", literal(1)),
@@ -340,10 +341,10 @@ class LoweringTest {
                 func addOne(x: int) -> int { plus(x, 1) }
                 let f = { (y: int) -> int in addOne(x: y) }"""));
         final IClosureFragment f = (IClosureFragment)((IAssignmentFragment)program.statements().get(2)).expression();
-        // the body of one expression gets the statements of addOne, so the value of f is the value of a return
+        // the body of one expression gets the statements of addOne, so the value of f is the value of a return; the
+        // let of the parameter x only copies y, so the return reads y, and the let goes
         assertThat(f.body().statements()).containsExactly(
-                new IAssignmentFragment("x#1@1", reference("y#1")),
-                new IReturnFragment(plus(program.statements(), reference("x#1@1"), literal(1))));
+                new IReturnFragment(plus(program.statements(), reference("y#1"), literal(1))));
     }
 
     @Test
@@ -354,11 +355,11 @@ class LoweringTest {
                 let f = { (y: int) -> int in addOne(x: plus(y, 2)) }"""));
         final IClosureFragment f = (IClosureFragment)((IAssignmentFragment)program.statements().get(2)).expression();
         // the call of plus in the argument gets a let, so the call of addOne becomes the value of a return; the copy of
-        // the body of addOne takes the place of the return, and the return gets the value of the copy
+        // the body of addOne takes the place of the return, and the return gets the value of the copy; the let of the
+        // parameter x only copies #1, so the return reads #1, and the let goes
         assertThat(f.body().statements()).containsExactly(
                 new IAssignmentFragment("#1", plus(program.statements(), reference("y#1"), literal(2))),
-                new IAssignmentFragment("x#1@1", reference("#1")),
-                new IReturnFragment(plus(program.statements(), reference("x#1@1"), literal(1))));
+                new IReturnFragment(plus(program.statements(), reference("#1"), literal(1))));
     }
 
     @Test
@@ -372,6 +373,81 @@ class LoweringTest {
         final List<IStatementFragment> statements = program.statements();
         assertThat(statements.get(statements.size() - 1))
                 .isEqualTo(new IAssignmentFragment("#@1", plus(statements, reference("x#1@1"), literal(1))));
+    }
+
+    @Test
+    void lowerInlinesCallOfVariableOfClosureAndDropsLetOfClosure() {
+        final IProgramFragment program = Lowering.lower(parseProgram("""
+                extern func plus(_ a: int, _ b: int) -> int
+                let one = 1
+                let addOne = { (x: int) -> int in plus(x, one) }
+                let y = addOne(5)"""));
+        final List<IStatementFragment> statements = program.statements();
+        // the statements of the closure take the place of the call; then nothing names addOne, so its let goes
+        assertThat(statements.subList(1, statements.size())).containsExactly(
+                new IAssignmentFragment("one#1", literal(1)),
+                new IAssignmentFragment("x#1@1", literal(5)),
+                new IAssignmentFragment("y#1", plus(statements, reference("x#1@1"), reference("one#1"))));
+    }
+
+    @Test
+    void lowerInlinesClosureThatIsArgumentOfInlinedFunction() {
+        final IProgramFragment program = Lowering.lower(parseProgram("""
+                extern func plus(_ a: int, _ b: int) -> int
+                func applyTo(f: (int) -> int, x: int) -> int { f(x) }
+                let y = applyTo(f: { (z: int) -> int in plus(z, 1) }, x: 5)"""));
+        final List<IStatementFragment> statements = program.statements();
+        // the let of the parameter f in the copy of applyTo binds f to the closure, so the statements of the closure
+        // take the place of the call of f, and the let of f goes; the let of the parameter z of the closure only copies
+        // x, so it goes too
+        assertThat(statements.subList(2, statements.size())).containsExactly(
+                new IAssignmentFragment("x#1@1", literal(5)),
+                new IAssignmentFragment("y#1", plus(statements, reference("x#1@1"), literal(1))));
+    }
+
+    @Test
+    void lowerInlinesClosureOfVariableThatIsArgumentOfInlinedFunction() {
+        final IProgramFragment program = Lowering.lower(parseProgram("""
+                extern func plus(_ a: int, _ b: int) -> int
+                func applyTo(f: (int) -> int, x: int) -> int { f(x) }
+                let addOne = { (z: int) -> int in plus(z, 1) }
+                let y = applyTo(f: addOne, x: 5)"""));
+        final List<IStatementFragment> statements = program.statements();
+        // the let of the parameter f reads addOne, so it binds f to the closure of addOne; after the inlining of the
+        // call of f, nothing names f, and then nothing names addOne, so both lets go, as does the copy of x in z
+        assertThat(statements.subList(2, statements.size())).containsExactly(
+                new IAssignmentFragment("x#1@1", literal(5)),
+                new IAssignmentFragment("y#1", plus(statements, reference("x#1@1"), literal(1))));
+    }
+
+    @Test
+    void lowerKeepsLetOfClosureThatNothingNamesOnlyIfItIsLastStatement() {
+        final IProgramFragment program = Lowering.lower(parseProgram("""
+                extern func plus(_ a: int, _ b: int) -> int
+                let unused = { (x: int) -> int in plus(x, 1) }
+                let y = 5
+                let last = { (x: int) -> int in plus(x, 2) }"""));
+        // nothing names either closure; the value of a program can depend on its last statement, so that let stays
+        assertThat(program.statements().subList(1, program.statements().size()))
+                .extracting(statement -> ((IAssignmentFragment)statement).name())
+                .containsExactly("y#1", "last#1");
+    }
+
+    @Test
+    void lowerGivesReferencesToVariableOfCopyLetNameOfVariableThatItReads() {
+        final IProgramFragment program = Lowering.lower(parseProgram("""
+                extern func plus(_ a: int, _ b: int) -> int
+                let a = 1
+                let b = a
+                let c = b
+                let f = { (x: int) -> int in plus(x, c) }"""));
+        final List<IStatementFragment> statements = program.statements();
+        // c copies b, which copies a, so the closure reads a; then nothing names b and c, so their lets go
+        assertThat(statements.subList(1, statements.size()))
+                .extracting(statement -> ((IAssignmentFragment)statement).name())
+                .containsExactly("a#1", "f#1");
+        final IClosureFragment f = (IClosureFragment)((IAssignmentFragment)statements.get(2)).expression();
+        assertThat(f.body().statements()).containsExactly(plus(statements, reference("x#1"), reference("a#1")));
     }
 
     /**

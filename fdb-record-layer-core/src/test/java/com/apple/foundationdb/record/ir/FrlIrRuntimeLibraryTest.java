@@ -30,26 +30,20 @@ import org.junit.jupiter.api.Test;
 
 import javax.annotation.Nonnull;
 import java.io.IOException;
-import java.net.URISyntaxException;
-import java.net.URL;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
 import static com.apple.foundationdb.record.ir.FrlIrParsing.parseType;
+import static com.apple.foundationdb.record.ir.FrlIrResources.RUNTIME;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * Tests that the runtime library of FRL-IR, the files in {@code src/main/frlir}, and the scripts that use it, the
  * files in {@code src/run/frlir}, pass the checks of {@link FrlIrLibrary}. Both trees are resources, so the test
- * finds their roots on the class path.
+ * finds their roots on the class path, see {@link FrlIrResources}.
  */
 class FrlIrRuntimeLibraryTest {
-    /**
-     * The package of the runtime library, as a path.
-     */
-    private static final String RUNTIME = "com/apple/foundationdb/record/runtime/frlir/";
-
     /**
      * A script of the run tree, the plan of a scan of restaurants and their reviews.
      */
@@ -71,8 +65,8 @@ class FrlIrRuntimeLibraryTest {
     private static final String RESTAURANT_SETS = RUNTIME + "examples/restaurantSets.frlir";
 
     @Test
-    void loadChecksRuntimeLibrary() throws IOException, URISyntaxException {
-        final FrlIrLibrary library = FrlIrLibrary.load(resourceRoot(RUNTIME + "Logic.frlir"));
+    void loadChecksRuntimeLibrary() throws IOException {
+        final FrlIrLibrary library = FrlIrResources.runtimeLibrary();
         assertThat(library.programs()).containsKeys(Path.of(RUNTIME + "Aggregates.frlir"),
                 Path.of(RUNTIME + "Comparisons.frlir"), Path.of(RUNTIME + "Functions.frlir"),
                 Path.of(RUNTIME + "Logic.frlir"), Path.of(RUNTIME + "Scan.frlir"), Path.of(RUNTIME + "Sets.frlir"),
@@ -80,9 +74,9 @@ class FrlIrRuntimeLibraryTest {
     }
 
     @Test
-    void checkScriptsChecksRunScriptsAgainstRuntimeLibrary() throws IOException, URISyntaxException {
-        final FrlIrLibrary library = FrlIrLibrary.load(resourceRoot(RUNTIME + "Logic.frlir"));
-        final ImmutableMap<Path, IProgramFragment> scripts = library.checkScripts(resourceRoot(SCAN_RESTAURANTS));
+    void checkScriptsChecksRunScriptsAgainstRuntimeLibrary() throws IOException {
+        final FrlIrLibrary library = FrlIrResources.runtimeLibrary();
+        final ImmutableMap<Path, IProgramFragment> scripts = library.checkScripts(FrlIrResources.scriptsRoot());
         // the result of each plan: the name of each restaurant with the rating of each of its bad reviews, the number
         // of reviews and their average rating for each restaurant, the number of restaurants, and the restaurants of
         // a union of two scans
@@ -110,22 +104,5 @@ class FrlIrRuntimeLibraryTest {
         assertThat(scripts).containsKey(Path.of(script));
         final List<IStatementFragment> statements = scripts.get(Path.of(script)).statements();
         return ((IExpressionFragment)statements.get(statements.size() - 1)).type();
-    }
-
-    /**
-     * Returns the root of the tree that has a resource of the given path: the directory on the class path that the
-     * path of the resource starts at.
-     *
-     * @param resource the path of a resource in the tree, relative to its root
-     */
-    @Nonnull
-    private static Path resourceRoot(@Nonnull final String resource) throws URISyntaxException {
-        final URL url = FrlIrRuntimeLibraryTest.class.getClassLoader().getResource(resource);
-        assertThat(url).as("resource %s", resource).isNotNull();
-        Path root = Path.of(url.toURI());
-        for (int i = 0; i < Path.of(resource).getNameCount(); i++) {
-            root = root.getParent();
-        }
-        return root;
     }
 }
