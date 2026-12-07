@@ -139,9 +139,12 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.LinkedList;
 import java.util.List;
@@ -149,6 +152,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicLong;
@@ -4961,6 +4965,35 @@ public class FDBRecordStore extends FDBStoreBase implements FDBRecordStoreBase<M
                                                      @Nonnull Map<Index, IndexState> desiredIndexStates,
                                                      @Nonnull RebuildIndexReason reason,
                                                      @Nullable Integer oldMetaDataVersion) {
+        // Building an index on a synthetic record type with synthetic constituents can look up records of those types
+        // with indexes on them, so indexes are rebuilt in order of the depth of their record types, and those on
+        // deeper types are only rebuilt once the indexes they might look up with are readable.
+        final TreeMap<Integer, Map<Index, List<RecordType>>> indexesByDepth = new TreeMap<>();
+        for (Map.Entry<Index, List<RecordType>> entry : indexes.entrySet()) {
+            final int depth = getRecordMetaData().recordTypesForIndex(entry.getKey()).stream()
+                    .mapToInt(SyntheticRecordPlanner::depth)
+                    .max()
+                    .orElse(0);
+            // Indexes on stored record types and on synthetic record types with only stored constituents look up no
+            // synthetic records, so they are rebuilt together.
+            indexesByDepth.computeIfAbsent(Math.max(depth, 1), ignore -> new LinkedHashMap<>())
+                    .put(entry.getKey(), entry.getValue());
+        }
+        if (indexesByDepth.size() <= 1) {
+            return rebuildIndexesInParallel(indexes, desiredIndexStates, reason, oldMetaDataVersion);
+        }
+        CompletableFuture<Void> work = AsyncUtil.DONE;
+        for (Map<Index, List<RecordType>> indexesAtDepth : indexesByDepth.values()) {
+            work = work.thenCompose(ignore -> rebuildIndexesInParallel(indexesAtDepth, desiredIndexStates, reason, oldMetaDataVersion));
+        }
+        return work;
+    }
+
+    @Nonnull
+    private CompletableFuture<Void> rebuildIndexesInParallel(@Nonnull Map<Index, List<RecordType>> indexes,
+                                                             @Nonnull Map<Index, IndexState> desiredIndexStates,
+                                                             @Nonnull RebuildIndexReason reason,
+                                                             @Nullable Integer oldMetaDataVersion) {
         List<CompletableFuture<Void>> work = new ArrayList<>();
         Iterator<Map.Entry<Index, List<RecordType>>> indexIter = indexes.entrySet().iterator();
         return AsyncUtil.whileTrue(() -> {
@@ -5531,7 +5564,73 @@ public class FDBRecordStore extends FDBStoreBase implements FDBRecordStoreBase<M
                 newStates.put(index, CompletableFuture.completedFuture(IndexState.DISABLED));
             }
         }
-        return newStates;
+        return disableIndexesWithUnreadableLookupIndexes(newStates);
+    }
+
+    /**
+     * Change the new state of an index on a synthetic record type with synthetic constituents to
+     * {@link IndexState#DISABLED} if the records of its type could not be generated with the new index states,
+     * because a join to a constituent of another synthetic record type needs an index on that type that will not be
+     * readable. Building such an index would fail, and so would saving the records its records are generated from
+     * while it is maintained.
+     *
+     * @param newStates the new states of the indexes that need rebuilding
+     * @return the new states, with the states of such indexes changed to {@link IndexState#DISABLED}
+     */
+    @Nonnull
+    private Map<Index, CompletableFuture<IndexState>> disableIndexesWithUnreadableLookupIndexes(@Nonnull Map<Index, CompletableFuture<IndexState>> newStates) {
+        final RecordMetaData metaData = getRecordMetaData();
+        // An index on a deeper type can look up with an index on a shallower type, but not the other way around.
+        final List<Index> composedTypeIndexes = newStates.keySet().stream()
+                .filter(index -> !SyntheticRecordPlanner.composedRecordTypesForIndex(metaData, index).isEmpty())
+                .sorted(Comparator.comparingInt(index -> metaData.recordTypesForIndex(index).stream()
+                        .mapToInt(SyntheticRecordPlanner::depth).max().orElse(0)))
+                .collect(Collectors.toList());
+        if (composedTypeIndexes.isEmpty()) {
+            return newStates;
+        }
+        final Map<Index, IndexState> resolvedStates = new ConcurrentHashMap<>();
+        final List<CompletableFuture<Void>> resolving = new ArrayList<>(newStates.size());
+        newStates.forEach((index, stateFuture) -> resolving.add(stateFuture.thenAccept(state -> {
+            if (state != null) {
+                resolvedStates.put(index, state);
+            }
+        })));
+        final CompletableFuture<Map<Index, IndexState>> adjustedStates = AsyncUtil.whenAll(resolving).thenApply(ignore -> {
+            final Map<IndexState, List<String>> indexNamesByState = new EnumMap<>(IndexState.class);
+            resolvedStates.forEach((index, state) -> indexNamesByState.computeIfAbsent(state, ignore2 -> new ArrayList<>()).add(index.getName()));
+            RecordStoreState newRecordStoreState = getRecordStoreState();
+            for (Map.Entry<IndexState, List<String>> entry : indexNamesByState.entrySet()) {
+                newRecordStoreState = newRecordStoreState.withIndexesInState(entry.getValue(), entry.getKey());
+            }
+            final Map<Index, IndexState> adjusted = new HashMap<>(resolvedStates);
+            for (Index index : composedTypeIndexes) {
+                final IndexState state = adjusted.get(index);
+                if (state == null || state.isDisabled()) {
+                    continue;
+                }
+                try {
+                    for (SyntheticRecordType<?> composedType : SyntheticRecordPlanner.composedRecordTypesForIndex(metaData, index)) {
+                        SyntheticRecordPlanner.validateLookupIndexes(metaData, newRecordStoreState, composedType);
+                    }
+                } catch (RecordCoreException e) {
+                    if (LOGGER.isInfoEnabled()) {
+                        LOGGER.info(KeyValueLogMessage.of("disabling index whose records cannot be generated with new index states",
+                                LogMessageKeys.INDEX_NAME, index.getName(),
+                                LogMessageKeys.INDEX_STATE, state,
+                                subspaceProvider.logKey(), subspaceProvider.toString(context)), e);
+                    }
+                    adjusted.put(index, IndexState.DISABLED);
+                    newRecordStoreState = newRecordStoreState.withIndexesInState(List.of(index.getName()), IndexState.DISABLED);
+                }
+            }
+            return adjusted;
+        });
+        final Map<Index, CompletableFuture<IndexState>> result = new HashMap<>(newStates);
+        for (Index index : composedTypeIndexes) {
+            result.put(index, adjustedStates.thenApply(states -> states.get(index)));
+        }
+        return result;
     }
 
     private void maybeLogIndexesNeedingRebuilding(@Nonnull Map<Index, CompletableFuture<IndexState>> newStates,

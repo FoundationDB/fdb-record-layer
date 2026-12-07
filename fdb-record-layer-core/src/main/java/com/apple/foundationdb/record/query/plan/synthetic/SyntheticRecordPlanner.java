@@ -120,6 +120,85 @@ public class SyntheticRecordPlanner {
     }
 
     /**
+     * Validate that the synthetic records of a type can be generated from changes to any stored record with the given
+     * index states. Joining to a constituent whose type is another synthetic record type looks up its records with an
+     * index on that type, which must be readable. This checks every join that generates records of the given type,
+     * including through the synthetic record types of its constituents. Joins to stored records need no index, as
+     * stored records can be scanned instead.
+     *
+     * @param metaData the meta-data the synthetic record type belongs to
+     * @param recordStoreState the index states to plan with
+     * @param syntheticRecordType the synthetic record type whose records are generated
+     * @throws RecordCoreException if a join to a constituent of a synthetic record type cannot be planned
+     */
+    @API(API.Status.INTERNAL)
+    public static void validateLookupIndexes(@Nonnull RecordMetaData metaData, @Nonnull RecordStoreState recordStoreState,
+                                             @Nonnull SyntheticRecordType<?> syntheticRecordType) {
+        if (!syntheticRecordType.hasSyntheticConstituent()) {
+            return;
+        }
+        final RecordQueryPlanner planner = new RecordQueryPlanner(metaData, recordStoreState);
+        validateLookupIndexes(planner, syntheticRecordType, new HashSet<>());
+    }
+
+    private static void validateLookupIndexes(@Nonnull RecordQueryPlanner planner, @Nonnull SyntheticRecordType<?> syntheticRecordType,
+                                              @Nonnull Set<String> visited) {
+        if (!syntheticRecordType.hasSyntheticConstituent() || !visited.add(syntheticRecordType.getName())) {
+            return;
+        }
+        for (SyntheticRecordType.Constituent constituent : syntheticRecordType.getConstituents()) {
+            if (constituent.getRecordType() instanceof SyntheticRecordType<?>) {
+                validateLookupIndexes(planner, (SyntheticRecordType<?>)constituent.getRecordType(), visited);
+            }
+        }
+        if (syntheticRecordType instanceof JoinedRecordType) {
+            final JoinedRecordType joinedRecordType = (JoinedRecordType)syntheticRecordType;
+            for (JoinedRecordType.JoinConstituent joinConstituent : joinedRecordType.getConstituents()) {
+                new JoinedRecordPlanner(joinedRecordType, planner).plan(joinConstituent);
+            }
+        }
+    }
+
+    /**
+     * Get the record types of an index that are synthetic record types with other synthetic record types as
+     * constituents.
+     *
+     * @param metaData the meta-data the index belongs to
+     * @param index an index
+     * @return the synthetic record types of the index that have synthetic constituents
+     */
+    @API(API.Status.INTERNAL)
+    @Nonnull
+    public static List<SyntheticRecordType<?>> composedRecordTypesForIndex(@Nonnull RecordMetaData metaData, @Nonnull Index index) {
+        final List<SyntheticRecordType<?>> composedTypes = new ArrayList<>();
+        for (RecordType recordType : metaData.recordTypesForIndex(index)) {
+            if (recordType instanceof SyntheticRecordType<?> && ((SyntheticRecordType<?>)recordType).hasSyntheticConstituent()) {
+                composedTypes.add((SyntheticRecordType<?>)recordType);
+            }
+        }
+        return composedTypes;
+    }
+
+    /**
+     * Get the depth of a record type among synthetic record types: zero for a stored record type, and one more than the
+     * greatest depth of the types of its constituents for a synthetic record type.
+     *
+     * @param recordType a record type
+     * @return the depth of the record type
+     */
+    @API(API.Status.INTERNAL)
+    public static int depth(@Nonnull RecordType recordType) {
+        if (!(recordType instanceof SyntheticRecordType<?>)) {
+            return 0;
+        }
+        int maxConstituentDepth = 0;
+        for (SyntheticRecordType.Constituent constituent : ((SyntheticRecordType<?>)recordType).getConstituents()) {
+            maxConstituentDepth = Math.max(maxConstituentDepth, depth(constituent.getRecordType()));
+        }
+        return maxConstituentDepth + 1;
+    }
+
+    /**
      * Construct a plan for generating all synthetic records of a given type.
      *
      * <p>The generated records will derive from some stored record in a record store.
