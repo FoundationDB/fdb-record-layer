@@ -18,6 +18,7 @@
 // limitations under the License.
 //
 
+@java("com.apple.foundationdb.record.runtime.frlir")
 package com.apple.foundationdb.record.runtime.frlir
 
 import com.apple.foundationdb.record.runtime.frlir.Comparisons

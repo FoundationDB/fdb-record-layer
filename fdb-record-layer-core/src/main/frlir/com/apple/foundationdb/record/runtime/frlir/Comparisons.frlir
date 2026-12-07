@@ -18,6 +18,7 @@
 // limitations under the License.
 //
 
+@java("com.apple.foundationdb.record.runtime.frlir")
 package com.apple.foundationdb.record.runtime.frlir
 
 // The comparisons of a scan of the runtime: the types of a comparison and of the comparisons of a scan, the
@@ -25,9 +26,11 @@ package com.apple.foundationdb.record.runtime.frlir
 module Comparisons {
     // A comparison of a field of the primary key with a comparand, the Java class Comparisons.Comparison, which the
     // functions eq to notNull below make.
+    @java(class: "com.apple.foundationdb.record.query.expressions.Comparisons$Comparison")
     extern type comparison
     // The comparisons of a scan, ScanComparisons: zero or more equality comparisons, one for each field of the primary
     // key, and then zero or more inequality comparisons of the next field.
+    @java(class: "com.apple.foundationdb.record.query.plan.ScanComparisons")
     extern type comparisons
     // new ScanComparisons(equalityComparisons, inequalityComparisons), as in (after an import of this module)
     // Comparisons.of(equals: [Comparisons.eq(5), Comparisons.eq("hello")],
