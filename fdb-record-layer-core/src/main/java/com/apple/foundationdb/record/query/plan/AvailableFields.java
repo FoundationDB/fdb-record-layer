@@ -281,25 +281,76 @@ public class AvailableFields {
                                                 @Nonnull final ImmutableMap<String, ImmutableIntArray> constituentNameToPathMap,
                                                 @Nonnull final KeyExpression keyField,
                                                 @Nonnull final ImmutableIntArray path) {
-        final String constituentName;
-        if (recordType.isSynthetic()) {
-            if (keyField instanceof FieldKeyExpression) {
-                constituentName = ((FieldKeyExpression)keyField).getFieldName();
-            } else if (keyField instanceof NestingKeyExpression) {
-                constituentName = ((NestingKeyExpression)keyField).getParent().getFieldName();
-            } else {
-                constituentName = null;
-            }
-        } else {
-            constituentName = null;
-        }
+        final String constituentName = recordType.isSynthetic() ? firstFieldName(keyField) : null;
 
         if ((constituentName != null) && constituentNameToPathMap.containsKey(constituentName)) {
-            final ImmutableIntArray conditionalPath = Objects.requireNonNull(constituentNameToPathMap.get(constituentName));
+            final ImmutableIntArray conditionalPath = deepestConstituentPath(recordType, constituentName,
+                    Objects.requireNonNull(constituentNameToPathMap.get(constituentName)), keyField);
             return FieldData.ofConditional(IndexKeyValueToPartialRecord.TupleSource.KEY, path, conditionalPath);
         } else {
             return FieldData.ofUnconditional(IndexKeyValueToPartialRecord.TupleSource.KEY, path);
         }
+    }
+
+    @Nullable
+    private static String firstFieldName(@Nonnull final KeyExpression keyField) {
+        if (keyField instanceof FieldKeyExpression) {
+            return ((FieldKeyExpression)keyField).getFieldName();
+        } else if (keyField instanceof NestingKeyExpression) {
+            return ((NestingKeyExpression)keyField).getParent().getFieldName();
+        } else {
+            return null;
+        }
+    }
+
+    /**
+     * Get the path in the index entry to the primary key of the deepest constituent that a field of a synthetic record
+     * type belongs to. A field of a constituent whose type is another synthetic record type belongs to one of that
+     * type's constituents, which can be missing on its own because of an outer join, so copying the field is
+     * conditional upon that constituent's primary key. The primary key of a synthetic constituent is the full primary
+     * key of its record, which starts with its record type key, followed by the primary keys of its constituents in
+     * order.
+     */
+    @SuppressWarnings("UnstableApiUsage")
+    @Nonnull
+    private static ImmutableIntArray deepestConstituentPath(@Nonnull final RecordType recordType,
+                                                            @Nonnull final String constituentName,
+                                                            @Nonnull final ImmutableIntArray constituentPath,
+                                                            @Nonnull final KeyExpression keyField) {
+        ImmutableIntArray path = constituentPath;
+        RecordType currentType = constituentType(recordType, constituentName);
+        KeyExpression rest = keyField instanceof NestingKeyExpression ? ((NestingKeyExpression)keyField).getChild() : null;
+        while (currentType instanceof SyntheticRecordType<?> && rest != null) {
+            final String fieldName = firstFieldName(rest);
+            final List<? extends SyntheticRecordType.Constituent> constituents = ((SyntheticRecordType<?>)currentType).getConstituents();
+            int constituentIndex = -1;
+            for (int i = 0; i < constituents.size(); i++) {
+                if (constituents.get(i).getName().equals(fieldName)) {
+                    constituentIndex = i;
+                    break;
+                }
+            }
+            if (constituentIndex < 0) {
+                break;
+            }
+            path = ImmutableIntArray.builder(path.length() + 1).addAll(path).add(constituentIndex + 1).build();
+            currentType = constituents.get(constituentIndex).getRecordType();
+            rest = rest instanceof NestingKeyExpression ? ((NestingKeyExpression)rest).getChild() : null;
+        }
+        return path;
+    }
+
+    @Nullable
+    private static RecordType constituentType(@Nonnull final RecordType recordType, @Nonnull final String constituentName) {
+        if (!(recordType instanceof SyntheticRecordType<?>)) {
+            return null;
+        }
+        for (SyntheticRecordType.Constituent constituent : ((SyntheticRecordType<?>)recordType).getConstituents()) {
+            if (constituent.getName().equals(constituentName)) {
+                return constituent.getRecordType();
+            }
+        }
+        return null;
     }
 
     public static boolean addCoveringField(@Nonnull KeyExpression requiredExpr,

@@ -33,11 +33,15 @@ import com.apple.foundationdb.record.TupleRange;
 import com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypes;
 import com.apple.foundationdb.record.metadata.Index;
 import com.apple.foundationdb.record.metadata.JoinedRecordType;
+import com.apple.foundationdb.record.metadata.JoinedRecordTypeBuilder;
 import com.apple.foundationdb.record.metadata.Key;
 import com.apple.foundationdb.record.metadata.RecordType;
 import com.apple.foundationdb.record.metadata.SyntheticRecordType;
 import com.apple.foundationdb.record.provider.foundationdb.query.FDBRecordStoreQueryTestBase;
+import com.apple.foundationdb.record.query.RecordQuery;
 import com.apple.foundationdb.record.query.expressions.Query;
+import com.apple.foundationdb.record.query.plan.plans.RecordQueryCoveringIndexPlan;
+import com.apple.foundationdb.record.query.plan.plans.RecordQueryPlan;
 import com.apple.foundationdb.record.query.plan.synthetic.SyntheticRecordFromStoredRecordPlan;
 import com.apple.foundationdb.record.query.plan.synthetic.SyntheticRecordMaintenancePlan;
 import com.apple.foundationdb.record.query.plan.synthetic.SyntheticRecordPlanner;
@@ -768,6 +772,157 @@ class CompositeSyntheticRecordTypeTest extends FDBRecordStoreQueryTestBase {
             assertThat(recordStore.getIndexState(CompositeSyntheticRecordTypes.OUTER_OTHER_ENTRY_INDEX)).isEqualTo(IndexState.WRITE_ONLY);
             recordStore.saveRecord(otherRecord(200L));
             recordStore.saveRecord(outerRecord(3L, 200L, 10L));
+            commit(context);
+        }
+    }
+
+    private void saveRecordsWithComposedTypeIndexes() {
+        try (FDBRecordContext context = openContext()) {
+            createOrOpenRecordStore(context, compositeMetaDataWithIndexes());
+            recordStore.saveRecord(outerRecord(1L, 10L, 100L, 200L));
+            recordStore.saveRecord(outerRecord(2L, 100L, 10L, 100L));
+            recordStore.saveRecord(otherRecord(10L));
+            recordStore.saveRecord(otherRecord(100L));
+            commit(context);
+        }
+    }
+
+    @Nonnull
+    private List<FDBQueriedRecord<Message>> queryRecords(@Nonnull RecordQueryPlan plan) {
+        final List<FDBQueriedRecord<Message>> records = new ArrayList<>();
+        executeQuery(plan).forEachRemaining(records::add);
+        return records;
+    }
+
+    @Test
+    void queryIndexOnJoinedTypeWithUnnestedConstituent() {
+        saveRecordsWithComposedTypeIndexes();
+        try (FDBRecordContext context = openContext()) {
+            createOrOpenRecordStore(context, compositeMetaDataWithIndexes());
+            final RecordQuery query = RecordQuery.newBuilder()
+                    .setRecordType(ENTRY_OTHER)
+                    .setFilter(Query.field("other").matches(Query.field("other_value").equalsValue("other100")))
+                    .build();
+            final RecordQueryPlan plan = planQuery(query);
+            assertThat(plan.getUsedIndexes()).containsExactly(CompositeSyntheticRecordTypes.ENTRY_OTHER_INDEX);
+            final List<FDBQueriedRecord<Message>> records = queryRecords(plan);
+            assertThat(records).extracting(FDBRecord::getPrimaryKey)
+                    .containsExactly(entryOtherKey(1L, 0, 100L), entryOtherKey(2L, 1, 100L));
+            for (FDBQueriedRecord<Message> queriedRecord : records) {
+                // The constituent of the unnested type is itself a synthetic record, with constituents of its own.
+                final FDBQueriedRecord<Message> outerEntry = queriedRecord.getConstituent("oe");
+                assertThat(outerEntry).isNotNull();
+                assertThat(outerEntry.getSyntheticRecord()).isNotNull();
+                assertThat((Object)outerEntry.getPrimaryKey()).isEqualTo(queriedRecord.getPrimaryKey().getNestedTuple(1));
+                assertThat(outerEntry.getConstituent("outer")).isNotNull();
+                assertThat(fieldValue(queriedRecord.getRecord(), "oe", "entry", "int_value")).isEqualTo(100L);
+            }
+            commit(context);
+        }
+    }
+
+    @Test
+    void queryIndexOnUnnestedTypeWithJoinedParent() {
+        saveRecordsWithComposedTypeIndexes();
+        try (FDBRecordContext context = openContext()) {
+            createOrOpenRecordStore(context, compositeMetaDataWithIndexes());
+            final RecordQuery query = RecordQuery.newBuilder()
+                    .setRecordType(OUTER_OTHER_ENTRY)
+                    .setFilter(Query.field("entry").matches(Query.field("value").equalsValue("v2_1")))
+                    .build();
+            final RecordQueryPlan plan = planQuery(query);
+            assertThat(plan.getUsedIndexes()).containsExactly(CompositeSyntheticRecordTypes.OUTER_OTHER_ENTRY_INDEX);
+            final List<FDBQueriedRecord<Message>> records = queryRecords(plan);
+            assertThat(records).extracting(FDBRecord::getPrimaryKey).containsExactly(outerOtherEntryKey(2L, 100L, 1));
+            final FDBQueriedRecord<Message> outerOther = records.get(0).getConstituent("oo");
+            assertThat(outerOther).isNotNull();
+            assertThat((Object)outerOther.getPrimaryKey()).isEqualTo(outerOtherKey(2L, 100L));
+            final FDBQueriedRecord<Message> other = outerOther.getConstituent("other");
+            assertThat(other).isNotNull();
+            assertThat(other.getStoredRecord()).isNotNull();
+            assertThat(other.getRecord()).isEqualTo(otherRecord(100L));
+            commit(context);
+        }
+    }
+
+    @Nonnull
+    private static Object fieldValue(@Nonnull Message message, @Nonnull String... path) {
+        Object value = message;
+        for (String fieldName : path) {
+            final Message current = (Message)value;
+            value = current.getField(current.getDescriptorForType().findFieldByName(fieldName));
+        }
+        return value;
+    }
+
+    @Test
+    void coveringQueryOfIndexOnComposedType() {
+        saveRecordsWithComposedTypeIndexes();
+        try (FDBRecordContext context = openContext()) {
+            createOrOpenRecordStore(context, compositeMetaDataWithIndexes());
+            final RecordQuery query = RecordQuery.newBuilder()
+                    .setRecordType(ENTRY_OTHER)
+                    .setFilter(Query.field("other").matches(Query.field("other_value").equalsValue("other100")))
+                    .setRequiredResults(List.of(
+                            Key.Expressions.field("other").nest("other_value"),
+                            Key.Expressions.field("oe").nest(Key.Expressions.field("entry").nest("key")),
+                            Key.Expressions.field("oe").nest(Key.Expressions.field("outer").nest("rec_id")),
+                            Key.Expressions.field("other").nest("rec_id")))
+                    .build();
+            final RecordQueryPlan plan = planQuery(query);
+            assertThat(plan).isInstanceOf(RecordQueryCoveringIndexPlan.class);
+            final List<FDBQueriedRecord<Message>> records = queryRecords(plan);
+            assertThat(records).extracting(record -> Tuple.from(
+                    fieldValue(record.getRecord(), "other", "other_value"),
+                    fieldValue(record.getRecord(), "oe", "entry", "key"),
+                    fieldValue(record.getRecord(), "oe", "outer", "rec_id"),
+                    fieldValue(record.getRecord(), "other", "rec_id")))
+                    .containsExactly(Tuple.from("other100", "k0", 1L, 100L), Tuple.from("other100", "k1", 2L, 100L));
+            commit(context);
+        }
+    }
+
+    @Test
+    void coveringQueryOfIndexOnComposedTypeWithMissingInnerConstituent() {
+        // OuterOther outer joins OtherRecord, so an OuterOtherEntry record's OuterOther constituent can be missing its
+        // OtherRecord constituent.
+        final RecordMetaDataBuilder metaDataBuilder = CompositeSyntheticRecordTypes.newMetaDataBuilder();
+        final JoinedRecordTypeBuilder outerOther = metaDataBuilder.addJoinedRecordType(OUTER_OTHER);
+        outerOther.addConstituent("outer", metaDataBuilder.getRecordType("OuterRecord"));
+        outerOther.addConstituent("other", metaDataBuilder.getRecordType("OtherRecord"), true);
+        outerOther.addJoin("outer", Key.Expressions.field("other_id"), "other", Key.Expressions.field("rec_id"));
+        CompositeSyntheticRecordTypes.addOuterOtherEntry(metaDataBuilder);
+        metaDataBuilder.addIndex(OUTER_OTHER_ENTRY, new Index(CompositeSyntheticRecordTypes.OUTER_OTHER_ENTRY_INDEX, Key.Expressions.concat(
+                Key.Expressions.field("entry").nest("value"),
+                Key.Expressions.field("oo").nest(Key.Expressions.field("other").nest("other_value")))));
+        final RecordMetaData metaData = metaDataBuilder.build();
+        try (FDBRecordContext context = openContext()) {
+            createOrOpenRecordStore(context, metaData);
+            // Saving an OtherRecord does not remove an existing record that outer joined nothing in its place (see
+            // issue #1883), so it is saved before the OuterRecord that joins it.
+            recordStore.saveRecord(otherRecord(100L));
+            recordStore.saveRecord(outerRecord(1L, 10L, 100L));
+            recordStore.saveRecord(outerRecord(2L, 100L, 10L));
+            assertSyntheticIndexesMatchRecords();
+
+            final RecordQuery query = RecordQuery.newBuilder()
+                    .setRecordType(OUTER_OTHER_ENTRY)
+                    .setFilter(Query.field("entry").matches(Query.field("value").startsWith("v")))
+                    .setRequiredResults(List.of(
+                            Key.Expressions.field("entry").nest("value"),
+                            Key.Expressions.field("oo").nest(Key.Expressions.field("other").nest("other_value"))))
+                    .build();
+            final RecordQueryPlan plan = planQuery(query);
+            assertThat(plan).isInstanceOf(RecordQueryCoveringIndexPlan.class);
+            final List<FDBQueriedRecord<Message>> records = queryRecords(plan);
+            assertThat(records).extracting(FDBRecord::getPrimaryKey)
+                    .containsExactly(Tuple.from(syntheticType(OUTER_OTHER_ENTRY).getRecordTypeKey(),
+                                    Tuple.from(syntheticType(OUTER_OTHER).getRecordTypeKey(), Tuple.from(1L), null), Tuple.from(0)),
+                            outerOtherEntryKey(2L, 100L, 0));
+            // The missing OtherRecord is absent from the covered record, rather than present with no fields.
+            final Message missingOther = (Message)fieldValue(records.get(0).getRecord(), "oo");
+            assertThat(missingOther.hasField(missingOther.getDescriptorForType().findFieldByName("other"))).isFalse();
+            assertThat(fieldValue(records.get(1).getRecord(), "oo", "other", "other_value")).isEqualTo("other100");
             commit(context);
         }
     }

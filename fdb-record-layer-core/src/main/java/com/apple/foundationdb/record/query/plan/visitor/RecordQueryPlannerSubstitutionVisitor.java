@@ -27,6 +27,7 @@ import com.apple.foundationdb.record.metadata.RecordType;
 import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
 import com.apple.foundationdb.record.metadata.expressions.KeyExpressionWithChildren;
 import com.apple.foundationdb.record.metadata.expressions.ListKeyExpression;
+import com.apple.foundationdb.record.metadata.expressions.NestingKeyExpression;
 import com.apple.foundationdb.record.metadata.expressions.ThenKeyExpression;
 import com.apple.foundationdb.record.query.plan.AvailableFields;
 import com.apple.foundationdb.record.query.plan.IndexKeyValueToPartialRecord;
@@ -42,6 +43,7 @@ import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.Set;
 
 /**
@@ -142,6 +144,16 @@ public abstract class RecordQueryPlannerSubstitutionVisitor {
         if (commonPrimaryKey instanceof ThenKeyExpression || commonPrimaryKey instanceof ListKeyExpression) {
             for (KeyExpression child : ((KeyExpressionWithChildren)commonPrimaryKey).getChildren()) {
                 flattenKeys(child, fields);
+            }
+        } else if (commonPrimaryKey instanceof NestingKeyExpression
+                   && ((NestingKeyExpression)commonPrimaryKey).getParent().getFanType() == KeyExpression.FanType.None) {
+            // The primary key of a synthetic record type nests the primary key of each constituent, which for a
+            // constituent of another synthetic record type has a list of the primary keys of its own constituents.
+            final NestingKeyExpression nesting = (NestingKeyExpression)commonPrimaryKey;
+            final Set<KeyExpression> childFields = new LinkedHashSet<>();
+            flattenKeys(nesting.getChild(), childFields);
+            for (KeyExpression childField : childFields) {
+                fields.add(new NestingKeyExpression(nesting.getParent(), childField));
             }
         } else {
             fields.addAll(commonPrimaryKey.normalizeKeyForPositions());
