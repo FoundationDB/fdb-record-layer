@@ -1197,12 +1197,23 @@ public abstract class IndexingBase {
         // Stand-alone merge: hold a heartbeat lease while merging, so that it never runs alongside an active indexer.
         // The lease is claimed here, then renewed (and checked) by the merge's pre-commit callback.
         // Note that merges, by their nature, are non-mutual. And indexes that need merges should never be indexed mutually.
-        heartbeat = new IndexingHeartbeat(common.getIndexerId(), "MERGE", common.config.getLeaseLengthMillis(), false);
+        // The heartbeat field is only set once the lease was successfully claimed. Otherwise, clearing it would be a blind
+        // write to the heartbeats subspace, causing conflicts with the active indexer that holds the lease.
+        final IndexingHeartbeat mergeHeartbeat = new IndexingHeartbeat(common.getIndexerId(), "MERGE", common.config.getLeaseLengthMillis(), false);
         return MoreAsyncUtil.composeWhenComplete(
                 getRunner().runAsync(context -> openRecordStore(context)
-                                .thenCompose(store -> forEachTargetIndex(index -> updateHeartbeat(store, index))))
-                        .thenCompose(ignore -> mergeIndexes(indexesToMerge)),
-                (ignoreResult, ignoreEx) -> clearHeartbeats().handle((ignoreRet, ignoreClearEx) -> null),
+                                .thenCompose(store -> forEachTargetIndex(index -> store.getIndexState(index).isWriteOnly() ?
+                                                                                  mergeHeartbeat.checkAndUpdateHeartbeat(store, index) :
+                                                                                  AsyncUtil.DONE)))
+                        .thenCompose(ignore -> {
+                            heartbeat = mergeHeartbeat;
+                            return mergeIndexes(indexesToMerge);
+                        }),
+                (ignoreResult, ignoreEx) -> clearHeartbeats()
+                        .handle((ignoreRet, ignoreClearEx) -> {
+                            heartbeat = null; // this stand-alone merge session is over
+                            return null;
+                        }),
                 getRunner().getDatabase()::mapAsyncToSyncException);
     }
 
