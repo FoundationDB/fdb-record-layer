@@ -38,12 +38,14 @@ import com.apple.foundationdb.record.RecordCursorResult;
 import com.apple.foundationdb.record.RecordCursorStartContinuation;
 import com.apple.foundationdb.record.RecordMetaData;
 import com.apple.foundationdb.record.RecordMetaDataProvider;
+import com.apple.foundationdb.record.RecordStoreState;
 import com.apple.foundationdb.record.ScanProperties;
 import com.apple.foundationdb.record.TupleRange;
 import com.apple.foundationdb.record.logging.KeyValueLogMessage;
 import com.apple.foundationdb.record.logging.LogMessageKeys;
 import com.apple.foundationdb.record.metadata.Index;
 import com.apple.foundationdb.record.metadata.MetaDataException;
+import com.apple.foundationdb.record.metadata.SyntheticRecordType;
 import com.apple.foundationdb.record.provider.common.StoreTimer;
 import com.apple.foundationdb.record.provider.common.StoreTimerSnapshot;
 import com.apple.foundationdb.record.provider.foundationdb.indexing.IndexingHeartbeat;
@@ -225,6 +227,7 @@ public abstract class IndexingBase {
             if (!shouldBuild) {
                 return AsyncUtil.READY_FALSE; // do not index
             }
+            validateSyntheticLookupIndexes(store);
 
             List<Index> indexesToClear = new ArrayList<>(targetIndexes.size());
             if (shouldClear) {
@@ -263,6 +266,25 @@ public abstract class IndexingBase {
                 AsyncUtil.READY_FALSE
         ).thenCompose(this::markIndexReadable
         ).thenApply(ignore -> null);
+    }
+
+    /**
+     * Refuse to build an index on a synthetic record type whose records cannot be generated with the store's current
+     * index states, because a join to a constituent of another synthetic record type needs a readable index on that
+     * type. This happens before the index is marked write-only, as maintaining a write-only index whose records cannot
+     * be generated would make saving the records they are generated from fail.
+     */
+    private void validateSyntheticLookupIndexes(@Nonnull FDBRecordStore store) {
+        final RecordMetaData metaData = store.getRecordMetaData();
+        final RecordStoreState recordStoreState = store.getRecordStoreState().withWriteOnlyIndexes(
+                common.getTargetIndexes().stream().map(Index::getName).collect(Collectors.toList()));
+        for (IndexingCommon.IndexContext indexContext : common.getTargetIndexContexts()) {
+            if (indexContext.isSynthetic) {
+                for (SyntheticRecordType<?> composedType : SyntheticRecordPlanner.composedRecordTypesForIndex(metaData, indexContext.index)) {
+                    SyntheticRecordPlanner.validateLookupIndexes(metaData, recordStoreState, composedType);
+                }
+            }
+        }
     }
 
     private boolean cacheQueuedIndexes(FDBRecordStore store) {
