@@ -21,7 +21,7 @@
 /**
  * The reports a test run leaves behind in {@code .out/reports}.
  *
- * <p>This lives in {@code build-logic} rather than in {@code gradle/testing.gradle} for one reason:
+ * <p>This lives in {@code buildSrc} rather than in {@code gradle/testing.gradle} for one reason:
  * turning a stack trace into "what failed, and where" is a pile of heuristics over text, and
  * heuristics need tests. The Gradle test listener is a few lines of adapter over
  * {@link com.apple.foundationdb.gradle.testreport.TestFailureParser} and

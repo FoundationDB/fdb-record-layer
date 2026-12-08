@@ -19,11 +19,10 @@
  */
 
 // Build logic for the main build: the code that turns test failures into the reports under
-// .out/reports. It is an included build rather than buildSrc; that was considered, and would not
-// have simplified anything that matters. buildSrc is a separate build too, so the root build's
-// subprojects {} configuration and gradle/check.gradle would not reach it either, and since Gradle 8
-// its tests do not run automatically either. What it would have saved is the classpath plumbing
-// (includeBuild in settings.gradle, the buildscript block in gradle/testing.gradle).
+// .out/reports. It is buildSrc, so its classes are on every build script's classpath automatically.
+// buildSrc is a separate build, so the root build's subprojects {} configuration and
+// gradle/check.gradle do not reach it, and since Gradle 8 its tests do not run as part of a normal
+// build: CI runs them explicitly (see the `other-tests` job in .github/workflows/pull_request.yml).
 
 plugins {
     id 'java-library'

@@ -18,10 +18,6 @@
  * limitations under the License.
  */
 
-// An included build rather than buildSrc: its classes reach the build script classpath through the
-// substituted `classpath` dependency in the root build.gradle.
-includeBuild('build-logic')
-
 rootProject.name='fdb-record-layer'
 
 include 'fdb-java-annotations'

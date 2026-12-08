@@ -39,18 +39,6 @@ import com.apple.foundationdb.gradle.testreport.TestReportWriter
 import static TestReporting.getFullDisplayName
 import static TestReporting.getMixedModeVersion
 
-buildscript {
-    repositories {
-        mavenCentral()
-    }
-    dependencies {
-        // Substituted by the `build-logic` included build (see settings.gradle). A script applied
-        // with `apply from:` does not inherit the root project's buildscript classpath, so the
-        // dependency has to be declared here, where the classes are imported.
-        classpath 'com.apple.foundationdb.build:test-report:unspecified'
-    }
-}
-
 apply plugin: 'jacoco'
 // configure for test, other *Test are configured below
 jacoco {
@@ -133,7 +121,7 @@ tasks.register('singleVersionTest', Test) {
 // Helpers used from the test-listener closures below. (These live on a class rather than as script-level methods
 // because the listeners run at execution time, where a Groovy closure may no longer call back into the build script
 // under the Gradle configuration cache.) Turning a failure into a report, including collapsing junit's own frames,
-// is done by `build-logic` (see TestFailureParser), where it can be unit tested.
+// is done by `buildSrc` (see TestFailureParser), where it can be unit tested.
 class TestReporting {
     static def getMixedModeVersion(descriptor) {
         while (descriptor != null) {
@@ -182,7 +170,7 @@ class TestReporting {
 }
 
 // Reports written by the test tasks, which are picked up by CI (see actions/gradle-test/action.yml). They are written by
-// `build-logic` (see TestReportWriter), so that the exception parsing and markdown rendering can be unit tested:
+// `buildSrc` (see TestReportWriter), so that the exception parsing and markdown rendering can be unit tested:
 //  - test-summary.md: a table of all the test tasks we ran, with their failure/skipped/success counts & duration
 //  - test-failures.md: any test failures that happened, with their cause, location and stack trace
 //  - test-results.jsonl: the same information in a machine-readable form, for tools
@@ -428,11 +416,6 @@ tasks.withType(Test).configureEach { Test theTask ->
     // Raise the default heap size for the forked worker JVMs that run the tests. (Gradle’s default is only 512 MB.)
     maxHeapSize = '4g'
 
-    // Every test task reports through `build-logic`, so its own tests gate every test run: a broken
-    // reporter would otherwise silently misreport whatever failed. Up to date after the first run,
-    // so the cost is a one-off couple of seconds.
-    dependsOn gradle.includedBuild('build-logic').task(':test')
-
     configureTestTask('allTest', theTask)
     configureTestTask(theTask.name, theTask)
     configureTestTimeout(theTask)
@@ -440,8 +423,8 @@ tasks.withType(Test).configureEach { Test theTask ->
         events 'failed'
         exceptionFormat = 'full'
     }
-    // The reports are written by `build-logic`, so that the exception parsing and markdown rendering
-    // can be unit tested (see build-logic/src/test). `test-summary.md` and `test-failures.md` are
+    // The reports are written by `buildSrc`, so that the exception parsing and markdown rendering
+    // can be unit tested (see buildSrc/src/test). `test-summary.md` and `test-failures.md` are
     // picked up by the gradle actions (see actions/gradle-test/action.yml); `test-results.jsonl` is
     // the same information in a machine-readable form, for tools.
     def report = new TestReportWriter(markdownReports.toPath())
