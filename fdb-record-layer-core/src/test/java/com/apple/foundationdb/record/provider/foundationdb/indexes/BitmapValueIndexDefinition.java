@@ -37,7 +37,10 @@ import com.apple.foundationdb.record.provider.foundationdb.indexes.scenarios.Sce
 class BitmapValueIndexDefinition implements IndexDefinition {
     @Override
     public TestRecordsIndexScenariosProto.IndexedMessage generateIndexedMessage(final int ordinal) {
-        // The bit position must be a small non-negative integer.
+        // The value is the record's bit position in the index's bitmaps: the maintainer sets one bit per
+        // record, so it must be an integer that is unique per record (a null value is not indexed at all).
+        // Records are packed into fixed-size bitmaps by position, so the positions should also be dense;
+        // the ordinal is, and with the small bitmaps this test uses (16 bits), neighbouring records share one.
         return TestRecordsIndexScenariosProto.IndexedMessage.newBuilder()
                 .setIntValue(ordinal)
                 .build();
