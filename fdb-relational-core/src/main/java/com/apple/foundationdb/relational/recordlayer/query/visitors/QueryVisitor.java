@@ -682,13 +682,12 @@ public final class QueryVisitor extends DelegatingVisitor<BaseVisitor> {
         final Quantifier.ForEach collapsedQun = Quantifier.forEach(Reference.initialOf(selectExpression));
 
         // The outputs of each operator now read from the respective column of the collapsed record that holds the
-        // record of that operator. Note that this relies on the outputs of an operator being the fields of its record
-        // in order, which is the case when the relevant operator is replaced with its null-on-empty counterpart.
+        // record of that operator.
         final ImmutableList.Builder<Expression> rewired = ImmutableList.builder();
         int ordinal = 0;
         for (final LogicalOperator op : ops) {
             final Value opRecord = FieldValue.ofOrdinalNumber(collapsedQun.getFlowedObjectValue(), ordinal);
-            op.getOutput().rewireQov(opRecord).forEach(rewired::add);
+            readOutputFrom(op, opRecord).forEach(rewired::add);
             ordinal++;
         }
         final LogicalOperator collapsed = LogicalOperator.newOperatorWithPreservedExpressionNames(
@@ -696,6 +695,24 @@ public final class QueryVisitor extends DelegatingVisitor<BaseVisitor> {
 
         fragment.clearInnerJoinExpressions();
         fragment.setOperator(collapsed);
+    }
+
+    /**
+     * Returns the outputs of the given operator, but reading from {@code record} instead of from the record that the
+     * quantifier of the operator flows. This replaces the alias of that quantifier in the outputs. It does not assume
+     * that the outputs are the fields of that record in order, which they are not, for example, for an operator that
+     * unnests an array.
+     */
+    @Nonnull
+    private static Expressions readOutputFrom(@Nonnull final LogicalOperator operator, @Nonnull final Value record) {
+        final TranslationMap translationMap = TranslationMap.regularBuilder()
+                .when(operator.getQuantifier().getAlias())
+                .then((sourceAlias, leafValue) -> record)
+                .build();
+        return Expressions.of(operator.getOutput().stream()
+                .map(expression -> expression.withUnderlying(
+                        expression.getUnderlying().translateCorrelations(translationMap)))
+                .collect(ImmutableList.toImmutableList()));
     }
 
     /**
@@ -772,35 +789,12 @@ public final class QueryVisitor extends DelegatingVisitor<BaseVisitor> {
         // Range over the inner select under a null-on-empty quantifier, which does the padding for the records of the
         // preserved side that find no match.
         final Quantifier.ForEach noeQun = Quantifier.forEachWithNullOnEmpty(Reference.initialOf(innerSelect));
-        // The outputs of the operator now read from the null-on-empty quantifier instead. This replaces the alias of the
-        // quantifier in the outputs, rather than assuming that the outputs are the fields of its record in order.
-        final TranslationMap toNullOnEmpty = TranslationMap.regularBuilder()
-                .when(nullSupplyingQun.getAlias())
-                .then((sourceAlias, leafValue) -> noeQun.getFlowedObjectValue())
-                .build();
-        final Expressions noeOutput = Expressions.of(nullSupplyingOperator.getOutput().stream()
-                .map(expression -> expression.withUnderlying(
-                        expression.getUnderlying().translateCorrelations(toNullOnEmpty)))
-                .collect(ImmutableList.toImmutableList()));
+        // The outputs of the operator now read from the null-on-empty quantifier instead.
+        final Expressions noeOutput = readOutputFrom(nullSupplyingOperator, noeQun.getFlowedObjectValue());
         final LogicalOperator noeOperator = LogicalOperator.newOperatorWithPreservedExpressionNames(
                 nullSupplyingOperator.getName(), noeOutput, noeQun);
 
-        fragment.setOperators(substituteOperator(operators, nullSupplyingOperator, noeOperator));
-    }
-
-    /**
-     * Returns the given operators with {@code target} replaced by {@code substitute}. The operators are compared by
-     * identity.
-     */
-    @Nonnull
-    private static LogicalOperators substituteOperator(@Nonnull final LogicalOperators operators,
-                                                       @Nonnull final LogicalOperator target,
-                                                       @Nonnull final LogicalOperator substitute) {
-        final ImmutableList.Builder<LogicalOperator> newOperators = ImmutableList.builder();
-        for (final LogicalOperator operator : operators) {
-            newOperators.add(operator == target ? substitute : operator);
-        }
-        return LogicalOperators.of(newOperators.build());
+        fragment.setOperators(operators.substitute(nullSupplyingOperator, noeOperator));
     }
 
     @Nonnull

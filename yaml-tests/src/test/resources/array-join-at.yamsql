@@ -327,4 +327,15 @@ test_block:
           {id: 2, val: 201, at: 1},
           {id: 2, val: 202, at: 2},
           {id: 3, val: 301, at: 1}]
+    -
+      # A RIGHT JOIN whose left side has an unnesting. The outputs of the unnested table do not line up with the fields
+      # of the record that the unnesting flows, so they have to be read from the collapsed left side by their alias.
+      - query: SELECT T3."id", "x"."a", "x"."b", T1."id" FROM T3 CROSS JOIN T3."arr" AS "x" RIGHT JOIN T1 ON T1."id" = T3."id"
+      - supported_version: !current_version
+      - unorderedResult: [
+          {!pos 1: !null _, !pos 2: !null _, !pos 3: !null _, !pos 4: !l 0},
+          {!pos 1: !l 1, !pos 2: 10, !pos 3: 's11', !pos 4: !l 1},
+          {!pos 1: !l 1, !pos 2: 11, !pos 3: 's12', !pos 4: !l 1},
+          {!pos 1: !l 2, !pos 2: 20, !pos 3: 's21', !pos 4: !l 2},
+          {!pos 1: !null _, !pos 2: !null _, !pos 3: !null _, !pos 4: !l 3}]
 ...
