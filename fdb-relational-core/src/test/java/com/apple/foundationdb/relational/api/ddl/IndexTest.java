@@ -1634,4 +1634,167 @@ public class IndexTest {
         shouldFailWith(stmt, ErrorCode.UNSUPPORTED_OPERATION,
                 "Unsupported index definition, cannot map (base().COL1 AS COL1, base().COL2 AS COL2) to a key expression");
     }
+
+    @Test
+    void createSpatialIndexUngroupedWorksCorrectly() throws Exception {
+        final String stmt = "CREATE SCHEMA TEMPLATE test_template " +
+                "CREATE TABLE T(p bigint, lat double, lon double, primary key(p))" +
+                "CREATE SPATIAL INDEX MV1 USING RTREE ON T(lat, lon)";
+        indexIs(stmt, concat(field("LAT"), field("LON")), IndexTypes.GEOSPATIAL_RTREE);
+    }
+
+    @Test
+    void createSpatialIndexOnViewResolvesRenamedColumnsToStoredFields() throws Exception {
+        final String stmt = "CREATE SCHEMA TEMPLATE test_template " +
+                "CREATE TABLE T(p bigint, a double, b double, zone string, primary key(p)) " +
+                "CREATE VIEW V AS SELECT a AS lat, b AS lon, zone, p FROM T " +
+                "CREATE SPATIAL INDEX MV1 USING RTREE ON V(lat, lon) PARTITION BY (zone)";
+        indexIs(stmt, concat(field("A"), field("B")).groupBy(field("ZONE")), IndexTypes.GEOSPATIAL_RTREE);
+    }
+
+    @Test
+    void createSpatialIndexGroupedWorksCorrectly() throws Exception {
+        final String stmt = "CREATE SCHEMA TEMPLATE test_template " +
+                "CREATE TABLE T(p bigint, lat double, lon double, zone string, primary key(p))" +
+                "CREATE SPATIAL INDEX MV1 USING RTREE ON T(lat, lon) PARTITION BY (zone)";
+        indexIs(stmt, concat(field("LAT"), field("LON")).groupBy(field("ZONE")), IndexTypes.GEOSPATIAL_RTREE);
+    }
+
+    @Test
+    void createSpatialIndexWithMultipleGroupingColumnsWorksCorrectly() throws Exception {
+        final String stmt = "CREATE SCHEMA TEMPLATE test_template " +
+                "CREATE TABLE T(p bigint, lat double, lon double, zone string, category string, primary key(p))" +
+                "CREATE SPATIAL INDEX MV1 USING RTREE ON T(lat, lon) PARTITION BY (zone, category)";
+        indexIs(stmt, concat(field("LAT"), field("LON")).groupBy(field("ZONE"), field("CATEGORY")),
+                IndexTypes.GEOSPATIAL_RTREE);
+    }
+
+    @Test
+    void createSpatialIndexWithOptionsWorksCorrectly() throws Exception {
+        final String stmt = "CREATE SCHEMA TEMPLATE test_template " +
+                "CREATE TABLE T(p bigint, lat double, lon double, primary key(p))" +
+                "CREATE SPATIAL INDEX MV1 USING RTREE ON T(lat, lon) " +
+                "OPTIONS (precision_digits = 10, min_m = 4, max_m = 16, split_s = 2, " +
+                "storage = BY_SLOT, store_hilbert_values = true, use_node_slot_index = false)";
+        indexIs(stmt, concat(field("LAT"), field("LON")), IndexTypes.GEOSPATIAL_RTREE,
+                idx -> {
+                    final var options = idx.getOptions();
+                    Assertions.assertEquals("10", options.get(IndexOptions.GEOSPATIAL_RTREE_PRECISION_DIGITS));
+                    Assertions.assertEquals("4", options.get(IndexOptions.RTREE_MIN_M));
+                    Assertions.assertEquals("16", options.get(IndexOptions.RTREE_MAX_M));
+                    Assertions.assertEquals("2", options.get(IndexOptions.RTREE_SPLIT_S));
+                    Assertions.assertEquals("BY_SLOT", options.get(IndexOptions.RTREE_STORAGE));
+                    Assertions.assertEquals("true", options.get(IndexOptions.RTREE_STORE_HILBERT_VALUES));
+                    Assertions.assertEquals("false", options.get(IndexOptions.RTREE_USE_NODE_SLOT_INDEX));
+                });
+    }
+
+    @Test
+    void createSpatialIndexWithWrongColumnCountIsRejected() throws Exception {
+        final String stmt = "CREATE SCHEMA TEMPLATE test_template " +
+                "CREATE TABLE T(p bigint, lat double, primary key(p))" +
+                "CREATE SPATIAL INDEX MV1 USING RTREE ON T(lat)";
+        shouldFailWith(stmt, ErrorCode.UNSUPPORTED_OPERATION,
+                "spatial index requires exactly two coordinate columns");
+    }
+
+    @Test
+    void createSpatialIndexWithThreeColumnsIsRejected() throws Exception {
+        final String stmt = "CREATE SCHEMA TEMPLATE test_template " +
+                "CREATE TABLE T(p bigint, lat double, lon double, alt double, primary key(p))" +
+                "CREATE SPATIAL INDEX MV1 USING RTREE ON T(lat, lon, alt)";
+        shouldFailWith(stmt, ErrorCode.UNSUPPORTED_OPERATION,
+                "spatial index requires exactly two coordinate columns");
+    }
+
+    @Test
+    void createSpatialIndexOnNonDoubleColumnIsRejected() throws Exception {
+        final String stmt = "CREATE SCHEMA TEMPLATE test_template " +
+                "CREATE TABLE T(p bigint, lat bigint, lon double, primary key(p))" +
+                "CREATE SPATIAL INDEX MV1 USING RTREE ON T(lat, lon)";
+        shouldFailWith(stmt, ErrorCode.SYNTAX_ERROR,
+                "spatial coordinate column must be of DOUBLE type");
+    }
+
+    @Test
+    void createSpatialIndexWithUnknownOptionIsRejected() throws Exception {
+        final String stmt = "CREATE SCHEMA TEMPLATE test_template " +
+                "CREATE TABLE T(p bigint, lat double, lon double, primary key(p))" +
+                "CREATE SPATIAL INDEX MV1 USING RTREE ON T(lat, lon) OPTIONS (bogus_option = 5)";
+        shouldFailWith(stmt, ErrorCode.UNSUPPORTED_OPERATION,
+                "unsupported spatial index option 'bogus_option'");
+    }
+
+    @Test
+    void createSpatialIndexWithDuplicateOptionIsRejected() throws Exception {
+        final String stmt = "CREATE SCHEMA TEMPLATE test_template " +
+                "CREATE TABLE T(p bigint, lat double, lon double, primary key(p))" +
+                "CREATE SPATIAL INDEX MV1 USING RTREE ON T(lat, lon) OPTIONS (precision_digits = 7, precision_digits = 10)";
+        shouldFailWith(stmt, ErrorCode.SYNTAX_ERROR,
+                "duplicate spatial index option 'precision_digits'");
+    }
+
+    @Test
+    void createSpatialIndexWithNonNumericIntOptionIsRejected() throws Exception {
+        final String stmt = "CREATE SCHEMA TEMPLATE test_template " +
+                "CREATE TABLE T(p bigint, lat double, lon double, primary key(p))" +
+                "CREATE SPATIAL INDEX MV1 USING RTREE ON T(lat, lon) OPTIONS (min_m = BY_SLOT)";
+        shouldFailWith(stmt, ErrorCode.SYNTAX_ERROR,
+                "invalid value 'BY_SLOT' for spatial index option 'min_m'");
+    }
+
+    @Test
+    void createSpatialIndexWithUnknownStorageValueIsRejected() throws Exception {
+        final String stmt = "CREATE SCHEMA TEMPLATE test_template " +
+                "CREATE TABLE T(p bigint, lat double, lon double, primary key(p))" +
+                "CREATE SPATIAL INDEX MV1 USING RTREE ON T(lat, lon) OPTIONS (storage = NOT_A_STORAGE_TYPE)";
+        shouldFailWith(stmt, ErrorCode.SYNTAX_ERROR,
+                "invalid value 'NOT_A_STORAGE_TYPE' for spatial index option 'storage'");
+    }
+
+    @Test
+    void createSpatialIndexWithNumericStorageValueIsRejected() throws Exception {
+        final String stmt = "CREATE SCHEMA TEMPLATE test_template " +
+                "CREATE TABLE T(p bigint, lat double, lon double, primary key(p))" +
+                "CREATE SPATIAL INDEX MV1 USING RTREE ON T(lat, lon) OPTIONS (storage = 5)";
+        shouldFailWith(stmt, ErrorCode.SYNTAX_ERROR,
+                "invalid value '5' for spatial index option 'storage'");
+    }
+
+    @Test
+    void createSpatialIndexWithNonBooleanBooleanOptionIsRejected() throws Exception {
+        // The grammar's spatialIndexOptionValue admits DECIMAL_LITERAL/simpleId in addition to booleanLiteral, so a
+        // stray integer or identifier reaches option parsing intact; without strict coercion Boolean.parseBoolean would
+        // silently coerce it to false.
+        final String stmt = "CREATE SCHEMA TEMPLATE test_template " +
+                "CREATE TABLE T(p bigint, lat double, lon double, primary key(p))" +
+                "CREATE SPATIAL INDEX MV1 USING RTREE ON T(lat, lon) OPTIONS (store_hilbert_values = 5)";
+        shouldFailWith(stmt, ErrorCode.SYNTAX_ERROR,
+                "invalid value '5' for spatial index option 'store_hilbert_values'");
+    }
+
+    @Test
+    void createSpatialIndexWithIdentifierBooleanOptionIsRejected() throws Exception {
+        final String stmt = "CREATE SCHEMA TEMPLATE test_template " +
+                "CREATE TABLE T(p bigint, lat double, lon double, primary key(p))" +
+                "CREATE SPATIAL INDEX MV1 USING RTREE ON T(lat, lon) OPTIONS (use_node_slot_index = maybe)";
+        shouldFailWith(stmt, ErrorCode.SYNTAX_ERROR,
+                "invalid value 'maybe' for spatial index option 'use_node_slot_index'");
+    }
+
+    @Test
+    void createSpatialIndexWithoutUsingClauseIsRejected() throws Exception {
+        final String stmt = "CREATE SCHEMA TEMPLATE test_template " +
+                "CREATE TABLE T(p bigint, lat double, lon double, primary key(p))" +
+                "CREATE SPATIAL INDEX MV1 ON T(lat, lon)";
+        shouldFailWith(stmt, ErrorCode.SYNTAX_ERROR, "syntax error");
+    }
+
+    @Test
+    void createSpatialIndexWithUnknownMethodIsRejected() throws Exception {
+        final String stmt = "CREATE SCHEMA TEMPLATE test_template " +
+                "CREATE TABLE T(p bigint, lat double, lon double, primary key(p))" +
+                "CREATE SPATIAL INDEX MV1 USING HNSW ON T(lat, lon)";
+        shouldFailWith(stmt, ErrorCode.SYNTAX_ERROR, "syntax error");
+    }
 }
