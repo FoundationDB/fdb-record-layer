@@ -21,19 +21,18 @@
 package com.apple.foundationdb.relational.recordlayer.metadata;
 
 import com.apple.foundationdb.record.metadata.IndexTypes;
-import com.apple.foundationdb.record.metadata.Key;
 import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
+import com.apple.foundationdb.record.query.plan.cascades.AliasMap;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
 import com.apple.foundationdb.relational.api.exceptions.ErrorCode;
 import com.apple.foundationdb.relational.api.exceptions.UncheckedRelationalException;
-import com.apple.foundationdb.relational.api.metadata.DataType;
-import com.google.common.collect.ImmutableMultiset;
 import org.junit.jupiter.api.Test;
 
 import javax.annotation.Nonnull;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 import static com.apple.foundationdb.record.metadata.Key.Expressions.field;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -41,14 +40,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Tests for how synthetic tables producing the same synthetic records are recognized, whatever the aliases of their
- * constituents and the order the constituents were registered in: {@link RecordLayerSyntheticTable#getFingerprint()},
- * the matcher of each kind, which does not need the table a definition would add, the lookup of existing tables by
- * fingerprint, and the index registration of {@link RecordLayerSchemaTemplate.Builder}.
+ * constituents and the order the constituents were registered in: the {@code findMatch} of each kind, which does not
+ * need the table a definition would add, and the synthetic table registration of {@link RecordLayerSchemaTemplate.Builder}.
  */
 class SyntheticTableMatchingTest {
 
     @Test
-    void matcherOfUnnestedTableWithPermutedConstituentsMapsByArray() {
+    void findMatchOfUnnestedTableWithPermutedConstituentsMapsByArray() {
         final var table = unnested("__unnested_1", "T", "parent",
                 nested("unnesting_0", "parent", fanOut("A")),
                 nested("unnesting_1", "parent", fanOut("B")));
@@ -63,7 +61,7 @@ class SyntheticTableMatchingTest {
     }
 
     @Test
-    void matcherOfUnnestedTableWithChainedConstituentsMapsParentsConsistently() {
+    void findMatchOfUnnestedTableWithChainedConstituentsMapsParentsConsistently() {
         // A, and C unnested from the elements of A, and B
         final var table = unnested("__unnested_1", "T", "parent",
                 nested("unnesting_0", "parent", fanOut("A")),
@@ -88,7 +86,7 @@ class SyntheticTableMatchingTest {
     }
 
     @Test
-    void matcherOfUnnestedTableWithInterchangeableConstituentsMapsEachOnce() {
+    void findMatchOfUnnestedTableWithInterchangeableConstituentsMapsEachOnce() {
         final var table = unnested("__unnested_1", "T", "parent",
                 nested("unnesting_0", "parent", fanOut("A")),
                 nested("unnesting_1", "parent", fanOut("A")));
@@ -103,22 +101,19 @@ class SyntheticTableMatchingTest {
     }
 
     @Test
-    void getFingerprintOfUnnestedTableOfOtherStructureDiffers() {
-        // the fingerprint of an unnested table is exact, so tables of other structure never get as far as the matcher
+    void findMatchOfUnnestedTableOfOtherStructureFindsNoMatch() {
         final var table = unnested("__unnested_1", "T", "parent", nested("unnesting_0", "parent", fanOut("A")));
         // another array
-        assertDifferentFingerprints(table, unnested("__unnested_2", "T", "parent", nested("unnesting_0", "parent", fanOut("B"))));
+        assertNoMatch(table, unnested("__unnested_2", "T", "parent", nested("unnesting_0", "parent", fanOut("B"))));
         // the same array, stored wrapped as a nullable array is
-        assertDifferentFingerprints(table, unnested("__unnested_2", "T", "parent",
+        assertNoMatch(table, unnested("__unnested_2", "T", "parent",
                 nested("unnesting_0", "parent", field("A").nest(fanOut("values")))));
-        // another stored table
-        assertDifferentFingerprints(table, unnested("__unnested_2", "U", "parent", nested("unnesting_0", "parent", fanOut("A"))));
         // one more level
-        assertDifferentFingerprints(table, unnested("__unnested_2", "T", "parent",
+        assertNoMatch(table, unnested("__unnested_2", "T", "parent",
                 nested("unnesting_0", "parent", fanOut("A")),
                 nested("unnesting_1", "unnesting_0", fanOut("C"))));
         // the same arrays, but C unnested from the stored record rather than from the elements of A
-        assertDifferentFingerprints(unnested("__unnested_1", "T", "parent",
+        assertNoMatch(unnested("__unnested_1", "T", "parent",
                         nested("unnesting_0", "parent", fanOut("A")),
                         nested("unnesting_1", "unnesting_0", fanOut("C"))),
                 unnested("__unnested_2", "T", "parent",
@@ -127,17 +122,22 @@ class SyntheticTableMatchingTest {
     }
 
     @Test
-    void getFingerprintOfUnnestedTableIsStable() {
-        final var table = unnested("__unnested_1", "T", "parent", nested("unnesting_0", "parent", fanOut("A")));
-        assertThat(table.getFingerprint()).isEqualTo(new RecordLayerUnnestedSyntheticTable.Fingerprint("T",
-                ImmutableMultiset.of(new RecordLayerUnnestedSyntheticTable.Fingerprint.Nesting(fanOut("A"),
-                        ImmutableMultiset.of()))));
-        // pinned: the hash code must not depend on anything but the structure, run or JVM included
-        assertThat(table.getFingerprint().hashCode()).isEqualTo(-615066666);
+    void findMatchOfUnnestedTableOfOtherParentTableFindsNoMatch() {
+        // the same arrays reached the same way, but from another stored table
+        assertNoMatch(unnested("__unnested_1", "T", "parent", nested("unnesting_0", "parent", fanOut("A"))),
+                unnested("__unnested_2", "U", "parent", nested("unnesting_0", "parent", fanOut("A"))));
     }
 
     @Test
-    void matcherOfJoinedTableWithPermutedConstituentsAndSwappedConditionMapsByTable() {
+    void findMatchOfUnnestedConstituentsMapsOntoTheExistingConstituents() {
+        final var existing = unnested("__unnested_1", "T", "parent", nested("unnesting_0", "parent", fanOut("A")));
+        assertThat(RecordLayerUnnestedSyntheticTable.findMatch("T", "row", List.of(nested("x", "row", fanOut("A"))), existing)
+                .map(SyntheticTableMatchingTest::byName))
+                .contains(Map.of("row", "parent", "x", "unnesting_0"));
+    }
+
+    @Test
+    void findMatchOfJoinedTableWithPermutedConstituentsAndSwappedConditionMapsByTable() {
         final var table = joined("__joined_1",
                 List.of(constituent("joined_0", "A"), constituent("joined_1", "B")),
                 List.of(condition("joined_0", "K", "joined_1", "K2")));
@@ -150,7 +150,7 @@ class SyntheticTableMatchingTest {
     }
 
     @Test
-    void matcherOfJoinedSelfJoinMapsCopiesByTheirConditions() {
+    void findMatchOfJoinedSelfJoinMapsCopiesByTheirConditions() {
         // two copies of T, told apart by the column each one joins U on
         final var table = joined("__joined_1",
                 List.of(constituent("a", "T"), constituent("b", "T"), constituent("c", "U")),
@@ -163,26 +163,30 @@ class SyntheticTableMatchingTest {
     }
 
     @Test
-    void matcherOfJoinedTableOfOtherConditionsFindsNoMatch() {
+    void findMatchOfJoinedTableOfOtherConditionsFindsNoMatch() {
         final var table = joined("__joined_1",
                 List.of(constituent("joined_0", "A"), constituent("joined_1", "B")),
                 List.of(condition("joined_0", "K", "joined_1", "K")));
-        // other columns: the same tables and as many conditions, so the same fingerprint
-        assertNoMatchOfSameFingerprint(table, joined("__joined_2",
+        // other columns
+        assertNoMatch(table, joined("__joined_2",
                 List.of(constituent("joined_0", "A"), constituent("joined_1", "B")),
                 List.of(condition("joined_0", "K", "joined_1", "L"))));
-        // one more condition
-        assertDifferentFingerprints(table, joined("__joined_2",
+        // one more condition, which only the other table has
+        assertNoMatch(table, joined("__joined_2",
                 List.of(constituent("joined_0", "A"), constituent("joined_1", "B")),
                 List.of(condition("joined_0", "K", "joined_1", "K"), condition("joined_0", "L", "joined_1", "L"))));
+        // the same condition twice
+        assertNoMatch(table, joined("__joined_2",
+                List.of(constituent("joined_0", "A"), constituent("joined_1", "B")),
+                List.of(condition("joined_0", "K", "joined_1", "K"), condition("joined_1", "K", "joined_0", "K"))));
         // another table
-        assertDifferentFingerprints(table, joined("__joined_2",
+        assertNoMatch(table, joined("__joined_2",
                 List.of(constituent("joined_0", "A"), constituent("joined_1", "C")),
                 List.of(condition("joined_0", "K", "joined_1", "K"))));
     }
 
     @Test
-    void matcherOfJoinedTablesOfEqualFingerprintButOtherStructureFindsNoMatch() {
+    void findMatchOfJoinedTablesOfSameTablesAndConditionCountButOtherStructureFindsNoMatch() {
         // Two triangles and a hexagon of the same table joined on the same column: as many constituents and join
         // conditions over the same tables, and every constituent has two neighbours alike, but they are not the same join.
         final var constituents = List.of(constituent("a", "T"), constituent("b", "T"), constituent("c", "T"),
@@ -194,50 +198,42 @@ class SyntheticTableMatchingTest {
                 condition("a", "K", "b", "K"), condition("b", "K", "c", "K"), condition("c", "K", "d", "K"),
                 condition("d", "K", "e", "K"), condition("e", "K", "f", "K"), condition("f", "K", "a", "K")));
 
-        assertNoMatchOfSameFingerprint(triangles, hexagon);
+        assertNoMatch(triangles, hexagon);
         assertThat(match(triangles, triangles)).isPresent();
     }
 
     @Test
-    void getFingerprintOfJoinedTableIsStable() {
-        final var table = joined("__joined_1",
-                List.of(constituent("joined_0", "U"), constituent("joined_1", "T"), constituent("joined_2", "T")),
-                List.of(condition("joined_0", "K", "joined_1", "K"), condition("joined_1", "X", "joined_2", "Y")));
-        // the number of join conditions and the tables, each as many times as it is joined, nothing else
-        assertThat(table.getFingerprint()).isEqualTo(
-                new RecordLayerJoinedSyntheticTable.Fingerprint(2, ImmutableMultiset.of("T", "T", "U")));
-        // pinned: the hash code must not depend on anything but the structure, run or JVM included
-        assertThat(table.getFingerprint().hashCode()).isEqualTo(-2000691801);
+    void findMatchOfJoinedSelfJoinOfOtherTablesFindsNoMatch() {
+        // as many constituents and conditions, but T is joined to itself rather than U
+        assertNoMatch(joined("__joined_1",
+                        List.of(constituent("a", "T"), constituent("b", "T"), constituent("c", "U")),
+                        List.of(condition("a", "K", "b", "K"), condition("b", "K", "c", "K"))),
+                joined("__joined_2",
+                        List.of(constituent("a", "T"), constituent("b", "U"), constituent("c", "U")),
+                        List.of(condition("a", "K", "b", "K"), condition("b", "K", "c", "K"))));
     }
 
     @Test
-    void getFingerprintOfJoinedSelfJoinCountsEachCopy() {
-        // the same tables, as many constituents and conditions, but T is joined to itself rather than U
-        final var table = joined("__joined_1",
-                List.of(constituent("a", "T"), constituent("b", "T"), constituent("c", "U")),
-                List.of(condition("a", "K", "b", "K"), condition("b", "K", "c", "K")));
-        final var other = joined("__joined_2",
-                List.of(constituent("a", "T"), constituent("b", "U"), constituent("c", "U")),
-                List.of(condition("a", "K", "b", "K"), condition("b", "K", "c", "K")));
+    void findMatchOfJoinedConstituentsMapsOntoTheExistingConstituents() {
+        final var existing = joined("__joined_1",
+                List.of(constituent("joined_0", "A"), constituent("joined_1", "B")),
+                List.of(condition("joined_0", "K", "joined_1", "K2")));
 
-        assertDifferentFingerprints(table, other);
+        assertThat(RecordLayerJoinedSyntheticTable.findMatch(
+                List.of(constituent("q", "B"), constituent("p", "A")),
+                List.of(condition("q", "K2", "p", "K")), existing).map(SyntheticTableMatchingTest::byName))
+                .contains(Map.of("p", "joined_0", "q", "joined_1"));
+        // other columns
+        assertThat(RecordLayerJoinedSyntheticTable.findMatch(
+                List.of(constituent("p", "A"), constituent("q", "B")),
+                List.of(condition("p", "K", "q", "K")), existing)).isEmpty();
     }
 
     @Test
-    void getFingerprintOfTablesOfOtherKindsDiffers() {
-        final var unnested = unnested("__unnested_1", "T", "parent", nested("unnesting_0", "parent", fanOut("A")));
-        final var joined = joined("__joined_1",
-                List.of(constituent("joined_0", "T"), constituent("joined_1", "A")),
-                List.of(condition("joined_0", "K", "joined_1", "K")));
-        assertDifferentFingerprints(unnested, joined);
-    }
-
-    @Test
-    void withIndexKeepsFingerprintAndIndexOrder() {
+    void withIndexKeepsIndexOrder() {
         final var table = unnested("__unnested_1", "T", "parent", nested("unnesting_0", "parent", fanOut("A")));
         final var withIndexes = table.withIndex(index(table, "I2")).withIndex(index(table, "I1")).withIndex(index(table, "I3"));
 
-        assertThat(withIndexes.getFingerprint()).isEqualTo(table.getFingerprint());
         assertThat(withIndexes.getIndexes()).extracting(RecordLayerIndex::getName).containsExactly("I2", "I1", "I3");
     }
 
@@ -251,63 +247,19 @@ class SyntheticTableMatchingTest {
     }
 
     @Test
-    void getSyntheticTablesReturnsTablesOfTheFingerprintInRegistrationOrder() {
-        final var first = unnested("__unnested_1", "T", "parent", nested("unnesting_0", "parent", fanOut("A")))
-                .withIndex(index("__unnested_1", "I1"));
-        final var second = unnested("__unnested_2", "T", "parent", nested("other", "parent", fanOut("A")))
-                .withIndex(index("__unnested_2", "I2"));
-        final var unrelated = unnested("__unnested_3", "T", "parent", nested("unnesting_0", "parent", fanOut("B")))
-                .withIndex(index("__unnested_3", "I3"));
-        final var builder = RecordLayerSchemaTemplate.newBuilder()
-                .addSyntheticTable(unrelated)
-                .addSyntheticTable(first)
-                .addSyntheticTable(second);
-
-        final var fingerprint = RecordLayerUnnestedSyntheticTable.generateFingerprint("T", "row",
-                List.of(nested("x", "row", fanOut("A"))));
-        assertThat(builder.getSyntheticTables(fingerprint)).containsExactly(first, second);
-
-        final var later = unnested("__unnested_4", "T", "parent", nested("y", "parent", fanOut("A")))
-                .withIndex(index("__unnested_4", "I4"));
-        builder.addSyntheticTable(later);
-        assertThat(builder.getSyntheticTables(fingerprint)).containsExactly(first, second, later);
-
-        assertThat(builder.getSyntheticTables(RecordLayerUnnestedSyntheticTable.generateFingerprint("T", "parent",
-                List.of(nested("unnesting_0", "parent", fanOut("D")))))).isEmpty();
-        assertThat(RecordLayerSchemaTemplate.newBuilder().getSyntheticTables(fingerprint)).isEmpty();
-    }
-
-    @Test
-    void matcherOfUnnestedConstituentsMapsOntoTheExistingConstituents() {
-        final var existing = unnested("__unnested_1", "T", "parent", nested("unnesting_0", "parent", fanOut("A")));
-        final var matcher = RecordLayerUnnestedSyntheticTable.matcher("row", List.of(nested("x", "row", fanOut("A"))));
-        assertThat(matcher.apply(existing)).contains(Map.of("row", "parent", "x", "unnesting_0"));
-    }
-
-    @Test
-    void getSyntheticTablesOfJoinedFingerprintReturnsOnlyJoinedTables() {
-        final var existing = joined("__joined_1",
+    void getSyntheticTablesReturnsTablesInRegistrationOrder() {
+        final var first = unnested("__unnested_1", "T", "parent", nested("unnesting_0", "parent", fanOut("B")));
+        final var second = joined("__joined_1",
                 List.of(constituent("joined_0", "A"), constituent("joined_1", "B")),
-                List.of(condition("joined_0", "K", "joined_1", "K2")))
-                .withIndex(index("__joined_1", "I1"));
-        final var unnestedOfSameTable = unnested("__unnested_1", "A", "parent", nested("unnesting_0", "parent", fanOut("B")))
-                .withIndex(index("__unnested_1", "I2"));
+                List.of(condition("joined_0", "K", "joined_1", "K")));
+        final var third = unnested("__unnested_2", "T", "parent", nested("unnesting_0", "parent", fanOut("A")));
         final var builder = RecordLayerSchemaTemplate.newBuilder()
-                .addSyntheticTable(unnestedOfSameTable)
-                .addSyntheticTable(existing);
+                .addSyntheticTable(first)
+                .addSyntheticTable(second)
+                .addSyntheticTable(third);
 
-        final var constituents = List.of(constituent("q", "B"), constituent("p", "A"));
-        final var conditions = List.of(condition("q", "K2", "p", "K"));
-        final var candidates = builder.getSyntheticTables(
-                RecordLayerJoinedSyntheticTable.generateFingerprint(constituents, conditions));
-        assertThat(candidates).containsExactly(existing);
-        assertThat(RecordLayerJoinedSyntheticTable.matcher(constituents, conditions).apply(existing))
-                .contains(Map.of("p", "joined_0", "q", "joined_1"));
-
-        // same tables and as many conditions, so the same fingerprint, but other columns
-        assertThat(RecordLayerJoinedSyntheticTable.matcher(
-                List.of(constituent("p", "A"), constituent("q", "B")),
-                List.of(condition("p", "K", "q", "K"))).apply(existing)).isEmpty();
+        assertThat(builder.getSyntheticTables()).containsExactly(first, second, third);
+        assertThat(RecordLayerSchemaTemplate.newBuilder().getSyntheticTables()).isEmpty();
     }
 
     @Test
@@ -318,7 +270,7 @@ class SyntheticTableMatchingTest {
                 .addSyntheticTable(table)
                 .addIndex(index("__unnested_1", "I2"));
 
-        assertThat(builder.getSyntheticTables(table.getFingerprint()))
+        assertThat(builder.getSyntheticTables())
                 .singleElement()
                 .satisfies(found -> assertThat(found.getIndexes()).extracting(RecordLayerIndex::getName)
                         .containsExactly("I1", "I2"));
@@ -332,63 +284,43 @@ class SyntheticTableMatchingTest {
                         assertThat(exception.unwrap().getErrorCode()).isEqualTo(ErrorCode.UNDEFINED_TABLE));
     }
 
-    @Test
-    void buildDropsSyntheticTableWithoutIndex() {
-        final var indexed = unnested("__unnested_1", "T", "parent", nested("unnesting_0", "parent", fanOut("A")))
-                .withIndex(index("__unnested_1", "I1"));
-        final var withoutIndex = unnested("__unnested_2", "T", "parent", nested("unnesting_0", "parent", fanOut("B")));
-        final var template = RecordLayerSchemaTemplate.newBuilder()
-                .setName("test_template")
-                .addTable(storedTable("T"))
-                .addSyntheticTable(withoutIndex)
-                .addSyntheticTable(indexed)
-                .build();
-        assertThat(template.getSyntheticTables()).containsExactly(indexed);
-    }
-
     /**
-     * How {@code table} corresponds to {@code other}, the way a definition is matched onto an existing table: only
-     * tables of the same fingerprint are compared, by a matcher built from the constituents alone.
+     * How {@code table} corresponds to {@code other}, the way a definition is matched onto an existing table: from the
+     * constituents alone.
      */
     @Nonnull
     private static Optional<Map<String, String>> match(@Nonnull final RecordLayerUnnestedSyntheticTable table,
                                                        @Nonnull final RecordLayerUnnestedSyntheticTable other) {
-        assertThat(table.getFingerprint()).isEqualTo(other.getFingerprint());
-        return RecordLayerUnnestedSyntheticTable.matcher(table.getAlias(), table.getConstituents()).apply(other);
+        return RecordLayerUnnestedSyntheticTable.findMatch(table.getParentTableStorageName(), table.getAlias(),
+                table.getConstituents(), other).map(SyntheticTableMatchingTest::byName);
     }
 
     /** As {@link #match(RecordLayerUnnestedSyntheticTable, RecordLayerUnnestedSyntheticTable)}, for joined tables. */
     @Nonnull
     private static Optional<Map<String, String>> match(@Nonnull final RecordLayerJoinedSyntheticTable table,
                                                        @Nonnull final RecordLayerJoinedSyntheticTable other) {
-        assertThat(table.getFingerprint()).isEqualTo(other.getFingerprint());
-        return RecordLayerJoinedSyntheticTable.matcher(table.getConstituents(), table.getJoinConditions()).apply(other);
+        return RecordLayerJoinedSyntheticTable.findMatch(table.getConstituents(), table.getJoinConditions(), other)
+                .map(SyntheticTableMatchingTest::byName);
     }
 
-    /** Asserts the two tables are never compared at all, as they are looked up by different fingerprints. */
-    private static void assertDifferentFingerprints(@Nonnull final RecordLayerSyntheticTable table,
-                                                    @Nonnull final RecordLayerSyntheticTable other) {
-        assertThat(table.getFingerprint()).isNotEqualTo(other.getFingerprint());
-    }
-
-    /** Asserts that two joined tables of the same fingerprint do not produce the same synthetic records. */
-    private static void assertNoMatchOfSameFingerprint(@Nonnull final RecordLayerJoinedSyntheticTable table,
-                                                       @Nonnull final RecordLayerJoinedSyntheticTable other) {
+    /** Asserts that two unnested tables do not produce the same synthetic records, compared either way. */
+    private static void assertNoMatch(@Nonnull final RecordLayerUnnestedSyntheticTable table,
+                                      @Nonnull final RecordLayerUnnestedSyntheticTable other) {
         assertThat(match(table, other)).isEmpty();
         assertThat(match(other, table)).isEmpty();
     }
 
-    /** A stored table of the given name, with a single key column. */
+    /** Asserts that two joined tables do not produce the same synthetic records, compared either way. */
+    private static void assertNoMatch(@Nonnull final RecordLayerJoinedSyntheticTable table,
+                                      @Nonnull final RecordLayerJoinedSyntheticTable other) {
+        assertThat(match(table, other)).isEmpty();
+        assertThat(match(other, table)).isEmpty();
+    }
+
     @Nonnull
-    private static RecordLayerTable storedTable(@Nonnull final String name) {
-        return RecordLayerTable.newBuilder(false)
-                .setName(name)
-                .addColumn(RecordLayerColumn.newBuilder()
-                        .setName("id")
-                        .setDataType(DataType.Primitives.LONG.type())
-                        .build())
-                .setPrimaryKey(Key.Expressions.concat(Key.Expressions.recordType(), Key.Expressions.field("id")))
-                .build();
+    private static Map<String, String> byName(@Nonnull final AliasMap aliasMap) {
+        return aliasMap.entrySet().stream()
+                .collect(Collectors.toMap(entry -> entry.getKey().getId(), entry -> entry.getValue().getId()));
     }
 
     @Nonnull

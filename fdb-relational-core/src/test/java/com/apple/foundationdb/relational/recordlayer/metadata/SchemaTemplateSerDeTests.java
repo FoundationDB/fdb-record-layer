@@ -2515,12 +2515,9 @@ class SchemaTemplateSerDeTests {
         Assertions.assertEquals(nestedZip, Iterables.getOnlyElement(roundTripped.getJoinConditions()).leftExpression());
     }
 
-    /**
-     * A joined table survives serialization with one index on it, and with several. One without any index is left out
-     * when the schema template is built, so it never reaches serialization.
-     */
+    /** A joined table survives serialization with no index on it, and with several. */
     @ParameterizedTest
-    @ValueSource(ints = {1, 2})
+    @ValueSource(ints = {0, 2})
     void testJoinedSyntheticTypeWithIndexCount(final int indexCount) {
         final var syntheticName = "__joined_index_count";
         final var orders = joinableTable("orders", "customer_id", DataType.Primitives.LONG.type());
