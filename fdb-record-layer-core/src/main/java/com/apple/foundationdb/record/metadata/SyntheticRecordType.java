@@ -23,6 +23,7 @@ package com.apple.foundationdb.record.metadata;
 import com.apple.foundationdb.annotation.API;
 import com.apple.foundationdb.record.RecordMetaData;
 import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
+import com.apple.foundationdb.record.provider.foundationdb.FDBIndexableRecord;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStore;
 import com.apple.foundationdb.record.provider.foundationdb.FDBSyntheticRecord;
 import com.apple.foundationdb.record.provider.foundationdb.IndexOrphanBehavior;
@@ -30,12 +31,14 @@ import com.apple.foundationdb.record.query.plan.cascades.AccessHint;
 import com.apple.foundationdb.record.query.plan.cascades.GraphExpansion;
 import com.apple.foundationdb.tuple.Tuple;
 import com.google.protobuf.Descriptors;
+import com.google.protobuf.Message;
 
 import javax.annotation.Nonnull;
 import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.BiConsumer;
 
 /**
  * A <i>synthetic</i> record type is made up of other record types and not actually stored separately in the record store.
@@ -135,6 +138,60 @@ public abstract class SyntheticRecordType<C extends SyntheticRecordType.Constitu
     @API(API.Status.INTERNAL)
     @Nonnull
     public abstract CompletableFuture<FDBSyntheticRecord> loadByPrimaryKeyAsync(FDBRecordStore store, Tuple primaryKey, IndexOrphanBehavior orphanBehavior);
+
+    /**
+     * Visit the primary keys of the stored records that make up a synthetic record of this type, as found in its
+     * primary key. Constituents of synthetic record types are visited recursively, and nested constituents of
+     * unnested record types are skipped, as they are not stored separately. Constituents missing from the primary key,
+     * such as those that are outer-joined, are skipped as well.
+     *
+     * @param primaryKey the primary key of a synthetic record of this type
+     * @param consumer the consumer of each stored record type and the primary key of a record of that type
+     */
+    @API(API.Status.INTERNAL)
+    public void forEachStoredPrimaryKey(@Nonnull Tuple primaryKey, @Nonnull BiConsumer<RecordType, Tuple> consumer) {
+        for (int i = 0; i < constituents.size(); i++) {
+            final RecordType constituentType = constituents.get(i).getRecordType();
+            final Tuple constituentKey = primaryKey.getNestedTuple(i + 1);
+            if (constituentKey == null || constituentType instanceof NestedRecordType) {
+                continue;
+            }
+            if (constituentType instanceof SyntheticRecordType<?>) {
+                ((SyntheticRecordType<?>)constituentType).forEachStoredPrimaryKey(constituentKey, consumer);
+            } else {
+                consumer.accept(constituentType, constituentKey);
+            }
+        }
+    }
+
+    /**
+     * Load the record of a constituent by its primary key, as nested within the primary key of a synthetic record.
+     * The constituent record is a stored record, unless the constituent's type is a synthetic record type, in which
+     * case it is loaded as a synthetic record of that type.
+     *
+     * <p>A missing synthetic constituent, including one with a missing constituent of its own, completes with
+     * {@code null}, unless {@code orphanBehavior} is {@link IndexOrphanBehavior#ERROR}, in which case it fails.
+     * That leaves handling a missing constituent to the caller, as for a missing stored record.</p>
+     *
+     * @param store the record store to load from
+     * @param constituentType the record type of the constituent
+     * @param constituentKey the primary key of the constituent record
+     * @param orphanBehavior how the synthetic record being loaded handles missing constituents
+     * @return a future that completes with the constituent record, or {@code null} if it is missing
+     */
+    @API(API.Status.INTERNAL)
+    @Nonnull
+    protected static CompletableFuture<FDBIndexableRecord<Message>> loadConstituentAsync(@Nonnull FDBRecordStore store,
+                                                                                      @Nonnull RecordType constituentType,
+                                                                                      @Nonnull Tuple constituentKey,
+                                                                                      @Nonnull IndexOrphanBehavior orphanBehavior) {
+        if (constituentType instanceof final SyntheticRecordType<?> syntheticType) {
+            return syntheticType.loadByPrimaryKeyAsync(store, constituentKey,
+                            orphanBehavior == IndexOrphanBehavior.ERROR ? IndexOrphanBehavior.ERROR : IndexOrphanBehavior.SKIP)
+                    .thenApply(syntheticRecord -> syntheticRecord);
+        }
+        return store.loadRecordAsync(constituentKey).thenApply(storedRecord -> storedRecord);
+    }
 
     @Nonnull
     @Override

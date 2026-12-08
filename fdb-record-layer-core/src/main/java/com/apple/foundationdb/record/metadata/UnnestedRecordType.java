@@ -29,6 +29,7 @@ import com.apple.foundationdb.record.metadata.expressions.FieldKeyExpression;
 import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
 import com.apple.foundationdb.record.metadata.expressions.LiteralKeyExpression;
 import com.apple.foundationdb.record.metadata.expressions.NestingKeyExpression;
+import com.apple.foundationdb.record.provider.foundationdb.FDBIndexableRecord;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStore;
 import com.apple.foundationdb.record.provider.foundationdb.FDBStoredRecord;
 import com.apple.foundationdb.record.provider.foundationdb.FDBSyntheticRecord;
@@ -274,21 +275,17 @@ public class UnnestedRecordType extends SyntheticRecordType<UnnestedRecordType.N
     @API(API.Status.INTERNAL)
     public CompletableFuture<FDBSyntheticRecord> loadByPrimaryKeyAsync(@Nonnull final FDBRecordStore store, @Nonnull final Tuple primaryKey, IndexOrphanBehavior orphanBehavior) {
         Tuple parentPrimaryKey = primaryKey.getNestedTuple(1);
-        return store.loadRecordAsync(parentPrimaryKey).thenApply(storedRecord -> {
+        return loadConstituentAsync(store, getParentConstituent().getRecordType(), parentPrimaryKey, orphanBehavior).thenApply(storedRecord -> {
             if (storedRecord == null) {
-                switch (orphanBehavior) {
-                    case ERROR:
-                        throw new RecordDoesNotExistException("constituent record not found: " + parentConstituent.getName())
-                                .addLogInfo(LogMessageKeys.PRIMARY_KEY, parentPrimaryKey);
-                    case SKIP:
-                        return null;
-                    case RETURN:
-                        return FDBSyntheticRecord.of(this, Map.of());
-                    default:
-                        throw new IllegalArgumentException("Unknown orphanBehavior value: " + orphanBehavior);
-                }
+                return switch (orphanBehavior) {
+                    case ERROR ->
+                            throw new RecordDoesNotExistException("constituent record not found: " + parentConstituent.getName())
+                                    .addLogInfo(LogMessageKeys.PRIMARY_KEY, parentPrimaryKey);
+                    case SKIP -> null;
+                    case RETURN -> FDBSyntheticRecord.of(this, Map.of());
+                };
             }
-            Map<String, FDBStoredRecord<?>> constituentValues = new HashMap<>();
+            Map<String, FDBIndexableRecord<?>> constituentValues = new HashMap<>();
             constituentValues.put(getParentConstituent().getName(), storedRecord);
 
             boolean foundMore = true;
@@ -298,24 +295,19 @@ public class UnnestedRecordType extends SyntheticRecordType<UnnestedRecordType.N
                     if (!constituent.isParent() && constituentValues.containsKey(constituent.getParentName())
                             && !constituentValues.containsKey(constituent.getName())) {
                         foundMore = true;
-                        FDBStoredRecord<?> parentRecord = constituentValues.get(constituent.getParentName());
+                        FDBIndexableRecord<?> parentRecord = constituentValues.get(constituent.getParentName());
                         List<Key.Evaluated> childElems = constituent.getNestingExpression().evaluate(parentRecord);
 
                         int childConstituentIndex = getConstituents().indexOf(constituent);
                         int childElemIndex = (int) primaryKey.getNestedTuple(childConstituentIndex + 1).getLong(0);
                         if (childElemIndex >= childElems.size()) {
                             // Constituent not found
-                            switch (orphanBehavior) {
-                                case ERROR:
-                                    throw new RecordCoreException("child element position is too large")
-                                            .addLogInfo(LogMessageKeys.CHILD_COUNT, childElems.size());
-                                case SKIP:
-                                    return null;
-                                case RETURN:
-                                    return FDBSyntheticRecord.of(this, Map.of());
-                                default:
-                                    throw new IllegalArgumentException("Unknown orphanBehavior value: " + orphanBehavior);
-                            }
+                            return switch (orphanBehavior) {
+                                case ERROR -> throw new RecordCoreException("child element position is too large")
+                                        .addLogInfo(LogMessageKeys.CHILD_COUNT, childElems.size());
+                                case SKIP -> null;
+                                case RETURN -> FDBSyntheticRecord.of(this, Map.of());
+                            };
                         }
                         Key.Evaluated childElem = childElems.get(childElemIndex);
                         Message childMessage = childElem.getObject(0, Message.class);
