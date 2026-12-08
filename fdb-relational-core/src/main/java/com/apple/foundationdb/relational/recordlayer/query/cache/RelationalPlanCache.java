@@ -45,6 +45,9 @@ public final class RelationalPlanCache extends MultiStageCache<String, QueryCach
     @Nonnull
     private static final TimeUnit DEFAULT_TERTIARY_TTL_TIME_UNIT = TimeUnit.MILLISECONDS;
 
+    @Nonnull
+    private final StoredQueryPlans storedQueryPlans = new StoredQueryPlans();
+
     private RelationalPlanCache(int size,
                               int secondarySize,
                               int tertiarySize,
@@ -59,6 +62,14 @@ public final class RelationalPlanCache extends MultiStageCache<String, QueryCach
                               @Nullable final Executor tertiaryExecutor,
                               @Nullable final Ticker ticker) {
         super(size, secondarySize, tertiarySize, ttl, ttlTimeUnit, secondaryTtl, secondaryTtlTimeUnit, tertiaryTtl, tertiaryTtlTimeUnit, executor, secondaryExecutor, tertiaryExecutor, ticker);
+    }
+
+    /**
+     * The plans warmed for stored queries, looked up before this cache.
+     */
+    @Nonnull
+    public StoredQueryPlans getStoredQueryPlans() {
+        return storedQueryPlans;
     }
 
     public static final class RelationalCacheBuilder extends MultiStageCache.Builder<String, QueryCacheKey, PhysicalPlanEquivalence, Plan<?>, RelationalCacheBuilder> {

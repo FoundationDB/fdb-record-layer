@@ -60,6 +60,7 @@ import com.apple.foundationdb.relational.recordlayer.query.AstNormalizer.Normali
 import com.apple.foundationdb.relational.recordlayer.query.cache.PhysicalPlanEquivalence;
 import com.apple.foundationdb.relational.recordlayer.query.cache.Reducer;
 import com.apple.foundationdb.relational.recordlayer.query.cache.RelationalPlanCache;
+import com.apple.foundationdb.relational.recordlayer.query.cache.StoredQueryPlan;
 import com.apple.foundationdb.relational.recordlayer.query.visitors.BaseVisitor;
 import com.apple.foundationdb.relational.recordlayer.util.ExceptionUtil;
 import com.apple.foundationdb.relational.util.Assert;
@@ -111,6 +112,8 @@ public final class PlanGenerator {
     private long beginTime = System.nanoTime();
 
     private long currentTime = beginTime;
+
+    private boolean forStoredQuery;
 
     /**
      * Picks the cheapest of the cached plans that match the lookup, according to a {@link PlanCacheCostModel} built
@@ -215,6 +218,25 @@ public final class PlanGenerator {
                     RelationalLoggingUtil.publishPlanCacheLogs(message, RelationalLoggingUtil.PlanCacheEvent.SKIP, stepTimeMicros(), 0);
                     return plan;
                 });
+            }
+
+            if (forStoredQuery) {
+                final Plan<?> plan = generatePhysicalPlan(astHashResult, validPlanHashModes, currentPlanHashMode);
+                cache.get().getStoredQueryPlans().add(astHashResult.getSchemaTemplateName(), astHashResult.getQueryCacheKey(),
+                        StoredQueryPlan.of(Assert.castUnchecked(plan, QueryPlan.PhysicalQueryPlan.class)));
+                return plan;
+            }
+
+            if (!options.<Boolean>getOption(Options.Name.PLAN_CACHE_WRITE_ONLY)) {
+                final var storedQueryPlan = cache.get().getStoredQueryPlans().lookup(
+                        astHashResult.getSchemaTemplateName(),
+                        astHashResult.getQueryCacheKey(),
+                        astHashResult.getQueryExecutionContext().getEvaluationContext(),
+                        planner.getRecordStoreState(),
+                        new PlanCacheCostModel(astHashResult.getQueryCacheKey().getPlannerConfiguration().getRecordQueryPlannerConfiguration()));
+                if (storedQueryPlan.isPresent()) {
+                    return storedQueryPlan.get().getPlan().withExecutionContext(astHashResult.getQueryExecutionContext());
+                }
             }
 
             // Default is to cache hit. This is modified later if we cache miss. Also log the number of entries that
@@ -508,6 +530,18 @@ public final class PlanGenerator {
     @Nonnull
     public Options getOptions() {
         return options;
+    }
+
+    /**
+     * Makes {@link #getPlan} put each plan into the stored-query plans of the cache instead of the plan cache, for
+     * warm-up. The plan cache is neither read nor written.
+     *
+     * @return this plan generator
+     */
+    @Nonnull
+    public PlanGenerator forStoredQuery() {
+        this.forStoredQuery = true;
+        return this;
     }
 
     /**

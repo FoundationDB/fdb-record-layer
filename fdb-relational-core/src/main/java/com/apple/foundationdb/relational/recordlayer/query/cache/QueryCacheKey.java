@@ -166,6 +166,20 @@ public final class QueryCacheKey {
         return auxiliaryMetadata;
     }
 
+    /**
+     * Returns this key with every index readable.
+     *
+     * @return {@code this} if every index is already readable, otherwise a copy with no readable index set
+     */
+    @Nonnull
+    public QueryCacheKey withAllIndexesReadable() {
+        final var allReadable = plannerConfiguration.withAllIndexesReadable();
+        if (allReadable == plannerConfiguration) {
+            return this;
+        }
+        return new QueryCacheKey(canonicalQueryString, allReadable, auxiliaryMetadata, schemaTemplateVersion);
+    }
+
     @Override
     public String toString() {
         return "(" + schemaTemplateVersion + " || " + auxiliaryMetadata + ")" + "||" + canonicalQueryString + "||" + memoizedHashCode;
