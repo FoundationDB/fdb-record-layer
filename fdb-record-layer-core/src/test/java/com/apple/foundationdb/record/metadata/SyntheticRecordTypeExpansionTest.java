@@ -441,7 +441,7 @@ class SyntheticRecordTypeExpansionTest {
     void queryResultFillsInTheVersionOfEveryConstituentOfAJoinedRecord() {
         final FDBRecordVersion outerVersion = FDBRecordVersion.firstInDBVersion(42L);
         final FDBRecordVersion otherVersion = outerVersion.next();
-        final Message result = joinedQueryResult(outerVersion, otherVersion);
+        final Message result = joinedQueryResult("outer", outerVersion, otherVersion);
 
         // Every constituent of a joined record is a stored record, and each one gets its own version.
         assertEquals(versionBytes(outerVersion), versionField(nested(result, "outer")));
@@ -451,9 +451,21 @@ class SyntheticRecordTypeExpansionTest {
     @Test
     void queryResultFillsInTheVersionOfOnlyTheConstituentsOfAJoinedRecordWithOne() {
         final FDBRecordVersion otherVersion = FDBRecordVersion.firstInDBVersion(42L);
-        final Message result = joinedQueryResult(null, otherVersion);
+        final Message result = joinedQueryResult("outer", null, otherVersion);
 
         assertNull(versionField(nested(result, "outer")));
+        assertEquals(versionBytes(otherVersion), versionField(nested(result, "other")));
+    }
+
+    @Test
+    void queryResultFillsInTheVersionOfAConstituentWhoseNameIsEscaped() {
+        final FDBRecordVersion outerVersion = FDBRecordVersion.firstInDBVersion(42L);
+        final FDBRecordVersion otherVersion = outerVersion.next();
+        final Message result = joinedQueryResult("my__outer", outerVersion, otherVersion);
+
+        // The synthetic record names its constituent `my__outer`, which is also the name of its field in the type of the
+        // result. The field of the result's message has the escaped name `my__0outer`.
+        assertEquals(versionBytes(outerVersion), versionField(nested(result, "my__0outer")));
         assertEquals(versionBytes(otherVersion), versionField(nested(result, "other")));
     }
 
@@ -482,13 +494,14 @@ class SyntheticRecordTypeExpansionTest {
     }
 
     @Nonnull
-    private static Message joinedQueryResult(@Nullable final FDBRecordVersion outerVersion,
+    private static Message joinedQueryResult(@Nonnull final String outerName,
+                                             @Nullable final FDBRecordVersion outerVersion,
                                              @Nullable final FDBRecordVersion otherVersion) {
         final RecordMetaData metaData = mapMetaData(versionedStore().andThen(metaDataBuilder -> {
             final JoinedRecordTypeBuilder typeBuilder = metaDataBuilder.addJoinedRecordType(JOINED);
-            typeBuilder.addConstituent("outer", OUTER);
+            typeBuilder.addConstituent(outerName, OUTER);
             typeBuilder.addConstituent("other", "OtherRecord");
-            typeBuilder.addJoin("outer", field("other_id"), "other", field("other_id"));
+            typeBuilder.addJoin(outerName, field("other_id"), "other", field("other_id"));
         }));
         final FDBStoredRecord<Message> outerRecord = storedRecord(metaData.getRecordType(OUTER),
                 TestRecordsNestedMapProto.OuterRecord.newBuilder().setRecId(1066L).setOtherId(7L).build(),
@@ -497,7 +510,7 @@ class SyntheticRecordTypeExpansionTest {
                 TestRecordsNestedMapProto.OtherRecord.newBuilder().setRecId(1415L).setOtherId(7L).build(),
                 Tuple.from(1415L), otherVersion);
         return queryResult(FDBSyntheticRecord.of(joinedType(metaData),
-                Map.of("outer", outerRecord, "other", otherRecord)));
+                Map.of(outerName, outerRecord, "other", otherRecord)));
     }
 
     @Nonnull

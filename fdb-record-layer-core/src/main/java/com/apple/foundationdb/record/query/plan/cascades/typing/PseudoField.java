@@ -36,7 +36,6 @@ import javax.annotation.Nullable;
 import java.util.EnumMap;
 import java.util.Map;
 import java.util.function.Function;
-import java.util.stream.Collectors;
 
 public enum PseudoField {
     ROW_VERSION(Type.primitiveType(Type.TypeCode.VERSION, true), queriedRecord -> {
@@ -86,11 +85,8 @@ public enum PseudoField {
         if (syntheticRecord == null) {
             return;
         }
-        final Map<String, Type.Record.Field> fieldsByStorageName = recordType.getFields().stream()
-                .filter(field -> field.getFieldStorageNameOptional().isPresent())
-                .collect(Collectors.toMap(Type.Record.Field::getFieldStorageName, Function.identity()));
         for (final Map.Entry<String, FDBStoredRecord<? extends Message>> constituent : syntheticRecord.getConstituents().entrySet()) {
-            final Type.Record.Field field = Verify.verifyNotNull(fieldsByStorageName.get(constituent.getKey()),
+            final Type.Record.Field field = Verify.verifyNotNull(recordType.getFieldNameFieldMap().get(constituent.getKey()),
                     "no field for constituent %s", constituent.getKey());
             Verify.verify(field.getFieldType() instanceof Type.Record,
                     "field of constituent %s is not a record", constituent.getKey());
