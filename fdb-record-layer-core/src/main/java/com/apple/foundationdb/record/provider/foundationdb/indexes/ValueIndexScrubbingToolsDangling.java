@@ -31,7 +31,6 @@ import com.apple.foundationdb.record.TupleRange;
 import com.apple.foundationdb.record.logging.KeyValueLogMessage;
 import com.apple.foundationdb.record.logging.LogMessageKeys;
 import com.apple.foundationdb.record.metadata.Index;
-import com.apple.foundationdb.record.metadata.NestedRecordType;
 import com.apple.foundationdb.record.metadata.RecordType;
 import com.apple.foundationdb.record.metadata.SyntheticRecordType;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStore;
@@ -101,11 +100,8 @@ public class ValueIndexScrubbingToolsDangling implements IndexScrubbingTools<Ind
                     // None of the constituents of this synthetic type are present, so it must be dangling
                     List<Tuple> primaryKeysForConflict = new ArrayList<>(indexEntry.getPrimaryKey().size() - 1);
                     SyntheticRecordType<?> syntheticRecordType = store.getRecordMetaData().getSyntheticRecordTypeFromRecordTypeKey(indexEntry.getPrimaryKey().get(0));
-                    for (int i = 0; i < syntheticRecordType.getConstituents().size(); i++) {
-                        if (!(syntheticRecordType.getConstituents().get(i).getRecordType() instanceof NestedRecordType) && indexEntry.getPrimaryKey().get(i + 1) != null) {
-                            primaryKeysForConflict.add(indexEntry.getPrimaryKey().getNestedTuple(i + 1));
-                        }
-                    }
+                    syntheticRecordType.forEachStoredPrimaryKey(indexEntry.getPrimaryKey(),
+                            (storedRecordType, storedPrimaryKey) -> primaryKeysForConflict.add(storedPrimaryKey));
                     return scrubDanglingEntry(store, indexEntry, primaryKeysForConflict);
                 }
                 return null;

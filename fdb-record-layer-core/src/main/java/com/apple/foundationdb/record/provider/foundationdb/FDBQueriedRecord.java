@@ -22,6 +22,8 @@ package com.apple.foundationdb.record.provider.foundationdb;
 
 import com.apple.foundationdb.annotation.API;
 import com.apple.foundationdb.record.IndexEntry;
+import com.apple.foundationdb.record.RecordCoreException;
+import com.apple.foundationdb.record.logging.LogMessageKeys;
 import com.apple.foundationdb.record.metadata.Index;
 import com.apple.foundationdb.record.metadata.RecordType;
 import com.apple.foundationdb.record.metadata.SyntheticRecordType;
@@ -70,7 +72,7 @@ public abstract class FDBQueriedRecord<M extends Message> implements FDBRecord<M
     public abstract IndexEntry getIndexEntry();
 
     /**
-     * Get the synthetic record if this is a synthetic record type..
+     * Get the synthetic record if this is a synthetic record type.
      *
      * @return a synthetic record of {@code null}
      */
@@ -456,8 +458,13 @@ public abstract class FDBQueriedRecord<M extends Message> implements FDBRecord<M
         @Override
         @SuppressWarnings("unchecked")
         public FDBQueriedRecord<M> getConstituent(@Nonnull String constituentName) {
-            if (syntheticRecord.getConstituent(constituentName) == null) {
+            final FDBIndexableRecord<? extends Message> constituent = syntheticRecord.getConstituent(constituentName);
+            if (constituent == null) {
                 return null;
+            }
+            if (constituent instanceof FDBSyntheticRecord) {
+                // A constituent of a synthetic record type is itself a synthetic record.
+                return new Synthetic<>(index, indexEntry, (FDBSyntheticRecord)constituent);
             }
             return new Constituent<>(index, indexEntry, syntheticRecord, constituentName);
         }
@@ -475,7 +482,7 @@ public abstract class FDBQueriedRecord<M extends Message> implements FDBRecord<M
         @Nonnull
         private final IndexEntry indexEntry;
         @Nonnull
-        private final FDBSyntheticRecord syntheticRecord;
+        private final FDBSyntheticRecord parentRecord;
         @Nonnull
         private final String constituentName;
 
@@ -485,7 +492,7 @@ public abstract class FDBQueriedRecord<M extends Message> implements FDBRecord<M
                            @Nonnull final String constituentName) {
             this.index = index;
             this.indexEntry = indexEntry;
-            this.syntheticRecord = syntheticRecord;
+            this.parentRecord = syntheticRecord;
             this.constituentName = constituentName;
         }
 
@@ -540,13 +547,13 @@ public abstract class FDBQueriedRecord<M extends Message> implements FDBRecord<M
         @Override
         @SuppressWarnings("unchecked")
         public FDBStoredRecord<M> getStoredRecord() {
-            return (FDBStoredRecord<M>)Objects.requireNonNull(syntheticRecord.getConstituent(constituentName));
+            return (FDBStoredRecord<M>) Objects.requireNonNull(parentRecord.getConstituent(constituentName));
         }
 
         @Nonnull
         @Override
         public FDBSyntheticRecord getSyntheticRecord() {
-            return syntheticRecord;
+            return parentRecord;
         }
 
         @Nullable

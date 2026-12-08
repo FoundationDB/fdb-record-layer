@@ -26,8 +26,8 @@ import com.apple.foundationdb.record.RecordMetaData;
 import com.apple.foundationdb.record.RecordMetaDataProto;
 import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
 import com.apple.foundationdb.record.metadata.expressions.LiteralKeyExpression;
+import com.apple.foundationdb.record.provider.foundationdb.FDBIndexableRecord;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStore;
-import com.apple.foundationdb.record.provider.foundationdb.FDBStoredRecord;
 import com.apple.foundationdb.record.provider.foundationdb.FDBSyntheticRecord;
 import com.apple.foundationdb.record.provider.foundationdb.IndexOrphanBehavior;
 import com.apple.foundationdb.record.provider.foundationdb.RecordDoesNotExistException;
@@ -171,17 +171,17 @@ public class JoinedRecordType extends SyntheticRecordType<JoinedRecordType.JoinC
     @Override
     @API(API.Status.INTERNAL)
     public CompletableFuture<FDBSyntheticRecord> loadByPrimaryKeyAsync(FDBRecordStore store, Tuple primaryKey, IndexOrphanBehavior orphanBehavior) {
-        int nconstituents = getConstituents().size();
-        final Map<String, FDBStoredRecord<? extends Message>> constituentValues = new ConcurrentHashMap<>(nconstituents);
-        final CompletableFuture<?>[] futures = new CompletableFuture<?>[nconstituents];
+        int nConstituents = getConstituents().size();
+        final Map<String, FDBIndexableRecord<? extends Message>> constituentValues = new ConcurrentHashMap<>(nConstituents);
+        final CompletableFuture<?>[] futures = new CompletableFuture<?>[nConstituents];
         AtomicBoolean isMissingConstituent = new AtomicBoolean(false);
-        for (int i = 0; i < nconstituents; i++) {
+        for (int i = 0; i < nConstituents; i++) {
             final SyntheticRecordType.Constituent constituent = getConstituents().get(i);
             final Tuple constituentKey = primaryKey.getNestedTuple(i + 1);
             if (constituentKey == null) {
                 futures[i] = AsyncUtil.DONE;
             } else {
-                futures[i] = store.loadRecordAsync(constituentKey).thenApply(rec -> {
+                futures[i] = loadConstituentAsync(store, constituent.getRecordType(), constituentKey, orphanBehavior).thenApply(rec -> {
                     if (rec == null) {
                         if (orphanBehavior == IndexOrphanBehavior.ERROR) {
                             throw new RecordDoesNotExistException("constituent record not found: " + constituent.getName());
