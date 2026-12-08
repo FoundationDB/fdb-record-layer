@@ -199,11 +199,12 @@ def coverageInputTasks = {
     return t
 }
 
-// build-logic is an included build, not a subproject, so none of the above sees it. Its paths follow
-// the same layout as a subproject's (`.out/jacoco/test.exec`, `.out/libs/<name>-<version>.jar`), which
-// is what lets the CI upload globs pick them up. See build-logic/build.gradle. (The jar has no version
-// suffix because the version is the literal `unspecified`, which Gradle leaves out of the file name.)
-def buildLogicDir = file('build-logic')
+// buildSrc is a separate build, not a subproject, so none of the above sees it. Its paths follow
+// the same layout as a subproject's (`.out/jacoco/test.exec`, `.out/libs/<name>.jar`), which
+// is what lets the CI upload globs pick them up. See buildSrc/build.gradle. (The jar is named after the
+// root project in buildSrc/settings.gradle, and has no version suffix because the version is the literal
+// `unspecified`, which Gradle leaves out of the file name.)
+def buildLogicDir = file('buildSrc')
 def buildLogicExecFile = new File(buildLogicDir, '.out/jacoco/test.exec')
 def buildLogicJar = new File(buildLogicDir, '.out/libs/test-report.jar')
 
