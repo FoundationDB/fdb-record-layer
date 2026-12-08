@@ -1,0 +1,46 @@
+flat-or-8-arms:
+-   query: EXPLAIN select * from T where a = 0 or b = 1 or a = 2 or b = 3 or a = 4
+        or b = 5 or a = 6 or b = 7
+    ref: large-disjunctions.yamsql:59
+    explain: 'COVERING(IA [EQUALS promote(@c7 AS LONG)] -> [A: KEY:[0], ID: KEY:[2]])
+        ∪ COVERING(IB [EQUALS promote(@c11 AS LONG)] -> [B: KEY:[0], ID: KEY:[2]])
+        ∪ COVERING(IA [EQUALS promote(@c15 AS LONG)] -> [A: KEY:[0], ID: KEY:[2]])
+        ∪ COVERING(IB [EQUALS promote(@c19 AS LONG)] -> [B: KEY:[0], ID: KEY:[2]])
+        ∪ COVERING(IA [EQUALS promote(@c23 AS LONG)] -> [A: KEY:[0], ID: KEY:[2]])
+        ∪ COVERING(IB [EQUALS promote(@c27 AS LONG)] -> [B: KEY:[0], ID: KEY:[2]])
+        ∪ COVERING(IA [EQUALS promote(@c31 AS LONG)] -> [A: KEY:[0], ID: KEY:[2]])
+        ∪ COVERING(IB [EQUALS promote(@c35 AS LONG)] -> [B: KEY:[0], ID: KEY:[2]])
+        COMPARE BY (_.ID) | FETCH'
+    task_count: 8799
+    task_total_time_ms: 971
+    transform_count: 1408
+    transform_time_ms: 462
+    transform_yield_count: 365
+    insert_time_ms: 53
+    insert_new_count: 1164
+    insert_reused_count: 122
+flat-or-12-arms:
+-   query: EXPLAIN select * from T where a = 0 or b = 1 or a = 2 or b = 3 or a = 4
+        or b = 5 or a = 6 or b = 7 or a = 8 or b = 9 or a = 10 or b = 11
+    ref: large-disjunctions.yamsql:73
+    explain: 'COVERING(IA [EQUALS promote(@c7 AS LONG)] -> [A: KEY:[0], ID: KEY:[2]])
+        ∪ COVERING(IB [EQUALS promote(@c11 AS LONG)] -> [B: KEY:[0], ID: KEY:[2]])
+        ∪ COVERING(IA [EQUALS promote(@c15 AS LONG)] -> [A: KEY:[0], ID: KEY:[2]])
+        ∪ COVERING(IB [EQUALS promote(@c19 AS LONG)] -> [B: KEY:[0], ID: KEY:[2]])
+        ∪ COVERING(IA [EQUALS promote(@c23 AS LONG)] -> [A: KEY:[0], ID: KEY:[2]])
+        ∪ COVERING(IB [EQUALS promote(@c27 AS LONG)] -> [B: KEY:[0], ID: KEY:[2]])
+        ∪ COVERING(IA [EQUALS promote(@c31 AS LONG)] -> [A: KEY:[0], ID: KEY:[2]])
+        ∪ COVERING(IB [EQUALS promote(@c35 AS LONG)] -> [B: KEY:[0], ID: KEY:[2]])
+        ∪ COVERING(IA [EQUALS promote(@c39 AS LONG)] -> [A: KEY:[0], ID: KEY:[2]])
+        ∪ COVERING(IB [EQUALS promote(@c43 AS LONG)] -> [B: KEY:[0], ID: KEY:[2]])
+        ∪ COVERING(IA [EQUALS promote(@c47 AS LONG)] -> [A: KEY:[0], ID: KEY:[2]])
+        ∪ COVERING(IB [EQUALS promote(@c51 AS LONG)] -> [B: KEY:[0], ID: KEY:[2]])
+        COMPARE BY (_.ID) | FETCH'
+    task_count: 27123
+    task_total_time_ms: 1723
+    transform_count: 3816
+    transform_time_ms: 451
+    transform_yield_count: 629
+    insert_time_ms: 166
+    insert_new_count: 2986
+    insert_reused_count: 178

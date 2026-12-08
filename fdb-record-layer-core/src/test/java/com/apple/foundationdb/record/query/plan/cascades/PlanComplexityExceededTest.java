@@ -28,6 +28,8 @@ import com.apple.foundationdb.record.query.expressions.Query;
 import com.apple.foundationdb.record.query.expressions.QueryComponent;
 import com.apple.foundationdb.record.query.plan.RecordQueryPlanComplexityException;
 import com.apple.foundationdb.record.query.plan.RecordQueryPlannerConfiguration;
+import com.apple.foundationdb.record.query.plan.cascades.rules.PushSetOperationThroughFetchGroupedRule;
+import com.apple.foundationdb.record.query.plan.cascades.rules.PushSetOperationThroughFetchRule;
 import com.apple.foundationdb.record.query.plan.plans.RecordQueryPlan;
 import com.apple.test.Tags;
 import org.junit.jupiter.api.Assertions;
@@ -35,6 +37,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
+import javax.annotation.Nonnull;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 
@@ -89,6 +93,43 @@ public class PlanComplexityExceededTest extends FDBRecordStoreQueryTestBase {
         assertThat(err.getLogInfo(), hasEntry(LogMessageKeys.MAX_RULE_MATCHES_COUNT.toString(), 2));
         assertThat(err.getLogInfo(), hasKey(LogMessageKeys.RULE_MATCHES_COUNT.toString()));
         assertThat(err.getLogInfo(), hasKey(LogMessageKeys.RULE.toString()));
+    }
+
+    /**
+     * The grouped push rule counts its group combinations against the match budget. A 16-arm OR alternating
+     * {@code num_value_unique} (one group per leg) and {@code num_value_3_indexed} (two groups per leg) needs 2^8.
+     */
+    @Test
+    void testGroupedPushRuleCountsGroupCombinationsAgainstMatchBudget() {
+        final QueryComponent filter = flatOr(16);
+        cascadesPlanner.setConfiguration(groupedPushRuleConfiguration().setMaxNumMatchesPerRuleCall(255).build());
+        RecordQueryPlanComplexityException err = Assertions.assertThrows(RecordQueryPlanComplexityException.class,
+                () -> createPlan("MySimpleRecord", filter));
+        assertThat(err.getLogInfo(), hasEntry(LogMessageKeys.RULE.toString(), PushSetOperationThroughFetchGroupedRule.class.getSimpleName()));
+        assertThat(err.getLogInfo(), hasEntry(LogMessageKeys.MAX_RULE_MATCHES_COUNT.toString(), 255));
+        assertThat(err.getLogInfo(), hasKey(LogMessageKeys.RULE_MATCHES_COUNT.toString()));
+
+        cascadesPlanner.setConfiguration(groupedPushRuleConfiguration().setMaxNumMatchesPerRuleCall(256).build());
+        createPlan("MySimpleRecord", filter);
+    }
+
+    @Nonnull
+    @SuppressWarnings("unchecked")
+    private static RecordQueryPlannerConfiguration.Builder groupedPushRuleConfiguration() {
+        return RecordQueryPlannerConfiguration.builder()
+                .enableTransformationRule((Class<? extends AbstractCascadesRule<?>>)(Class<?>)PushSetOperationThroughFetchGroupedRule.class)
+                .disableTransformationRule((Class<? extends AbstractCascadesRule<?>>)(Class<?>)PushSetOperationThroughFetchRule.class);
+    }
+
+    @Nonnull
+    private static QueryComponent flatOr(final int numArms) {
+        final List<QueryComponent> arms = new ArrayList<>();
+        for (int i = 0; i < numArms; i++) {
+            arms.add(i % 2 == 0
+                     ? Query.field("num_value_unique").equalsValue(i)
+                     : Query.field("num_value_3_indexed").equalsValue(i));
+        }
+        return Query.or(arms);
     }
 
     private RecordQueryPlan createPlan(String recordType, QueryComponent filter) {

@@ -41,6 +41,8 @@ public class OptionsTestHelper {
         builder = builder.withOption(Options.Name.INDEX_FETCH_METHOD, Options.IndexFetchMethod.USE_REMOTE_FETCH);
         builder = builder.withOption(Options.Name.DISABLE_PLANNER_REWRITING, true);
         builder = builder.withOption(Options.Name.DISABLED_PLANNER_RULES, List.of("r1", "r2"));
+        builder = builder.withOption(Options.Name.ENABLED_PLANNER_RULES, List.of("r3"));
+        builder = builder.withOption(Options.Name.MAX_PLANNER_MATCHES_PER_RULE_CALL, 100);
         builder = builder.withOption(Options.Name.PLAN_CACHE_PRIMARY_MAX_ENTRIES, 512);
         builder = builder.withOption(Options.Name.PLAN_CACHE_PRIMARY_TIME_TO_LIVE_MILLIS, 1000L);
         builder = builder.withOption(Options.Name.PLAN_CACHE_SECONDARY_MAX_ENTRIES, 128);
