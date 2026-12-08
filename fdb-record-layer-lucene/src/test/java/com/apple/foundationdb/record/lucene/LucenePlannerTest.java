@@ -20,6 +20,7 @@
 
 package com.apple.foundationdb.record.lucene;
 
+import com.apple.foundationdb.record.PlanHashable;
 import com.apple.foundationdb.record.RecordMetaData;
 import com.apple.foundationdb.record.RecordMetaDataBuilder;
 import com.apple.foundationdb.record.TestRecordsJoinIndexProto;
@@ -46,10 +47,15 @@ import org.hamcrest.Matcher;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
+import javax.annotation.Nonnull;
 import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Stream;
 
+import static com.apple.foundationdb.record.lucene.LucenePlanMatchers.includeScoreValue;
 import static com.apple.foundationdb.record.lucene.LucenePlanMatchers.query;
 import static com.apple.foundationdb.record.lucene.LucenePlanMatchers.scanParams;
 import static com.apple.foundationdb.record.metadata.Key.Expressions.concat;
@@ -79,6 +85,8 @@ import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.hasToString;
+import static org.hamcrest.Matchers.instanceOf;
+import static org.hamcrest.Matchers.is;
 
 /**
  * Tests for {@link LucenePlanner}.
@@ -184,6 +192,59 @@ public class LucenePlannerTest extends FDBRecordStoreTestBase {
     private static final QueryComponent nestedFieldWithLuceneText =
             new NestedField("cust", luceneText3);
 
+    private static final LuceneQueryComponent luceneSyntaxAndWithScore =
+            new LuceneQueryComponent(LuceneQueryType.QUERY, "text:\"first\" AND text2:\"second\"", false, List.of("text", "text2"),
+                    false, null, null, true);
+
+    private static final LuceneQueryComponent luceneText1WithScore =
+            new LuceneQueryComponent(LuceneQueryType.QUERY, "text:\"first\"", false, List.of("text"),
+                    false, null, null, true);
+
+    private static final LuceneQueryComponent luceneText3WithScore =
+            new LuceneQueryComponent(LuceneQueryType.QUERY, "cust_name: \"John Smith\"", false, List.of("name"),
+                    false, null, null, true);
+
+    private static final LuceneQueryComponent luceneText2WithScore =
+            new LuceneQueryComponent(LuceneQueryType.QUERY, "text2:\"second\"", false, List.of("text2"),
+                    false, null, null, true);
+
+    private static RecordQuery groupedQuery(@Nonnull QueryComponent luceneFilter) {
+        return RecordQuery.newBuilder()
+                .setRecordType(COMPLEX_DOC)
+                .setFilter(Query.and(Query.field("group").equalsParameter("group_value"), luceneFilter))
+                .build();
+    }
+
+    private static final RecordQuery luceneSyntaxAndScoreQuery = RecordQuery.newBuilder()
+            .setRecordType(COMPLEX_DOC)
+            .setFilter(Query.and(
+                    Query.field("group").equalsParameter("group_value"),
+                    luceneSyntaxAndWithScore
+            ))
+            .build();
+
+    private static final RecordQuery andLuceneQueryWithScoreOnFirst = RecordQuery.newBuilder()
+            .setRecordType(COMPLEX_DOC)
+            .setFilter(Query.and(
+                    Query.field("group").equalsParameter("group_value"),
+                    luceneText1WithScore,
+                    luceneText2
+            ))
+            .build();
+
+    private static final RecordQuery autoCompleteWithScoreQuery = groupedQuery(
+            new LuceneQueryComponent(LuceneQueryType.AUTO_COMPLETE, "fir", false, List.of("text"), false, null, null, true));
+
+    private static final RecordQuery spellCheckCombinedWithLuceneFilterQuery = groupedQuery(
+            Query.and(luceneText1,
+                    new LuceneQueryComponent(LuceneQueryType.SPELL_CHECK, "word", false, List.of("text2"), false, null, null, true)));
+
+    // SpellCheck query is planned as a spell-check scan (the "and" is the group filter, consumed separately)
+    // the "includeScoreValue" flag is ignored for spell check (not supported)
+    private static RecordQuery spellCheckQuery(boolean includeScoreValue) {
+        return groupedQuery(new LuceneQueryComponent(LuceneQueryType.SPELL_CHECK, "word", false, List.of("text"), false, null, null, includeScoreValue));
+    }
+
     private static final RecordQuery luceneSyntaxAndQuery = RecordQuery.newBuilder()
             .setRecordType(COMPLEX_DOC)
             .setFilter(Query.and(
@@ -251,6 +312,14 @@ public class LucenePlannerTest extends FDBRecordStoreTestBase {
             .setFilter(Query.and(
                     customerRecIdFilter,
                     nestedFieldWithLuceneText
+            ))
+            .build();
+
+    private static final RecordQuery andLuceneNestedFieldWithScore = RecordQuery.newBuilder()
+            .setRecordType(syntheticRecordTypeName)
+            .setFilter(Query.and(
+                    customerRecIdFilter,
+                    new NestedField("cust", luceneText3WithScore)
             ))
             .build();
 
@@ -460,6 +529,124 @@ public class LucenePlannerTest extends FDBRecordStoreTestBase {
                         scanParams(query(hasToString("score:INT EQUALS $__in_score__0"))))));
             }
             assertThat(plan, matcher);
+        }
+    }
+
+    @Test
+    void testLuceneQueryWithoutIncludeScoreValue() {
+        try (FDBRecordContext context = openContext()) {
+            openRecordStore(context, combinedHook);
+            RecordQueryPlan plan = planner.plan(luceneSyntaxAndQuery);
+            assertThat(plan, indexScan(scanParams(includeScoreValue(is(false)))));
+        }
+    }
+
+    @Test
+    void testLuceneQueryWithIncludeScoreValue() {
+        try (FDBRecordContext context = openContext()) {
+            openRecordStore(context, combinedHook);
+            RecordQueryPlan plan = planner.plan(luceneSyntaxAndScoreQuery);
+            assertThat(plan, indexScan(allOf(
+                    indexName(COMPLEX_BOTH_INDEX.getName()),
+                    indexScanType(LuceneScanTypes.BY_LUCENE),
+                    scanParams(includeScoreValue(is(true))))));
+        }
+    }
+
+    @Test
+    void testIncludeScoreValueOnOneOfAndedLuceneQueries() {
+        try (FDBRecordContext context = openContext()) {
+            openRecordStore(context, combinedHook);
+            RecordQueryPlan plan = planner.plan(andLuceneQueryWithScoreOnFirst);
+            assertThat(plan, indexScan(allOf(
+                    indexName(COMPLEX_BOTH_INDEX.getName()),
+                    indexScanType(LuceneScanTypes.BY_LUCENE),
+                    scanParams(includeScoreValue(is(true))))));
+        }
+    }
+
+    @Test
+    void testIncludeScoreValueUnderNestedField() {
+        try (FDBRecordContext context = openContext()) {
+            RecordMetaDataBuilder metaDataBuilder = RecordMetaData.newBuilder().setRecords(TestRecordsJoinIndexProto.getDescriptor());
+            syntheticLuceneRecordMetaDataHook.apply(metaDataBuilder);
+            recordStore = getStoreBuilder(context, metaDataBuilder.getRecordMetaData()).createOrOpen();
+            setPlannerWholeFilterConfig(true);
+            RecordQueryPlan plan = planner.plan(andLuceneNestedFieldWithScore);
+            assertThat(plan, fetch(filter(customerRecIdFilter, coveringIndexScan(indexScan(allOf(
+                    indexName(LUCENE_JOIN_INDEX.getName()),
+                    indexScanType(LuceneScanTypes.BY_LUCENE),
+                    scanParams(includeScoreValue(is(true)))))))));
+        }
+    }
+
+    static Stream<Arguments> includeScoreValueTraversalCases() {
+        return Stream.of(
+                Arguments.of("flag only on the last child of an OR",
+                        groupedQuery(Query.or(luceneText1, luceneText2WithScore)), true),
+                Arguments.of("flag on the first child of an OR",
+                        groupedQuery(Query.or(luceneText1WithScore, luceneText2)), true),
+                Arguments.of("flag in an AND nested in an OR",
+                        groupedQuery(Query.or(Query.and(luceneText1, luceneText2WithScore), luceneText2)), true),
+                Arguments.of("flag in an OR nested in an AND",
+                        groupedQuery(Query.and(luceneText1, Query.or(luceneText1, luceneText2WithScore))), true),
+                Arguments.of("flag three levels down",
+                        groupedQuery(Query.and(luceneText1, Query.or(luceneText2, Query.and(luceneText1, luceneText2WithScore)))), true),
+                Arguments.of("no flag anywhere in a nested AND and OR",
+                        groupedQuery(Query.and(luceneText1, Query.or(luceneText2, Query.and(luceneText1, luceneText2)))), false));
+    }
+
+    @ParameterizedTest(name = "testIncludeScoreValueIsFoundInNestedComponents[{0}]")
+    @MethodSource("includeScoreValueTraversalCases")
+    void testIncludeScoreValueIsFoundInNestedComponents(String description, RecordQuery recordQuery, boolean expectedIncludeScoreValue) {
+        try (FDBRecordContext context = openContext()) {
+            openRecordStore(context, combinedHook);
+            RecordQueryPlan plan = planner.plan(recordQuery);
+            // the whole filter is planned as a single Lucene scan, so the flag of any component in the tree applies to it
+            assertThat(plan, indexScan(allOf(
+                    indexName(COMPLEX_BOTH_INDEX.getName()),
+                    indexScanType(LuceneScanTypes.BY_LUCENE),
+                    scanParams(includeScoreValue(is(expectedIncludeScoreValue))))));
+        }
+    }
+
+    @Test
+    void testAutoCompleteIncludesScoreValue() {
+        try (FDBRecordContext context = openContext()) {
+            openRecordStore(context, combinedHook);
+            RecordQueryPlan plan = planner.plan(autoCompleteWithScoreQuery);
+            // auto-complete is planned as an ordinary Lucene scan, so it honors the flag
+            assertThat(plan, indexScan(allOf(
+                    indexName(COMPLEX_BOTH_INDEX.getName()),
+                    indexScanType(LuceneScanTypes.BY_LUCENE),
+                    scanParams(includeScoreValue(is(true))))));
+        }
+    }
+
+    @Test
+    void testSpellCheckCombinedWithOtherLuceneFilterIncludesScoreValue() {
+        try (FDBRecordContext context = openContext()) {
+            openRecordStore(context, combinedHook);
+            RecordQueryPlan plan = planner.plan(spellCheckCombinedWithLuceneFilterQuery);
+            // the `and` combines the spell-check with another Lucene filter, so it is planned as an ordinary scan that honors the flag
+            assertThat(plan, indexScan(allOf(
+                    indexName(COMPLEX_BOTH_INDEX.getName()),
+                    indexScanType(LuceneScanTypes.BY_LUCENE),
+                    scanParams(includeScoreValue(is(true))))));
+        }
+    }
+
+    @Test
+    void testStandaloneSpellCheckIgnoresIncludeScoreValue() {
+        try (FDBRecordContext context = openContext()) {
+            openRecordStore(context, combinedHook);
+            final RecordQueryPlan withScore = planner.plan(spellCheckQuery(true));
+            final RecordQueryPlan withoutScore = planner.plan(spellCheckQuery(false));
+
+            assertThat(withScore, instanceOf(LuceneIndexSpellCheckQueryPlan.class));
+            assertThat(((LuceneIndexSpellCheckQueryPlan)withScore).getScanParameters(), instanceOf(LuceneScanSpellCheckParameters.class));
+            assertThat(withScore, equalTo(withoutScore));
+            assertThat(withScore.planHash(PlanHashable.CURRENT_FOR_CONTINUATION), equalTo(withoutScore.planHash(PlanHashable.CURRENT_FOR_CONTINUATION)));
         }
     }
 

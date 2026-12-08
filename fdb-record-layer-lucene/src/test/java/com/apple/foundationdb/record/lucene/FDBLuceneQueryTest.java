@@ -60,12 +60,14 @@ import com.apple.test.RandomSeedSource;
 import com.apple.test.RandomizedTestUtils;
 import com.apple.test.SuperSlow;
 import com.apple.test.Tags;
+import com.google.common.collect.Comparators;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.Lists;
 import com.google.common.collect.Sets;
 import com.google.protobuf.Message;
 import org.hamcrest.Matcher;
 import org.hamcrest.Matchers;
+import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -82,6 +84,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -103,6 +106,7 @@ import java.util.stream.Stream;
 import static com.apple.foundationdb.record.TestHelpers.assertLoadRecord;
 import static com.apple.foundationdb.record.lucene.LuceneIndexTestUtils.SIMPLE_TEXT_SUFFIXES;
 import static com.apple.foundationdb.record.lucene.LucenePlanMatchers.group;
+import static com.apple.foundationdb.record.lucene.LucenePlanMatchers.includeScoreValue;
 import static com.apple.foundationdb.record.lucene.LucenePlanMatchers.query;
 import static com.apple.foundationdb.record.lucene.LucenePlanMatchers.scanParams;
 import static com.apple.foundationdb.record.metadata.Key.Expressions.concat;
@@ -130,6 +134,7 @@ import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.greaterThan;
 import static org.hamcrest.Matchers.hasToString;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -1315,6 +1320,131 @@ public class FDBLuceneQueryTest extends FDBRecordStoreQueryTestBase {
                 assertEquals(List.of(5L, 4L, 2L), primaryKeys);
             }
         }
+    }
+
+    @Nonnull
+    @Test
+    void scoreWithDefaultSort() throws Exception {
+        initializeFlat();
+        try (FDBRecordContext context = openContext()) {
+            openRecordStore(context);
+            RecordQuery query = RecordQuery.newBuilder()
+                    .setRecordType(TextIndexTestUtils.SIMPLE_DOC)
+                    .setFilter(scoredQuery("parents", Lists.newArrayList("text"), true))
+                    .build();
+            RecordQueryPlan plan = planQuery(query);
+            assertThat(plan, indexScan(scanParams(includeScoreValue(equalTo(true)))));
+            try (RecordCursor<FDBQueriedRecord<Message>> recordCursor = recordStore.executeQuery(plan)) {
+                final List<FDBQueriedRecord<Message>> records = recordCursor.asList().get();
+                assertEquals(Set.of(2L, 4L, 5L), getPKs(records));
+                final List<Float> scores = scores(records);
+                assertValidScores(scores);
+                // the default sort is by relevance
+                assertTrue(Comparators.isInOrder(scores, Comparator.<Float>naturalOrder().reversed()), "scores " + scores);
+            }
+        }
+    }
+
+    @Test
+    void scoreNotRequested() throws Exception {
+        initializeFlat();
+        try (FDBRecordContext context = openContext()) {
+            openRecordStore(context);
+            RecordQuery query = RecordQuery.newBuilder()
+                    .setRecordType(TextIndexTestUtils.SIMPLE_DOC)
+                    .setFilter(scoredQuery("parents", Lists.newArrayList("text"), false))
+                    .build();
+            RecordQueryPlan plan = planQuery(query);
+            assertThat(plan, indexScan(scanParams(includeScoreValue(equalTo(false)))));
+            try (RecordCursor<FDBQueriedRecord<Message>> recordCursor = recordStore.executeQuery(plan)) {
+                final List<Float> scores = scores(recordCursor.asList().get());
+                assertEquals(3, scores.size());
+                scores.forEach(Assertions::assertNull);
+            }
+        }
+    }
+
+    @Test
+    void scoreWithPrimaryKeySort() throws Exception {
+        initializeFlat();
+        try (FDBRecordContext context = openContext()) {
+            openRecordStore(context);
+            RecordQuery query = RecordQuery.newBuilder()
+                    .setRecordType(TextIndexTestUtils.SIMPLE_DOC)
+                    .setFilter(scoredQuery("parents", Lists.newArrayList("text"), true))
+                    .setSort(field("doc_id"), true)
+                    .build();
+            RecordQueryPlan plan = planQuery(query);
+            try (RecordCursor<FDBQueriedRecord<Message>> recordCursor = recordStore.executeQuery(plan)) {
+                final List<FDBQueriedRecord<Message>> records = recordCursor.asList().get();
+                assertEquals(List.of(5L, 4L, 2L), records.stream().map(rec -> rec.getPrimaryKey().getLong(0)).collect(Collectors.toList()));
+                // a sorted search does not calculate the scores unless asked to
+                assertValidScores(scores(records));
+            }
+        }
+    }
+
+    @Test
+    void scoreWithCoveringPlan() throws Exception {
+        initializeWithGroup();
+        try (FDBRecordContext context = openContext()) {
+            openRecordStoreWithGroup(context);
+            RecordQuery query = RecordQuery.newBuilder()
+                    .setRecordType(TextIndexTestUtils.SIMPLE_DOC)
+                    .setFilter(scoredQuery("parents", Lists.newArrayList("text"), true))
+                    .setRequiredResults(List.of(field("group")))
+                    .build();
+            RecordQueryPlan plan = planQuery(query);
+            assertThat(plan, coveringIndexScan(indexScan(scanParams(includeScoreValue(equalTo(true))))));
+            try (RecordCursor<FDBQueriedRecord<Message>> recordCursor = recordStore.executeQuery(plan)) {
+                final List<FDBQueriedRecord<Message>> records = recordCursor.asList().get();
+                assertEquals(3, records.size());
+                assertValidScores(scores(records));
+                assertLoadRecord(0, context);
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void scoreWithUnion(boolean shouldDeferFetch) throws Exception {
+        initializeFlat();
+        try (FDBRecordContext context = openContext()) {
+            openRecordStore(context);
+            final QueryComponent filter1 = scoredQuery("(\"civil blood makes civil hands unclean\")", Lists.newArrayList("text"), true);
+            final QueryComponent filter2 = scoredQuery("(\"was king from 966 to 1016\")", Lists.newArrayList(), true);
+            RecordQuery query = RecordQuery.newBuilder()
+                    .setRecordType(TextIndexTestUtils.SIMPLE_DOC)
+                    .setFilter(Query.or(filter1, filter2))
+                    .build();
+            setDeferFetchAfterUnionAndIntersection(shouldDeferFetch);
+            RecordQueryPlan plan = planQuery(query);
+            try (RecordCursor<FDBQueriedRecord<Message>> cursor = recordStore.executeQuery(plan)) {
+                final List<FDBQueriedRecord<Message>> records = cursor.asList().get();
+                assertEquals(Set.of(1L, 2L, 4L), getPKs(records));
+                // every record of the union carries the score of the scan that returned it
+                assertValidScores(scores(records));
+            }
+        }
+    }
+
+    @Nonnull
+    private Set<Long> getPKs(final List<FDBQueriedRecord<Message>> records) {
+        return records.stream().map(rec -> rec.getPrimaryKey().getLong(0)).collect(Collectors.toSet());
+    }
+
+    private QueryComponent scoredQuery(@Nonnull String query, @Nonnull List<String> fields, boolean includeScoreValue) {
+        return new LuceneQueryComponent(LuceneQueryType.QUERY, query, false, fields, true, null, null, includeScoreValue);
+    }
+
+    @Nonnull
+    private List<Float> scores(@Nonnull List<FDBQueriedRecord<Message>> queriedRecords) {
+        return queriedRecords.stream().map(LuceneScoreHelpers::scoreOf).collect(Collectors.toList());
+    }
+
+    private void assertValidScores(@Nonnull List<Float> scores) {
+        assertFalse(scores.isEmpty());
+        scores.forEach(score -> assertTrue(score != null && Float.isFinite(score) && score > 0, "score " + score));
     }
 
     @Test

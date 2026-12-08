@@ -143,8 +143,9 @@ public class LucenePlanner extends RecordQueryPlanner {
             }
             getStoredFields(state);
             LuceneScanQueryParameters.LuceneQueryHighlightParameters highlightParameters = getHighlightParameters(queryComponent);
+            final boolean includeScoreValue = getIncludeScoreValue(queryComponent);
             scanParameters = new LuceneScanQueryParameters(groupingComparisons, query,
-                    state.sort, state.storedFields, state.storedFieldTypes, highlightParameters);
+                    state.sort, state.storedFields, state.storedFieldTypes, highlightParameters, includeScoreValue);
         }
 
         // Wrap in plan.
@@ -175,6 +176,21 @@ public class LucenePlanner extends RecordQueryPlanner {
             }
         }
         return null;
+    }
+
+    private static boolean getIncludeScoreValue(@Nonnull QueryComponent queryComponent) {
+        if (queryComponent instanceof LuceneQueryComponent) {
+            return ((LuceneQueryComponent)queryComponent).isIncludeScoreValue();
+        } else if (queryComponent instanceof NestedField) {
+            return getIncludeScoreValue(((NestedField)queryComponent).getChild());
+        } else if (queryComponent instanceof AndOrComponent) {
+            for (QueryComponent child : ((AndOrComponent)queryComponent).getChildren()) {
+                if (getIncludeScoreValue(child)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     static class LucenePlanState {
