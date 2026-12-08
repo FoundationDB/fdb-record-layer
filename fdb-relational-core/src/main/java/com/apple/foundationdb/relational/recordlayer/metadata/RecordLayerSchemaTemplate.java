@@ -53,8 +53,8 @@ import javax.annotation.Nonnull;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -527,12 +527,6 @@ public final class RecordLayerSchemaTemplate implements SchemaTemplate {
         @Nonnull
         private final Map<String, RecordLayerStoredQuery> storedQueries;
 
-        /**
-         * The names of the synthetic tables by their fingerprint, each in registration order.
-         */
-        @Nonnull
-        private final Map<RecordLayerSyntheticTable.Fingerprint<?>, List<String>> syntheticTableNamesByFingerprint;
-
         private RecordMetaData cachedMetadata;
 
         private Builder() {
@@ -542,7 +536,6 @@ public final class RecordLayerSchemaTemplate implements SchemaTemplate {
             invokedRoutines = new LinkedHashMap<>();
             views = new LinkedHashMap<>();
             syntheticTables = new LinkedHashMap<>();
-            syntheticTableNamesByFingerprint = new HashMap<>();
             storedQueries = new LinkedHashMap<>();
             // enable long rows is TRUE by default
             enableLongRows = true;
@@ -660,25 +653,12 @@ public final class RecordLayerSchemaTemplate implements SchemaTemplate {
         public Builder addSyntheticTable(@Nonnull final RecordLayerSyntheticTable table) {
             verifyNameIsNotUsed(table.getName());
             syntheticTables.put(table.getName(), table);
-            syntheticTableNamesByFingerprint.computeIfAbsent(table.getFingerprint(), ignored -> new ArrayList<>())
-                    .add(table.getName());
             return this;
         }
 
-        /**
-         * {@return the synthetic tables of the given fingerprint, in the order they were added} A definition reuses the
-         * first of them producing the same synthetic records as the synthetic table it would add, which makes the table
-         * reused the same for the same schema template.
-         *
-         * @param fingerprint the fingerprint of the synthetic table a definition would add
-         * @param <T> the kind of synthetic table with that fingerprint
-         */
         @Nonnull
-        public <T extends RecordLayerSyntheticTable> List<T> getSyntheticTables(
-                @Nonnull final RecordLayerSyntheticTable.Fingerprint<T> fingerprint) {
-            return syntheticTableNamesByFingerprint.getOrDefault(fingerprint, List.of()).stream()
-                    .map(name -> Assert.castUnchecked(syntheticTables.get(name), fingerprint.getTableClass()))
-                    .collect(ImmutableList.toImmutableList());
+        public Collection<RecordLayerSyntheticTable> getSyntheticTables() {
+            return Collections.unmodifiableCollection(syntheticTables.values());
         }
 
         /**
@@ -849,11 +829,7 @@ public final class RecordLayerSchemaTemplate implements SchemaTemplate {
         @Nonnull
         public RecordLayerSchemaTemplate build() {
             Assert.thatUnchecked(!tables.isEmpty(), ErrorCode.INVALID_SCHEMA_TEMPLATE, "schema template contains no tables");
-            // a synthetic table only exists for the indexes defined on it, so one without any is sort of orphan,
-            // hence dropped.
-            final var indexedSyntheticTables = syntheticTables.values().stream()
-                    .filter(syntheticTable -> !syntheticTable.getIndexes().isEmpty())
-                    .collect(Collectors.toCollection(LinkedHashSet::new));
+
             // make sure all tables and auxiliary types are resolved
             boolean needsResolution = false;
             for (final var table : tables.values()) {
@@ -876,7 +852,7 @@ public final class RecordLayerSchemaTemplate implements SchemaTemplate {
                         resolvedAuxiliaryTypeSuppliers,
                         new LinkedHashSet<>(invokedRoutines.values()),
                         new LinkedHashSet<>(views.values()),
-                        indexedSyntheticTables,
+                        new LinkedHashSet<>(syntheticTables.values()),
                         new LinkedHashSet<>(storedQueries.values()),
                         version, enableLongRows, storeRowVersions, intermingleTables, cachedMetadata);
             } else {
@@ -884,7 +860,7 @@ public final class RecordLayerSchemaTemplate implements SchemaTemplate {
                         resolvedAuxiliaryTypeSuppliers,
                         new LinkedHashSet<>(invokedRoutines.values()),
                         new LinkedHashSet<>(views.values()),
-                        indexedSyntheticTables,
+                        new LinkedHashSet<>(syntheticTables.values()),
                         new LinkedHashSet<>(storedQueries.values()),
                         version, enableLongRows, storeRowVersions, intermingleTables);
             }

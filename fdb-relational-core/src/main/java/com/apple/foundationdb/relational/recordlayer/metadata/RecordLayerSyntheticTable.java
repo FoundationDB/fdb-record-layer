@@ -37,9 +37,8 @@ import java.util.Set;
  *
  * <p>Two synthetic tables made of the same stored tables, related in the same way, produce the same synthetic records
  * up to a renaming of their constituents, whatever their aliases and the order their constituents were registered in.
- * An index can then be defined on either one, once its columns are renamed accordingly. {@link #getFingerprint()} is
- * equal for such tables, and so is the key to look one up by, see {@link Fingerprint}; the {@code matcher} of each
- * kind decides whether a table of the same fingerprint is such a table and how their constituents correspond.
+ * An index can then be defined on either one, once its columns are renamed accordingly. The {@code findMatch} of each
+ * kind decides whether an existing table is such a table and how their constituents correspond.
  *
  * @see RecordLayerUnnestedSyntheticTable
  * @see RecordLayerJoinedSyntheticTable
@@ -80,13 +79,6 @@ public abstract sealed class RecordLayerSyntheticTable implements SyntheticTable
     }
 
     /**
-     * {@return what this table has in common with every synthetic table producing the same synthetic records, up to a
-     * renaming of their constituents}
-     */
-    @Nonnull
-    public abstract Fingerprint<? extends RecordLayerSyntheticTable> getFingerprint();
-
-    /**
      * {@return this table, with the given index defined on it as well}
      *
      * @param index the index to add, which has to be named differently from every index already on this table
@@ -121,57 +113,6 @@ public abstract sealed class RecordLayerSyntheticTable implements SyntheticTable
     @Override
     public int hashCode() {
         return Objects.hash(type, indexes);
-    }
-
-    /**
-     * A summary of a synthetic table's structure, used to find an existing synthetic table that an index can be defined
-     * on instead of adding a new one.
-     *
-     * <p>A fingerprint leaves out the constituents' aliases and the order they were registered in, so two synthetic
-     * tables that produce the same synthetic records always have equal fingerprints. The reverse does not hold: tables
-     * with equal fingerprints can still differ, and the {@code matcher} of each kind decides whether they match.
-     *
-     * <p>Equality is structural: {@link #equals} and {@link #hashCode} are final and delegate to
-     * {@link #structurallyEquals} and {@link #structuralHashCode}, which every kind has to implement. The hash code is
-     * computed only from storage names, counts and key expressions, so it is the same on every run and JVM. Each kind
-     * also mixes in its own {@code BASE_HASH}, so that fingerprints of different kinds hash apart. Each kind of
-     * fingerprint belongs to exactly one kind of synthetic table, given by {@link #getTableClass()}.
-     *
-     * @param <T> the kind of synthetic table this fingerprint belongs to
-     */
-    @API(API.Status.EXPERIMENTAL)
-    public abstract static sealed class Fingerprint<T extends RecordLayerSyntheticTable>
-            permits RecordLayerUnnestedSyntheticTable.Fingerprint, RecordLayerJoinedSyntheticTable.Fingerprint {
-
-        @Nonnull
-        private final Class<T> tableClass;
-
-        protected Fingerprint(@Nonnull final Class<T> tableClass) {
-            this.tableClass = tableClass;
-        }
-
-        @Nonnull
-        public final Class<T> getTableClass() {
-            return tableClass;
-        }
-
-        protected abstract int structuralHashCode();
-
-        protected abstract boolean structurallyEquals(@Nonnull Fingerprint<T> other);
-
-        @Override
-        public final int hashCode() {
-            return structuralHashCode();
-        }
-
-        @Override
-        @SuppressWarnings("unchecked")
-        public final boolean equals(final Object o) {
-            if (this == o) {
-                return true;
-            }
-            return o != null && getClass() == o.getClass() && structurallyEquals((Fingerprint<T>)o);
-        }
     }
 
     public interface Builder {

@@ -21,31 +21,26 @@
 package com.apple.foundationdb.relational.recordlayer.metadata;
 
 import com.apple.foundationdb.annotation.API;
-import com.apple.foundationdb.record.ObjectPlanHash;
 import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
 import com.apple.foundationdb.record.query.plan.cascades.AliasMap;
 import com.apple.foundationdb.record.query.plan.cascades.CorrelationIdentifier;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
-import com.apple.foundationdb.record.util.pair.NonnullPair;
 import com.apple.foundationdb.relational.api.exceptions.ErrorCode;
 import com.apple.foundationdb.relational.util.Assert;
-import com.google.common.base.Suppliers;
-import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMultiset;
 import com.google.common.collect.ImmutableSet;
 import com.google.common.collect.Streams;
 
 import javax.annotation.Nonnull;
 import java.util.ArrayList;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.Function;
-import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
@@ -65,12 +60,6 @@ public final class RecordLayerJoinedSyntheticTable extends RecordLayerSyntheticT
     @Nonnull
     private final List<JoinCondition> joinConditions;
 
-    @Nonnull
-    private final Supplier<Fingerprint> fingerprint;
-
-    @Nonnull
-    private final Supplier<JoinGraph> joinGraph;
-
     private RecordLayerJoinedSyntheticTable(@Nonnull final List<JoinedConstituent> constituents,
                                             @Nonnull final List<JoinCondition> joinConditions,
                                             @Nonnull final Set<RecordLayerIndex> indexes,
@@ -78,8 +67,6 @@ public final class RecordLayerJoinedSyntheticTable extends RecordLayerSyntheticT
         super(indexes, type);
         this.constituents = List.copyOf(constituents);
         this.joinConditions = List.copyOf(joinConditions);
-        this.fingerprint = Suppliers.memoize(() -> generateFingerprint(this.constituents, this.joinConditions));
-        this.joinGraph = Suppliers.memoize(() -> new JoinGraph(this.constituents, this.joinConditions));
     }
 
     /**
@@ -113,41 +100,79 @@ public final class RecordLayerJoinedSyntheticTable extends RecordLayerSyntheticT
                 .collect(Collectors.toUnmodifiableSet());
     }
 
-    @Nonnull
-    @Override
-    public Fingerprint getFingerprint() {
-        return fingerprint.get();
-    }
-
     /**
-     * The fingerprint of a joined table of the given constituents and join conditions.
+     * How a joined table of the given constituents and join conditions corresponds to an existing joined table, without
+     * building it. Constituents are paired by the table they join, and a pairing is taken if it relates the paired
+     * constituents by the same join conditions, whichever side of the equality each column is written on.
      *
      * @param constituents the joined constituents
      * @param joinConditions the equalities relating them
-     * @return the fingerprint
+     * @param existing an existing joined table
+     * @return for each of the given aliases, the alias of the constituent of {@code existing} it corresponds to, or
+     * empty if {@code existing} does not produce the same synthetic records
      */
     @Nonnull
-    public static Fingerprint generateFingerprint(@Nonnull final List<JoinedConstituent> constituents,
-                                                  @Nonnull final List<JoinCondition> joinConditions) {
-        return new Fingerprint(joinConditions.size(), constituents.stream()
-                .map(JoinedConstituent::tableStorageName)
-                .collect(ImmutableMultiset.toImmutableMultiset()));
+    public static Optional<AliasMap> findMatch(@Nonnull final List<JoinedConstituent> constituents,
+                                               @Nonnull final List<JoinCondition> joinConditions,
+                                               @Nonnull final RecordLayerJoinedSyntheticTable existing) {
+        // number of join conditions do not match, bail out early
+        if (joinConditions.size() != existing.joinConditions.size()) {
+            return Optional.empty();
+        }
+        final var storageNames = storageNameByAlias(constituents);
+        final var existingStorageNames = storageNameByAlias(existing.constituents);
+        // constituents' stored names should match
+        if (!ImmutableMultiset.copyOf(storageNames.values()).equals(ImmutableMultiset.copyOf(existingStorageNames.values()))) {
+            return Optional.empty();
+        }
+        final var existingJoinConditions = inBothOrientations(existing.joinConditions);
+        final Iterable<AliasMap> aliasMaps = AliasMap.emptyMap().findCompleteMatches(
+                storageNames.keySet(), ignored -> ImmutableSet.of(),
+                existingStorageNames.keySet(), ignored -> ImmutableSet.of(),
+                (alias, existingAlias, ignored) -> storageNames.get(alias).equals(existingStorageNames.get(existingAlias)));
+        return Streams.stream(aliasMaps)
+                .filter(aliasMap -> inBothOrientations(renamed(joinConditions, aliasMap)).equals(existingJoinConditions))
+                .findFirst();
     }
 
     /**
-     * How a joined table of the given constituents and join conditions corresponds to existing joined tables of the same
-     * fingerprint, without building it.
-     *
-     * @param constituents the joined constituents
-     * @param joinConditions the equalities relating them
-     * @return for an existing joined table of the same fingerprint, for each of the given aliases the alias of the
-     * constituent it corresponds to, or empty if the existing table does not produce the same synthetic records
+     * {@return the storage name of each constituent's table, by the constituent's alias, in registration order} The
+     * order is the one pairings are enumerated in, so the same existing constituents are picked on every run.
      */
     @Nonnull
-    public static Function<RecordLayerJoinedSyntheticTable, Optional<Map<String, String>>> matcher(
-            @Nonnull final List<JoinedConstituent> constituents, @Nonnull final List<JoinCondition> joinConditions) {
-        final var graph = new JoinGraph(constituents, joinConditions);
-        return existing -> graph.matchOnto(existing.joinGraph.get());
+    private static Map<CorrelationIdentifier, String> storageNameByAlias(@Nonnull final List<JoinedConstituent> constituents) {
+        final var storageNames = new LinkedHashMap<CorrelationIdentifier, String>();
+        for (final var constituent : constituents) {
+            storageNames.put(CorrelationIdentifier.of(constituent.alias()), constituent.tableStorageName());
+        }
+        return storageNames;
+    }
+
+    @Nonnull
+    private static List<JoinCondition> renamed(@Nonnull final List<JoinCondition> joinConditions,
+                                               @Nonnull final AliasMap aliasMap) {
+        return joinConditions.stream()
+                .map(condition -> new JoinCondition(
+                        aliasMap.getTargetOrThrow(CorrelationIdentifier.of(condition.leftAlias())).getId(),
+                        condition.leftExpression(),
+                        aliasMap.getTargetOrThrow(CorrelationIdentifier.of(condition.rightAlias())).getId(),
+                        condition.rightExpression()))
+                .collect(ImmutableList.toImmutableList());
+    }
+
+    /**
+     * {@return each join condition as written and with its sides swapped} An equality reads the same either way, so two
+     * lists of join conditions relate their constituents in the same way exactly if these are equal.
+     */
+    @Nonnull
+    private static ImmutableMultiset<JoinCondition> inBothOrientations(@Nonnull final List<JoinCondition> joinConditions) {
+        final var conditions = ImmutableMultiset.<JoinCondition>builder();
+        for (final var condition : joinConditions) {
+            conditions.add(condition);
+            conditions.add(new JoinCondition(condition.rightAlias(), condition.rightExpression(),
+                    condition.leftAlias(), condition.leftExpression()));
+        }
+        return conditions.build();
     }
 
     @Nonnull
@@ -167,131 +192,6 @@ public final class RecordLayerJoinedSyntheticTable extends RecordLayerSyntheticT
     @Override
     public int hashCode() {
         return Objects.hash(super.hashCode(), constituents, joinConditions);
-    }
-
-    /**
-     * The constituents of a joined table as a graph: a vertex per constituent, labelled with the storage name of its
-     * table, and an edge per join condition, labelled with the column each side reads.
-     *
-     * <p>A correspondence is sought the way the planner matches quantifiers: every bijection pairing constituents of
-     * the same table is enumerated, and the first one under which the join conditions are the same is taken.
-     */
-    public static final class JoinGraph {
-
-        /**
-         * The aliases of the constituents in registration order, which is the order the bijections are enumerated in.
-         */
-        @Nonnull
-        private final ImmutableSet<CorrelationIdentifier> aliases;
-
-        @Nonnull
-        private final Map<CorrelationIdentifier, String> storageNameByAlias;
-
-        /**
-         * For each ordered pair of constituents, the edges between them, each oriented from the first constituent to the
-         * second as the column it reads on either side.
-         */
-        @Nonnull
-        private final Map<NonnullPair<CorrelationIdentifier, CorrelationIdentifier>, ImmutableMultiset<List<KeyExpression>>> edgesByPair;
-
-        JoinGraph(@Nonnull final List<JoinedConstituent> constituents,
-                          @Nonnull final List<JoinCondition> joinConditions) {
-            this.aliases = constituents.stream()
-                    .map(JoinedConstituent::alias)
-                    .map(CorrelationIdentifier::of)
-                    .collect(ImmutableSet.toImmutableSet());
-            this.storageNameByAlias = constituents.stream()
-                    .collect(ImmutableMap.toImmutableMap(constituent -> CorrelationIdentifier.of(constituent.alias()),
-                            JoinedConstituent::tableStorageName));
-            final Map<NonnullPair<CorrelationIdentifier, CorrelationIdentifier>, ImmutableMultiset.Builder<List<KeyExpression>>> edges = new HashMap<>();
-            for (final var condition : joinConditions) {
-                final var left = CorrelationIdentifier.of(condition.leftAlias());
-                final var right = CorrelationIdentifier.of(condition.rightAlias());
-                edges.computeIfAbsent(NonnullPair.of(left, right), ignored -> ImmutableMultiset.builder())
-                        .add(List.of(condition.leftExpression(), condition.rightExpression()));
-                edges.computeIfAbsent(NonnullPair.of(right, left), ignored -> ImmutableMultiset.builder())
-                        .add(List.of(condition.rightExpression(), condition.leftExpression()));
-            }
-            this.edgesByPair = edges.entrySet().stream()
-                    .collect(ImmutableMap.toImmutableMap(Map.Entry::getKey, entry -> entry.getValue().build()));
-        }
-
-        /**
-         * Matches this graph onto another one of the same fingerprint.
-         *
-         * @param other a graph of a joined table of the same fingerprint, so of as many constituents of the same tables
-         * and as many join conditions
-         * @return for each alias of this graph, the alias of the constituent of {@code other} it corresponds to, or empty
-         * if there is no such correspondence
-         */
-        @Nonnull
-        private Optional<Map<String, String>> matchOnto(@Nonnull final JoinGraph other) {
-            // The match predicate only sees the bindings of the constituents an alias depends on, and constituents
-            // depend on none, so it can only pair constituents of the same table; the join conditions are compared once
-            // a bijection is complete.
-            final Iterable<AliasMap> bijections = AliasMap.emptyMap().findCompleteMatches(
-                    aliases, ignored -> ImmutableSet.of(),
-                    other.aliases, ignored -> ImmutableSet.of(),
-                    (alias, otherAlias, ignored) ->
-                            storageNameByAlias.get(alias).equals(other.storageNameByAlias.get(otherAlias)));
-            return Streams.stream(bijections)
-                    .filter(bijection -> preservesJoinConditions(bijection, other))
-                    .findFirst()
-                    .map(bijection -> bijection.entrySet().stream()
-                            .collect(ImmutableMap.toImmutableMap(entry -> entry.getKey().getId(),
-                                    entry -> entry.getValue().getId())));
-        }
-
-        /**
-         * Whether every two constituents are related by the same join conditions as their counterparts under the
-         * bijection. Both graphs have as many join conditions, so the other one has none beyond those compared here.
-         */
-        private boolean preservesJoinConditions(@Nonnull final AliasMap bijection, @Nonnull final JoinGraph other) {
-            for (final var pairAndEdges : edgesByPair.entrySet()) {
-                final var pair = pairAndEdges.getKey();
-                final var otherEdges = other.edgesByPair.getOrDefault(
-                        NonnullPair.of(bijection.getTarget(pair.getLeft()), bijection.getTarget(pair.getRight())),
-                        ImmutableMultiset.of());
-                if (!pairAndEdges.getValue().equals(otherEdges)) {
-                    return false;
-                }
-            }
-            return true;
-        }
-    }
-
-    /**
-     * What two joined tables must share to produce the same synthetic records up to a renaming of their constituents:
-     * the number of join conditions, and the tables joined, by storage name, each as many times as it is joined, so
-     * that their number is that of the constituents and a self-join counts every copy. It is equal for many other joined
-     * tables too, so {@link #matcher} compares the join conditions themselves.
-     */
-    @API(API.Status.EXPERIMENTAL)
-    public static final class Fingerprint extends RecordLayerSyntheticTable.Fingerprint<RecordLayerJoinedSyntheticTable> {
-        @Nonnull
-        private static final ObjectPlanHash BASE_HASH = new ObjectPlanHash("Joined-Fingerprint");
-
-        private final int joinConditionCount;
-
-        @Nonnull
-        private final ImmutableMultiset<String> tableStorageNames;
-
-        public Fingerprint(final int joinConditionCount, @Nonnull final ImmutableMultiset<String> tableStorageNames) {
-            super(RecordLayerJoinedSyntheticTable.class);
-            this.joinConditionCount = joinConditionCount;
-            this.tableStorageNames = tableStorageNames;
-        }
-
-        @Override
-        protected int structuralHashCode() {
-            return Objects.hash(BASE_HASH, joinConditionCount, tableStorageNames);
-        }
-
-        @Override
-        protected boolean structurallyEquals(@Nonnull final RecordLayerSyntheticTable.Fingerprint<RecordLayerJoinedSyntheticTable> other) {
-            final var that = (Fingerprint)other;
-            return joinConditionCount == that.joinConditionCount && tableStorageNames.equals(that.tableStorageNames);
-        }
     }
 
     /**

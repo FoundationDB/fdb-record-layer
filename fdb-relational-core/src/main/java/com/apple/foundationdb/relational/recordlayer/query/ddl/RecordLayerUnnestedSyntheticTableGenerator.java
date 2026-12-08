@@ -22,6 +22,8 @@ package com.apple.foundationdb.relational.recordlayer.query.ddl;
 
 import com.apple.foundationdb.record.metadata.UnnestedRecordType;
 import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
+import com.apple.foundationdb.record.query.plan.cascades.AliasMap;
+import com.apple.foundationdb.record.query.plan.cascades.CorrelationIdentifier;
 import com.apple.foundationdb.record.query.plan.cascades.predicates.QueryPredicate;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
 import com.apple.foundationdb.record.query.plan.cascades.values.FieldValue;
@@ -32,11 +34,11 @@ import com.apple.foundationdb.relational.api.exceptions.ErrorCode;
 import com.apple.foundationdb.relational.api.exceptions.RelationalException;
 import com.apple.foundationdb.relational.api.metadata.DataType;
 import com.apple.foundationdb.relational.recordlayer.metadata.DataTypeUtils;
+import com.apple.foundationdb.relational.recordlayer.metadata.RecordLayerSchemaTemplate;
 import com.apple.foundationdb.relational.recordlayer.metadata.RecordLayerSyntheticTable;
 import com.apple.foundationdb.relational.recordlayer.metadata.RecordLayerTable;
 import com.apple.foundationdb.relational.recordlayer.metadata.RecordLayerUnnestedSyntheticTable;
 
-import java.util.function.Function;
 import java.util.function.Supplier;
 import com.google.common.base.Suppliers;
 import com.apple.foundationdb.relational.util.Assert;
@@ -71,7 +73,7 @@ import java.util.Optional;
  * defined on a synthetic table is rejected by {@link #checkSupported}, separately from the definitions
  * {@link IndexSpec#checkValidity} rejects for any index.
  */
-final class RecordLayerUnnestedSyntheticTableGenerator implements SyntheticTableGenerator<RecordLayerUnnestedSyntheticTable> {
+final class RecordLayerUnnestedSyntheticTableGenerator implements SyntheticTableGenerator {
 
     /**
      * Prefixes the name of a synthetic table, keeping it out of the space of names a user can declare.
@@ -132,7 +134,7 @@ final class RecordLayerUnnestedSyntheticTableGenerator implements SyntheticTable
      * A generator for a synthetic table of its own, or, given the record type of an existing synthetic table, for that
      * one.
      *
-     * @param adoptedType the record type of the existing synthetic table the index is defined on, {@code null} for a
+     * @param existingType the record type of the existing synthetic table the index is defined on, {@code null} for a
      * synthetic table of its own
      */
     private RecordLayerUnnestedSyntheticTableGenerator(@Nonnull final Map<Integer, UnnestingInfo> unnestings,
@@ -140,7 +142,7 @@ final class RecordLayerUnnestedSyntheticTableGenerator implements SyntheticTable
                                                        @Nonnull final RecordLayerTable parentTable,
                                                        @Nonnull final String syntheticTableName,
                                                        @Nonnull final QuantifierValues quantifierValues,
-                                                       @Nullable final Type.Record adoptedType) {
+                                                       @Nullable final Type.Record existingType) {
         // ImmutableMap, not Map.copyOf: the constituents are registered and the synthetic type's fields are
         // numbered by iterating this map, so its insertion (marker) order is load-bearing, and Map.copyOf makes
         // no order guarantee.
@@ -149,7 +151,7 @@ final class RecordLayerUnnestedSyntheticTableGenerator implements SyntheticTable
         this.parentTable = parentTable;
         this.syntheticTableName = syntheticTableName;
         this.quantifierValues = quantifierValues;
-        this.syntheticType = adoptedType == null ? Suppliers.memoize(this::computeSyntheticType) : () -> adoptedType;
+        this.syntheticType = existingType == null ? Suppliers.memoize(this::computeSyntheticType) : () -> existingType;
     }
 
     /**
@@ -323,13 +325,13 @@ final class RecordLayerUnnestedSyntheticTableGenerator implements SyntheticTable
         /**
          * The same unnesting, with the constituents renamed.
          *
-         * @param aliasMapping the new alias of every constituent
+         * @param aliasMap the new alias of every constituent
          * @return the renamed unnesting
          */
         @Nonnull
-        public UnnestingInfo renamed(@Nonnull final Map<String, String> aliasMapping) {
-            return new UnnestingInfo(alias == null ? null : renamedAlias(alias, aliasMapping),
-                    renamedAlias(owningAlias, aliasMapping), arrayPath);
+        public UnnestingInfo renamed(@Nonnull final AliasMap aliasMap) {
+            return new UnnestingInfo(alias == null ? null : renamedAlias(alias, aliasMap),
+                    renamedAlias(owningAlias, aliasMap), arrayPath);
         }
 
         @Nonnull
@@ -550,25 +552,23 @@ final class RecordLayerUnnestedSyntheticTableGenerator implements SyntheticTable
 
     @Nonnull
     @Override
-    public RecordLayerSyntheticTable.Fingerprint<RecordLayerUnnestedSyntheticTable> getFingerprint() {
-        return RecordLayerUnnestedSyntheticTable.generateFingerprint(
-                Objects.requireNonNull(parentTable.getType().getStorageName()), parentAlias, nestedConstituents());
+    public Optional<EquivalentTable> findEquivalent(@Nonnull final RecordLayerSchemaTemplate.Builder schemaTemplateBuilder) {
+        final var parentTableStorageName = Objects.requireNonNull(parentTable.getType().getStorageName());
+        final var nestedConstituents = nestedConstituents();
+        return SyntheticTableGenerator.findFirstEquivalentTable(schemaTemplateBuilder, RecordLayerUnnestedSyntheticTable.class,
+                existing -> RecordLayerUnnestedSyntheticTable.findMatch(parentTableStorageName, parentAlias,
+                        nestedConstituents, existing));
     }
 
     @Nonnull
     @Override
-    public Function<RecordLayerUnnestedSyntheticTable, Optional<Map<String, String>>> matcher() {
-        return RecordLayerUnnestedSyntheticTable.matcher(parentAlias, nestedConstituents());
-    }
-
-    @Nonnull
-    @Override
-    public RecordLayerUnnestedSyntheticTableGenerator adopt(@Nonnull final RecordLayerUnnestedSyntheticTable existing,
-                                                            @Nonnull final Map<String, String> aliasMapping) {
+    public RecordLayerUnnestedSyntheticTableGenerator forEquivalent(@Nonnull final EquivalentTable equivalentTable) {
+        final var aliasMap = equivalentTable.aliasMap();
         final var renamedUnnestings = ImmutableMap.<Integer, UnnestingInfo>builder();
-        unnestings.forEach((marker, info) -> renamedUnnestings.put(marker, info.renamed(aliasMapping)));
+        unnestings.forEach((marker, info) -> renamedUnnestings.put(marker, info.renamed(aliasMap)));
+        final var existing = equivalentTable.table();
         return new RecordLayerUnnestedSyntheticTableGenerator(renamedUnnestings.build(),
-                renamedAlias(parentAlias, aliasMapping), parentTable, existing.getName(), quantifierValues,
+                renamedAlias(parentAlias, aliasMap), parentTable, existing.getName(), quantifierValues,
                 existing.getType());
     }
 
@@ -585,8 +585,8 @@ final class RecordLayerUnnestedSyntheticTableGenerator implements SyntheticTable
     }
 
     @Nonnull
-    private static String renamedAlias(@Nonnull final String alias, @Nonnull final Map<String, String> aliasMapping) {
-        return Assert.notNullUnchecked(aliasMapping.get(alias), "constituent missing from the alias mapping");
+    private static String renamedAlias(@Nonnull final String alias, @Nonnull final AliasMap aliasMap) {
+        return aliasMap.getTargetOrThrow(CorrelationIdentifier.of(alias)).getId();
     }
 
     /**

@@ -39,6 +39,7 @@ import com.apple.foundationdb.relational.api.exceptions.RelationalException;
 import com.apple.foundationdb.relational.api.metadata.DataType;
 import com.apple.foundationdb.relational.recordlayer.metadata.DataTypeUtils;
 import com.apple.foundationdb.relational.recordlayer.metadata.RecordLayerJoinedSyntheticTable;
+import com.apple.foundationdb.relational.recordlayer.metadata.RecordLayerSchemaTemplate;
 import com.apple.foundationdb.relational.recordlayer.metadata.RecordLayerSyntheticTable;
 import com.apple.foundationdb.relational.recordlayer.metadata.RecordLayerTable;
 import com.apple.foundationdb.relational.util.Assert;
@@ -69,7 +70,7 @@ import static com.apple.foundationdb.record.metadata.Key.Expressions.field;
  * the tables become the synthetic table's join conditions — a joined record is precisely the combination of stored
  * records that satisfies them, so there is nothing left to filter.
  */
-final class RecordLayerJoinedSyntheticTableGenerator implements SyntheticTableGenerator<RecordLayerJoinedSyntheticTable> {
+final class RecordLayerJoinedSyntheticTableGenerator implements SyntheticTableGenerator {
 
     private static final String JOINED_TABLE_NAME_PREFIX = "__joined_";
 
@@ -126,7 +127,7 @@ final class RecordLayerJoinedSyntheticTableGenerator implements SyntheticTableGe
      * A generator for a synthetic table of its own, or, given the record type of an existing synthetic table, for that
      * one.
      *
-     * @param adoptedType the record type of the existing synthetic table the index is defined on, {@code null} for a
+     * @param existingType the record type of the existing synthetic table the index is defined on, {@code null} for a
      * synthetic table of its own
      */
     private RecordLayerJoinedSyntheticTableGenerator(@Nonnull final Map<CorrelationIdentifier, ConstituentInfo> constituents,
@@ -134,13 +135,13 @@ final class RecordLayerJoinedSyntheticTableGenerator implements SyntheticTableGe
                                        @Nonnull final Supplier<SplitPredicates> split,
                                        @Nonnull final Map<String, RecordLayerTable> tableByStorageName,
                                        @Nonnull final String syntheticTableName,
-                                       @Nullable final Type.Record adoptedType) {
+                                       @Nullable final Type.Record existingType) {
         this.constituents = constituents;
         this.quantifierValues = quantifierValues;
         this.split = split;
         this.tableByStorageName = tableByStorageName;
         this.syntheticTableName = syntheticTableName;
-        this.syntheticType = adoptedType == null ? Suppliers.memoize(this::computeSyntheticType) : () -> adoptedType;
+        this.syntheticType = existingType == null ? Suppliers.memoize(this::computeSyntheticType) : () -> existingType;
     }
 
     /**
@@ -490,24 +491,22 @@ final class RecordLayerJoinedSyntheticTableGenerator implements SyntheticTableGe
 
     @Nonnull
     @Override
-    public RecordLayerSyntheticTable.Fingerprint<RecordLayerJoinedSyntheticTable> getFingerprint() {
-        return RecordLayerJoinedSyntheticTable.generateFingerprint(joinedConstituents(), joinConditions());
+    public Optional<EquivalentTable> findEquivalent(@Nonnull final RecordLayerSchemaTemplate.Builder schemaTemplateBuilder) {
+        final var joinedConstituents = joinedConstituents();
+        final var joinConditions = joinConditions();
+        return SyntheticTableGenerator.findFirstEquivalentTable(schemaTemplateBuilder, RecordLayerJoinedSyntheticTable.class,
+                existing -> RecordLayerJoinedSyntheticTable.findMatch(joinedConstituents, joinConditions, existing));
     }
 
     @Nonnull
     @Override
-    public Function<RecordLayerJoinedSyntheticTable, Optional<Map<String, String>>> matcher() {
-        return RecordLayerJoinedSyntheticTable.matcher(joinedConstituents(), joinConditions());
-    }
-
-    @Nonnull
-    @Override
-    public RecordLayerJoinedSyntheticTableGenerator adopt(@Nonnull final RecordLayerJoinedSyntheticTable existing,
-                                                          @Nonnull final Map<String, String> aliasMapping) {
+    public RecordLayerJoinedSyntheticTableGenerator forEquivalent(@Nonnull final EquivalentTable equivalentTable) {
+        final var aliasMap = equivalentTable.aliasMap();
         final var renamed = ImmutableMap.<CorrelationIdentifier, ConstituentInfo>builder();
         constituents.forEach((correlation, constituent) -> renamed.put(correlation, new ConstituentInfo(
-                Assert.notNullUnchecked(aliasMapping.get(constituent.alias()), "constituent missing from the alias mapping"),
+                aliasMap.getTargetOrThrow(CorrelationIdentifier.of(constituent.alias())).getId(),
                 constituent.recordTypeName())));
+        final var existing = equivalentTable.table();
         return new RecordLayerJoinedSyntheticTableGenerator(renamed.build(), quantifierValues, split, tableByStorageName,
                 existing.getName(), existing.getType());
     }
