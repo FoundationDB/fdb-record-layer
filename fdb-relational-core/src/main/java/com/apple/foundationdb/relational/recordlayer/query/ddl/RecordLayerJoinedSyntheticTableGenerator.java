@@ -178,17 +178,19 @@ final class RecordLayerJoinedSyntheticTableGenerator implements SyntheticTableGe
      */
     @Override
     public void checkSupported(@Nonnull final IndexSpec spec) {
-        Assert.thatUnchecked(!quantifierValues.hasOuterJoin(), ErrorCode.UNSUPPORTED_OPERATION,
-                "Unsupported index definition, an outer join is not supported on an index over a joined synthetic table");
-        // A join's conditions are read off the predicates of the select its tables are quantifiers of, so every table
-        // has to be a quantifier of the same one: tables in nested selects are not related by any one select's predicates.
-        Assert.thatUnchecked(shareOneOwner(quantifierValues.getConstituents().values()), ErrorCode.UNSUPPORTED_OPERATION,
-                "Unsupported index definition, the joined tables must be selected from directly rather than through a subquery");
         final var projection = spec.projection();
         Assert.thatUnchecked(projection.aggregate() == null, ErrorCode.UNSUPPORTED_OPERATION,
                 "Unsupported index definition, an aggregate cannot be defined on a joined synthetic table");
         Assert.thatUnchecked(spec.groupBy() == null, ErrorCode.UNSUPPORTED_OPERATION,
                 "Unsupported index definition, a group by cannot be defined on a joined synthetic table");
+        // Reject OUTER JOINs. A null-on-empty quantifier can come either from an OUTER JOIN or from an ungrouped
+        // aggregate; the latter case has already been checked above.
+        Assert.thatUnchecked(!quantifierValues.hasNullOnEmptyQuantifier(), ErrorCode.UNSUPPORTED_OPERATION,
+                "Unsupported index definition, an outer join is not supported on an index over a joined synthetic table");
+        // A join's conditions are read off the predicates of the select its tables are quantifiers of, so every table
+        // has to be a quantifier of the same one: tables in nested selects are not related by any one select's predicates.
+        Assert.thatUnchecked(shareOneOwner(quantifierValues.getConstituents().values()), ErrorCode.UNSUPPORTED_OPERATION,
+                "Unsupported index definition, the joined tables must be selected from directly rather than through a subquery");
         // The row version belongs to a stored record, and a joined record has none of its own: taking one constituent's
         // would make the index depend on which side it was read through.
         Assert.thatUnchecked(projection.versionValues().isEmpty(), ErrorCode.UNSUPPORTED_OPERATION,

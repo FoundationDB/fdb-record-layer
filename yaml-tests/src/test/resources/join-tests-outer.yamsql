@@ -295,7 +295,7 @@ test_block:
       # LEFT JOIN with GROUP BY and COUNT(), counting projects per department. Since COUNT(*) counts rows, not non-null
       # values, the Marketing department gets a project count of 1 (the null-padded row is counted).
       - query: SELECT "d"."name", COUNT(*) FROM "dept" "d" LEFT JOIN "project" "p" ON "d"."id" = "p"."emp_id" GROUP BY "d"."name";
-      - explain: "ISCAN(dept$name <,>) | FLATMAP q0 -> { SCAN([IS project]) | FILTER q0.id EQUALS _.emp_id | ON EMPTY NULL AS q1 RETURN ((q0.id AS _0, q0.name AS _1, q1.id AS _2, q1.name AS _3, q1.emp_id AS _4) AS _0) } | AGG (count_star(*) AS _0) GROUP BY (_._0._1 AS _0) | MAP (_._0._0 AS name, _._1._0 AS _1)"
+      - explain: "ISCAN(dept$name <,>) | FLATMAP q0 -> { SCAN([IS project]) | FILTER q0.id EQUALS _.emp_id | ON EMPTY NULL AS q1 RETURN (q0 AS _0, q1 AS _1) } | AGG (count_star(*) AS _0) GROUP BY (_._0.name AS _0) | MAP (_._0._0 AS name, _._1._0 AS _1)"
       - unorderedResult: [
           {'Engineering', !l 2},
           {'Sales', !l 1},
@@ -311,7 +311,7 @@ test_block:
     -
       # Scalar COUNT(*) over a LEFT JOIN.
       - query: SELECT COUNT(*) FROM "emp" "e" LEFT JOIN "dept" "d" ON "e"."dept_id" = "d"."id";
-      - explain: "ISCAN(emp$fname <,>) | FLATMAP q0 -> { COVERING(dept$name <,> -> [id: KEY:[2], name: KEY:[0]]) | FILTER q0.dept_id EQUALS _.id | FETCH | ON EMPTY NULL AS q1 RETURN ((q0.id AS _0, q0.fname AS _1, q0.lname AS _2, q0.dept_id AS _3, q1.id AS _4, q1.name AS _5) AS _0) } | AGG (count_star(*) AS _0) GROUP BY () | ON EMPTY NULL | MAP (coalesce_long(_._0._0, 0l) AS _0)"
+      - explain: "ISCAN(emp$fname <,>) | FLATMAP q0 -> { COVERING(dept$name <,> -> [id: KEY:[2], name: KEY:[0]]) | FILTER q0.dept_id EQUALS _.id | FETCH | ON EMPTY NULL AS q1 RETURN (q0 AS _0, q1 AS _1) } | AGG (count_star(*) AS _0) GROUP BY () | ON EMPTY NULL | MAP (coalesce_long(_._0._0, 0l) AS _0)"
       - result: [{!l 4}]
     -
       # LEFT JOIN with a derived table (subquery) as the right side.
@@ -605,6 +605,22 @@ test_block:
           {{!l 2, 'Bob'}, 'Engineering'},
           {{!l 3, 'Carol'}, 'Sales'},
           {{!pos 1: !null _, !pos 2: !null _}, 'Marketing'}]
+    -
+      # RIGHT JOIN after a LEFT JOIN. The null-supplying side is the result of the LEFT JOIN, which has to be collapsed
+      # into a single operator first. Only Beta has a matching employee in the ON clause, so Alpha and Gamma are padded.
+      - query: SELECT "e"."fname", "d"."name", "p"."name" FROM "emp" "e" LEFT JOIN "dept" "d" ON "e"."dept_id" = "d"."id" RIGHT JOIN "project" "p" ON "p"."emp_id" = "e"."id" AND "e"."fname" = 'Bob';
+      - unorderedResult: [
+          {'Bob', 'Engineering', 'Beta'},
+          {!pos 1: !null _, !pos 2: !null _, !pos 3: 'Alpha'},
+          {!pos 1: !null _, !pos 2: !null _, !pos 3: 'Gamma'}]
+    -
+      # A star over a RIGHT JOIN whose null-supplying side is an inner join. The columns of the collapsed tables appear in
+      # the order of the tables, and are NULL for the projects that are padded.
+      - query: SELECT * FROM "emp" "e" JOIN "dept" "d" ON "e"."dept_id" = "d"."id" RIGHT JOIN "project" "p" ON "p"."emp_id" = "e"."id" AND "e"."fname" = 'Bob';
+      - unorderedResult: [
+          {!pos 1: !l 2, !pos 2: 'Bob', !pos 3: 'Jones', !pos 4: !l 1, !pos 5: !l 1, !pos 6: 'Engineering', !pos 7: !l 2, !pos 8: 'Beta', !pos 9: !l 2},
+          {!pos 1: !null _, !pos 2: !null _, !pos 3: !null _, !pos 4: !null _, !pos 5: !null _, !pos 6: !null _, !pos 7: !l 1, !pos 8: 'Alpha', !pos 9: !l 1},
+          {!pos 1: !null _, !pos 2: !null _, !pos 3: !null _, !pos 4: !null _, !pos 5: !null _, !pos 6: !null _, !pos 7: !l 3, !pos 8: 'Gamma', !pos 9: !l 1}]
 ---
 test_block:
   name: full-outer-join

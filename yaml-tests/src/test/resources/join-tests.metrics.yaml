@@ -39,17 +39,17 @@ join-tests:
     insert_reused_count: 2
 -   query: EXPLAIN select emp.fname, emp.lname from emp left join project on project.emp_id
         = emp.id where project.id is null;
-    ref: join-tests.yamsql:148
+    ref: join-tests.yamsql:179
     explain: ISCAN(EMPDEPT <,>) | FLATMAP q0 -> { SCAN([IS PROJECT]) | FILTER _.EMP_ID
         EQUALS q0.ID | ON EMPTY NULL | FILTER _.ID IS_NULL AS q1 RETURN (q0.FNAME
         AS FNAME, q0.LNAME AS LNAME) }
-    task_count: 513
-    task_total_time_ms: 42
-    transform_count: 153
-    transform_time_ms: 19
-    transform_yield_count: 47
+    task_count: 466
+    task_total_time_ms: 55
+    transform_count: 144
+    transform_time_ms: 25
+    transform_yield_count: 42
     insert_time_ms: 1
-    insert_new_count: 61
+    insert_new_count: 49
     insert_reused_count: 4
 -   query: EXPLAIN select fname, lname from emp inner join project on emp_id = emp.id
         inner join dept on dept_id = dept.id and dept.name = 'Sales';
