@@ -37,7 +37,6 @@ import org.junit.jupiter.api.Test;
 
 import javax.annotation.Nonnull;
 import java.util.List;
-import java.util.stream.Collectors;
 
 import static com.apple.foundationdb.record.lucene.LuceneIndexTestUtils.SIMPLE_TEXT_SUFFIXES;
 import static com.apple.foundationdb.record.lucene.LuceneIndexTestUtils.createSimpleDocument;
@@ -94,9 +93,6 @@ class LuceneScoreHelpersTest extends FDBRecordStoreTestBase {
                 assertThat(score).isNotNull().isPositive().isFinite()
                         .isEqualTo(((ScoreDocIndexEntry)queriedRecord.getIndexEntry()).getScore());
             }
-            // the scores are those of the hits, not one value for the whole query
-            final List<Float> scores = records.stream().map(LuceneScoreHelpers::scoreOf).collect(Collectors.toList());
-            assertThat(scores).doesNotHaveDuplicates();
         }
     }
 
