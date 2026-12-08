@@ -146,10 +146,10 @@ class CompositeSyntheticRecordTypeTest extends FDBRecordStoreQueryTestBase {
             final Message message = entryOther.getRecord();
             assertThat(message.getField(message.getDescriptorForType().findFieldByName("oe"))).isEqualTo(outerEntry.getRecord());
 
-            // Stored-only accessors refuse a synthetic constituent rather than returning something else.
-            assertThatThrownBy(entryOther::getConstituents).isInstanceOf(RecordCoreException.class);
-            assertThatThrownBy(() -> entryOther.getConstituent("oe")).isInstanceOf(RecordCoreException.class);
-            assertThat(entryOther.getConstituent("other")).isEqualTo(other);
+            // The constituent accessors return constituents of either kind, a synthetic one as a synthetic record.
+            assertThat(entryOther.getConstituents()).containsOnlyKeys("oe", "other");
+            assertThat(entryOther.getConstituent("oe")).isInstanceOf(FDBSyntheticRecord.class);
+            assertThat(entryOther.getConstituent("other")).isInstanceOf(FDBStoredRecord.class);
             commit(context);
         }
     }
