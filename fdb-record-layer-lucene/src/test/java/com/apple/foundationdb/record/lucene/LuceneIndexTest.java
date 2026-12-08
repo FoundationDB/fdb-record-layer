@@ -51,13 +51,13 @@ import com.apple.foundationdb.record.metadata.expressions.GroupingKeyExpression;
 import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
 import com.apple.foundationdb.record.provider.common.text.DefaultTextTokenizer;
 import com.apple.foundationdb.record.provider.common.text.TextSamples;
+import com.apple.foundationdb.record.provider.foundationdb.FDBIndexableRecord;
 import com.apple.foundationdb.record.provider.foundationdb.FDBQueriedRecord;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordContext;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStore;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStoreBase;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStoreTestBase;
 import com.apple.foundationdb.record.provider.foundationdb.FDBStoreTimer;
-import com.apple.foundationdb.record.provider.foundationdb.FDBStoredRecord;
 import com.apple.foundationdb.record.provider.foundationdb.OnlineIndexer;
 import com.apple.foundationdb.record.provider.foundationdb.indexes.TextIndexTestUtils;
 import com.apple.foundationdb.record.provider.foundationdb.properties.RecordLayerPropertyStorage;
@@ -5542,7 +5542,7 @@ public class LuceneIndexTest extends FDBLuceneTestBase {
                     ? "deleteRecordsWhere not matching primary key " + SIMPLE_DOC
                     : "deleteRecordsWhere not supported by index " + index.getName()));
 
-            FDBStoredRecord<? extends Message> storedRecord = indexedType.isSynthetic()
+            FDBIndexableRecord<? extends Message> storedRecord = indexedType.isSynthetic()
                                                     ? recordStore.loadSyntheticRecord(primaryKey).get().getConstituent("simple")
                                                     : recordStore.loadRecord(primaryKey);
 
