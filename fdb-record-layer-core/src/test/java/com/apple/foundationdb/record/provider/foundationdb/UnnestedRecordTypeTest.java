@@ -863,7 +863,7 @@ class UnnestedRecordTypeTest extends FDBRecordStoreQueryTestBase {
             assertEquals(storedRecord, rec.getConstituent(PARENT_CONSTITUENT));
             assertEquals(rec.getPrimaryKey(), syntheticType.getPrimaryKey().evaluateSingleton(rec).toTuple());
 
-            Map<String, FDBStoredRecord<? extends Message>> checkedConstituents = Maps.newHashMapWithExpectedSize(syntheticType.getConstituents().size());
+            Map<String, FDBIndexableRecord<? extends Message>> checkedConstituents = Maps.newHashMapWithExpectedSize(syntheticType.getConstituents().size());
             checkedConstituents.put(PARENT_CONSTITUENT, storedRecord);
             boolean done = false;
             while (!done) {
@@ -875,13 +875,13 @@ class UnnestedRecordTypeTest extends FDBRecordStoreQueryTestBase {
                         // Validate the constituent by looking at its parent, evaluating the nesting expression, and then
                         // checking that the entry at the position specified in the primary key matches the value in the
                         // synthetic record
-                        FDBStoredRecord<? extends Message> parent = checkedConstituents.get(constituent.getParentName());
+                        FDBIndexableRecord<? extends Message> parent = checkedConstituents.get(constituent.getParentName());
                         List<Key.Evaluated> evaluatedList = constituent.getNestingExpression().evaluate(parent);
                         int primaryKeyIndex = unnestedRecordType.getConstituents().indexOf(constituent) + 1;
                         int pos = (int) rec.getPrimaryKey().getNestedTuple(primaryKeyIndex).getLong(0);
                         assertThat("Constituent " + constituent.getName() + " has index out of bounds for parent " + storedRecord + " and synthetic record " + rec, evaluatedList.size(), greaterThan(pos));
                         Message unnestedMessage = evaluatedList.get(pos).getObject(0, Message.class);
-                        FDBStoredRecord<? extends Message> returnedConstituent = rec.getConstituent(constituent.getName());
+                        FDBIndexableRecord<? extends Message> returnedConstituent = rec.getConstituent(constituent.getName());
                         assertNotNull(returnedConstituent);
                         assertEquals(unnestedMessage, returnedConstituent.getRecord());
                         checkedConstituents.put(constituent.getName(), returnedConstituent);
