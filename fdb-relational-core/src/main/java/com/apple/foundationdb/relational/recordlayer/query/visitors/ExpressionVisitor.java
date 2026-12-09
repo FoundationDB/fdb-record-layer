@@ -548,6 +548,40 @@ public final class ExpressionVisitor extends DelegatingVisitor<BaseVisitor> {
 
     @Nonnull
     @Override
+    public Expression visitArraySortFunctionCall(@Nonnull RelationalParser.ArraySortFunctionCallContext ctx) {
+        final ImmutableList.Builder<Expression> arguments = ImmutableList.builder();
+        arguments.add(visitFunctionArg(ctx.functionArg()));
+        // Each sort key is passed as two further literal arguments, the names along its field path and the name of its
+        // direction, since the path is resolved against the element type of the array, not against the tables in scope.
+        final RelationalParser.OrderByClauseContext orderByClause = ctx.orderByClause();
+        if (orderByClause != null) {
+            for (final RelationalParser.OrderByExpressionContext orderByExpression : orderByClause.orderByExpression()) {
+                final Expression fieldPath =
+                        Expression.ofUnnamed(LiteralValue.ofList(visitArraySortKey(orderByExpression.expression())));
+                final boolean descending = ParseHelpers.isDescending(orderByExpression.orderClause());
+                final boolean nullsLast = ParseHelpers.isNullsLast(orderByExpression.orderClause(), descending);
+                final String direction =
+                        OrderByExpression.of(fieldPath, descending, nullsLast).toSortOrder().getTupleDirection().name();
+                arguments.add(fieldPath, Expression.ofUnnamed(LiteralValue.ofScalar(direction)));
+            }
+        }
+        return getDelegate().resolveFunction(ctx.ARRAY_SORT().getText(), arguments.build().toArray(new Expression[0]));
+    }
+
+    /**
+     * Returns the names along the field path that a sort key of {@code ARRAY_SORT()} consists of.
+     */
+    @Nonnull
+    private List<String> visitArraySortKey(@Nonnull RelationalParser.ExpressionContext ctx) {
+        if (ctx instanceof RelationalParser.PredicatedExpressionContext predicated && predicated.predicate() == null
+                && predicated.expressionAtom() instanceof RelationalParser.FullColumnNameExpressionAtomContext column) {
+            return visitFullId(column.fullColumnName().fullId()).fullyQualifiedName();
+        }
+        throw Assert.failUnchecked(ErrorCode.UNSUPPORTED_QUERY, "ARRAY_SORT() can only order by a field of the array elements");
+    }
+
+    @Nonnull
+    @Override
     public Expression visitFunctionCallExpressionAtom(@Nonnull RelationalParser.FunctionCallExpressionAtomContext ctx) {
         return parseChild(ctx);
     }

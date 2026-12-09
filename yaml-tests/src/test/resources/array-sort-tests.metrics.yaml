@@ -1,0 +1,136 @@
+array-sort-primitive-tests:
+-   query: EXPLAIN SELECT id, ARRAY_SORT(ints) AS i, ARRAY_SORT(strs) AS s, ARRAY_SORT(bools)
+        AS b FROM T1 WHERE id <= 3
+    ref: array-sort-tests.yamsql:67
+    explain: SCAN([IS T1, [LESS_THAN_OR_EQUALS promote(@c29 AS LONG)]]) | MAP (_.id
+        AS id, array_sort(_.ints) AS i, array_sort(_.strs) AS s, array_sort(_.bools)
+        AS b)
+    task_count: 417
+    task_total_time_ms: 127
+    transform_count: 107
+    transform_time_ms: 83
+    transform_yield_count: 32
+    insert_time_ms: 5
+    insert_new_count: 43
+    insert_reused_count: 2
+array-sort-struct-tests:
+-   query: EXPLAIN SELECT ARRAY_SORT(entries ORDER BY value) AS e FROM T1 WHERE id
+        = 1
+    ref: array-sort-tests.yamsql:80
+    explain: SCAN([IS T1, EQUALS promote(@c15 AS LONG)]) | MAP (array_sort(_.entries
+        ORDER BY .value ASC_NULLS_FIRST) AS e)
+    task_count: 417
+    task_total_time_ms: 40
+    transform_count: 106
+    transform_time_ms: 14
+    transform_yield_count: 32
+    insert_time_ms: 2
+    insert_new_count: 43
+    insert_reused_count: 2
+-   query: EXPLAIN SELECT ARRAY_SORT(entries ORDER BY value DESC) AS e FROM T1 WHERE
+        id = 1
+    ref: array-sort-tests.yamsql:90
+    explain: SCAN([IS T1, EQUALS promote(@c16 AS LONG)]) | MAP (array_sort(_.entries
+        ORDER BY .value DESC_NULLS_LAST) AS e)
+    task_count: 417
+    task_total_time_ms: 32
+    transform_count: 106
+    transform_time_ms: 12
+    transform_yield_count: 32
+    insert_time_ms: 2
+    insert_new_count: 43
+    insert_reused_count: 2
+-   query: EXPLAIN SELECT ARRAY_SORT(entries ORDER BY value ASC NULLS LAST) AS e FROM
+        T1 WHERE id = 1
+    ref: array-sort-tests.yamsql:98
+    explain: SCAN([IS T1, EQUALS promote(@c18 AS LONG)]) | MAP (array_sort(_.entries
+        ORDER BY .value ASC_NULLS_LAST) AS e)
+    task_count: 417
+    task_total_time_ms: 29
+    transform_count: 106
+    transform_time_ms: 11
+    transform_yield_count: 32
+    insert_time_ms: 1
+    insert_new_count: 43
+    insert_reused_count: 2
+-   query: EXPLAIN SELECT ARRAY_SORT(entries ORDER BY value DESC NULLS FIRST) AS e
+        FROM T1 WHERE id = 1
+    ref: array-sort-tests.yamsql:106
+    explain: SCAN([IS T1, EQUALS promote(@c18 AS LONG)]) | MAP (array_sort(_.entries
+        ORDER BY .value DESC_NULLS_FIRST) AS e)
+    task_count: 417
+    task_total_time_ms: 26
+    transform_count: 106
+    transform_time_ms: 10
+    transform_yield_count: 32
+    insert_time_ms: 1
+    insert_new_count: 43
+    insert_reused_count: 2
+-   query: EXPLAIN SELECT ARRAY_SORT(entries ORDER BY key.string_value) AS e FROM
+        T1 WHERE id = 1
+    ref: array-sort-tests.yamsql:115
+    explain: SCAN([IS T1, EQUALS promote(@c17 AS LONG)]) | MAP (array_sort(_.entries
+        ORDER BY .key.string_value ASC_NULLS_FIRST) AS e)
+    task_count: 417
+    task_total_time_ms: 25
+    transform_count: 106
+    transform_time_ms: 10
+    transform_yield_count: 32
+    insert_time_ms: 1
+    insert_new_count: 43
+    insert_reused_count: 2
+-   query: EXPLAIN SELECT ARRAY_SORT(entries ORDER BY key.string_value, value) AS
+        e FROM T1 WHERE id = 1
+    ref: array-sort-tests.yamsql:132
+    explain: SCAN([IS T1, EQUALS promote(@c19 AS LONG)]) | MAP (array_sort(_.entries
+        ORDER BY .key.string_value ASC_NULLS_FIRST, .value ASC_NULLS_FIRST) AS e)
+    task_count: 417
+    task_total_time_ms: 24
+    transform_count: 106
+    transform_time_ms: 10
+    transform_yield_count: 32
+    insert_time_ms: 1
+    insert_new_count: 43
+    insert_reused_count: 2
+-   query: EXPLAIN SELECT x.value AS v FROM (SELECT ARRAY_SORT(entries ORDER BY value
+        DESC) AS s FROM T1 WHERE id = 1) AS G, G.s AS x
+    ref: array-sort-tests.yamsql:160
+    explain: SCAN([IS T1, EQUALS promote(@c24 AS LONG)]) | FLATMAP q0 -> { TF explode(array_sort(q0.entries
+        ORDER BY .value DESC_NULLS_LAST)) AS q1 RETURN (q1._0.value AS v) }
+    task_count: 462
+    task_total_time_ms: 29
+    transform_count: 124
+    transform_time_ms: 15
+    transform_yield_count: 37
+    insert_time_ms: 1
+    insert_new_count: 60
+    insert_reused_count: 3
+array-sort-array-concat-agg:
+-   query: EXPLAIN SELECT grp, ARRAY_SORT(ARRAY_CONCAT_AGG(entries) ORDER BY value
+        DESC) AS e FROM T1 GROUP BY grp
+    ref: array-sort-tests.yamsql:181
+    explain: ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.entries)
+        AS _0) GROUP BY (_._0.grp AS _0) | MAP (_._0._0 AS grp, array_sort(_._1._0
+        ORDER BY .value DESC_NULLS_LAST) AS e)
+    task_count: 269
+    task_total_time_ms: 14
+    transform_count: 70
+    transform_time_ms: 6
+    transform_yield_count: 24
+    insert_time_ms: 0
+    insert_new_count: 25
+    insert_reused_count: 2
+-   query: EXPLAIN SELECT grp, ARRAY_SORT(ARRAY_CONCAT_AGG(entries) ORDER BY key.string_value,
+        value) AS e FROM T1 GROUP BY grp
+    ref: array-sort-tests.yamsql:195
+    explain: ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.entries)
+        AS _0) GROUP BY (_._0.grp AS _0) | MAP (_._0._0 AS grp, array_sort(_._1._0
+        ORDER BY .key.string_value ASC_NULLS_FIRST, .value ASC_NULLS_FIRST) AS e)
+    task_count: 269
+    task_total_time_ms: 11
+    transform_count: 70
+    transform_time_ms: 5
+    transform_yield_count: 24
+    insert_time_ms: 0
+    insert_new_count: 25
+    insert_reused_count: 2

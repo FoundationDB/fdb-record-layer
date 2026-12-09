@@ -838,6 +838,10 @@ public interface TypedVisitor extends RelationalParserVisitor<Object> {
 
     @Nonnull
     @Override
+    Expression visitArraySortFunctionCall(@Nonnull RelationalParser.ArraySortFunctionCallContext ctx);
+
+    @Nonnull
+    @Override
     Expression visitDatetimeValueFunction(RelationalParser.DatetimeValueFunctionContext ctx);
 
     @Nonnull

@@ -405,6 +405,7 @@ VARIANCE:                            'VARIANCE';
 
 // Common function Keywords
 
+ARRAY_SORT:                          'ARRAY_SORT';
 CURRENT_DATE:                        'CURRENT_DATE';
 CURRENT_TIME:                        'CURRENT_TIME';
 CURRENT_TIMESTAMP:                   'CURRENT_TIMESTAMP';

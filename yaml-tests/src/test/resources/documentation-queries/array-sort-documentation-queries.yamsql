@@ -1,0 +1,62 @@
+#
+# array-sort-documentation-queries.yamsql
+#
+# This source file is part of the FoundationDB open source project
+#
+# Copyright 2021-2026 Apple Inc. and the FoundationDB project authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+options:
+  supported_version: !current_version
+---
+# The `item` table and its `item_by_shelf` index are the ones shown in the ARRAY_SORT() documentation page.
+# The index is what allows the GROUP BY query below to be planned.
+schema_template:
+    CREATE TYPE AS STRUCT rating (judge STRING, score BIGINT)
+    CREATE TABLE item(id BIGINT, shelf STRING, tags STRING ARRAY, ratings rating ARRAY, PRIMARY KEY(id))
+    CREATE INDEX item_by_shelf AS SELECT shelf FROM item ORDER BY shelf
+---
+setup:
+  steps:
+    - query: INSERT INTO item VALUES
+             (1, 's1', ['red', 'green', 'blue'], [('ruth', 13), ('ann', 12)]),
+             (2, 's1', ['green'], [('ann', 11)]),
+             (3, 's2', [], NULL)
+---
+test_block:
+  name: array-sort-documentation-tests
+  preset: single_repetition_ordered
+  tests:
+    # ARRAY_SORT() of an array of a primitive type
+    -
+      - query: SELECT id, ARRAY_SORT(tags) AS tags FROM item
+      - result: [{id: 1, tags: ["blue", "green", "red"]},
+                 {id: 2, tags: ["green"]},
+                 {id: 3, tags: []}]
+
+    # ARRAY_SORT() of an array of structs
+    -
+      - query: SELECT id, ARRAY_SORT(ratings ORDER BY judge) AS ratings FROM item
+      - result: [{id: 1, ratings: [{JUDGE: "ann", SCORE: 12}, {JUDGE: "ruth", SCORE: 13}]},
+                 {id: 2, ratings: [{JUDGE: "ann", SCORE: 11}]},
+                 {id: 3, ratings: !null _}]
+
+    # Sorting the result of ARRAY_CONCAT_AGG()
+    -
+      - query: SELECT shelf, ARRAY_SORT(ARRAY_CONCAT_AGG(ratings) ORDER BY judge, score DESC) AS ratings
+                 FROM item
+                GROUP BY shelf
+      - result: [{shelf: "s1", ratings: [{JUDGE: "ann", SCORE: 12}, {JUDGE: "ann", SCORE: 11}, {JUDGE: "ruth", SCORE: 13}]},
+                 {shelf: "s2", ratings: !null _}]
+...

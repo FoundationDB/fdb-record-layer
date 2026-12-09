@@ -39,6 +39,7 @@ import com.apple.foundationdb.record.query.plan.cascades.typing.Typed;
 import com.apple.foundationdb.record.query.plan.cascades.values.AggregateValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.AndOrValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.ArithmeticValue;
+import com.apple.foundationdb.record.query.plan.cascades.values.ArraySortValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.ExplodeValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.FieldValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.InOpValue;
@@ -1024,6 +1025,7 @@ public class SemanticAnalyzer {
             return true;
         }
         if (value instanceof ArithmeticValue ||
+                value instanceof ArraySortValue ||
                 value instanceof RecordConstructorValue ||
                 value instanceof RelOpValue.BinaryRelOpValue ||
                 value instanceof RelOpValue.UnaryRelOpValue ||

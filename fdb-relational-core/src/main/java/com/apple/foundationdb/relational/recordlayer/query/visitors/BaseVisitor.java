@@ -1523,6 +1523,12 @@ public class BaseVisitor extends RelationalParserBaseVisitor<Object> implements 
 
     @Nonnull
     @Override
+    public Expression visitArraySortFunctionCall(@Nonnull RelationalParser.ArraySortFunctionCallContext ctx) {
+        return expressionVisitor.visitArraySortFunctionCall(ctx);
+    }
+
+    @Nonnull
+    @Override
     public Expression visitDatetimeValueFunction(RelationalParser.DatetimeValueFunctionContext ctx) {
         return expressionVisitor.visitDatetimeValueFunction(ctx);
     }

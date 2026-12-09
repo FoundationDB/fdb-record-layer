@@ -160,6 +160,55 @@ public class QueryParserTests {
     }
 
     /**
+     * Tests the forms of {@code ARRAY_SORT()} that the grammar admits. The in-call {@code ORDER BY} clause is the one of
+     * a query, so an expression that is not a field parses, and is rejected later on.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "ARRAY_SORT(arr)",
+            "ARRAY_SORT(s.arr)",
+            "ARRAY_SORT(arr ORDER BY f)",
+            "ARRAY_SORT(arr ORDER BY f.g ASC, h DESC NULLS FIRST, i NULLS LAST)",
+            "ARRAY_SORT(arr ORDER BY f + 1)",
+            "ARRAY_SORT(ARRAY_SORT(arr ORDER BY f) ORDER BY g)",
+    })
+    void arraySortParsesTest(String functionCall) throws RelationalException {
+        QueryParser.parse("SELECT " + functionCall + " FROM T1");
+    }
+
+    /**
+     * {@code ARRAY_SORT()} takes a single argument and an optional {@code ORDER BY} clause, but no direction argument.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "ARRAY_SORT()",
+            "ARRAY_SORT(arr, arr)",
+            "ARRAY_SORT(arr, true)",
+            "ARRAY_SORT(arr DESC)",
+            "ARRAY_SORT(arr ORDER BY)",
+            "ARRAY_SORT(arr) OVER ()",
+    })
+    void arraySortDoesNotParseTest(String functionCall) {
+        RelationalAssertions.assertThrows(() -> QueryParser.parse("SELECT " + functionCall + " FROM T1"))
+                .hasErrorCode(ErrorCode.SYNTAX_ERROR);
+    }
+
+    /**
+     * The {@code ARRAY_SORT} token is in {@code keywordsCanBeId}, so it remains usable as an identifier.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "SELECT array_sort FROM T1",
+            "SELECT val AS array_sort FROM T1",
+            "SELECT array_sort.val FROM T1 AS array_sort",
+            "SELECT * FROM array_sort",
+            "CREATE SCHEMA TEMPLATE ts CREATE TABLE array_sort (id BIGINT, PRIMARY KEY (id))",
+    })
+    void arraySortRemainsUsableAsIdentifierTest(String query) throws RelationalException {
+        QueryParser.parse(query);
+    }
+
+    /**
      * Asserts that {@code queryWithComments} parses to the same parse tree as {@code equivalentQuery}, proving the
      * comments were skipped by the lexer and never reached the tree.
      */

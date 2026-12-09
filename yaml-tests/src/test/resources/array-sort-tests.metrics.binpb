@@ -1,0 +1,139 @@
+…
+ã
+array-sort-primitive-testsmEXPLAIN SELECT id, ARRAY_SORT(ints) AS i, ARRAY_SORT(strs) AS s, ARRAY_SORT(bools) AS b FROM T1 WHERE id <= 3∏
+°ãßÁ<k ≈Ò'( 0°◊ø8+@ôSCAN([IS T1, [LESS_THAN_OR_EQUALS promote(@c29 AS LONG)]]) | MAP (_.id AS id, array_sort(_.ints) AS i, array_sort(_.strs) AS s, array_sort(_.bools) AS b)˝digraph G {
+  fontname=courier;
+  rankdir=BT;
+  splines=line;
+  1 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">MAP (q2.id AS id, array_sort(q2.ints) AS i, array_sort(q2.strs) AS s, array_sort(q2.bools) AS b)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, ARRAY(LONG) AS i, ARRAY(STRING) AS s, ARRAY(BOOLEAN) AS b)" ];
+  2 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Scan</td></tr><tr><td align="left">comparisons: [IS T1, [LESS_THAN_OR_EQUALS promote(@c29 AS LONG)]]</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, ARRAY(LONG) AS ints, ARRAY(STRING) AS strs, ARRAY(BOOLEAN) AS bools, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, ARRAY(STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries) AS holders)" ];
+  3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Primary Storage</td></tr><tr><td align="left">record types: [keywords, T1]</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, ARRAY(LONG) AS ints, ARRAY(STRING) AS strs, ARRAY(BOOLEAN) AS bools, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, ARRAY(STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries) AS holders)" ];
+  3 -> 2 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  2 -> 1 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+}’
+f
+array-sort-struct-testsKEXPLAIN SELECT ARRAY_SORT(entries ORDER BY value) AS e FROM T1 WHERE id = 1Í
+°µ≥ßj œ´˘( 0Æ∏|8+@nSCAN([IS T1, EQUALS promote(@c15 AS LONG)]) | MAP (array_sort(_.entries ORDER BY .value ASC_NULLS_FIRST) AS e)‹digraph G {
+  fontname=courier;
+  rankdir=BT;
+  splines=line;
+  1 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">MAP (array_sort(q2.entries ORDER BY .value ASC_NULLS_FIRST) AS e)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS e)" ];
+  2 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Scan</td></tr><tr><td align="left">comparisons: [IS T1, EQUALS promote(@c15 AS LONG)]</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, ARRAY(LONG) AS ints, ARRAY(STRING) AS strs, ARRAY(BOOLEAN) AS bools, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, ARRAY(STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries) AS holders)" ];
+  3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Primary Storage</td></tr><tr><td align="left">record types: [keywords, T1]</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, ARRAY(LONG) AS ints, ARRAY(STRING) AS strs, ARRAY(BOOLEAN) AS bools, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, ARRAY(STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries) AS holders)" ];
+  3 -> 2 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  2 -> 1 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+}€
+k
+array-sort-struct-testsPEXPLAIN SELECT ARRAY_SORT(entries ORDER BY value DESC) AS e FROM T1 WHERE id = 1Î
+°¨‡Àj µ—Â( 0íöÄ8+@nSCAN([IS T1, EQUALS promote(@c16 AS LONG)]) | MAP (array_sort(_.entries ORDER BY .value DESC_NULLS_LAST) AS e)‹digraph G {
+  fontname=courier;
+  rankdir=BT;
+  splines=line;
+  1 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">MAP (array_sort(q2.entries ORDER BY .value DESC_NULLS_LAST) AS e)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS e)" ];
+  2 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Scan</td></tr><tr><td align="left">comparisons: [IS T1, EQUALS promote(@c16 AS LONG)]</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, ARRAY(LONG) AS ints, ARRAY(STRING) AS strs, ARRAY(BOOLEAN) AS bools, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, ARRAY(STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries) AS holders)" ];
+  3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Primary Storage</td></tr><tr><td align="left">record types: [keywords, T1]</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, ARRAY(LONG) AS ints, ARRAY(STRING) AS strs, ARRAY(BOOLEAN) AS bools, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, ARRAY(STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries) AS holders)" ];
+  3 -> 2 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  2 -> 1 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+}‚
+u
+array-sort-struct-testsZEXPLAIN SELECT ARRAY_SORT(entries ORDER BY value ASC NULLS LAST) AS e FROM T1 WHERE id = 1Ë
+°›Úïj Üô¿( 0ß˙u8+@mSCAN([IS T1, EQUALS promote(@c18 AS LONG)]) | MAP (array_sort(_.entries ORDER BY .value ASC_NULLS_LAST) AS e)€digraph G {
+  fontname=courier;
+  rankdir=BT;
+  splines=line;
+  1 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">MAP (array_sort(q2.entries ORDER BY .value ASC_NULLS_LAST) AS e)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS e)" ];
+  2 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Scan</td></tr><tr><td align="left">comparisons: [IS T1, EQUALS promote(@c18 AS LONG)]</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, ARRAY(LONG) AS ints, ARRAY(STRING) AS strs, ARRAY(BOOLEAN) AS bools, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, ARRAY(STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries) AS holders)" ];
+  3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Primary Storage</td></tr><tr><td align="left">record types: [keywords, T1]</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, ARRAY(LONG) AS ints, ARRAY(STRING) AS strs, ARRAY(BOOLEAN) AS bools, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, ARRAY(STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries) AS holders)" ];
+  3 -> 2 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  2 -> 1 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+}Ë
+w
+array-sort-struct-tests\EXPLAIN SELECT ARRAY_SORT(entries ORDER BY value DESC NULLS FIRST) AS e FROM T1 WHERE id = 1Ï
+°›çÀj ›∑Ç( 0∫íc8+@oSCAN([IS T1, EQUALS promote(@c18 AS LONG)]) | MAP (array_sort(_.entries ORDER BY .value DESC_NULLS_FIRST) AS e)›digraph G {
+  fontname=courier;
+  rankdir=BT;
+  splines=line;
+  1 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">MAP (array_sort(q2.entries ORDER BY .value DESC_NULLS_FIRST) AS e)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS e)" ];
+  2 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Scan</td></tr><tr><td align="left">comparisons: [IS T1, EQUALS promote(@c18 AS LONG)]</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, ARRAY(LONG) AS ints, ARRAY(STRING) AS strs, ARRAY(BOOLEAN) AS bools, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, ARRAY(STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries) AS holders)" ];
+  3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Primary Storage</td></tr><tr><td align="left">record types: [keywords, T1]</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, ARRAY(LONG) AS ints, ARRAY(STRING) AS strs, ARRAY(BOOLEAN) AS bools, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, ARRAY(STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries) AS holders)" ];
+  3 -> 2 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  2 -> 1 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+}ˆ
+q
+array-sort-struct-testsVEXPLAIN SELECT ARRAY_SORT(entries ORDER BY key.string_value) AS e FROM T1 WHERE id = 1Ä
+°˘àåj Ä…˛( 0í«q8+@ySCAN([IS T1, EQUALS promote(@c17 AS LONG)]) | MAP (array_sort(_.entries ORDER BY .key.string_value ASC_NULLS_FIRST) AS e)Ádigraph G {
+  fontname=courier;
+  rankdir=BT;
+  splines=line;
+  1 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">MAP (array_sort(q2.entries ORDER BY .key.string_value ASC_NULLS_FIRST) AS e)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS e)" ];
+  2 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Scan</td></tr><tr><td align="left">comparisons: [IS T1, EQUALS promote(@c17 AS LONG)]</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, ARRAY(LONG) AS ints, ARRAY(STRING) AS strs, ARRAY(BOOLEAN) AS bools, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, ARRAY(STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries) AS holders)" ];
+  3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Primary Storage</td></tr><tr><td align="left">record types: [keywords, T1]</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, ARRAY(LONG) AS ints, ARRAY(STRING) AS strs, ARRAY(BOOLEAN) AS bools, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, ARRAY(STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries) AS holders)" ];
+  3 -> 2 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  2 -> 1 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+}Æ
+x
+array-sort-struct-tests]EXPLAIN SELECT ARRAY_SORT(entries ORDER BY key.string_value, value) AS e FROM T1 WHERE id = 1±
+°ØÑÏj ¿¿Ç( 0¶è]8+@ëSCAN([IS T1, EQUALS promote(@c19 AS LONG)]) | MAP (array_sort(_.entries ORDER BY .key.string_value ASC_NULLS_FIRST, .value ASC_NULLS_FIRST) AS e)ˇdigraph G {
+  fontname=courier;
+  rankdir=BT;
+  splines=line;
+  1 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">MAP (array_sort(q2.entries ORDER BY .key.string_value ASC_NULLS_FIRST, .value ASC_NULLS_FIRST) AS e)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS e)" ];
+  2 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Scan</td></tr><tr><td align="left">comparisons: [IS T1, EQUALS promote(@c19 AS LONG)]</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, ARRAY(LONG) AS ints, ARRAY(STRING) AS strs, ARRAY(BOOLEAN) AS bools, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, ARRAY(STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries) AS holders)" ];
+  3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Primary Storage</td></tr><tr><td align="left">record types: [keywords, T1]</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, ARRAY(LONG) AS ints, ARRAY(STRING) AS strs, ARRAY(BOOLEAN) AS bools, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, ARRAY(STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries) AS holders)" ];
+  3 -> 2 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  2 -> 1 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+}€
+ï
+array-sort-struct-testszEXPLAIN SELECT x.value AS v FROM (SELECT ARRAY_SORT(entries ORDER BY value DESC) AS s FROM T1 WHERE id = 1) AS G, G.s AS x¿
+Œ∂Ë°| ¨á¿(%0Û´T8<@¢SCAN([IS T1, EQUALS promote(@c24 AS LONG)]) | FLATMAP q0 -> { TF explode(array_sort(q0.entries ORDER BY .value DESC_NULLS_LAST)) AS q1 RETURN (q1._0.value AS v) }˝digraph G {
+  fontname=courier;
+  rankdir=BT;
+  splines=line;
+  1 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Nested Loop Join</td></tr><tr><td align="left">FLATMAP (q6._0.value AS v)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS v)" ];
+  2 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Scan</td></tr><tr><td align="left">comparisons: [IS T1, EQUALS promote(@c24 AS LONG)]</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, ARRAY(LONG) AS ints, ARRAY(STRING) AS strs, ARRAY(BOOLEAN) AS bools, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, ARRAY(STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries) AS holders)" ];
+  3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Primary Storage</td></tr><tr><td align="left">record types: [keywords, T1]</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, ARRAY(LONG) AS ints, ARRAY(STRING) AS strs, ARRAY(BOOLEAN) AS bools, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, ARRAY(STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries) AS holders)" ];
+  4 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">TFUNC explode(array_sort(q2.entries ORDER BY .value DESC_NULLS_LAST))</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(STRING AS reference_type, STRING AS string_value AS key, LONG AS value AS _0, INT AS _1)" ];
+  3 -> 2 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  2 -> 1 [ label=<&nbsp;q2> label="q2" color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  4 -> 1 [ label=<&nbsp;q6> label="q6" color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  {
+    4 -> 1 [ color="blue" style="dotted" arrowhead="none" tailport="nw" headport="s" constraint="false" ];
+  }
+  {
+    rank=same;
+    rankDir=LR;
+    2 -> 4 [ color="red" style="invis" ];
+  }
+}™
+Ü
+array-sort-array-concat-agggEXPLAIN SELECT grp, ARRAY_SORT(ARRAY_CONCAT_AGG(entries) ORDER BY value DESC) AS e FROM T1 GROUP BY grpû
+ç¯Ï„F À˙Ç(0‹ß.8@πISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.entries) AS _0) GROUP BY (_._0.grp AS _0) | MAP (_._0._0 AS grp, array_sort(_._1._0 ORDER BY .value DESC_NULLS_LAST) AS e)ƒdigraph G {
+  fontname=courier;
+  rankdir=BT;
+  splines=line;
+  1 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">MAP (q6._0._0 AS grp, array_sort(q6._1._0 ORDER BY .value DESC_NULLS_LAST) AS e)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS grp, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS e)" ];
+  2 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Streaming Aggregate</td></tr><tr><td align="left">COLLECT (array_concat_agg(q44._0.entries) AS _0)</td></tr><tr><td align="left">GROUP BY (q44._0.grp AS _0)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS _0 AS _0, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS _0 AS _1)" ];
+  3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">MAP (q2 AS _0)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, ARRAY(LONG) AS ints, ARRAY(STRING) AS strs, ARRAY(BOOLEAN) AS bools, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, ARRAY(STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries) AS holders AS _0)" ];
+  4 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index Scan</td></tr><tr><td align="left">range: &lt;-‚àû, ‚àû&gt;</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, ARRAY(LONG) AS ints, ARRAY(STRING) AS strs, ARRAY(BOOLEAN) AS bools, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, ARRAY(STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries) AS holders)" ];
+  5 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index</td></tr><tr><td align="left">T1_grp</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, ARRAY(LONG) AS ints, ARRAY(STRING) AS strs, ARRAY(BOOLEAN) AS bools, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, ARRAY(STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries) AS holders)" ];
+  3 -> 2 [ label=<&nbsp;q44> label="q44" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  4 -> 3 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  5 -> 4 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  2 -> 1 [ label=<&nbsp;q6> label="q6" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+}˝
+ì
+array-sort-array-concat-aggtEXPLAIN SELECT grp, ARRAY_SORT(ARRAY_CONCAT_AGG(entries) ORDER BY key.string_value, value) AS e FROM T1 GROUP BY grp‰
+çﬁ˘”F ª®¬(0”ÿ$8@‹ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.entries) AS _0) GROUP BY (_._0.grp AS _0) | MAP (_._0._0 AS grp, array_sort(_._1._0 ORDER BY .key.string_value ASC_NULLS_FIRST, .value ASC_NULLS_FIRST) AS e)Ádigraph G {
+  fontname=courier;
+  rankdir=BT;
+  splines=line;
+  1 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">MAP (q6._0._0 AS grp, array_sort(q6._1._0 ORDER BY .key.string_value ASC_NULLS_FIRST, .value ASC_NULLS_FIRST) AS e)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS grp, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS e)" ];
+  2 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Streaming Aggregate</td></tr><tr><td align="left">COLLECT (array_concat_agg(q44._0.entries) AS _0)</td></tr><tr><td align="left">GROUP BY (q44._0.grp AS _0)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS _0 AS _0, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS _0 AS _1)" ];
+  3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">MAP (q2 AS _0)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, ARRAY(LONG) AS ints, ARRAY(STRING) AS strs, ARRAY(BOOLEAN) AS bools, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, ARRAY(STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries) AS holders AS _0)" ];
+  4 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index Scan</td></tr><tr><td align="left">range: &lt;-‚àû, ‚àû&gt;</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, ARRAY(LONG) AS ints, ARRAY(STRING) AS strs, ARRAY(BOOLEAN) AS bools, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, ARRAY(STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries) AS holders)" ];
+  5 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index</td></tr><tr><td align="left">T1_grp</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, ARRAY(LONG) AS ints, ARRAY(STRING) AS strs, ARRAY(BOOLEAN) AS bools, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, ARRAY(STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries) AS holders)" ];
+  3 -> 2 [ label=<&nbsp;q44> label="q44" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  4 -> 3 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  5 -> 4 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  2 -> 1 [ label=<&nbsp;q6> label="q6" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+}

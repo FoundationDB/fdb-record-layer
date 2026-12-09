@@ -1,0 +1,34 @@
+Diagram(
+    Terminal('ARRAY_SORT'),
+    Terminal('('),
+    NonTerminal('expression'),
+    Optional(
+        Sequence(
+            Terminal('ORDER'),
+            Terminal('BY'),
+            OneOrMore(
+                Sequence(
+                    NonTerminal('field'),
+                    Optional(
+                        Choice(0,
+                            Terminal('ASC'),
+                            Terminal('DESC')
+                        )
+                    ),
+                    Optional(
+                        Sequence(
+                            Terminal('NULLS'),
+                            Choice(0,
+                                Terminal('FIRST'),
+                                Terminal('LAST')
+                            )
+                        )
+                    )
+                ),
+                Terminal(',')
+            )
+        ),
+        'skip'
+    ),
+    Terminal(')'),
+)

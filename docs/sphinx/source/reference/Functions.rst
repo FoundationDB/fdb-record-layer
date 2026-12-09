@@ -9,6 +9,7 @@ For functions that aggregate values across multiple rows, see :ref:`aggregate fu
 .. toctree::
     :maxdepth: 1
 
+    Functions/scalar_functions/array_sort
     Functions/scalar_functions/bitmap_bit_position
     Functions/scalar_functions/bitmap_bucket_number
     Functions/scalar_functions/bitmap_bucket_offset
