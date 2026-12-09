@@ -87,6 +87,7 @@ FOR        : 'for';
 SWITCH     : 'switch';
 DEFAULT    : 'default';
 CONSUME    : 'consume';
+GUARDED    : 'guarded';
 WITH       : 'with';
 CONTINUE   : 'continue';
 CASE       : 'case';

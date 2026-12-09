@@ -2280,12 +2280,13 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             final Supplier<IConsumeFragment.Case> value = valueCase;
             final Supplier<IConsumeFragment.Case> end = endCase;
             final Supplier<IConsumeFragment.Case> stopped = stoppedCase;
+            final boolean isGuarded = loop.GUARDED() != null;
             return new PendingStatement(() -> new IConsumeFragment(stream.builder().get(),
                     initialValue == null
                             ? null
                             : new IConsumeFragment.State(Objects.requireNonNull(stateName),
                                     initialValue.builder().get()),
-                    value.get(), end == null ? null : end.get(), stopped.get()), null);
+                    value.get(), end == null ? null : end.get(), stopped.get(), isGuarded), null);
         }
 
         /**

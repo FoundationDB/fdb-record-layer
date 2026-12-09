@@ -305,7 +305,7 @@ final class Inlining extends FragmentRewriter {
             final IConsumeFragment.Case valueCase = rewriteConsumeCase(consume.valueCase());
             final IConsumeFragment.Case endCase = consume.endCase().map(this::rewriteConsumeCase).orElse(null);
             final IConsumeFragment.Case stoppedCase = rewriteConsumeCase(consume.stoppedCase());
-            return new IConsumeFragment(stream, state, valueCase, endCase, stoppedCase);
+            return new IConsumeFragment(stream, state, valueCase, endCase, stoppedCase, consume.isGuarded());
         }
 
         @Nonnull

@@ -34,8 +34,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class FrlIrPrinterTest {
     /**
-     * A program with a closure that captures a variable, a stream block, a consume with a state, and a for loop in a
-     * case of the consume. An extern function calls the closure, so inlining keeps the closure.
+     * A program with a closure that captures a variable, a stream block, a guarded consume with a state, and a for loop
+     * in a case of the consume. An extern function calls the closure, so inlining keeps the closure.
      */
     private static final String PROGRAM = """
             extern func apply(_ f: (int) -> int, _ x: int) -> int
@@ -44,7 +44,7 @@ class FrlIrPrinterTest {
             let one = 1
             let addOne = { (x: int) -> int in plus(x, one) }
             stream {
-                consume ints() with total: int = 0 {
+                guarded consume ints() with total: int = 0 {
                     case .value(v):
                         for w in [v] {
                             yield apply(addOne, w)
@@ -67,7 +67,7 @@ class FrlIrPrinterTest {
                     plus(x, one)
                 }
                 stream {
-                    consume ints() with total: int = 0 {
+                    guarded consume ints() with total: int = 0 {
                         case .value(v):
                             for w in [v] {
                                 yield apply(addOne, w)
@@ -93,7 +93,7 @@ class FrlIrPrinterTest {
                 }
                 stream {  // 1 slot, captures: {0:1}
                     let {0} = ints()
-                    consume {0:0} with {0}: int = 0 {
+                    guarded consume {0:0} with {0}: int = 0 {
                         case .value({1}):  // 3 slots
                             for {0} in [{0:1}] {  // 2 slots
                                 let {1} = apply({c0}, {0:0})

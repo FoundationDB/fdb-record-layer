@@ -363,7 +363,8 @@ public final class FrlIrPrinter {
 
         @Override
         public String visitConsume(@Nonnull final IConsumeFragment consume) {
-            final StringBuilder text = new StringBuilder("consume ").append(expression(consume.stream()));
+            final StringBuilder text = new StringBuilder(consume.isGuarded() ? "guarded consume " : "consume ")
+                    .append(expression(consume.stream()));
             consume.state().ifPresent(state -> text.append(" with ").append(state.name()).append(": ")
                     .append(state.type()).append(" = ").append(expression(state.initialValue())));
             text.append(" {\n");
@@ -383,7 +384,8 @@ public final class FrlIrPrinter {
          */
         @Override
         public String visitResolvedConsume(@Nonnull final IResolvedConsumeFragment consume) {
-            final StringBuilder text = new StringBuilder("consume ").append(expression(consume.stream()));
+            final StringBuilder text = new StringBuilder(consume.isGuarded() ? "guarded consume " : "consume ")
+                    .append(expression(consume.stream()));
             consume.initialState().ifPresent(initialState -> text.append(" with ").append(slot(0)).append(": ")
                     .append(initialState.type()).append(" = ").append(expression(initialState)));
             text.append(" {\n");

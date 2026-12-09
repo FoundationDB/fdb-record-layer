@@ -83,6 +83,7 @@ import com.google.protobuf.Descriptors;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
@@ -118,16 +119,18 @@ import java.util.function.Supplier;
  * the environments of that run, and each slot is written once, before any statement can read it.</p>
  *
  * <p>The continuation of a result of a stream block holds the state of the stream block at the yield. For each consume
- * that is running, it also holds the continuations that the input of the consume returned before and with the current
- * element, which the consume case stores. It holds no cursor of an input, because a cursor changes when the run reads
- * it again. So the activation keeps the cursors, see {@link #openCursors}, and not the environments.</p>
+ * that is running, it also holds the continuation that the input of the consume returned with the current element,
+ * which the consume case stores. A guarded consume also stores the continuation before the element. A continuation
+ * holds no cursor of an input, because a cursor changes when the run reads it again. So the activation keeps the
+ * cursors, see {@link #openCursors}, and not the environments.</p>
  *
  * <p>A continuation has a byte form, see {@link StreamBlockContinuation}, which a run of the program in another
  * transaction resumes from. The bytes hold the path from the body of the stream block to the position, and only the
- * values on the path that a resume cannot compute again: the state of each consume, the index of each for loop, the
- * reason of a stopped case, and the continuations of the inputs. A resume replays the path, see {@link #replay}: it
- * computes the {@code let}s on the path again, opens the inputs of the consumes on the path with their continuations,
- * and reads the current element of a consume again where the run still needs it.</p>
+ * values on the path that a resume cannot compute again: the state of each consume, the element of each value case,
+ * the index of each for loop, the reason of a stopped case, and the continuations of the inputs. A resume replays the
+ * path, see {@link #replay}: it computes the {@code let}s on the path again, opens the inputs of the consumes on the
+ * path after their last results, and finishes each value case on the path with the element from the continuation. A
+ * guarded consume first reads its element again, see {@link IConsumeFragment#isGuarded()}.</p>
  */
 final class Activation {
     @Nonnull
@@ -419,7 +422,9 @@ final class Activation {
 
     /**
      * Pulls the next result of the stream of a consume, and pushes the case of the consume for it. The environment of
-     * the case has the parent of the consume, which continues after the consume once the loop is left.
+     * the case has the parent of the consume, which continues after the consume once the loop is left. A consume in the
+     * rest of the value case of a changed element reads nothing, see {@link #isDropping}: its input has no more
+     * elements, and it has no cursor.
      *
      * @param before the continuation of the input before the result: the continuation of the result before it, or the
      *        continuation that the cursor of the input was opened with
@@ -429,6 +434,10 @@ final class Activation {
                                          @Nonnull final IResolvedConsumeFragment consume,
                                          @Nullable final Object state,
                                          @Nonnull final RecordCursorContinuation before) {
+        if (isDropping(parent)) {
+            pushCase(parent, consume, state, before, RecordCursorResult.exhausted());
+            return AsyncUtil.DONE;
+        }
         return finish(Objects.requireNonNull(openCursors.get(consume)).onNext(),
                 next -> pushCase(parent, consume, state, before, next));
     }
@@ -444,20 +453,50 @@ final class Activation {
         final RecordCursorContinuation after = next.getContinuation();
         if (next.hasNext()) {
             final Object element = RecordValues.value(Objects.requireNonNull(next.get()), consume.elementType());
-            push(parent, consume.valueCase(), caseValues(consume, state, element),
-                    new ConsumeCase(consume, CaseKind.VALUE, state, before, after));
+            pushValueCase(parent, consume, state, element, before, after, false);
         } else if (next.getNoNextReason().isSourceExhausted()) {
             final Optional<IResolvedBlockFragment> endCase = consume.endCase();
             if (endCase.isPresent()) {
                 push(parent, endCase.get(), caseValues(consume, state),
-                        new ConsumeCase(consume, CaseKind.END, state, before, after));
+                        new ConsumeCase(consume, CaseKind.END, state, null, after, false));
             } else {
                 leaveLoop(parent, consume);
             }
         } else {
             push(parent, consume.stoppedCase(), caseValues(consume, state, stopReason(next.getNoNextReason())),
-                    new ConsumeCase(consume, CaseKind.STOPPED, state, before, after));
+                    new ConsumeCase(consume, CaseKind.STOPPED, state, null, after, false));
         }
+    }
+
+    /**
+     * Pushes the value case of a consume for an element.
+     *
+     * @param before the continuation of the input before the element, from which a guarded consume reads the element
+     *        again at a resume; the case keeps it only for a guarded consume, so it can be {@code null} for another one
+     * @param after the continuation of the input after the element
+     * @param isDropping whether the rest of the case gives no results, because the element changed, see
+     *        {@link IConsumeFragment#isGuarded()}
+     */
+    private void pushValueCase(@Nonnull final Environment parent, @Nonnull final IResolvedConsumeFragment consume,
+                               @Nullable final Object state, @Nullable final Object element,
+                               @Nullable final RecordCursorContinuation before,
+                               @Nonnull final RecordCursorContinuation after, final boolean isDropping) {
+        push(parent, consume.valueCase(), caseValues(consume, state, element), new ConsumeCase(consume,
+                CaseKind.VALUE, state, consume.isGuarded() ? before : null, after, isDropping));
+    }
+
+    /**
+     * Returns whether an environment is in the rest of the value case of a changed element of a guarded consume, see
+     * {@link IConsumeFragment#isGuarded()}, also in a block or a case of a consume in that value case. There, a yield
+     * gives no result, and a consume reads nothing: its input has no more elements.
+     */
+    private static boolean isDropping(@Nonnull final Environment environment) {
+        for (Environment current = environment; current != null; current = current.parent) {
+            if (current.owner instanceof ConsumeCase consumeCase && consumeCase.isDropping()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
@@ -497,45 +536,46 @@ final class Activation {
      *     <li>a block of an if or a switch: the block of the continuation, without the condition;</li>
      *     <li>the then block of an if let: the value again;</li>
      *     <li>an iteration of a for loop: the array again, and the element at the index of the continuation;</li>
-     *     <li>the value case of a consume: the stream again, opened before the element, and the element read
-     *     again;</li>
+     *     <li>the value case of a consume: the element from the continuation, and the stream again, opened after the
+     *     element. A guarded consume first reads the element again, see {@link #enterGuardedValueCase};</li>
      *     <li>the end case and the stopped case: the state and the reason from the continuation, without the
      *     input;</li>
      *     <li>the pull of the next result of a consume: the stream again, opened after the last result.</li>
      * </ul>
      * The data can have changed since the continuation was created. So the path can end early: an if let whose value
-     * is null, a for loop whose array is shorter, and a consume whose input has no element any more continue from
-     * their statement as a run does. A resume uses an element that it reads again without a check that it is the same
-     * element, as {@code flatMapPipelined} does without a check function.
+     * is null and a for loop whose array is shorter continue from their statement as a run does. A value case does
+     * not end early: it finishes with the element from the continuation, also if the element changed or is gone. So
+     * the state of the consume agrees with the results that the stream gave before the continuation. In the rest of
+     * the value case of a changed element, a consume reads nothing, see {@link #isDropping}, so the replay opens no
+     * input there.
      */
     @Nonnull
     private CompletableFuture<Void> replay(@Nonnull final Tuple continuation) {
-        final List<Tuple> frames = new ArrayList<>(continuation.size() - 2);
-        for (int i = 2; i < continuation.size(); i++) {
-            frames.add(continuation.getNestedTuple(i));
-        }
-        return replay(Objects.requireNonNull(top), (int)continuation.getLong(1), frames, 0);
+        return replay(Objects.requireNonNull(top), (int)continuation.getLong(1), continuation, 2);
     }
 
     /**
-     * Replays the path in one block, whose environment is new, and then in the blocks of the frames from the index on.
+     * Replays the path in one block, whose environment is new, and then in the blocks of the frames from a position of
+     * the continuation on.
      *
      * @param next the index of the next statement of the block at the position
+     * @param continuation the continuation, whose items from the third on are the frames of the path
+     * @param position the position of the frame of the next block in the continuation
      */
     @Nonnull
     private CompletableFuture<Void> replay(@Nonnull final Environment environment, final int next,
-                                           @Nonnull final List<Tuple> frames, final int index) {
+                                           @Nonnull final Tuple continuation, final int position) {
         // before the last block of the path, the statement before the next one started the next block of the path
-        final boolean isLast = index == frames.size();
+        final boolean isLast = position == continuation.size();
         return computeLets(environment, isLast ? next : next - 1).thenCompose(atStatement -> {
             if (isLast) {
                 top = atStatement;
                 return AsyncUtil.DONE;
             }
-            final Tuple frame = frames.get(index);
-            return enter(atStatement, frame).thenCompose(entered -> entered == null
+            final Tuple frame = continuation.getNestedTuple(position);
+            return enter(atStatement, frame, continuation).thenCompose(entered -> entered == null
                     ? AsyncUtil.DONE
-                    : replay(entered, (int)frame.getLong(1), frames, index + 1));
+                    : replay(entered, (int)frame.getLong(1), continuation, position + 1));
         });
     }
 
@@ -573,7 +613,8 @@ final class Activation {
      * @return a future of the environment of the new block, or of {@code null} if the replay ends at the statement
      */
     @Nonnull
-    private CompletableFuture<Environment> enter(@Nonnull final Environment atStatement, @Nonnull final Tuple frame) {
+    private CompletableFuture<Environment> enter(@Nonnull final Environment atStatement, @Nonnull final Tuple frame,
+                                                 @Nonnull final Tuple continuation) {
         final IStatementFragment statement = atStatement.statements.get(atStatement.next);
         final Environment advanced = atStatement.advance();
         // the expressions of the statement are evaluated where the statement is
@@ -585,7 +626,7 @@ final class Activation {
         if (kind == FrameKind.LOOP) {
             return enterLoop((IResolvedForFragment)statement, advanced, (int)frame.getLong(2));
         }
-        return enterConsume((IResolvedConsumeFragment)statement, advanced, kind, frame);
+        return enterConsume((IResolvedConsumeFragment)statement, advanced, kind, frame, continuation);
     }
 
     @Nonnull
@@ -623,12 +664,13 @@ final class Activation {
     @Nonnull
     private CompletableFuture<Environment> enterConsume(@Nonnull final IResolvedConsumeFragment consume,
                                                         @Nonnull final Environment advanced,
-                                                        @Nonnull final FrameKind kind, @Nonnull final Tuple frame) {
+                                                        @Nonnull final FrameKind kind, @Nonnull final Tuple frame,
+                                                        @Nonnull final Tuple continuation) {
         if (kind == FrameKind.END_CASE) {
             // the input has ended, so the end case needs no cursor
             final Object state = decodeState(consume, frame.get(2));
-            push(advanced, consume.endCase().orElseThrow(), caseValues(consume, state), new ConsumeCase(consume,
-                    CaseKind.END, state, RecordCursorEndContinuation.END, RecordCursorEndContinuation.END));
+            push(advanced, consume.endCase().orElseThrow(), caseValues(consume, state),
+                    new ConsumeCase(consume, CaseKind.END, state, null, RecordCursorEndContinuation.END, false));
             return CompletableFuture.completedFuture(top);
         }
         if (kind == FrameKind.STOPPED_CASE) {
@@ -637,25 +679,106 @@ final class Activation {
             final RecordCursorContinuation stop = continuationOf(frame.getBytes(3));
             final Object reason = stopReason(RecordCursor.NoNextReason.values()[(int)frame.getLong(4)]);
             push(advanced, consume.stoppedCase(), caseValues(consume, state, reason),
-                    new ConsumeCase(consume, CaseKind.STOPPED, state, stop, stop));
+                    new ConsumeCase(consume, CaseKind.STOPPED, state, null, stop, false));
             return CompletableFuture.completedFuture(top);
         }
-        final boolean isValueCase = kind == FrameKind.VALUE_CASE;
-        final Object state = decodeState(consume, frame.get(isValueCase ? 2 : 1));
-        final byte[] continuation = frame.getBytes(isValueCase ? 3 : 2);
-        return evaluate(consume.stream()).thenCompose(stream -> {
-            open(consume, (StreamValue)Objects.requireNonNull(stream), continuation);
-            if (!isValueCase) {
-                // the pull of the next result after the value case or the stopped case
+        if (kind == FrameKind.PULL) {
+            // the pull of the next result after the value case or the stopped case
+            final Object state = decodeState(consume, frame.get(1));
+            final byte[] after = frame.getBytes(2);
+            return evaluate(consume.stream()).thenCompose(stream -> {
+                if (!isDropping(advanced)) {
+                    open(consume, (StreamValue)Objects.requireNonNull(stream), after);
+                }
                 top = advanced;
-                return pull(advanced, consume, state, continuationOf(continuation)).thenApply(ignored -> null);
-            }
-            // the element is read again; if it is gone, the consume continues with the result that it read instead
-            return Objects.requireNonNull(openCursors.get(consume)).onNext().thenApply(next -> {
-                pushCase(advanced, consume, state, continuationOf(continuation), next);
-                return next.hasNext() ? top : null;
+                return pull(advanced, consume, state, continuationOf(after)).thenApply(ignored -> null);
             });
+        }
+        final Object state = decodeState(consume, frame.get(2));
+        final byte[] after = frame.getBytes(3);
+        final Object storedElement = frame.get(4);
+        final Object element = TupleValues.decode(consume.elementType(), storedElement, execution.program());
+        // only a guarded consume stores the continuation before the element, and whether the case gives no results
+        final byte[] before = consume.isGuarded() ? frame.getBytes(5) : null;
+        final boolean isDroppingCase = consume.isGuarded() && frame.getBoolean(6);
+        return evaluate(consume.stream()).thenCompose(value -> {
+            final StreamValue stream = (StreamValue)Objects.requireNonNull(value);
+            if (isDropping(advanced)) {
+                // a consume in the rest of the value case of a changed element reads nothing, so it needs no cursor
+                pushValueCase(advanced, consume, state, element, continuationOf(before), continuationOf(after),
+                        isDroppingCase);
+                return CompletableFuture.completedFuture(top);
+            }
+            if (consume.isGuarded() && !isDroppingCase) {
+                return enterGuardedValueCase(consume, advanced, stream, state, storedElement, element, before, after,
+                        continuation);
+            }
+            // a case that gives no results compared its element at an earlier resume, so it does not compare again
+            open(consume, stream, after);
+            pushValueCase(advanced, consume, state, element, continuationOf(before), continuationOf(after),
+                    isDroppingCase);
+            return CompletableFuture.completedFuture(top);
         });
+    }
+
+    /**
+     * Enters the value case of a guarded consume, see {@link IConsumeFragment#isGuarded()}. The replay opens the input
+     * before the element, and reads the element again:
+     * <ul>
+     *     <li>If it is the same element, the case continues with the element that the replay read, which keeps its
+     *     query result, see {@link RecordValues}. The cursor continues after it.</li>
+     *     <li>If the element changed, or if the input has no more elements, the case continues with the element from
+     *     the continuation, and gives no more results. The cursor continues after the old position of the
+     *     element.</li>
+     *     <li>If the input stops before it gives the element again, the consume cannot compare. Then the stream block
+     *     stops at once, with the continuation that it resumed from, so that a later resume compares again.</li>
+     * </ul>
+     *
+     * @param storedElement the tuple form of the element from the continuation
+     * @param element the element from the continuation
+     * @param continuation the continuation that the replay rebuilds
+     * @return a future of the environment of the value case, or of {@code null} if the stream block stops
+     */
+    @Nonnull
+    private CompletableFuture<Environment> enterGuardedValueCase(@Nonnull final IResolvedConsumeFragment consume,
+                                                                 @Nonnull final Environment advanced,
+                                                                 @Nonnull final StreamValue stream,
+                                                                 @Nullable final Object state,
+                                                                 @Nullable final Object storedElement,
+                                                                 @Nullable final Object element,
+                                                                 @Nullable final byte[] before,
+                                                                 @Nullable final byte[] after,
+                                                                 @Nonnull final Tuple continuation) {
+        open(consume, stream, before);
+        return Objects.requireNonNull(openCursors.get(consume)).onNext().thenApply(next -> {
+            if (next.hasNext() && isSameElement(consume, storedElement, Objects.requireNonNull(next.get()))) {
+                pushCase(advanced, consume, state, continuationOf(before), next);
+                return top;
+            }
+            if (!next.hasNext() && !next.getNoNextReason().isSourceExhausted()) {
+                endStream(RecordCursorResult.withoutNextValue(ByteArrayContinuation.fromNullable(continuation.pack()),
+                        next.getNoNextReason()));
+                return null;
+            }
+            Objects.requireNonNull(openCursors.remove(consume)).close();
+            open(consume, stream, after);
+            pushValueCase(advanced, consume, state, element, continuationOf(before), continuationOf(after), true);
+            return top;
+        });
+    }
+
+    /**
+     * Returns whether an element that a guarded consume read again is the element from a continuation: whether their
+     * tuple forms are the same.
+     *
+     * @param storedElement the tuple form of the element from the continuation
+     * @param element the element that the consume read again
+     */
+    private boolean isSameElement(@Nonnull final IResolvedConsumeFragment consume,
+                                  @Nullable final Object storedElement, @Nonnull final QueryResult element) {
+        final Object readAgain = TupleValues.encode(consume.elementType(),
+                RecordValues.value(element, consume.elementType()), execution.program());
+        return Arrays.equals(Tuple.from(storedElement).pack(), Tuple.from(readAgain).pack());
     }
 
     /**
@@ -958,7 +1081,9 @@ final class Activation {
             consume.initialState().ifPresent(expressions::add);
             return finishAsync(evaluateAll(expressions.build()), values -> {
                 final Environment advanced = advance(environment);
-                open(consume, (StreamValue)Objects.requireNonNull(values.get(0)), null);
+                if (!isDropping(advanced)) {
+                    open(consume, (StreamValue)Objects.requireNonNull(values.get(0)), null);
+                }
                 return pull(advanced, consume, consume.initialState().isPresent() ? values.get(1) : null,
                         RecordCursorStartContinuation.START);
             });
@@ -980,6 +1105,11 @@ final class Activation {
         @Override
         public CompletableFuture<Void> visitYield(@Nonnull final IYieldFragment aYield) {
             final Environment environment = currentEnvironment();
+            if (isDropping(environment)) {
+                // the rest of the value case of a changed element gives no results
+                advance(environment);
+                return AsyncUtil.DONE;
+            }
             return finish(evaluate(aYield.value()), value -> {
                 // the run loop stops here, and the run for the next result continues after the yield
                 final Environment advanced = advance(environment);
@@ -1205,6 +1335,64 @@ final class Activation {
     }
 
     /**
+     * Returns whether a continuation can hold the element of a consume, see {@link StreamBlockContinuation}: whether
+     * the value case can give a result at a position before its end. A result comes from a yield, or from a yield
+     * break with a reason. The position after it is at the end of the value case if the statement is the last one of
+     * the case, or the last one of a block of an if, an if let, or a switch whose statement is at the end of the case.
+     * A result in a for loop or in a consume is always before the end, because the loop or the consume continues.
+     *
+     * @param consume the consume
+     * @return {@code true} if a continuation can hold the element of the consume
+     */
+    static boolean holdsElement(@Nonnull final IResolvedConsumeFragment consume) {
+        return canStopBeforeEnd(consume.valueCase().statements(), true);
+    }
+
+    /**
+     * Returns whether statements can give a result at a position before the end of the value case that they are in.
+     *
+     * @param isAtEnd whether the end of the statements is the end of the value case
+     */
+    private static boolean canStopBeforeEnd(@Nonnull final List<IStatementFragment> statements,
+                                            final boolean isAtEnd) {
+        for (int i = 0; i < statements.size(); i++) {
+            final IStatementFragment statement = statements.get(i);
+            final boolean isLast = isAtEnd && i == statements.size() - 1;
+            if (isStop(statement) ? !isLast : canStopBeforeEndIn(statement, isLast)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Returns whether the blocks of a statement of control flow can give a result at a position before the end of the
+     * value case that the statement is in.
+     *
+     * @param isLast whether the statement is at the end of the value case
+     */
+    private static boolean canStopBeforeEndIn(@Nonnull final IStatementFragment statement, final boolean isLast) {
+        if (!(statement instanceof IControlFlowFragment controlFlow)) {
+            return false;
+        }
+        // a for loop and a consume continue after a result in their blocks
+        final boolean continues = statement instanceof IResolvedForFragment
+                || statement instanceof IResolvedConsumeFragment;
+        return controlFlow.blocks()
+                .stream()
+                .anyMatch(block -> canStopBeforeEnd(block.statements(), isLast && !continues));
+    }
+
+    /**
+     * Returns whether a statement gives a result of the stream block: a yield, or a yield break with a reason. A yield
+     * break without a reason ends the stream, so no continuation follows it.
+     */
+    private static boolean isStop(@Nonnull final IStatementFragment statement) {
+        return statement instanceof IYieldFragment
+                || statement instanceof IYieldBreakFragment yieldBreak && yieldBreak.reason().isPresent();
+    }
+
+    /**
      * The continuation of a result of a stream block: the position of the run right after the yield or the yield
      * break that gave the result. The position is an environment, so it holds the whole chain of the run, with the
      * variables and with the state of each consume of the chain. Environments are immutable, so the continuation stays
@@ -1220,7 +1408,8 @@ final class Activation {
      *     <li>after an iteration of a for loop: the next iteration, or the parent block after the last one;</li>
      *     <li>after a value case or a stopped case: the pull of the next result of the consume.</li>
      * </ul>
-     * So a resume reads the current element of a consume again only where the run still needs it.
+     * So a continuation holds the element of a value case only where the run still needs it. Linking checks that such
+     * an element has a tuple form, see {@link Activation#holdsElement}.
      */
     private static final class StreamBlockContinuation implements RecordCursorContinuation {
         /**
@@ -1310,16 +1499,23 @@ final class Activation {
                 return Tuple.from(FrameKind.LOOP.ordinal(), environment.next, loop.index());
             }
             final ConsumeCase consumeCase = (ConsumeCase)owner;
+            final IResolvedConsumeFragment consume = consumeCase.consume();
             switch (consumeCase.kind()) {
                 case VALUE:
-                    return Tuple.from(FrameKind.VALUE_CASE.ordinal(), environment.next, state(consumeCase),
-                            consumeCase.before().toBytes());
+                    // the element is the variable of the case after the state
+                    final Object element = TupleValues.encode(consume.elementType(),
+                            environment.slots[consume.initialState().isPresent() ? 1 : 0], program);
+                    return consume.isGuarded()
+                            ? Tuple.from(FrameKind.VALUE_CASE.ordinal(), environment.next, state(consumeCase),
+                                    consumeCase.after().toBytes(), element,
+                                    Objects.requireNonNull(consumeCase.before()).toBytes(), consumeCase.isDropping())
+                            : Tuple.from(FrameKind.VALUE_CASE.ordinal(), environment.next, state(consumeCase),
+                                    consumeCase.after().toBytes(), element);
                 case END:
                     return Tuple.from(FrameKind.END_CASE.ordinal(), environment.next, state(consumeCase));
                 default:
                     // the reason is the variable of the case after the state
-                    final Object reason =
-                            environment.slots[consumeCase.consume().initialState().isPresent() ? 1 : 0];
+                    final Object reason = environment.slots[consume.initialState().isPresent() ? 1 : 0];
                     return Tuple.from(FrameKind.STOPPED_CASE.ordinal(), environment.next, state(consumeCase),
                             consumeCase.after().toBytes(), ((Descriptors.EnumValueDescriptor)reason).getNumber());
             }
@@ -1353,7 +1549,9 @@ final class Activation {
          */
         LOOP,
         /**
-         * The value case of a consume: then the state, and the continuation of the input before the element.
+         * The value case of a consume: then the state, the continuation of the input after the element, and the tuple
+         * form of the element. A guarded consume then also has the continuation of the input before the element, and
+         * whether the rest of the case gives no results, see {@link IConsumeFragment#isGuarded()}.
          */
         VALUE_CASE,
         /**
@@ -1513,13 +1711,16 @@ final class Activation {
      * @param consume the consume, which is also the key of the cursor of its stream, see {@link #openCursors}
      * @param kind the case
      * @param state the state of the consume, which the case binds; {@code null} if the consume has none
-     * @param before the continuation of the input before the result that the case runs for, from which a resume reads
-     *        the element again
+     * @param before the continuation of the input before the element of the value case of a guarded consume, from
+     *        which a resume reads the element again; {@code null} for the other cases and for a consume that is not
+     *        guarded
      * @param after the continuation of the result that the case runs for, from which a resume pulls the next result
+     * @param isDropping whether the rest of the value case gives no results, because the element changed since the
+     *        continuation that the run resumed from, see {@link IConsumeFragment#isGuarded()}
      */
     private record ConsumeCase(@Nonnull IResolvedConsumeFragment consume, @Nonnull CaseKind kind,
-                               @Nullable Object state, @Nonnull RecordCursorContinuation before,
-                               @Nonnull RecordCursorContinuation after) implements Owner {
+                               @Nullable Object state, @Nullable RecordCursorContinuation before,
+                               @Nonnull RecordCursorContinuation after, boolean isDropping) implements Owner {
         @Nonnull
         @Override
         public CompletableFuture<Void> end(@Nonnull final Activation activation,

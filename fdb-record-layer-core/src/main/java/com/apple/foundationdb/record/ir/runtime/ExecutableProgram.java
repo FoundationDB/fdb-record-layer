@@ -93,7 +93,8 @@ import java.util.concurrent.CompletableFuture;
  * Linking rejects a program that it cannot run: a reference to a function that FRL-IR defines, which lowering must
  * replace first; an extern function without an initializer; and a type without a representation at run time, such as
  * {@code half} outside of a vector. It also rejects a program whose value is a stream if a continuation of the stream
- * could not resume it: a consume whose state has no tuple form, see {@link TupleValues}, and a call site that is not
+ * could not resume it: a consume whose state has no tuple form, see {@link TupleValues}, a consume whose element has no
+ * tuple form if a continuation can hold the element, see {@link Activation#holdsElement}, and a call site that is not
  * deterministic, see {@link CallSite#isDeterministic()}.
  */
 @API(API.Status.EXPERIMENTAL)
@@ -138,6 +139,13 @@ public final class ExecutableProgram {
                 throw new FrlIrLinkingException("the state of a consume must have a tuple form, so that a continuation "
                         + "can hold it")
                         .addLogInfo("type", stateType.toString());
+            }
+        }
+        for (final IType elementType : scan.heldElementTypes) {
+            if (!TupleValues.hasTupleForm(elementType)) {
+                throw new FrlIrLinkingException("the element of a consume must have a tuple form if its value case can "
+                        + "give a result before its end, so that a continuation can hold the element")
+                        .addLogInfo("type", elementType.toString());
             }
         }
         final TypeRepository.Builder types = TypeRepository.newBuilder();
@@ -448,6 +456,12 @@ public final class ExecutableProgram {
          */
         @Nonnull
         private final Set<IType> stateTypes = new LinkedHashSet<>();
+        /**
+         * The element types of the consumes whose elements a continuation can hold, see
+         * {@link Activation#holdsElement}.
+         */
+        @Nonnull
+        private final Set<IType> heldElementTypes = new LinkedHashSet<>();
 
         @Nonnull
         @Override
@@ -499,6 +513,9 @@ public final class ExecutableProgram {
             // the stopped case binds a reason also if no expression reads it, so the run needs the enum of the reasons
             types.add(IConsumeFragment.STOP_REASON_TYPE);
             consume.initialState().ifPresent(initialState -> stateTypes.add(initialState.type()));
+            if (Activation.holdsElement(consume)) {
+                heldElementTypes.add(consume.elementType());
+            }
             return super.rewriteResolvedConsume(consume);
         }
 

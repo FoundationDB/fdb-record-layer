@@ -39,6 +39,7 @@ import com.apple.foundationdb.record.provider.foundationdb.FDBRecordContext;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStoreTestBase;
 import com.apple.foundationdb.record.provider.foundationdb.FDBStoreTimer;
 import com.apple.foundationdb.record.query.plan.plans.QueryResult;
+import com.apple.foundationdb.tuple.Tuple;
 import com.apple.test.Tags;
 import com.google.common.collect.ImmutableList;
 import com.google.protobuf.Message;
@@ -105,6 +106,23 @@ class ScanRestaurantsTest extends FDBRecordStoreTestBase {
             resumed.addAll(results(program, continuationAfter(program, result)));
             assertThat(resumed).as("a resume after result %d", result).isEqualTo(all);
         }
+    }
+
+    @Test
+    void scanRestaurantsDropsRestOfReviewsOfDeletedRestaurant() throws Exception {
+        // The outer consume of flatmap is guarded. A continuation after the first bad review of Burger Barn holds the
+        // restaurant. Burger Barn is then deleted. The resume reads the restaurant at its old place again, and finds
+        // Sushi Spot there. So the comparison fails, and the resume drops the rest of the reviews of Burger Barn.
+        // Without the guard, the second bad review of Burger Barn would come from the old copy of the restaurant.
+        saveRestaurants();
+        final ExecutableProgram program = ExecutableProgram.link(Resolution.resolve(Lowering.lower(script())));
+        final byte[] continuation = continuationAfter(program, 0);
+        try (FDBRecordContext context = openContext()) {
+            openRestaurantStore(context);
+            assertThat(recordStore.deleteRecord(Tuple.from(10, 5))).isTrue();
+            commit(context);
+        }
+        assertThat(results(program, continuation)).containsExactly("(Taco Town, 2)");
     }
 
     @Nonnull

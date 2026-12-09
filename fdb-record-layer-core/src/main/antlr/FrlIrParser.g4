@@ -584,8 +584,15 @@ forLoop
 // case see the last state. The state is the only value that a loop carries from one element to the next, since FRL-IR
 // cannot assign a new value to a variable. So a continuation of the stream block includes it, as the continuation of
 // an AggregateCursor includes the partial aggregate of its group.
+//
+// A continuation of a position in `.value(x)` holds `x`. A resume finishes the case with that `x`, and then the loop
+// pulls the element after it. `guarded consume s { … }` first reads the element at the old position of `s` again and
+// compares it with `x`. If the element changed, or if it is gone, the rest of the case runs without results: its
+// yields give nothing, and its consumes see the end of their streams at once. The rest of the case still runs, so that
+// the state for the next element follows from `x`. The outer consume of a flat map is guarded, so that the inner
+// results of an outer element that changed are dropped, as FlatMapPipelinedCursor does with a check function.
 consumeLoop
-    : CONSUME NL* conditionExpression (NL* consumeState)? NL* LBRACE NL* consumeCase+ RBRACE
+    : (GUARDED NL*)? CONSUME NL* conditionExpression (NL* consumeState)? NL* LBRACE NL* consumeCase+ RBRACE
     ;
 
 consumeState
@@ -917,6 +924,6 @@ keyword
     : BOOLEAN | INT | BIGINT | HALF | FLOAT | DOUBLE | STRING | BYTES | UUID | VERSION | VOID
     | RECORD | ARRAY | STREAM | META | VECTOR | ENUM | FUNCTION
     | FUNC | EXTERN | TYPE | TYPEALIAS | PACKAGE | IN | LET | YIELD | BREAK | RETURN | IF | ELSE | FOR | SWITCH
-    | DEFAULT | CONSUME | WITH | CONTINUE | CASE | OVERLOADED | VARIANT | MODULE | IMPORT | AS
+    | DEFAULT | CONSUME | GUARDED | WITH | CONTINUE | CASE | OVERLOADED | VARIANT | MODULE | IMPORT | AS
     | TRUE | FALSE | NULL
     ;

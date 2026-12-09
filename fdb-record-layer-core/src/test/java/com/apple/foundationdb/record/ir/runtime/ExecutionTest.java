@@ -37,6 +37,7 @@ import com.apple.foundationdb.record.query.plan.plans.QueryResult;
 import com.apple.foundationdb.tuple.Tuple;
 import com.apple.test.Tags;
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -82,9 +83,61 @@ class ExecutionTest extends FDBRecordStoreTestBase {
             extern func failing(_ x: int) -> int
             extern func flowed() -> record<id: int>
             extern func primaryKeyOf<T>(_ value: T) -> bigint?
+            extern func table(_ name: string) -> stream<record<key: int, value: int>>
+            extern func pair(_ a: int, _ b: int) -> string
+            extern func equal(_ a: int, _ b: int) -> boolean
             @java(class: "com.apple.foundationdb.record.runtime.frlir.Streams")
             extern func withComputed<T, R>(_ element: T, _ computed: R) -> R
             """;
+
+    /**
+     * A flat map over the rows of a table, see {@link TestExterns#table}. The inner stream of a row gives the numbers
+     * from 1 to the value of the row, because {@code limited(n, 100)} does not stop for such a small {@code n}. Each
+     * result is the key of the row and a number of its inner stream. The first argument of the format is the guard
+     * keyword with a space, or nothing, and the second argument is the name of the table.
+     */
+    private static final String FLAT_MAP = """
+            let t = stream {
+                %sconsume table("%s") {
+                    case .value(outer):
+                        consume limited(outer.value, 100) {
+                            case .value(inner):
+                                yield pair(outer.key, inner)
+                            case .stopped(reason):
+                                yield break reason
+                        }
+                    case .stopped(reason):
+                        yield break reason
+                }
+            }
+            t""";
+
+    /**
+     * A streaming aggregation over the rows of a table, see {@link TestExterns#table}: it counts the rows of each
+     * value, as {@code aggregate} of the runtime library does. Each result is a value and its count. The value case
+     * of the first row of the next group gives the result of the group before. The argument of the format is the name
+     * of the table.
+     */
+    private static final String COUNT_GROUPS = """
+            let t = stream {
+                consume table("%s") with group: record<value: int, count: int>? = null {
+                    case .value(row):
+                        if let g = group {
+                            if equal(g.value, row.value) {
+                                continue (value: g.value, count: plus(g.count, 1))
+                            }
+                            yield pair(g.value, g.count)
+                        }
+                        continue (value: row.value, count: 1)
+                    case .end:
+                        if let g = group {
+                            yield pair(g.value, g.count)
+                        }
+                    case .stopped(reason):
+                        yield break reason
+                }
+            }
+            t""";
 
     @Test
     void executeProgramOfDesignExampleGivesThree() throws Exception {
@@ -673,6 +726,169 @@ class ExecutionTest extends FDBRecordStoreTestBase {
     }
 
     @Test
+    void executeResumeFinishesValueCaseWithElementOfContinuation() throws Exception {
+        // A continuation of a place in a value case holds the element of the case. A resume finishes the case with
+        // that element, and then reads the element after it. Here the first row is deleted after the first result.
+        // The resume does not read the first row again. It runs the rest of the case of the first row with the row
+        // from the continuation, so the first row gets a number. Then the resume reads the second row, which gets the
+        // next number. If the resume read the element at the old place again, it would find the second row there. It
+        // would then run the rest of the case of the first row with the second row, and the second row would give no
+        // result.
+        TestExterns.putTable("numbers", ImmutableMap.of(1, 10, 2, 20, 3, 30));
+        final ExecutableProgram program = link(EXTERNS + """
+                let t = stream {
+                    consume table("numbers") with n: int = 0 {
+                        case .value(row):
+                            yield pair(row.key, n)
+                            continue plus(n, 1)
+                        case .stopped(reason):
+                            yield break reason
+                    }
+                }
+                t""");
+        final byte[] continuation = continuationAfter(program, 0);
+        TestExterns.rows("numbers").remove(1);
+        assertThat(elements(results(program, continuation))).containsExactly("2:1", "3:2");
+    }
+
+    @Test
+    void executeResumeAfterGroupDoesNotGiveGroupAgainAtEnd() throws Exception {
+        // The first result is the group of 7. The value case of row 3, the first row of the group of 8, gives it. A
+        // continuation after the result holds row 3. Row 3 is then deleted, so the table has no row after the old
+        // place of row 3. The resume finishes the case of row 3 with the row from the continuation, so the state is
+        // the group of 8. Then the end case gives that group. The group still counts row 3, because the case of row 3
+        // ran to its end. If the resume read the element at the old place again, it would find the end there. The end
+        // case would then run with the state of the continuation, and give the group of 7 a second time.
+        TestExterns.putTable("groups at end", ImmutableMap.of(1, 7, 2, 7, 3, 8));
+        final ExecutableProgram program = link(EXTERNS + COUNT_GROUPS.formatted("groups at end"));
+        assertThat(elements(results(program))).containsExactly("7:2", "8:1");
+        final byte[] continuation = continuationAfter(program, 0);
+        TestExterns.rows("groups at end").remove(3);
+        assertThat(elements(results(program, continuation))).containsExactly("8:1");
+    }
+
+    @Test
+    void executeResumeAfterGroupDoesNotGiveGroupAgainAfterStop() throws Exception {
+        // As before, a continuation after the group of 7 holds row 3. In the transaction of the resume, the table
+        // stops at once, before it gives a row. The resume finishes the case of row 3 with the row from the
+        // continuation, so the state is the group of 8 when the table stops. The next resume continues that group. If
+        // the resume read row 3 again, the stop would come in place of row 3. The stopped case would then keep the
+        // state of the continuation, the group of 7, and the next resume would give it a second time.
+        TestExterns.putTable("groups after stop", ImmutableMap.of(1, 7, 2, 7, 3, 8, 4, 8));
+        final ExecutableProgram program = link(EXTERNS + COUNT_GROUPS.formatted("groups after stop"));
+        final byte[] continuation = continuationAfter(program, 0);
+        TestExterns.limitTable("groups after stop", 0);
+        final List<RecordCursorResult<QueryResult>> stopped = results(program, continuation);
+        assertThat(elements(stopped)).isEmpty();
+        assertThat(stopped.get(0).getNoNextReason()).isEqualTo(RecordCursor.NoNextReason.SCAN_LIMIT_REACHED);
+        TestExterns.limitTable("groups after stop", null);
+        assertThat(elements(results(program, stopped.get(0).getContinuation().toBytes()))).containsExactly("8:2");
+    }
+
+    @Test
+    void executeConsumeWithoutGuardFinishesInnerResultsOfDeletedElement() throws Exception {
+        // A continuation after the first inner result of row 20 holds row 20. Row 20 is then deleted. A consume
+        // without the guard does not read the row again. It finishes the case of row 20 with the row from the
+        // continuation, so the rest of the inner results of row 20 come from that old copy. If the resume read the
+        // element at the old place again, it would find row 30 there. It would then continue the inner stream of row
+        // 30 after the place of the continuation in the inner stream of row 20, so the first inner result of row 30
+        // would be lost. RecordQueryFlatMapPlan does that, because it gives flatMapPipelined no check function.
+        final ExecutableProgram program = flatMap("", "unguarded deleted outer row");
+        final byte[] continuation = continuationAfter(program, 2);
+        TestExterns.rows("unguarded deleted outer row").remove(20);
+        assertThat(elements(results(program, continuation))).containsExactly("20:2", "20:3", "30:1", "30:2");
+    }
+
+    @Test
+    void executeGuardedConsumeDropsInnerResultsOfDeletedOrChangedElement() throws Exception {
+        // A guarded consume reads the row at its old place again, and compares it with the row of the continuation.
+        // If the row is gone, the next row is there instead. If the row changed, its new version is there. In both
+        // cases, the rest of the inner results of row 20 are dropped, as FlatMapPipelinedCursor drops them with a
+        // check function. The flat map then continues with the row after the old place of row 20. So the new version
+        // of a changed row gives no results either.
+        final ExecutableProgram deleted = flatMap("guarded ", "deleted outer row");
+        final byte[] afterDeleted = continuationAfter(deleted, 2);
+        TestExterns.rows("deleted outer row").remove(20);
+        assertThat(elements(results(deleted, afterDeleted))).containsExactly("30:1", "30:2");
+        final ExecutableProgram changed = flatMap("guarded ", "changed outer row");
+        final byte[] afterChanged = continuationAfter(changed, 2);
+        TestExterns.rows("changed outer row").put(20, 5);
+        assertThat(elements(results(changed, afterChanged))).containsExactly("30:1", "30:2");
+    }
+
+    @Test
+    void executeGuardedConsumeContinuesInnerResultsOfSameElement() throws Exception {
+        // The row at the old place is row 20 as the continuation holds it, so the comparison succeeds, and the inner
+        // stream continues. A change of another row does not affect the comparison. Without changes, a guarded consume
+        // resumes after every result as a consume without the guard does.
+        final ExecutableProgram program = flatMap("guarded ", "same outer row");
+        final byte[] continuation = continuationAfter(program, 2);
+        TestExterns.rows("same outer row").put(30, 1);
+        assertThat(elements(results(program, continuation))).containsExactly("20:2", "20:3", "30:1");
+        assertResumesAfterEveryResult(flatMap("guarded ", "unchanged outer rows"));
+    }
+
+    @Test
+    void executeGuardedConsumeMissesElementInsertedBeforeElementOfContinuation() throws Exception {
+        // The guard compares only the first row that it reads at the old place. Row 15 is inserted before row 20, so
+        // the resume reads row 15, and the comparison fails, although row 20 did not change. The rest of the inner
+        // results of row 20 are dropped. Row 15 gives no results, because the flat map continues after the old place
+        // of row 20. FlatMapPipelinedCursor runs the inner stream of an inserted row instead, and continues the old
+        // inner stream when the old row comes.
+        final ExecutableProgram program = flatMap("guarded ", "inserted outer row");
+        final byte[] continuation = continuationAfter(program, 2);
+        TestExterns.rows("inserted outer row").put(15, 1);
+        assertThat(elements(results(program, continuation))).containsExactly("30:1", "30:2");
+    }
+
+    @Test
+    void executeGuardedConsumeStopsAtOnceIfInputStopsBeforeElement() throws Exception {
+        // In the transaction of the resume, the table stops at once, before it gives row 20 again. So the guarded
+        // consume cannot compare. The stream stops at once, with the continuation that it resumed from, so that a
+        // later resume compares again. That resume finds row 20 unchanged, and continues its inner stream.
+        final ExecutableProgram program = flatMap("guarded ", "stopping outer row");
+        final byte[] continuation = continuationAfter(program, 2);
+        TestExterns.limitTable("stopping outer row", 0);
+        final List<RecordCursorResult<QueryResult>> stopped = results(program, continuation);
+        assertThat(stopped).hasSize(1);
+        assertThat(stopped.get(0).getNoNextReason()).isEqualTo(RecordCursor.NoNextReason.SCAN_LIMIT_REACHED);
+        assertThat(stopped.get(0).getContinuation().toBytes()).isEqualTo(continuation);
+        TestExterns.limitTable("stopping outer row", null);
+        assertThat(elements(results(program, continuation))).containsExactly("20:2", "20:3", "30:1", "30:2");
+    }
+
+    @Test
+    void executeGuardedConsumeRunsRestOfCaseOfChangedElementWithoutResults() throws Exception {
+        // Each row gives two results, and the state counts the rows. A continuation after the first result of row 2
+        // holds row 2. Row 2 then changes. The guarded consume drops the second result of row 2, a yield of the case
+        // itself. The rest of the case still runs, with the row from the continuation, so the state counts row 2, and
+        // row 3 gets the number 2. Without the guard, the second result of row 2 comes from the old copy.
+        final String numbered = """
+                let t = stream {
+                    %sconsume table("%s") with n: int = 0 {
+                        case .value(row):
+                            yield pair(row.key, n)
+                            yield pair(row.key, plus(n, 100))
+                            continue plus(n, 1)
+                        case .stopped(reason):
+                            yield break reason
+                    }
+                }
+                t""";
+        TestExterns.putTable("numbered guarded", ImmutableMap.of(1, 0, 2, 0, 3, 0));
+        final ExecutableProgram guarded = link(EXTERNS + numbered.formatted("guarded ", "numbered guarded"));
+        assertThat(elements(results(guarded))).containsExactly("1:0", "1:100", "2:1", "2:101", "3:2", "3:102");
+        final byte[] afterGuarded = continuationAfter(guarded, 2);
+        TestExterns.rows("numbered guarded").put(2, 1);
+        assertThat(elements(results(guarded, afterGuarded))).containsExactly("3:2", "3:102");
+        TestExterns.putTable("numbered unguarded", ImmutableMap.of(1, 0, 2, 0, 3, 0));
+        final ExecutableProgram unguarded = link(EXTERNS + numbered.formatted("", "numbered unguarded"));
+        final byte[] afterUnguarded = continuationAfter(unguarded, 2);
+        TestExterns.rows("numbered unguarded").put(2, 1);
+        assertThat(elements(results(unguarded, afterUnguarded))).containsExactly("2:101", "3:2", "3:102");
+    }
+
+    @Test
     void executeStreamFromContinuationOfOtherStreamBlockFails() throws Exception {
         final byte[] continuation = continuationAfter(link(EXTERNS + "let t = stream {\n    yield 1\n    yield 2\n}\nt"), 0);
         assertThatThrownBy(() -> results(link(EXTERNS + "let t = stream {\n    yield 3\n    yield 4\n}\nt"),
@@ -928,6 +1144,19 @@ class ExecutionTest extends FDBRecordStoreTestBase {
     @Nonnull
     private static ExecutableProgram link(@Nonnull final String text) {
         return ExecutableProgram.link(Resolution.resolve(Lowering.lower(parseProgram(text))));
+    }
+
+    /**
+     * Creates the table of a flat map, see {@link #FLAT_MAP}, and links the flat map. The rows are 10, 20, and 30, with
+     * 2, 3, and 2 inner results, so the third result of the flat map is the first inner result of row 20.
+     *
+     * @param guard the guard keyword with a space, or nothing
+     * @param name the name of the table
+     */
+    @Nonnull
+    private static ExecutableProgram flatMap(@Nonnull final String guard, @Nonnull final String name) {
+        TestExterns.putTable(name, ImmutableMap.of(10, 2, 20, 3, 30, 2));
+        return link(EXTERNS + FLAT_MAP.formatted(guard, name));
     }
 
     /**

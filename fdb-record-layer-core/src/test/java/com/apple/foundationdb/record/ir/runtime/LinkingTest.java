@@ -35,6 +35,7 @@ import com.google.common.collect.ImmutableList;
 import org.junit.jupiter.api.Test;
 
 import javax.annotation.Nonnull;
+import java.util.List;
 
 import static com.apple.foundationdb.record.ir.FrlIrParsing.parseProgram;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -189,9 +190,54 @@ class LinkingTest {
         assertThat(link(PACKAGE + "extern func random() -> int\nrandom()").callSites()).hasSize(1);
     }
 
+    @Test
+    void linkConsumeWhoseContinuationHoldsElementWithoutTupleFormFails() {
+        // A continuation of a place before the end of a value case holds the element in its tuple form. The elements
+        // here are functions, which have no tuple form. A result after which the case continues is such a place: a
+        // yield before another statement, and a yield in a for loop or in a consume, which continue after it.
+        final List<String> holdingCases = ImmutableList.of(
+                "yield f(1)\nyield f(2)",
+                "for x in [1, 2] {\n    yield f(x)\n}",
+                "consume ints() {\ncase .value(x):\n    yield f(x)\ncase .stopped(reason):\n    yield break reason\n}",
+                "if true {\n    yield f(1)\n}\nyield f(2)");
+        for (final String valueCase : holdingCases) {
+            assertThatThrownBy(() -> link(consumeOfFunctions(valueCase)))
+                    .as(valueCase)
+                    .isInstanceOf(FrlIrLinkingException.class);
+        }
+        // the place after a yield at the end of the value case, also in a block of an if at the end, is the place
+        // before the next element, so a continuation there holds no element
+        for (final String valueCase : ImmutableList.of("yield f(1)", "if true {\n    yield f(1)\n}")) {
+            assertThat(link(consumeOfFunctions(valueCase)).program()).as(valueCase).isNotNull();
+        }
+    }
+
     @Nonnull
     private static ExecutableProgram link(@Nonnull final String text) {
         return ExecutableProgram.link(Resolution.resolve(Lowering.lower(parseProgram(text))));
+    }
+
+    /**
+     * Returns a program whose value is a stream block that consumes a stream of functions, with the given statements
+     * of the value case, which bind the element to {@code f}.
+     */
+    @Nonnull
+    private static String consumeOfFunctions(@Nonnull final String valueCase) {
+        return PACKAGE + """
+                extern func plus(_ a: int, _ b: int) -> int
+                extern func ints() -> stream<int>
+                let fs = stream {
+                    yield { (x: int) -> int in plus(x, 1) }
+                }
+                let t = stream {
+                    consume fs {
+                        case .value(f):
+                %s
+                        case .stopped(reason):
+                            yield break reason
+                    }
+                }
+                t""".formatted(valueCase.indent(12).stripTrailing());
     }
 
     /**

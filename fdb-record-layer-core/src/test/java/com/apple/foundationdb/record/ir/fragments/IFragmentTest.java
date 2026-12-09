@@ -424,7 +424,14 @@ class IFragmentTest {
                         intType().withNullability(true), 0, 0), new IResolvedBlockFragment(ImmutableList.of(), 1),
                         new IResolvedBlockFragment(ImmutableList.of(), 0)), -556016995),
                 pinned(IFragmentTest::resolvedConsume, -500138877),
-                pinned(IFragmentTest::resolvedConsumeWithState, -1160283372));
+                pinned(IFragmentTest::resolvedConsumeWithState, -1160283372),
+                pinned(() -> new IConsumeFragment(new IVariableReferenceFragment("s", new IStreamType(intType())),
+                        null, new IConsumeFragment.Case("x", emptyBlock()), null, stoppedCase(), true), 1221736244),
+                pinned(() -> {
+                    final IResolvedConsumeFragment consume = resolvedConsume();
+                    return new IResolvedConsumeFragment(consume.stream(), null, consume.valueCase(), null,
+                            consume.stoppedCase(), true);
+                }, 1059157279));
     }
 
     @ParameterizedTest
@@ -823,6 +830,8 @@ class IFragmentTest {
                         stoppedCase)),
                 Arguments.of(aConsume, new IConsumeFragment(s, valueCase, null,
                         new IConsumeFragment.Case("other", stoppedCase.body()))),
+                // a guarded consume differs from one without the guard
+                Arguments.of(aConsume, new IConsumeFragment(s, null, valueCase, null, stoppedCase, true)),
                 Arguments.of(valueCase, new IConsumeFragment.Case("y", emptyBlock)),
                 Arguments.of(valueCase, new IConsumeFragment.Case(null, emptyBlock)),
                 Arguments.of(valueCase, new IConsumeFragment.Case("x", nonEmptyBlock)),
@@ -849,6 +858,8 @@ class IFragmentTest {
                         resolvedConsume.stoppedCase())),
                 Arguments.of(resolvedConsume, new IResolvedConsumeFragment(resolvedConsume.stream(), null,
                         resolvedConsume.valueCase(), null, resolvedStoppedCase(1))),
+                Arguments.of(resolvedConsume, new IResolvedConsumeFragment(resolvedConsume.stream(), null,
+                        resolvedConsume.valueCase(), null, resolvedConsume.stoppedCase(), true)),
                 Arguments.of(new IConsumeFragment(resolvedConsume.stream(),
                         new IConsumeFragment.Case("x", resolvedConsume.valueCase()), null,
                         new IConsumeFragment.Case("reason", resolvedConsume.stoppedCase())), resolvedConsume),

@@ -219,7 +219,7 @@ public final class Lowering extends FragmentRewriter {
                 ? lowerCase(consume, consume.endCase().get(), state)
                 : null;
         final IConsumeFragment.Case stoppedCase = lowerCase(consume, consume.stoppedCase(), state);
-        return new IConsumeFragment(stream, state, valueCase, endCase, stoppedCase);
+        return new IConsumeFragment(stream, state, valueCase, endCase, stoppedCase, consume.isGuarded());
     }
 
     /**

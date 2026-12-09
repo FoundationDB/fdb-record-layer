@@ -34,6 +34,12 @@ module Streams {
     //   can be resumed from its continuation, which the continuation of the stream block includes. A resume continues
     //   after the yield break, and the loop then pulls the next element of s.
     // yield break without a reason ends a stream block for good, as reaching the end of its block does.
+    //
+    // A continuation of a place in case .value(x) holds x. A resume finishes the case with that x, and then the loop
+    // pulls the element after it. guarded consume s { ... } first reads the element at its old place again and compares
+    // it with x. If the element changed, or if it is gone, the rest of the case gives no results: its yields give
+    // nothing, and its consumes see the end of their streams at once. The rest of the case still runs, so that the
+    // state for the next element follows from x. See flatmap.
 
     func explode<T>(_ a: [T]) -> stream<T> {
         stream {
@@ -80,9 +86,16 @@ module Streams {
         }
     }
 
+    // flatmap gives the elements of the inner stream of each outer element, as RecordQueryFlatMapPlan does with
+    // flatMapPipelined. The outer consume is guarded. A continuation in the inner stream of an outer element holds that
+    // outer element. A resume reads the outer element at its old place again. If it changed, or if it is gone, the
+    // flatmap drops the rest of its inner elements, and continues with the outer element after its old place. Without
+    // the guard, the rest of the inner elements would come from the inner stream of the old copy.
+    // FlatMapPipelinedCursor drops them too if it has a check function. RecordQueryFlatMapPlan gives it none, so it
+    // continues the old inner stream with the first outer element that it reads.
     func flatmap<T1, R>(outer: stream<T1>, innerProducer: (T1) -> stream<R>) -> stream<R> {
         stream {
-            consume outer {
+            guarded consume outer {
                 case .value(nextOuter):
                     let inner = innerProducer(nextOuter)
                     consume inner {
@@ -121,8 +134,10 @@ module Streams {
     //
     // The state of the loop is the group in progress, and null before the first element. A continuation of the stream
     // includes the group when the upstream stops, as an AggregateCursorContinuation includes the
-    // PartialAggregationResult. After a group, it includes the place after the yield, so a resume reads the first
-    // element of the next group again, as AggregateCursor does.
+    // PartialAggregationResult. After a group, the continuation is at the place after the yield, and it holds the
+    // first element of the next group. So a resume starts the next group with that element, and then reads the element
+    // after it. AggregateCursor reads the first element of the next group again instead. The consume is not guarded,
+    // because no result follows the yield in the case: the rest of the case only computes the next state.
     func aggregate<T, K, P, R>(upstream: stream<T>, key: (T) -> K, partial: (T) -> P, combine: (P, P) -> P,
                                result: (K, P) -> R) -> stream<R> {
         stream {

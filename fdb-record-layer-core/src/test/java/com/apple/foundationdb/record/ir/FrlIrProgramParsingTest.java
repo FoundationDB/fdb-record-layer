@@ -738,7 +738,12 @@ class FrlIrProgramParsingTest {
                 Arguments.of("consume stream { yield 1 } { case .value(x): yield x; "
                                 + "case .stopped(reason): yield break reason }",
                         new IConsumeFragment(new IStreamBlockFragment(INT, block(ImmutableList.of(
-                                new IYieldFragment(new ILiteralFragment(1, INT))))), valueX, null, stopForReason)));
+                                new IYieldFragment(new ILiteralFragment(1, INT))))), valueX, null, stopForReason)),
+                // a guarded consume compares the element of a continuation with the element at its old place; a line
+                // break can follow the keyword
+                Arguments.of("guarded\nconsume s { case .value(x): yield x; "
+                                + "case .stopped(reason): yield break reason }",
+                        new IConsumeFragment(s, null, valueX, null, stopForReason, true)));
     }
 
     @ParameterizedTest
@@ -756,7 +761,7 @@ class FrlIrProgramParsingTest {
         final IProgramFragment program = parseProgram("""
                 func flatmap<T, R>(outer: stream<T>, innerProducer: (T) -> stream<R>) -> stream<R> {
                     stream {
-                        consume outer {
+                        guarded consume outer {
                             case .value(nextOuter):
                                 let inner = innerProducer(nextOuter)
                                 consume inner {
@@ -774,20 +779,21 @@ class FrlIrProgramParsingTest {
         final IFunctionType producerType = new IFunctionType(false, ImmutableList.of(T), new IStreamType(r));
         final IConsumeFragment.Case stopForReason = new IConsumeFragment.Case("reason", block(ImmutableList.of(
                 new IYieldBreakFragment(new IVariableReferenceFragment("reason", STOP_REASON)))));
-        // an inner stop stops the flatmap, and the end of the inner stream leaves the inner loop only
+        // an inner stop stops the flatmap, and the end of the inner stream leaves the inner loop only; the outer
+        // consume is guarded, as in the runtime library
         final IConsumeFragment innerConsume = new IConsumeFragment(
                 new IVariableReferenceFragment("inner", new IStreamType(r)),
                 new IConsumeFragment.Case("nextInner", block(ImmutableList.of(
                         new IYieldFragment(new IVariableReferenceFragment("nextInner", r))))),
                 null, stopForReason);
         final IConsumeFragment outerConsume = new IConsumeFragment(
-                new IVariableReferenceFragment("outer", new IStreamType(T)),
+                new IVariableReferenceFragment("outer", new IStreamType(T)), null,
                 new IConsumeFragment.Case("nextOuter", block(ImmutableList.of(
                         new IAssignmentFragment("inner", new IFunctionCallFragment(
                                 new IVariableReferenceFragment("innerProducer", producerType),
                                 ImmutableList.of(new IVariableReferenceFragment("nextOuter", T)))),
                         innerConsume))),
-                null, stopForReason);
+                null, stopForReason, true);
         assertThat(program.statements()).containsExactly(new IFunctionDefinitionFragment("flatmap",
                 ImmutableList.of(T, r),
                 ImmutableList.of(parameter("outer", new IStreamType(T)), parameter("innerProducer", producerType)),

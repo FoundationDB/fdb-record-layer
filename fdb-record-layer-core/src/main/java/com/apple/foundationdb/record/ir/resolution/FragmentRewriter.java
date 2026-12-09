@@ -761,7 +761,7 @@ public class FragmentRewriter {
         return stream == consume.stream() && sameChild(state, consume.state()) && valueCase == consume.valueCase()
                 && sameChild(endCase, consume.endCase()) && stoppedCase == consume.stoppedCase()
                 ? consume
-                : new IConsumeFragment(stream, state, valueCase, endCase, stoppedCase);
+                : new IConsumeFragment(stream, state, valueCase, endCase, stoppedCase, consume.isGuarded());
     }
 
     @Nonnull
@@ -775,7 +775,8 @@ public class FragmentRewriter {
                 && valueCase == consume.valueCase() && sameChild(endCase, consume.endCase())
                 && stoppedCase == consume.stoppedCase()
                 ? consume
-                : new IResolvedConsumeFragment(stream, initialState, valueCase, endCase, stoppedCase);
+                : new IResolvedConsumeFragment(stream, initialState, valueCase, endCase, stoppedCase,
+                        consume.isGuarded());
     }
 
     @Nonnull

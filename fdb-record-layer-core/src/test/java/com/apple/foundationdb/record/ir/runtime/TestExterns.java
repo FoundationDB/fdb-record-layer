@@ -27,6 +27,7 @@ import com.apple.foundationdb.record.RecordCursorContinuation;
 import com.apple.foundationdb.record.RecordCursorResult;
 import com.apple.foundationdb.record.RecordCursorStartContinuation;
 import com.apple.foundationdb.record.ir.cascades.CascadesTypeConverter;
+import com.apple.foundationdb.record.ir.fragments.IStreamType;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
 import com.apple.foundationdb.record.query.plan.plans.QueryResult;
 import com.apple.foundationdb.tuple.Tuple;
@@ -34,10 +35,15 @@ import com.google.common.collect.ImmutableList;
 import com.google.protobuf.DynamicMessage;
 
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
+import java.util.NavigableMap;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentSkipListMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -49,6 +55,17 @@ import java.util.concurrent.atomic.AtomicReference;
  */
 public final class TestExterns {
     private static final AtomicInteger COUNTED_INITIALIZATIONS = new AtomicInteger();
+    /**
+     * The tables of the extern function {@link #table}, by name. A table maps each key to a value. A test changes a
+     * table between two transactions, as another transaction can change the records of a store between two runs of a
+     * stream. Each test uses tables with names of its own, so that tests do not see the changes of other tests.
+     */
+    private static final Map<String, NavigableMap<Integer, Integer>> TABLES = new ConcurrentHashMap<>();
+    /**
+     * The number of rows after which a cursor of a table stops at the scan limit, by the name of the table. A table
+     * without a number has no limit.
+     */
+    private static final Map<String, Integer> TABLE_LIMITS = new ConcurrentHashMap<>();
 
     private TestExterns() {
     }
@@ -61,6 +78,44 @@ public final class TestExterns {
      */
     static int countedInitializations() {
         return COUNTED_INITIALIZATIONS.get();
+    }
+
+    /**
+     * Creates a table for the extern function {@link #table}, or replaces the table of the same name, and removes its
+     * limit.
+     *
+     * @param name the name of the table
+     * @param rows the value of each key
+     */
+    static void putTable(@Nonnull final String name, @Nonnull final Map<Integer, Integer> rows) {
+        TABLES.put(name, new ConcurrentSkipListMap<>(rows));
+        TABLE_LIMITS.remove(name);
+    }
+
+    /**
+     * Returns the rows of a table, which a test can change between two transactions.
+     *
+     * @param name the name of the table
+     * @return the value of each key, in the order of the keys
+     */
+    @Nonnull
+    static NavigableMap<Integer, Integer> rows(@Nonnull final String name) {
+        return Objects.requireNonNull(TABLES.get(name));
+    }
+
+    /**
+     * Sets the number of rows after which a cursor of a table stops at the scan limit, as a scan stops in a
+     * transaction.
+     *
+     * @param name the name of the table
+     * @param limit the number of rows, or {@code null} for no limit
+     */
+    static void limitTable(@Nonnull final String name, @Nullable final Integer limit) {
+        if (limit == null) {
+            TABLE_LIMITS.remove(name);
+        } else {
+            TABLE_LIMITS.put(name, limit);
+        }
     }
 
     @Nonnull
@@ -104,6 +159,24 @@ public final class TestExterns {
             return f.evaluate(execution, Collections.singletonList(arguments.get(1)))
                     .thenCompose(once -> f.evaluate(execution, Collections.singletonList(once)));
         };
+    }
+
+    /**
+     * Gives its two arguments as text, separated by a colon, so that a test can compare the results of a stream as
+     * text.
+     *
+     * @param specialization the specialization
+     * @return the call site
+     */
+    @Nonnull
+    public static CallSite pair(@Nonnull final Specialization specialization) {
+        return (execution, arguments) -> CompletableFuture.completedFuture(arguments.get(0) + ":" + arguments.get(1));
+    }
+
+    @Nonnull
+    public static CallSite equal(@Nonnull final Specialization specialization) {
+        return (execution, arguments) ->
+                CompletableFuture.completedFuture(Objects.equals(arguments.get(0), arguments.get(1)));
     }
 
     @Nonnull
@@ -231,6 +304,53 @@ public final class TestExterns {
                 });
             };
             return CompletableFuture.completedFuture(limited);
+        };
+    }
+
+    /**
+     * Gives the rows of a table, see {@link #putTable}, as a stream of the records
+     * {@code record<key: int, value: int>}, in the order of the keys. A cursor reads the rows of the table when it opens, so it sees the changes that a test
+     * made before. The continuation of a row is its key, and a cursor from it starts after that key, also if the row
+     * is gone, as a scan of the record layer does. If the table has a limit, see {@link #limitTable}, a cursor stops at
+     * the scan limit after as many rows, with the continuation that the cursor has after its last row.
+     *
+     * @param specialization the specialization
+     * @return the call site
+     */
+    @Nonnull
+    public static CallSite table(@Nonnull final Specialization specialization) {
+        final Type type = CascadesTypeConverter.toCascades(
+                ((IStreamType)specialization.reference().type().resultType()).elementType());
+        return (execution, arguments) -> {
+            final String name = (String)arguments.get(0);
+            final StreamValue table = (anExecution, continuation) -> {
+                final NavigableMap<Integer, Integer> rows = rows(name);
+                final List<Map.Entry<Integer, Integer>> after = ImmutableList.copyOf((continuation == null
+                        ? rows
+                        : rows.tailMap((int)Tuple.fromBytes(continuation).getLong(0), false)).entrySet());
+                final Integer limit = TABLE_LIMITS.get(name);
+                final AtomicInteger given = new AtomicInteger();
+                final AtomicReference<RecordCursorContinuation> last = new AtomicReference<>(continuation == null
+                        ? RecordCursorStartContinuation.START
+                        : ByteArrayContinuation.fromNullable(continuation));
+                return RecordCursor.fromList(after).mapResult(result -> {
+                    if (!result.hasNext()) {
+                        return RecordCursorResult.exhausted();
+                    }
+                    if (limit != null && given.getAndIncrement() == limit) {
+                        return RecordCursorResult.withoutNextValue(last.get(),
+                                RecordCursor.NoNextReason.SCAN_LIMIT_REACHED);
+                    }
+                    final Map.Entry<Integer, Integer> row = Objects.requireNonNull(result.get());
+                    final DynamicMessage.Builder builder =
+                            Objects.requireNonNull(specialization.typeRepository().newMessageBuilder(type));
+                    builder.setField(builder.getDescriptorForType().getFields().get(0), row.getKey());
+                    builder.setField(builder.getDescriptorForType().getFields().get(1), row.getValue());
+                    last.set(ByteArrayContinuation.fromNullable(Tuple.from(row.getKey()).pack()));
+                    return RecordCursorResult.withNextValue(QueryResult.ofComputed(builder.build()), last.get());
+                });
+            };
+            return CompletableFuture.completedFuture(table);
         };
     }
 

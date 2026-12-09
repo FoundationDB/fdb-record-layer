@@ -42,7 +42,8 @@ import java.util.function.Supplier;
  *     value.</li>
  * </ul>
  * A consume as checking creates it always binds the element and the reason, so a case needs only its block here. The
- * rules for the cases are the same as for a consume as checking creates it.
+ * rules for the cases are the same as for a consume as checking creates it, and so is the guard, see
+ * {@link IConsumeFragment#isGuarded()}.
  */
 @API(API.Status.EXPERIMENTAL)
 public final class IResolvedConsumeFragment implements IControlFlowFragment {
@@ -56,6 +57,7 @@ public final class IResolvedConsumeFragment implements IControlFlowFragment {
     private final IResolvedBlockFragment endCase;
     @Nonnull
     private final IResolvedBlockFragment stoppedCase;
+    private final boolean isGuarded;
     @Nonnull
     private final Supplier<Integer> hashCodeSupplier = Suppliers.memoize(this::computeHashCode);
 
@@ -76,11 +78,34 @@ public final class IResolvedConsumeFragment implements IControlFlowFragment {
                                     @Nonnull final IResolvedBlockFragment valueCase,
                                     @Nullable final IResolvedBlockFragment endCase,
                                     @Nonnull final IResolvedBlockFragment stoppedCase) {
+        this(stream, initialState, valueCase, endCase, stoppedCase, false);
+    }
+
+    /**
+     * Creates a resolved consume that can be guarded.
+     *
+     * @param stream the stream whose elements the consume pulls, which must be of a stream type
+     * @param initialState the value of the state before the first element, or {@code null} if the consume has no
+     *        state; with a state, the value case ends with a continue of the type of the state or a yield break on
+     *        every path
+     * @param valueCase the resolved block that runs for every element
+     * @param endCase the resolved block that runs at the end of the stream, or {@code null} if there is none
+     * @param stoppedCase the resolved block that runs if the stream stops before its end, which ends with a yield
+     *        break on every path
+     * @param isGuarded whether a resume compares the element of a continuation with the element at its position, see
+     *        {@link IConsumeFragment#isGuarded()}
+     */
+    public IResolvedConsumeFragment(@Nonnull final IExpressionFragment stream,
+                                    @Nullable final IExpressionFragment initialState,
+                                    @Nonnull final IResolvedBlockFragment valueCase,
+                                    @Nullable final IResolvedBlockFragment endCase,
+                                    @Nonnull final IResolvedBlockFragment stoppedCase, final boolean isGuarded) {
         this.stream = Objects.requireNonNull(stream);
         this.initialState = initialState;
         this.valueCase = Objects.requireNonNull(valueCase);
         this.endCase = endCase;
         this.stoppedCase = Objects.requireNonNull(stoppedCase);
+        this.isGuarded = isGuarded;
         Statements.checkConsume(stream, initialState == null ? null : initialState.type(), valueCase, endCase,
                 stoppedCase);
     }
@@ -138,6 +163,13 @@ public final class IResolvedConsumeFragment implements IControlFlowFragment {
         return stoppedCase;
     }
 
+    /**
+     * {@return whether a resume compares the element of a continuation with the element at its position}
+     */
+    public boolean isGuarded() {
+        return isGuarded;
+    }
+
     @Nonnull
     @Override
     public List<IBlockFragment> blocks() {
@@ -162,7 +194,8 @@ public final class IResolvedConsumeFragment implements IControlFlowFragment {
         }
         return other instanceof IResolvedConsumeFragment that && stream.equals(that.stream)
                 && Objects.equals(initialState, that.initialState) && valueCase.equals(that.valueCase)
-                && Objects.equals(endCase, that.endCase) && stoppedCase.equals(that.stoppedCase);
+                && Objects.equals(endCase, that.endCase) && stoppedCase.equals(that.stoppedCase)
+                && isGuarded == that.isGuarded;
     }
 
     @Override
@@ -171,13 +204,16 @@ public final class IResolvedConsumeFragment implements IControlFlowFragment {
     }
 
     private int computeHashCode() {
-        return Objects.hash("resolved consume", stream, initialState, valueCase, endCase, stoppedCase);
+        // a consume without the guard keeps the hash code that it had before a consume could be guarded
+        return Objects.hash(isGuarded ? "resolved guarded consume" : "resolved consume", stream, initialState,
+                valueCase, endCase, stoppedCase);
     }
 
     @Nonnull
     @Override
     public String toString() {
         return "IResolvedConsumeFragment[stream=" + stream + ", initialState=" + initialState + ", valueCase="
-                + valueCase + ", endCase=" + endCase + ", stoppedCase=" + stoppedCase + "]";
+                + valueCase + ", endCase=" + endCase + ", stoppedCase=" + stoppedCase
+                + (isGuarded ? ", isGuarded=true" : "") + "]";
     }
 }

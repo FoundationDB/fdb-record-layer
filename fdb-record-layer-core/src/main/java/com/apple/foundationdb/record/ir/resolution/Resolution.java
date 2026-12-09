@@ -220,7 +220,8 @@ public final class Resolution extends FragmentRewriter {
         final IResolvedBlockFragment endCase =
                 consume.endCase().map(aCase -> rewriteCaseOf(consume, aCase)).orElse(null);
         final IResolvedBlockFragment stoppedCase = rewriteCaseOf(consume, consume.stoppedCase());
-        return new IResolvedConsumeFragment(stream, initialState, valueCase, endCase, stoppedCase);
+        return new IResolvedConsumeFragment(stream, initialState, valueCase, endCase, stoppedCase,
+                consume.isGuarded());
     }
 
     @Nonnull
