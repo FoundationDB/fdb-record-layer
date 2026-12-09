@@ -40,6 +40,11 @@ class DocumentationQueriesTests {
     }
 
     @TestTemplate
+    void bitwiseAggregateDocumentationQueriesTests(YamlTest.Runner runner) throws Exception {
+        runner.runYamsql(PREFIX + "/bitwise-aggregate-documentation-queries.yamsql");
+    }
+
+    @TestTemplate
     void betweenOperatorQueriesTests(YamlTest.Runner runner) throws Exception {
         runner.runYamsql(PREFIX + "/between-operator-queries.yamsql");
     }

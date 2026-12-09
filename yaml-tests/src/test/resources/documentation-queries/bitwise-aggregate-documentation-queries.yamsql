@@ -1,0 +1,100 @@
+#
+# bitwise-aggregate-documentation-queries.yamsql
+#
+# This source file is part of the FoundationDB open source project
+#
+# Copyright 2021-2026 Apple Inc. and the FoundationDB project authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+options:
+  supported_version: !current_version
+---
+# The `device` table and its `device_by_fleet` index are the ones shown in the BIT_OR() and BIT_AND()
+# documentation pages. The index is what allows the GROUP BY queries below to be planned.
+schema_template:
+    CREATE TABLE device(id BIGINT, fleet STRING, status_bits BIGINT, PRIMARY KEY(id))
+    CREATE INDEX device_by_fleet AS SELECT fleet FROM device ORDER BY fleet
+---
+setup:
+  steps:
+    - query: INSERT INTO device VALUES
+             (1, 'f1', 1),
+             (2, 'f1', 4),
+             (3, 'f2', 5),
+             (4, 'f3', NULL)
+---
+test_block:
+  name: bitwise-aggregate-documentation-tests
+  preset: single_repetition_ordered
+  tests:
+    # BIT_OR - Bitwise OR of all rows
+    -
+      - query: SELECT BIT_OR(status_bits) AS any_bits FROM device
+      - result: [{any_bits: 5}]
+
+    # BIT_OR with GROUP BY
+    -
+      - query: SELECT fleet, BIT_OR(status_bits) AS any_bits
+                 FROM device
+                GROUP BY fleet
+      - unorderedResult: [{fleet: "f1", any_bits: 5},
+                          {fleet: "f2", any_bits: 5},
+                          {fleet: "f3", any_bits: !null _}]
+
+    # BIT_OR - Selecting bits with a mask
+    -
+      - query: SELECT fleet, BIT_OR(status_bits) & 1 AS any_online
+                 FROM device
+                GROUP BY fleet
+      - unorderedResult: [{fleet: "f1", any_online: 1},
+                          {fleet: "f2", any_online: 1},
+                          {fleet: "f3", any_online: !null _}]
+    -
+      - query: SELECT fleet, BIT_OR(status_bits & 1) AS any_online
+                 FROM device
+                GROUP BY fleet
+      - unorderedResult: [{fleet: "f1", any_online: 1},
+                          {fleet: "f2", any_online: 1},
+                          {fleet: "f3", any_online: !null _}]
+
+    # BIT_AND - Bitwise AND of all rows
+    -
+      - query: SELECT BIT_AND(status_bits) AS all_bits FROM device
+      - result: [{all_bits: 0}]
+
+    # BIT_AND with GROUP BY
+    -
+      - query: SELECT fleet, BIT_AND(status_bits) AS all_bits
+                 FROM device
+                GROUP BY fleet
+      - unorderedResult: [{fleet: "f1", all_bits: 0},
+                          {fleet: "f2", all_bits: 5},
+                          {fleet: "f3", all_bits: !null _}]
+
+    # BIT_AND - Selecting bits with a mask
+    -
+      - query: SELECT fleet, BIT_AND(status_bits) & 1 AS all_online
+                 FROM device
+                GROUP BY fleet
+      - unorderedResult: [{fleet: "f1", all_online: 0},
+                          {fleet: "f2", all_online: 1},
+                          {fleet: "f3", all_online: !null _}]
+    -
+      - query: SELECT fleet, BIT_AND(status_bits & 1) AS all_online
+                 FROM device
+                GROUP BY fleet
+      - unorderedResult: [{fleet: "f1", all_online: 0},
+                          {fleet: "f2", all_online: 1},
+                          {fleet: "f3", all_online: !null _}]
+...

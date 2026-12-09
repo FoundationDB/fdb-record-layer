@@ -1,0 +1,10 @@
+Diagram(
+    Terminal('BIT_OR'),
+    Terminal('('),
+    Optional(
+        Terminal('ALL'),
+        'skip'
+    ),
+    NonTerminal('expression'),
+    Terminal(')'),
+)

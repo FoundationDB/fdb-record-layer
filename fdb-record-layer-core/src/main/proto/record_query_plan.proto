@@ -290,6 +290,8 @@ message PValue {
     PCurrentTimestampValue current_timestamp_value = 65;
     PExplodeValue explode_value = 66;
     PHaversineDistanceValue haversine_distance_value = 67;
+    PNumericAggregationValue.PBitOr numeric_aggregation_value_bit_or = 68;
+    PNumericAggregationValue.PBitAnd numeric_aggregation_value_bit_and = 69;
   }
   // Removed types that are no longer supported
   reserved 38;
@@ -654,6 +656,11 @@ message PNumericAggregationValue {
 
       BITMAP_CONSTRUCT_AGG_L = 17;
       BITMAP_CONSTRUCT_AGG_I = 18;
+
+      BIT_OR_L = 19;
+      BIT_OR_I = 20;
+      BIT_AND_L = 21;
+      BIT_AND_I = 22;
   }
   optional PPhysicalOperator operator = 1;
   optional PValue child = 2;
@@ -671,6 +678,12 @@ message PNumericAggregationValue {
     optional PNumericAggregationValue super = 1;
   }
   message PMax {
+    optional PNumericAggregationValue super = 1;
+  }
+  message PBitOr {
+    optional PNumericAggregationValue super = 1;
+  }
+  message PBitAnd {
     optional PNumericAggregationValue super = 1;
   }
 }

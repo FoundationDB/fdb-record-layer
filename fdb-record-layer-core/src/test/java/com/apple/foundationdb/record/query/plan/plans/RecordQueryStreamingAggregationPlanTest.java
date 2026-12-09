@@ -20,18 +20,25 @@
 
 package com.apple.foundationdb.record.query.plan.plans;
 
+import com.apple.foundationdb.record.PlanHashable;
+import com.apple.foundationdb.record.PlanSerializationContext;
 import com.apple.foundationdb.record.query.plan.ScanComparisons;
 import com.apple.foundationdb.record.query.plan.cascades.CorrelationIdentifier;
 import com.apple.foundationdb.record.query.plan.cascades.Quantifier;
 import com.apple.foundationdb.record.query.plan.cascades.Reference;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
 import com.apple.foundationdb.record.query.plan.cascades.values.CountValue;
+import com.apple.foundationdb.record.query.plan.cascades.values.FieldValue;
+import com.apple.foundationdb.record.query.plan.cascades.values.NumericAggregationValue;
+import com.apple.foundationdb.record.query.plan.cascades.values.RecordConstructorValue;
+import com.apple.foundationdb.record.query.plan.cascades.values.Value;
 import com.google.common.collect.ImmutableSet;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Optional;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -67,5 +74,40 @@ class RecordQueryStreamingAggregationPlanTest {
         assertSame(originalPlan.getGroupingKeyAlias(), withNewChild.getGroupingKeyAlias());
         assertSame(originalPlan.getAggregateAlias(), withNewChild.getAggregateAlias());
         assertSame(originalPlan.getCompleteResultValue(), withNewChild.getCompleteResultValue());
+    }
+
+    /**
+     * A grouped streaming aggregation over BIT_OR() and BIT_AND() survives a round-trip through its proto
+     * representation, with both aggregates deserialized as themselves.
+     */
+    @Test
+    void serializationRoundTripWithBitwiseAggregatesPreservesPlan() {
+        final var recordType = Type.Record.fromFields(false, List.of(
+                Type.Record.Field.of(Type.primitiveType(Type.TypeCode.LONG), Optional.of("g")),
+                Type.Record.Field.of(Type.primitiveType(Type.TypeCode.INT), Optional.of("i")),
+                Type.Record.Field.of(Type.primitiveType(Type.TypeCode.LONG), Optional.of("l"))));
+        final var quantifier = Quantifier.physical(Reference.plannedOf(scanPlanOver(recordType, "R")), CorrelationIdentifier.of("q"));
+        final var flowed = quantifier.getFlowedObjectValue();
+        final var aggregateValue = RecordConstructorValue.ofUnnamed(List.of(
+                new NumericAggregationValue.BitOr(NumericAggregationValue.PhysicalOperator.BIT_OR_I, FieldValue.ofFieldName(flowed, "i")),
+                new NumericAggregationValue.BitOr(NumericAggregationValue.PhysicalOperator.BIT_OR_L, FieldValue.ofFieldName(flowed, "l")),
+                new NumericAggregationValue.BitAnd(NumericAggregationValue.PhysicalOperator.BIT_AND_I, FieldValue.ofFieldName(flowed, "i")),
+                new NumericAggregationValue.BitAnd(NumericAggregationValue.PhysicalOperator.BIT_AND_L, FieldValue.ofFieldName(flowed, "l"))));
+        final var groupingValue = RecordConstructorValue.ofUnnamed(List.of(FieldValue.ofFieldName(flowed, "g")));
+        final var plan = RecordQueryStreamingAggregationPlan.ofFlattened(quantifier, groupingValue, aggregateValue);
+
+        final var serializationContext = PlanSerializationContext.newForCurrentMode();
+        final RecordQueryPlan deserialized = RecordQueryPlan.fromRecordQueryPlanProto(serializationContext,
+                plan.toRecordQueryPlanProto(serializationContext));
+
+        assertThat(deserialized).isInstanceOf(RecordQueryStreamingAggregationPlan.class);
+        final var deserializedPlan = (RecordQueryStreamingAggregationPlan)deserialized;
+        assertThat(deserializedPlan.getAggregateValue()).isEqualTo(plan.getAggregateValue());
+        assertThat(deserializedPlan.getAggregateValue().getChildren())
+                .map(Value::getClass)
+                .containsExactly(NumericAggregationValue.BitOr.class, NumericAggregationValue.BitOr.class,
+                        NumericAggregationValue.BitAnd.class, NumericAggregationValue.BitAnd.class);
+        assertThat(deserializedPlan.planHash(PlanHashable.CURRENT_FOR_CONTINUATION))
+                .isEqualTo(plan.planHash(PlanHashable.CURRENT_FOR_CONTINUATION));
     }
 }
