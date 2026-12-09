@@ -1,0 +1,126 @@
+Ω
+^
+array-concat-agg-testsDEXPLAIN SELECT grp, ARRAY_CONCAT_AGG(nums) AS a FROM T1 GROUP BY grp⁄
+›≠´Å1X £ËÉ"(&0Ä¡†8%@äISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.nums) AS _0) GROUP BY (_._0.grp AS _0) | MAP (_._0._0 AS grp, _._1._0 AS a)Ædigraph G {
+  fontname=courier;
+  rankdir=BT;
+  splines=line;
+  1 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">MAP (q6._0._0 AS grp, q6._1._0 AS a)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS grp, ARRAY(LONG) AS a)" ];
+  2 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Streaming Aggregate</td></tr><tr><td align="left">COLLECT (array_concat_agg(q77._0.nums) AS _0)</td></tr><tr><td align="left">GROUP BY (q77._0.grp AS _0)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS _0 AS _0, ARRAY(LONG) AS _0 AS _1)" ];
+  3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">MAP (q2 AS _0)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, LONG AS val, LONG AS flags, ARRAY(LONG) AS nums, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries AS h AS _0)" ];
+  4 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index Scan</td></tr><tr><td align="left">range: &lt;-‚àû, ‚àû&gt;</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, LONG AS val, LONG AS flags, ARRAY(LONG) AS nums, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries AS h)" ];
+  5 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index</td></tr><tr><td align="left">T1_grp</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, LONG AS val, LONG AS flags, ARRAY(LONG) AS nums, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries AS h)" ];
+  3 -> 2 [ label=<&nbsp;q77> label="q77" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  4 -> 3 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  5 -> 4 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  2 -> 1 [ label=<&nbsp;q6> label="q6" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+}Æ
+L
+array-concat-agg-tests2EXPLAIN SELECT ARRAY_CONCAT_AGG(nums) AS a FROM T1›
+ãæı¬^ Ë∏Ì	()0ÙŒ•8-@|ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.nums) AS _0) GROUP BY () | ON EMPTY NULL | MAP (_._0._0 AS a)¿digraph G {
+  fontname=courier;
+  rankdir=BT;
+  splines=line;
+  1 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">MAP (q6._0._0 AS a)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(ARRAY(LONG) AS a)" ];
+  2 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">$q6 OR NULL</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(ARRAY(LONG) AS _0 AS _0)" ];
+  3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Streaming Aggregate</td></tr><tr><td align="left">COLLECT (array_concat_agg(q87._0.nums) AS _0)</td></tr><tr><td align="left">GROUP BY ()</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(ARRAY(LONG) AS _0 AS _0)" ];
+  4 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">MAP (q2 AS _0)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, LONG AS val, LONG AS flags, ARRAY(LONG) AS nums, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries AS h AS _0)" ];
+  5 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index Scan</td></tr><tr><td align="left">range: &lt;-‚àû, ‚àû&gt;</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, LONG AS val, LONG AS flags, ARRAY(LONG) AS nums, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries AS h)" ];
+  6 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index</td></tr><tr><td align="left">T1_grp</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, LONG AS val, LONG AS flags, ARRAY(LONG) AS nums, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries AS h)" ];
+  3 -> 2 [ label=<&nbsp;q6> label="q6" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  4 -> 3 [ label=<&nbsp;q87> label="q87" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  5 -> 4 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  6 -> 5 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  2 -> 1 [ label=<&nbsp;q6> label="q6" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+}…
+a
+array-concat-agg-testsGEXPLAIN SELECT grp, ARRAY_CONCAT_AGG(entries) AS e FROM T1 GROUP BY grp„
+›Ç™Ò
+X È…≈(&0Œ¯Z8%@çISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.entries) AS _0) GROUP BY (_._0.grp AS _0) | MAP (_._0._0 AS grp, _._1._0 AS e)µdigraph G {
+  fontname=courier;
+  rankdir=BT;
+  splines=line;
+  1 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">MAP (q6._0._0 AS grp, q6._1._0 AS e)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS grp, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS e)" ];
+  2 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Streaming Aggregate</td></tr><tr><td align="left">COLLECT (array_concat_agg(q77._0.entries) AS _0)</td></tr><tr><td align="left">GROUP BY (q77._0.grp AS _0)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS _0 AS _0, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS _0 AS _1)" ];
+  3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">MAP (q2 AS _0)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, LONG AS val, LONG AS flags, ARRAY(LONG) AS nums, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries AS h AS _0)" ];
+  4 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index Scan</td></tr><tr><td align="left">range: &lt;-‚àû, ‚àû&gt;</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, LONG AS val, LONG AS flags, ARRAY(LONG) AS nums, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries AS h)" ];
+  5 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index</td></tr><tr><td align="left">T1_grp</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, LONG AS val, LONG AS flags, ARRAY(LONG) AS nums, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries AS h)" ];
+  3 -> 2 [ label=<&nbsp;q77> label="q77" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  4 -> 3 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  5 -> 4 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  2 -> 1 [ label=<&nbsp;q6> label="q6" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+}È
+§
+array-concat-agg-testsâEXPLAIN SELECT grp, ARRAY_CONCAT_AGG(nums) AS c, ARRAY_AGG(val IGNORE NULLS) AS a, BIT_OR(flags) AS o, MAX(val) AS m FROM T1 GROUP BY grpø
+›Ä≠÷X í©∏(&0£é=8%@èISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.nums) AS _0, array_agg(_._0.val IGNORE NULLS) AS _1, bit_or_l(_._0.flags) AS _2, max_l(_._0.val) AS _3) GROUP BY (_._0.grp AS _0) | MAP (_._0._0 AS grp, _._1._0 AS c, _._1._1 AS a, _._1._2 AS o, _._1._3 AS m)èdigraph G {
+  fontname=courier;
+  rankdir=BT;
+  splines=line;
+  1 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">MAP (q6._0._0 AS grp, q6._1._0 AS c, q6._1._1 AS a, q6._1._2 AS o, q6._1._3 AS m)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS grp, ARRAY(LONG) AS c, ARRAY(LONG) AS a, LONG AS o, LONG AS m)" ];
+  2 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Streaming Aggregate</td></tr><tr><td align="left">COLLECT (array_concat_agg(q77._0.nums) AS _0, array_agg(q77._0.val IGNORE NULLS) AS _1, bit_or_l(q77._0.flags) AS _2, max_l(q77._0.val) AS _3)</td></tr><tr><td align="left">GROUP BY (q77._0.grp AS _0)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS _0 AS _0, ARRAY(LONG) AS _0, ARRAY(LONG) AS _1, LONG AS _2, LONG AS _3 AS _1)" ];
+  3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">MAP (q2 AS _0)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, LONG AS val, LONG AS flags, ARRAY(LONG) AS nums, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries AS h AS _0)" ];
+  4 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index Scan</td></tr><tr><td align="left">range: &lt;-‚àû, ‚àû&gt;</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, LONG AS val, LONG AS flags, ARRAY(LONG) AS nums, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries AS h)" ];
+  5 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index</td></tr><tr><td align="left">T1_grp</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, LONG AS val, LONG AS flags, ARRAY(LONG) AS nums, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries AS h)" ];
+  3 -> 2 [ label=<&nbsp;q77> label="q77" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  4 -> 3 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  5 -> 4 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  2 -> 1 [ label=<&nbsp;q6> label="q6" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+}∫ 
+é
+ array-concat-agg-correlated-fromjEXPLAIN SELECT G.grp, x FROM (SELECT grp, ARRAY_CONCAT_AGG(nums) AS e FROM T1 GROUP BY grp) AS G, G.e AS x¶
+Äôßﬂh Â ˝(*0˚Ú@8/@πISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.nums) AS _0) GROUP BY (_._0.grp AS _0) | FLATMAP q0 -> { TF explode(q0._1._0) AS q1 RETURN (q0._0._0 AS grp, q1._0 AS x) }Ãdigraph G {
+  fontname=courier;
+  rankdir=BT;
+  splines=line;
+  1 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Nested Loop Join</td></tr><tr><td align="left">FLATMAP (q6._0._0 AS grp, q10._0 AS x)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS grp, LONG AS x)" ];
+  2 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Streaming Aggregate</td></tr><tr><td align="left">COLLECT (array_concat_agg(q84._0.nums) AS _0)</td></tr><tr><td align="left">GROUP BY (q84._0.grp AS _0)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS _0 AS _0, ARRAY(LONG) AS _0 AS _1)" ];
+  3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">MAP (q2 AS _0)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, LONG AS val, LONG AS flags, ARRAY(LONG) AS nums, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries AS h AS _0)" ];
+  4 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index Scan</td></tr><tr><td align="left">range: &lt;-‚àû, ‚àû&gt;</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, LONG AS val, LONG AS flags, ARRAY(LONG) AS nums, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries AS h)" ];
+  5 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index</td></tr><tr><td align="left">T1_grp</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, LONG AS val, LONG AS flags, ARRAY(LONG) AS nums, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries AS h)" ];
+  6 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">TFUNC explode(q6._1._0)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS _0, INT AS _1)" ];
+  3 -> 2 [ label=<&nbsp;q84> label="q84" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  4 -> 3 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  5 -> 4 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  2 -> 1 [ label=<&nbsp;q6> label="q6" color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  6 -> 1 [ label=<&nbsp;q10> label="q10" color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  {
+    6 -> 1 [ color="blue" style="dotted" arrowhead="none" tailport="nw" headport="s" constraint="false" ];
+  }
+  {
+    rank=same;
+    rankDir=LR;
+    2 -> 6 [ color="red" style="invis" ];
+  }
+}à-
+≤
+ array-concat-agg-correlated-fromçEXPLAIN SELECT G.grp, C.n FROM (SELECT grp, ARRAY_CONCAT_AGG(nums) AS e FROM T1 GROUP BY grp) AS G, (SELECT COUNT(*) AS n FROM G.e AS x) AS C–+
+ÔæøçÇ ∆—˝(/0ˇ≈S8;@óISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.nums) AS _0) GROUP BY (_._0.grp AS _0) | FLATMAP q0 -> { TF explode(q0._1._0) | MAP (_ AS _0) | AGG (count_star(*) AS _0) GROUP BY () | ON EMPTY NULL AS q0 RETURN (q0._0._0 AS grp, coalesce_long(q0._0._0, 0l) AS n) }ó)digraph G {
+  fontname=courier;
+  rankdir=BT;
+  splines=line;
+  1 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Nested Loop Join</td></tr><tr><td align="left">FLATMAP (q6._0._0 AS grp, coalesce_long(q14._0._0, 0l) AS n)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS grp, LONG AS n)" ];
+  2 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Streaming Aggregate</td></tr><tr><td align="left">COLLECT (array_concat_agg(q98._0.nums) AS _0)</td></tr><tr><td align="left">GROUP BY (q98._0.grp AS _0)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS _0 AS _0, ARRAY(LONG) AS _0 AS _1)" ];
+  3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">MAP (q2 AS _0)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, LONG AS val, LONG AS flags, ARRAY(LONG) AS nums, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries AS h AS _0)" ];
+  4 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index Scan</td></tr><tr><td align="left">range: &lt;-‚àû, ‚àû&gt;</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, LONG AS val, LONG AS flags, ARRAY(LONG) AS nums, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries AS h)" ];
+  5 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index</td></tr><tr><td align="left">T1_grp</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, LONG AS val, LONG AS flags, ARRAY(LONG) AS nums, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries AS h)" ];
+  6 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">$q14 OR NULL</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS _0 AS _0)" ];
+  7 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Streaming Aggregate</td></tr><tr><td align="left">COLLECT (count_star(*) AS _0)</td></tr><tr><td align="left">GROUP BY ()</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS _0 AS _0)" ];
+  8 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">MAP (q10 AS _0)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS _0, INT AS _1 AS _0)" ];
+  9 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">TFUNC explode(q6._1._0)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS _0, INT AS _1)" ];
+  3 -> 2 [ label=<&nbsp;q98> label="q98" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  4 -> 3 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  5 -> 4 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  2 -> 1 [ label=<&nbsp;q6> label="q6" color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  7 -> 6 [ label=<&nbsp;q14> label="q14" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  8 -> 7 [ label=<&nbsp;q64> label="q64" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  9 -> 8 [ label=<&nbsp;q10> label="q10" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  6 -> 1 [ label=<&nbsp;q14> label="q14" color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  {
+    9 -> 1 [ color="blue" style="dotted" arrowhead="none" tailport="nw" headport="s" constraint="false" ];
+  }
+  {
+    rank=same;
+    rankDir=LR;
+    2 -> 6 [ color="red" style="invis" ];
+  }
+}

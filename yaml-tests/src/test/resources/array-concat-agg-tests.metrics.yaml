@@ -1,0 +1,82 @@
+array-concat-agg-tests:
+-   query: EXPLAIN SELECT grp, ARRAY_CONCAT_AGG(nums) AS a FROM T1 GROUP BY grp
+    ref: array-concat-agg-tests.yamsql:71
+    explain: ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.nums)
+        AS _0) GROUP BY (_._0.grp AS _0) | MAP (_._0._0 AS grp, _._1._0 AS a)
+    task_count: 349
+    task_total_time_ms: 102
+    transform_count: 88
+    transform_time_ms: 71
+    transform_yield_count: 38
+    insert_time_ms: 4
+    insert_new_count: 37
+    insert_reused_count: 4
+-   query: EXPLAIN SELECT ARRAY_CONCAT_AGG(nums) AS a FROM T1
+    ref: array-concat-agg-tests.yamsql:81
+    explain: ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.nums)
+        AS _0) GROUP BY () | ON EMPTY NULL | MAP (_._0._0 AS a)
+    task_count: 395
+    task_total_time_ms: 43
+    transform_count: 94
+    transform_time_ms: 20
+    transform_yield_count: 41
+    insert_time_ms: 2
+    insert_new_count: 45
+    insert_reused_count: 6
+-   query: EXPLAIN SELECT grp, ARRAY_CONCAT_AGG(entries) AS e FROM T1 GROUP BY grp
+    ref: array-concat-agg-tests.yamsql:109
+    explain: ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.entries)
+        AS _0) GROUP BY (_._0.grp AS _0) | MAP (_._0._0 AS grp, _._1._0 AS e)
+    task_count: 349
+    task_total_time_ms: 22
+    transform_count: 88
+    transform_time_ms: 11
+    transform_yield_count: 38
+    insert_time_ms: 1
+    insert_new_count: 37
+    insert_reused_count: 4
+-   query: EXPLAIN SELECT grp, ARRAY_CONCAT_AGG(nums) AS c, ARRAY_AGG(val IGNORE NULLS)
+        AS a, BIT_OR(flags) AS o, MAX(val) AS m FROM T1 GROUP BY grp
+    ref: array-concat-agg-tests.yamsql:146
+    explain: ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.nums)
+        AS _0, array_agg(_._0.val IGNORE NULLS) AS _1, bit_or_l(_._0.flags) AS _2,
+        max_l(_._0.val) AS _3) GROUP BY (_._0.grp AS _0) | MAP (_._0._0 AS grp, _._1._0
+        AS c, _._1._1 AS a, _._1._2 AS o, _._1._3 AS m)
+    task_count: 349
+    task_total_time_ms: 18
+    transform_count: 88
+    transform_time_ms: 9
+    transform_yield_count: 38
+    insert_time_ms: 1
+    insert_new_count: 37
+    insert_reused_count: 4
+array-concat-agg-correlated-from:
+-   query: EXPLAIN SELECT G.grp, x FROM (SELECT grp, ARRAY_CONCAT_AGG(nums) AS e FROM
+        T1 GROUP BY grp) AS G, G.e AS x
+    ref: array-concat-agg-tests.yamsql:187
+    explain: ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.nums)
+        AS _0) GROUP BY (_._0.grp AS _0) | FLATMAP q0 -> { TF explode(q0._1._0) AS
+        q1 RETURN (q0._0._0 AS grp, q1._0 AS x) }
+    task_count: 384
+    task_total_time_ms: 24
+    transform_count: 104
+    transform_time_ms: 12
+    transform_yield_count: 42
+    insert_time_ms: 1
+    insert_new_count: 47
+    insert_reused_count: 4
+-   query: EXPLAIN SELECT G.grp, C.n FROM (SELECT grp, ARRAY_CONCAT_AGG(nums) AS e
+        FROM T1 GROUP BY grp) AS G, (SELECT COUNT(*) AS n FROM G.e AS x) AS C
+    ref: array-concat-agg-tests.yamsql:195
+    explain: ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.nums)
+        AS _0) GROUP BY (_._0.grp AS _0) | FLATMAP q0 -> { TF explode(q0._1._0) |
+        MAP (_ AS _0) | AGG (count_star(*) AS _0) GROUP BY () | ON EMPTY NULL AS q0
+        RETURN (q0._0._0 AS grp, coalesce_long(q0._0._0, 0l) AS n) }
+    task_count: 495
+    task_total_time_ms: 23
+    transform_count: 130
+    transform_time_ms: 10
+    transform_yield_count: 47
+    insert_time_ms: 1
+    insert_new_count: 59
+    insert_reused_count: 4

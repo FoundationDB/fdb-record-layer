@@ -110,6 +110,56 @@ public class QueryParserTests {
     }
 
     /**
+     * Tests the forms of {@code ARRAY_CONCAT_AGG()} that the grammar admits. Like for {@code ARRAY_AGG()}, the
+     * {@code DISTINCT}, {@code ORDER BY}, {@code LIMIT} and {@code OVER} forms parse, and are rejected later on.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "ARRAY_CONCAT_AGG(arr)",
+            "ARRAY_CONCAT_AGG(ALL arr)",
+            "ARRAY_CONCAT_AGG(DISTINCT arr)",
+            "ARRAY_CONCAT_AGG(arr ORDER BY id)",
+            "ARRAY_CONCAT_AGG(arr LIMIT 2)",
+            "ARRAY_CONCAT_AGG(arr ORDER BY id LIMIT 2)",
+            "ARRAY_CONCAT_AGG(arr) OVER ()",
+            "ARRAY_CONCAT_AGG(s.arr)",
+    })
+    void arrayConcatAggParsesTest(String functionCall) throws RelationalException {
+        QueryParser.parse("SELECT " + functionCall + " FROM T1");
+    }
+
+    /**
+     * {@code ARRAY_CONCAT_AGG()} takes a single argument and no null treatment clause.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "ARRAY_CONCAT_AGG()",
+            "ARRAY_CONCAT_AGG(arr, arr)",
+            "ARRAY_CONCAT_AGG(arr IGNORE NULLS)",
+            "ARRAY_CONCAT_AGG(arr RESPECT NULLS)",
+            "ARRAY_CONCAT_AGG(arr LIMIT 2 ORDER BY id)",
+    })
+    void arrayConcatAggDoesNotParseTest(String functionCall) {
+        RelationalAssertions.assertThrows(() -> QueryParser.parse("SELECT " + functionCall + " FROM T1"))
+                .hasErrorCode(ErrorCode.SYNTAX_ERROR);
+    }
+
+    /**
+     * The {@code ARRAY_CONCAT_AGG} token is in {@code keywordsCanBeId}, so it remains usable as an identifier.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "SELECT array_concat_agg FROM T1",
+            "SELECT val AS array_concat_agg FROM T1",
+            "SELECT array_concat_agg.val FROM T1 AS array_concat_agg",
+            "SELECT * FROM array_concat_agg",
+            "CREATE SCHEMA TEMPLATE ts CREATE TABLE array_concat_agg (id BIGINT, PRIMARY KEY (id))",
+    })
+    void arrayConcatAggRemainsUsableAsIdentifierTest(String query) throws RelationalException {
+        QueryParser.parse(query);
+    }
+
+    /**
      * Asserts that {@code queryWithComments} parses to the same parse tree as {@code equivalentQuery}, proving the
      * comments were skipped by the lexer and never reached the tree.
      */

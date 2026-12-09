@@ -10,6 +10,7 @@ This section documents the system-defined **aggregate functions**. These functio
     :maxdepth: 1
 
     Functions/aggregate_functions/array_agg
+    Functions/aggregate_functions/array_concat_agg
     Functions/aggregate_functions/avg
     Functions/aggregate_functions/bit_and
     Functions/aggregate_functions/bit_or

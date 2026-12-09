@@ -1179,6 +1179,12 @@ aggregateWindowedFunction
         orderByClause?
         aggregateLimitClause?
       ')' overClause?
+    | functionName=ARRAY_CONCAT_AGG '('
+        aggregator=(ALL | DISTINCT)?
+        functionArg
+        orderByClause?
+        aggregateLimitClause?
+      ')' overClause?
     | functionName=GROUP_CONCAT '('
         aggregator=DISTINCT?
         functionArgs
@@ -1392,7 +1398,7 @@ keywordsCanBeId
     : CONNECTIVITY | EF_CONSTRUCTION | M_MAX | M_MAX_0 | MAINTAIN_STATS_PROBABILITY | METRIC
     | RABITQ_NUM_EX_BITS | SAMPLE_VECTOR_STATS_PROBABILITY | STATS_THRESHOLD | USE_RABITQ
     | ACCOUNT | ACTION | ADMIN | AFTER | AGGREGATE | ALGORITHM | ANY
-    | ARRAY_AGG
+    | ARRAY_AGG | ARRAY_CONCAT_AGG
     | AT | AUDIT_ADMIN | AUTHORS | AUTOCOMMIT | AUTOEXTEND_SIZE
     | AUTO_INCREMENT | AVG | AVG_ROW_LENGTH | BACKUP_ADMIN | BEGIN | BINLOG | BINLOG_ADMIN | BINLOG_ENCRYPTION_ADMIN | BIT | BIT_AND | BIT_OR | BIT_XOR
     | BLOCK | BOOL | BTREE | CACHE | CASCADED | CHAIN | CHANGED

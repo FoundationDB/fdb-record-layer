@@ -391,8 +391,13 @@ public final class ExpressionVisitor extends DelegatingVisitor<BaseVisitor> {
         final RelationalParser.NullTreatmentClauseContext nullTreatment = functionContext.nullTreatmentClause();
         final boolean ignoreNulls = nullTreatment != null && getDelegate().visitNullTreatmentClause(nullTreatment);
 
-        // Handle the in-call LIMIT clause. The grammar admits it for ARRAY_AGG() only.
+        // Handle the in-call LIMIT clause. The grammar admits it for ARRAY_AGG() and ARRAY_CONCAT_AGG(), but only
+        // ARRAY_AGG() honors it.
         final RelationalParser.AggregateLimitClauseContext limitClause = functionContext.aggregateLimitClause();
+        Assert.thatUnchecked(
+                limitClause == null || functionName.getType() == RelationalParser.ARRAY_AGG,
+                ErrorCode.UNSUPPORTED_QUERY,
+                () -> String.format(Locale.ROOT, "a LIMIT clause is not supported for %s()", name));
         final int limit = limitClause == null
                           ? ArrayAggValue.NO_LIMIT
                           : getDelegate().visitAggregateLimitClause(limitClause);
@@ -422,9 +427,10 @@ public final class ExpressionVisitor extends DelegatingVisitor<BaseVisitor> {
         }
         final Expressions arguments = Expressions.of(args.build());
 
-        // Handle the in-call ORDER BY clause. The grammar admits it for ARRAY_AGG() and GROUP_CONCAT(), but they do
-        // not honor it yet. We still visit the sort expressions, so that they undergo the usual semantic analysis.
-        // This happens only once the arguments have been visited, so an error in an argument takes precedence.
+        // Handle the in-call ORDER BY clause. The grammar admits it for ARRAY_AGG(), ARRAY_CONCAT_AGG() and
+        // GROUP_CONCAT(), but they do not honor it yet. We still visit the sort expressions, so that they undergo the
+        // usual semantic analysis. This happens only once the arguments have been visited, so an error in an argument
+        // takes precedence.
         final RelationalParser.OrderByClauseContext orderByClause = functionContext.orderByClause();
         if (orderByClause != null) {
             visitOrderByExpressions(orderByClause.orderByExpression());

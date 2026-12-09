@@ -292,6 +292,7 @@ message PValue {
     PHaversineDistanceValue haversine_distance_value = 67;
     PNumericAggregationValue.PBitOr numeric_aggregation_value_bit_or = 68;
     PNumericAggregationValue.PBitAnd numeric_aggregation_value_bit_and = 69;
+    PArrayConcatAggValue array_concat_agg_value = 70;
   }
   // Removed types that are no longer supported
   reserved 38;
@@ -509,6 +510,10 @@ message PArrayAggValue {
   optional PValue child = 1;
   optional bool ignore_nulls = 2;
   optional int32 limit = 3;
+}
+
+message PArrayConcatAggValue {
+  optional PValue child = 1;
 }
 
 message PDerivedValue {
