@@ -480,6 +480,12 @@ public class BaseVisitor extends RelationalParserBaseVisitor<Object> implements 
         return ddlVisitor.visitVectorIndexDefinition(ctx);
     }
 
+    @Nonnull
+    @Override
+    public IndexGenerationResult visitSpatialIndexDefinition(final RelationalParser.SpatialIndexDefinitionContext ctx) {
+        return ddlVisitor.visitSpatialIndexDefinition(ctx);
+    }
+
     @Override
     public Object visitIndexAttributes(RelationalParser.IndexAttributesContext ctx) {
         return visitChildren(ctx);

@@ -466,6 +466,86 @@ public class DelegatingVisitorTest {
     }
 
     @Test
+    void visitSpatialIndexDefinitionTest() {
+        final var query = "SPATIAL INDEX myIndex USING RTREE ON table1 (lat, lon) PARTITION BY (zone) OPTIONS (precision_digits = 10)";
+        testVisitor(query,
+                RelationalParser::indexDefinition,
+                (visitor, ctx) -> {
+                    Assertions.assertThat(ctx).isInstanceOf(RelationalParser.SpatialIndexDefinitionContext.class);
+                    visitor.visitSpatialIndexDefinition((RelationalParser.SpatialIndexDefinitionContext) ctx);
+                },
+                called -> new BaseVisitor(new MutablePlanGenerationContext(PreparedParams.empty(), PlanHashable.PlanHashMode.VC0, query, query, 42, evaluationConstants),
+                        generateMetadata(), NoOpQueryFactory.INSTANCE, NoOpMetadataOperationsFactory.INSTANCE, URI.create("/FDB/FRL1"), false) {
+                    @Override
+                    @SuppressWarnings({"NullableProblems", "DataFlowIssue"})
+                    public IndexGenerationResult visitSpatialIndexDefinition(@Nonnull RelationalParser.SpatialIndexDefinitionContext ctx) {
+                        called.set(true);
+                        return null;
+                    }
+                });
+    }
+
+    @Test
+    void visitSpatialIndexMethodTest() {
+        testSimple("RTREE",
+                RelationalParser::spatialIndexMethod,
+                DelegatingVisitor::visitSpatialIndexMethod,
+                called -> new BaseVisitor(new MutablePlanGenerationContext(PreparedParams.empty(), PlanHashable.PlanHashMode.VC0, "", "", 42, evaluationConstants),
+                        generateMetadata(), NoOpQueryFactory.INSTANCE, NoOpMetadataOperationsFactory.INSTANCE, URI.create("/FDB/FRL1"), false) {
+                    @Override
+                    public Object visitSpatialIndexMethod(@Nonnull RelationalParser.SpatialIndexMethodContext ctx) {
+                        called.set(true);
+                        return null;
+                    }
+                });
+    }
+
+    @Test
+    void visitSpatialIndexOptionsTest() {
+        testSimple("OPTIONS (precision_digits = 10)",
+                RelationalParser::spatialIndexOptions,
+                DelegatingVisitor::visitSpatialIndexOptions,
+                called -> new BaseVisitor(new MutablePlanGenerationContext(PreparedParams.empty(), PlanHashable.PlanHashMode.VC0, "", "", 42, evaluationConstants),
+                        generateMetadata(), NoOpQueryFactory.INSTANCE, NoOpMetadataOperationsFactory.INSTANCE, URI.create("/FDB/FRL1"), false) {
+                    @Override
+                    public Object visitSpatialIndexOptions(@Nonnull RelationalParser.SpatialIndexOptionsContext ctx) {
+                        called.set(true);
+                        return null;
+                    }
+                });
+    }
+
+    @Test
+    void visitSpatialIndexOptionTest() {
+        testSimple("precision_digits = 10",
+                RelationalParser::spatialIndexOption,
+                DelegatingVisitor::visitSpatialIndexOption,
+                called -> new BaseVisitor(new MutablePlanGenerationContext(PreparedParams.empty(), PlanHashable.PlanHashMode.VC0, "", "", 42, evaluationConstants),
+                        generateMetadata(), NoOpQueryFactory.INSTANCE, NoOpMetadataOperationsFactory.INSTANCE, URI.create("/FDB/FRL1"), false) {
+                    @Override
+                    public Object visitSpatialIndexOption(@Nonnull RelationalParser.SpatialIndexOptionContext ctx) {
+                        called.set(true);
+                        return null;
+                    }
+                });
+    }
+
+    @Test
+    void visitSpatialIndexOptionValueTest() {
+        testSimple("10",
+                RelationalParser::spatialIndexOptionValue,
+                DelegatingVisitor::visitSpatialIndexOptionValue,
+                called -> new BaseVisitor(new MutablePlanGenerationContext(PreparedParams.empty(), PlanHashable.PlanHashMode.VC0, "", "", 42, evaluationConstants),
+                        generateMetadata(), NoOpQueryFactory.INSTANCE, NoOpMetadataOperationsFactory.INSTANCE, URI.create("/FDB/FRL1"), false) {
+                    @Override
+                    public Object visitSpatialIndexOptionValue(@Nonnull RelationalParser.SpatialIndexOptionValueContext ctx) {
+                        called.set(true);
+                        return null;
+                    }
+                });
+    }
+
+    @Test
     void visitPartitionClauseTest() {
         final var query = "PARTITION BY (col1)";
         testVisitor(query,
