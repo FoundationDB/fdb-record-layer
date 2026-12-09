@@ -133,6 +133,15 @@ public class IndexingHeartbeat {
         store.ensureContextActive().clear(IndexingSubspaces.indexHeartbeatSubspaceBytes(store, index, indexerId));
     }
 
+    public CompletableFuture<Void> clearHeartbeatIfSet(@Nonnull FDBRecordStore store, @Nonnull Index index) {
+        final byte[] key = IndexingSubspaces.indexHeartbeatSubspaceBytes(store, index, indexerId);
+        return store.ensureContextActive().get(key).thenAccept(value -> {
+            if (value != null) {
+                store.ensureContextActive().clear(key);
+            }
+        });
+    }
+
     public static void clearAllHeartbeats(@Nonnull FDBRecordStore store, @Nonnull Index index) {
         store.ensureContextActive().clear(IndexingSubspaces.indexHeartbeatSubspace(store, index).range());
     }
