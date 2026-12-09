@@ -116,6 +116,8 @@ jobs:
         uses: ./actions/setup-base-env
       - name: Setup FDB
         uses: ./actions/setup-fdb
+        with:
+          fdb_version: "8.0.1"  # TEMPORARY: revert before merging
       - name: Run Gradle Test
         uses: ./actions/gradle-test
         with:
@@ -148,6 +150,8 @@ jobs:
         uses: ./actions/setup-base-env
       - name: Setup FDB
         uses: ./actions/setup-fdb
+        with:
+          fdb_version: "8.0.1"  # TEMPORARY: revert before merging
       - name: Run Gradle Test
         uses: ./actions/gradle-test
         with:
