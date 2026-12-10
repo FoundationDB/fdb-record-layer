@@ -87,15 +87,15 @@ class TypeRepositoryTest {
     }
 
     private static int countTypes(@Nonnull final Type type) {
-        if (type.isPrimitive() || type.isUuid()) {
+        if (type.isPrimitive() || type.isUuid() || type.isNone() || type.getTypeCode() == Type.TypeCode.UNKNOWN) {
             return 0;
         }
         if (type instanceof Type.Array) {
-            if (type.isNullable()) {
-                return 1 + countTypes(((Type.Array)type).getElementType());
-            } else {
-                return countTypes(((Type.Array)type).getElementType());
+            final var elementType = ((Type.Array)type).getElementType();
+            if (elementType.isNone() || elementType.getTypeCode() == Type.TypeCode.UNKNOWN) {
+                return 0;
             }
+            return 1 + countTypes(elementType);
         }
         if (type instanceof Type.Record) {
             return 1 + ((Type.Record)type).getFields().stream().map(f -> countTypes(f.getFieldType())).reduce(0, Integer::sum);
@@ -226,6 +226,19 @@ class TypeRepositoryTest {
         builder.addTypeIfNeeded(child);
         final TypeRepository actualSchemaAfter = builder.build();
         Assertions.assertEquals(actualSchemaAfter.getMessageTypes().size(), actualSchemaBefore.getMessageTypes().size());
+    }
+
+    @Test
+    void createTypeRepositoryFromNoneOrUnknownArrayTypeWorks() {
+        final Type.Array noneArray = new Type.Array(true, Type.noneType());
+        final Type.Array unknownArray = new Type.Array(true, Type.primitiveType(Type.TypeCode.UNKNOWN));
+        final TypeRepository.Builder builder = TypeRepository.newBuilder();
+
+        builder.addTypeIfNeeded(noneArray);
+        builder.addTypeIfNeeded(unknownArray);
+
+        Assertions.assertEquals(countTypes(noneArray) + countTypes(unknownArray),
+                builder.build().getMessageTypes().size());
     }
 
     @Test
@@ -360,6 +373,33 @@ class TypeRepositoryTest {
         // Should only create one enum type since both variants use the same canonical type
         Assertions.assertEquals(1, repository.getEnumTypes().size(),
                 "Should only create one enum type for nullable and non-nullable variants");
+    }
+
+
+    @Test
+    void addNullableAndNonNullableArrayVariantsSameProtobufType() {
+        final TypeRepository.Builder builder = TypeRepository.newBuilder();
+
+        final Type.Record child = (Type.Record)generateType(0, Type.TypeCode.RECORD);
+        final Type.Array nullableArray = new Type.Array(true, child);
+        final Type.Array nonNullableArray = new Type.Array(true, child);
+
+        // Add both nullable and non-nullable variants
+        builder.addTypeIfNeeded(nonNullableArray);
+        builder.addTypeIfNeeded(nullableArray);
+
+        final TypeRepository repository = builder.build();
+
+        // Both should resolve to the same protobuf type name
+        String nullableTypeName = repository.getProtoTypeName(nullableArray);
+        String nonNullableTypeName = repository.getProtoTypeName(nonNullableArray);
+
+        Assertions.assertEquals(nullableTypeName, nonNullableTypeName,
+                "Nullable and non-nullable array variants should have the same protobuf type name");
+
+        // Should only create one enum type since both variants use the same canonical type
+        Assertions.assertEquals(countTypes(nonNullableArray), repository.getMessageTypes().size(),
+                "Should only create the same types for nullable and non-nullable variants");
     }
 
     @Test

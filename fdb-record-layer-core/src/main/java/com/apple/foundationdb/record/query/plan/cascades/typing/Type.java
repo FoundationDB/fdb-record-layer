@@ -3334,7 +3334,8 @@ public interface Type extends Narrowable<Type>, PlanSerializable {
             Objects.requireNonNull(elementType);
             final var typeName = ProtoUtils.uniqueTypeName();
             typeRepositoryBuilder.registerTypeToTypeNameMapping(this, typeName);
-            if (isNullable && elementType.getTypeCode() != TypeCode.UNKNOWN) {
+            if (isNullable && elementType.getTypeCode() != TypeCode.UNKNOWN &&
+                    !elementType.isNone() && !elementType.isNull()) {
                 Type wrapperType = NullableArrayTypeUtils.wrapperTypeFor(elementType);
                 typeRepositoryBuilder.defineAndResolveType(wrapperType);
             } else {
