@@ -35,6 +35,7 @@ import com.apple.foundationdb.record.planprotos.PPromoteValue;
 import com.apple.foundationdb.record.planprotos.PValue;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStoreBase;
 import com.apple.foundationdb.record.query.plan.cascades.AliasMap;
+import com.apple.foundationdb.record.query.plan.cascades.NullableArrayTypeUtils;
 import com.apple.foundationdb.record.query.plan.explain.ExplainTokens;
 import com.apple.foundationdb.record.query.plan.explain.ExplainTokensWithPrecedence;
 import com.apple.foundationdb.record.query.plan.cascades.SemanticException;
@@ -252,11 +253,13 @@ public class PromoteValue extends AbstractValue implements CreatesDynamicTypesVa
             return result;
         }
 
-        return MessageHelpers.coerceObject(promotionTrie,
-                promoteToType,
-                findTargetDescriptor(promoteToType, context),
-                inValue.getResultType(),
-                result);
+        return NullableArrayTypeUtils.unwrapIfArray(
+                MessageHelpers.coerceObject(promotionTrie,
+                        promoteToType,
+                        findTargetDescriptor(promoteToType, context),
+                        inValue.getResultType(),
+                        result),
+                promoteToType);
     }
 
     @Nullable
@@ -267,13 +270,15 @@ public class PromoteValue extends AbstractValue implements CreatesDynamicTypesVa
             genericDescriptor = null;
         } else if (promoteToType.isEnum()) {
             genericDescriptor = context.getTypeRepository().getEnumDescriptor(promoteToType);
-        } else if (promoteToType.isRecord() || (promoteToType.isArray() && promoteToType.isNullable())) {
+        } else if (promoteToType.isRecord()) {
             genericDescriptor = context.getTypeRepository().getMessageDescriptor(promoteToType);
         } else {
             Verify.verify(promoteToType.isArray());
             final var elementType = ((Type.Array)promoteToType).getElementType();
             Verify.verify(elementType != null);
-            genericDescriptor = findTargetDescriptor(elementType, context);
+            final var actualElementType = promoteToType.isNotNullable() ? elementType :
+                                          NullableArrayTypeUtils.wrapperTypeFor(elementType);
+            genericDescriptor = findTargetDescriptor(actualElementType, context);
         }
         return genericDescriptor;
     }
