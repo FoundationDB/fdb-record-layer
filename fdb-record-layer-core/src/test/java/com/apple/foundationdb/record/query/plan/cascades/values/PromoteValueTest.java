@@ -141,7 +141,7 @@ class PromoteValueTest {
                 Arguments.argumentSet("record(int) -> record(int, int)", record(INT), record(INT, INT), false),
                 Arguments.argumentSet("record(int, int) -> record(int)", record(INT, INT), record(INT), false),
                 Arguments.argumentSet("record(int as a) -> record(long as a)", RECORD_A_INT, RECORD_A_LONG, true),
-                Arguments.argumentSet("record(int as a) -> record(int as b)", RECORD_A_INT, RECORD_B_INT, true),
+                Arguments.argumentSet("record(int as a) -> record(int as b)", RECORD_A_INT, RECORD_B_INT, false),
                 Arguments.argumentSet("record(int as a) as T1 -> record(int as b)", NAMED_T1_A_LONG, RECORD_B_INT, false),
                 Arguments.argumentSet("record(int as a) -> record(long)", RECORD_A_INT, record(LONG), true),
                 Arguments.argumentSet("record(int) -> record(int as a)", record(INT), RECORD_A_INT, true),
