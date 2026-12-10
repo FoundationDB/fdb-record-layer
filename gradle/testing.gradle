@@ -566,9 +566,6 @@ tasks.withType(Test).configureEach { task ->
         if (project.hasProperty('tests.ci')) {
             systemProperties['tests.ci'] = 'true'
         }
-        if (project.hasProperty('tests.nightly')) {
-            task.ignoreFailures = true
-        }
         if (!project.hasProperty('tests.includeRandom')) {
             task.testFramework.options.excludeTags.add('Random')
         } else {
