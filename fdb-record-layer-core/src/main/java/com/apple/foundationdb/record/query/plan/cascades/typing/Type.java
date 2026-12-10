@@ -597,12 +597,11 @@ public interface Type extends Narrowable<Type>, PlanSerializable {
             return t1.withNullability(true);
         }
 
+        // NONE case: The untyped empty array [] identity-promotes to any ARRAY type; so the maximum type is simply the
+        // other side (no nullability change, since NONE is non-nullable).
         if (t1.isNone() && t2.isNone()) {
             return Type.noneType();
         }
-
-        // NONE case: The untyped empty array [] identity-promotes to any ARRAY type; so the maximum type is simply the
-        // other side (no nullability change, since NONE is non-nullable).
         if (t1.isNone() && PromoteValue.isPromotable(t1, t2)) {
             return t2;
         }
