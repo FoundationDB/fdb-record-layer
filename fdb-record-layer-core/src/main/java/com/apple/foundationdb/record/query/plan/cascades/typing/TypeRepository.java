@@ -499,7 +499,7 @@ public class TypeRepository {
         public Builder addTypeIfNeeded(@Nonnull final Type type) {
             final Type canonicalType = canonicalizeNullability(type);
             if (!typeToNameMap.containsKey(canonicalType)) {
-                type.defineProtoType(this);
+                canonicalType.defineProtoType(this);
             }
             return this;
         }
