@@ -8,7 +8,7 @@ in-query-sorted-extra-unordered-columns:
         | MAP (_.NUM_VALUE_UNIQUE AS NUM_VALUE_UNIQUE, _.STR_VALUE_INDEXED AS STR_VALUE_INDEXED,
         _.REC_NO AS REC_NO) } COMPARE BY (_.NUM_VALUE_UNIQUE, _.STR_VALUE_INDEXED,
         _.REC_NO)'
-    task_count: 1010
+    task_count: 1012
     task_total_time_ms: 46
     transform_count: 331
     transform_time_ms: 21
@@ -26,8 +26,8 @@ in-query-sorted-extra-unordered-columns:
         STR_VALUE_INDEXED: KEY:[3]]) | MAP (_.NUM_VALUE_UNIQUE AS NUM_VALUE_UNIQUE,
         _.STR_VALUE_INDEXED AS STR_VALUE_INDEXED, _.REC_NO AS REC_NO) } COMPARE BY
         (_.NUM_VALUE_UNIQUE, _.STR_VALUE_INDEXED, _.REC_NO)'
-    task_count: 1010
-    task_total_time_ms: 33
+    task_count: 1012
+    task_total_time_ms: 40
     transform_count: 331
     transform_time_ms: 19
     transform_yield_count: 119
@@ -44,10 +44,10 @@ in-query-sorted-extra-unordered-columns-prepared:
         | MAP (_.NUM_VALUE_UNIQUE AS NUM_VALUE_UNIQUE, _.STR_VALUE_INDEXED AS STR_VALUE_INDEXED,
         _.REC_NO AS REC_NO) } COMPARE BY (_.NUM_VALUE_UNIQUE, _.STR_VALUE_INDEXED,
         _.REC_NO)'
-    task_count: 1010
-    task_total_time_ms: 36
+    task_count: 1012
+    task_total_time_ms: 52
     transform_count: 331
-    transform_time_ms: 19
+    transform_time_ms: 27
     transform_yield_count: 119
     insert_time_ms: 1
     insert_new_count: 104
@@ -62,10 +62,10 @@ in-query-sorted-extra-unordered-columns-prepared:
         STR_VALUE_INDEXED: KEY:[3]]) | MAP (_.NUM_VALUE_UNIQUE AS NUM_VALUE_UNIQUE,
         _.STR_VALUE_INDEXED AS STR_VALUE_INDEXED, _.REC_NO AS REC_NO) } COMPARE BY
         (_.NUM_VALUE_UNIQUE, _.STR_VALUE_INDEXED, _.REC_NO)'
-    task_count: 1010
-    task_total_time_ms: 37
+    task_count: 1012
+    task_total_time_ms: 50
     transform_count: 331
-    transform_time_ms: 20
+    transform_time_ms: 27
     transform_yield_count: 119
     insert_time_ms: 1
     insert_new_count: 104

@@ -553,7 +553,8 @@ public class FDBSimpleQueryGraphTest extends FDBRecordStoreQueryTestBase {
      * }</pre>
      *
      * <p>Because the outer {@code Select} has a predicate that rejects null, {@code EliminateNullOnEmptyRule} is able
-     * to replace {@code q1} with a normal for-each quantifier.
+     * to replace {@code q1} with a normal for-each quantifier. The two {@code Select} boxes can then be merged, which
+     * allows the outer predicate to be matched against the index on {@code name}.
      *
      * @see #testSubselectHasNullOnEmptyAndIsNullPredicate()
      */
@@ -567,31 +568,20 @@ public class FDBSimpleQueryGraphTest extends FDBRecordStoreQueryTestBase {
                             ImmutableList.of("rest_no", "name"),
                             fieldPredicate(qun, "name", new Comparisons.SimpleComparison(Comparisons.Type.EQUALS, "not_in_db"))
                     ));
-                    // Note: The `rest_no`/`name` projection below is unnecessary. It could be a simple passthrough of
-                    // `q1` instead. However, in that passthrough case, `ImplementSimpleSelectRule` would omit the outer
-                    // MAP (via the `isSimpleResultValue` code path) in the original plan; while the desirable rewritten
-                    // plan where `nullOnEmpty` is eliminated would get an outer MAP and be deemed inferior by the cost
-                    // model. By adding this extra projection, we get a MAP in either case, the rewrite wins, and the
-                    // test can show-case the `nullOnEmpty` elimination.
                     qun = forEach(selectWithPredicates(qun,
                             ImmutableList.of("rest_no", "name"),
                             fieldPredicate(qun, "rest_no", new Comparisons.SimpleComparison(Comparisons.Type.GREATER_THAN, 1_000L))));
                     return Reference.initialOf(LogicalSortExpression.unsorted(qun));
                 });
 
-        // Because the ƒ gets simplified, the resulting plan needs no ON EMPTY operation:
-        //     COVERING(RestaurantRecord$name [[not_in_db],[not_in_db]])
-        //   | MAP (rest_no, name)
-        //   | FILTER rest_no GREATER_THAN 1000
+        // Because the ƒ gets simplified and the two select boxes merge, the resulting plan needs no ON EMPTY operation
+        // and the outer predicate becomes part of the index scan range:
+        //     COVERING(RestaurantRecord$name ([not_in_db, 1000],[not_in_db]])
         //   | MAP (rest_no, name)
         assertMatchesExactly(plan,
                 mapPlan(
-                    predicatesFilterPlan(
-                        mapPlan(
-                                coveringIndexPlan()
-                                        .where(indexPlanOf(indexPlan().where(indexName("RestaurantRecord$name")).and(scanComparisons(range("[[not_in_db],[not_in_db]]")))))
-                        ).where(mapResult(recordConstructorValue(exactly(fieldValueWithFieldNames("rest_no"), fieldValueWithFieldNames("name")))))
-                    ).where(predicates(valuePredicate(fieldValueWithFieldNames("rest_no"), equalsObject(new Comparisons.SimpleComparison(Comparisons.Type.GREATER_THAN, 1_000L)))))
+                        coveringIndexPlan()
+                                .where(indexPlanOf(indexPlan().where(indexName("RestaurantRecord$name")).and(scanComparisons(range("([not_in_db, 1000],[not_in_db]]")))))
                 ).where(mapResult(recordConstructorValue(exactly(fieldValueWithFieldNames("rest_no"), fieldValueWithFieldNames("name")))))
         );
 

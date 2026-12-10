@@ -4,12 +4,12 @@ sum_aggregate_single_grouping:
     ref: index-ddl-aggregates-only.yamsql:142
     explain: 'AISCAN(IDX_MV_SUM_BY_CATEGORY <,> BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]])
         | MAP (_._0 AS CATEGORY, _._1 AS TOTAL)'
-    task_count: 1030
-    task_total_time_ms: 182
+    task_count: 1032
+    task_total_time_ms: 145
     transform_count: 295
     transform_time_ms: 132
     transform_yield_count: 140
-    insert_time_ms: 4
+    insert_time_ms: 2
     insert_new_count: 98
     insert_reused_count: 10
 -   query: EXPLAIN select category, sum(amount) as total from sales_index_on group
@@ -17,7 +17,7 @@ sum_aggregate_single_grouping:
     ref: index-ddl-aggregates-only.yamsql:146
     explain: 'AISCAN(IDX_IOT_SUM_BY_CATEGORY <,> BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]])
         | MAP (_._0 AS CATEGORY, _._1 AS TOTAL)'
-    task_count: 1030
+    task_count: 1032
     task_total_time_ms: 155
     transform_count: 295
     transform_time_ms: 112
@@ -30,10 +30,10 @@ sum_aggregate_single_grouping:
     ref: index-ddl-aggregates-only.yamsql:152
     explain: 'AISCAN(IDX_MV_SUM_BY_REGION <,> BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]])
         | MAP (_._0 AS REGION, _._1 AS TOTAL)'
-    task_count: 524
-    task_total_time_ms: 99
+    task_count: 526
+    task_total_time_ms: 70
     transform_count: 173
-    transform_time_ms: 71
+    transform_time_ms: 45
     transform_yield_count: 104
     insert_time_ms: 1
     insert_new_count: 36
@@ -43,10 +43,10 @@ sum_aggregate_single_grouping:
     ref: index-ddl-aggregates-only.yamsql:156
     explain: 'AISCAN(IDX_IOT_SUM_BY_REGION <,> BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]])
         | MAP (_._0 AS REGION, _._1 AS TOTAL)'
-    task_count: 524
-    task_total_time_ms: 100
+    task_count: 526
+    task_total_time_ms: 71
     transform_count: 173
-    transform_time_ms: 72
+    transform_time_ms: 47
     transform_yield_count: 104
     insert_time_ms: 1
     insert_new_count: 36
@@ -57,10 +57,10 @@ sum_aggregate_multi_grouping:
     ref: index-ddl-aggregates-only.yamsql:166
     explain: 'AISCAN(IDX_MV_CAT_REGION_SUM <,> BY_GROUP -> [_0: KEY:[0], _1: KEY:[1],
         _2: VALUE:[0]]) | MAP (_._0 AS CATEGORY, _._1 AS REGION, _._2 AS TOTAL)'
-    task_count: 811
-    task_total_time_ms: 252
+    task_count: 813
+    task_total_time_ms: 179
     transform_count: 248
-    transform_time_ms: 192
+    transform_time_ms: 131
     transform_yield_count: 126
     insert_time_ms: 3
     insert_new_count: 69
@@ -70,10 +70,10 @@ sum_aggregate_multi_grouping:
     ref: index-ddl-aggregates-only.yamsql:170
     explain: 'AISCAN(IDX_IOT_CAT_REGION_SUM <,> BY_GROUP -> [_0: KEY:[0], _1: KEY:[1],
         _2: VALUE:[0]]) | MAP (_._0 AS CATEGORY, _._1 AS REGION, _._2 AS TOTAL)'
-    task_count: 811
-    task_total_time_ms: 248
+    task_count: 813
+    task_total_time_ms: 181
     transform_count: 248
-    transform_time_ms: 187
+    transform_time_ms: 134
     transform_yield_count: 126
     insert_time_ms: 3
     insert_new_count: 69
@@ -84,10 +84,10 @@ sum_aggregate_multi_grouping:
     explain: 'AISCAN(IDX_MV_CAT_REGION_SUM [EQUALS promote(@c16 AS STRING)] BY_GROUP
         -> [_0: KEY:[0], _1: KEY:[1], _2: VALUE:[0]]) | MAP (_._0 AS CATEGORY, _._1
         AS REGION, _._2 AS TOTAL)'
-    task_count: 859
-    task_total_time_ms: 258
+    task_count: 862
+    task_total_time_ms: 186
     transform_count: 276
-    transform_time_ms: 182
+    transform_time_ms: 125
     transform_yield_count: 129
     insert_time_ms: 3
     insert_new_count: 71
@@ -98,10 +98,10 @@ sum_aggregate_multi_grouping:
     explain: 'AISCAN(IDX_IOT_CAT_REGION_SUM [EQUALS promote(@c16 AS STRING)] BY_GROUP
         -> [_0: KEY:[0], _1: KEY:[1], _2: VALUE:[0]]) | MAP (_._0 AS CATEGORY, _._1
         AS REGION, _._2 AS TOTAL)'
-    task_count: 859
-    task_total_time_ms: 257
+    task_count: 862
+    task_total_time_ms: 187
     transform_count: 276
-    transform_time_ms: 182
+    transform_time_ms: 127
     transform_yield_count: 129
     insert_time_ms: 3
     insert_new_count: 71
@@ -114,10 +114,10 @@ sum_aggregate_three_grouping:
     explain: 'AISCAN(IDX_MV_SUM_BY_ALL <,> BY_GROUP -> [_0: KEY:[0], _1: KEY:[1],
         _2: KEY:[2], _3: VALUE:[0]]) | MAP (_._0 AS CATEGORY, _._1 AS REGION, _._2
         AS PRODUCT_ID, _._3 AS TOTAL)'
-    task_count: 464
-    task_total_time_ms: 141
+    task_count: 466
+    task_total_time_ms: 95
     transform_count: 162
-    transform_time_ms: 115
+    transform_time_ms: 73
     transform_yield_count: 100
     insert_time_ms: 1
     insert_new_count: 24
@@ -129,10 +129,10 @@ sum_aggregate_three_grouping:
     explain: 'AISCAN(IDX_IOT_SUM_BY_ALL <,> BY_GROUP -> [_0: KEY:[0], _1: KEY:[1],
         _2: KEY:[2], _3: VALUE:[0]]) | MAP (_._0 AS CATEGORY, _._1 AS REGION, _._2
         AS PRODUCT_ID, _._3 AS TOTAL)'
-    task_count: 464
-    task_total_time_ms: 141
+    task_count: 466
+    task_total_time_ms: 96
     transform_count: 162
-    transform_time_ms: 117
+    transform_time_ms: 75
     transform_yield_count: 100
     insert_time_ms: 0
     insert_new_count: 24
@@ -143,10 +143,10 @@ count_star_aggregate:
     ref: index-ddl-aggregates-only.yamsql:204
     explain: 'AISCAN(IDX_MV_COUNT_BY_CATEGORY <,> BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]])
         | MAP (_._0 AS CATEGORY, _._1 AS CNT)'
-    task_count: 619
-    task_total_time_ms: 118
+    task_count: 621
+    task_total_time_ms: 76
     transform_count: 190
-    transform_time_ms: 70
+    transform_time_ms: 45
     transform_yield_count: 110
     insert_time_ms: 2
     insert_new_count: 56
@@ -156,10 +156,10 @@ count_star_aggregate:
     ref: index-ddl-aggregates-only.yamsql:208
     explain: 'AISCAN(IDX_IOT_COUNT_BY_CATEGORY <,> BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]])
         | MAP (_._0 AS CATEGORY, _._1 AS CNT)'
-    task_count: 619
-    task_total_time_ms: 116
+    task_count: 621
+    task_total_time_ms: 75
     transform_count: 190
-    transform_time_ms: 70
+    transform_time_ms: 47
     transform_yield_count: 110
     insert_time_ms: 1
     insert_new_count: 56
@@ -170,10 +170,10 @@ count_column_aggregate:
     ref: index-ddl-aggregates-only.yamsql:218
     explain: 'AISCAN(IDX_MV_COUNT_QTY_BY_REGION <,> BY_GROUP -> [_0: KEY:[0], _1:
         VALUE:[0]]) | MAP (_._0 AS REGION, _._1 AS CNT)'
-    task_count: 524
-    task_total_time_ms: 84
+    task_count: 526
+    task_total_time_ms: 62
     transform_count: 173
-    transform_time_ms: 58
+    transform_time_ms: 40
     transform_yield_count: 104
     insert_time_ms: 1
     insert_new_count: 36
@@ -183,10 +183,10 @@ count_column_aggregate:
     ref: index-ddl-aggregates-only.yamsql:222
     explain: 'AISCAN(IDX_IOT_COUNT_QTY_BY_REGION <,> BY_GROUP -> [_0: KEY:[0], _1:
         VALUE:[0]]) | MAP (_._0 AS REGION, _._1 AS CNT)'
-    task_count: 524
-    task_total_time_ms: 86
+    task_count: 526
+    task_total_time_ms: 64
     transform_count: 173
-    transform_time_ms: 61
+    transform_time_ms: 43
     transform_yield_count: 104
     insert_time_ms: 1
     insert_new_count: 36
@@ -198,12 +198,12 @@ aggregate_with_having:
     explain: 'AISCAN(IDX_MV_SUM_BY_CATEGORY <,> BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]])
         | FILTER _._1 GREATER_THAN promote(@c20 AS LONG) | MAP (_._0 AS CATEGORY,
         _._1 AS TOTAL)'
-    task_count: 1121
-    task_total_time_ms: 270
+    task_count: 1123
+    task_total_time_ms: 204
     transform_count: 313
-    transform_time_ms: 197
+    transform_time_ms: 144
     transform_yield_count: 144
-    insert_time_ms: 5
+    insert_time_ms: 3
     insert_new_count: 111
     insert_reused_count: 10
 -   query: EXPLAIN select category, sum(amount) as total from sales_index_on group
@@ -212,10 +212,10 @@ aggregate_with_having:
     explain: 'AISCAN(IDX_IOT_SUM_BY_CATEGORY <,> BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]])
         | FILTER _._1 GREATER_THAN promote(@c20 AS LONG) | MAP (_._0 AS CATEGORY,
         _._1 AS TOTAL)'
-    task_count: 1121
-    task_total_time_ms: 272
+    task_count: 1123
+    task_total_time_ms: 204
     transform_count: 313
-    transform_time_ms: 195
+    transform_time_ms: 144
     transform_yield_count: 144
     insert_time_ms: 5
     insert_new_count: 111
@@ -226,7 +226,7 @@ min_aggregate:
     ref: index-ddl-aggregates-only.yamsql:246
     explain: 'AISCAN(IDX_MV_MIN_AMOUNT_BY_CATEGORY <,> BY_GROUP -> [_0: KEY:[0], _1:
         KEY:[1]]) | MAP (_._0 AS CATEGORY, _._1 AS MIN_AMT)'
-    task_count: 776
+    task_count: 778
     task_total_time_ms: 137
     transform_count: 229
     transform_time_ms: 93
@@ -239,10 +239,10 @@ min_aggregate:
     ref: index-ddl-aggregates-only.yamsql:250
     explain: 'AISCAN(IDX_IOT_MIN_AMOUNT_BY_CATEGORY <,> BY_GROUP -> [_0: KEY:[0],
         _1: KEY:[1]]) | MAP (_._0 AS CATEGORY, _._1 AS MIN_AMT)'
-    task_count: 649
-    task_total_time_ms: 128
+    task_count: 651
+    task_total_time_ms: 101
     transform_count: 197
-    transform_time_ms: 86
+    transform_time_ms: 66
     transform_yield_count: 117
     insert_time_ms: 1
     insert_new_count: 58
@@ -253,10 +253,10 @@ max_aggregate:
     ref: index-ddl-aggregates-only.yamsql:260
     explain: 'AISCAN(IDX_MV_MAX_AMOUNT_BY_REGION <,> BY_GROUP -> [_0: KEY:[0], _1:
         KEY:[1]]) | MAP (_._0 AS REGION, _._1 AS MAX_AMT)'
-    task_count: 544
-    task_total_time_ms: 98
+    task_count: 546
+    task_total_time_ms: 70
     transform_count: 177
-    transform_time_ms: 68
+    transform_time_ms: 45
     transform_yield_count: 106
     insert_time_ms: 1
     insert_new_count: 38
@@ -266,10 +266,10 @@ max_aggregate:
     ref: index-ddl-aggregates-only.yamsql:264
     explain: 'AISCAN(IDX_IOT_MAX_AMOUNT_BY_REGION <,> BY_GROUP -> [_0: KEY:[0], _1:
         KEY:[1]]) | MAP (_._0 AS REGION, _._1 AS MAX_AMT)'
-    task_count: 544
-    task_total_time_ms: 99
+    task_count: 546
+    task_total_time_ms: 69
     transform_count: 177
-    transform_time_ms: 69
+    transform_time_ms: 44
     transform_yield_count: 106
     insert_time_ms: 1
     insert_new_count: 38
@@ -280,10 +280,10 @@ min_ever_aggregate:
     ref: index-ddl-aggregates-only.yamsql:274
     explain: 'AISCAN(IDX_MV_MIN_EVER_QTY_BY_CATEGORY <,> BY_GROUP -> [_0: KEY:[0],
         _1: VALUE:[0]]) | MAP (_._0 AS CATEGORY, _._1 AS MIN_QTY)'
-    task_count: 589
-    task_total_time_ms: 101
+    task_count: 591
+    task_total_time_ms: 76
     transform_count: 187
-    transform_time_ms: 72
+    transform_time_ms: 49
     transform_yield_count: 108
     insert_time_ms: 1
     insert_new_count: 50
@@ -293,10 +293,10 @@ min_ever_aggregate:
     ref: index-ddl-aggregates-only.yamsql:278
     explain: 'AISCAN(IDX_IOT_MIN_EVER_QTY_BY_CATEGORY <,> BY_GROUP -> [_0: KEY:[0],
         _1: VALUE:[0]]) | MAP (_._0 AS CATEGORY, _._1 AS MIN_QTY)'
-    task_count: 589
-    task_total_time_ms: 100
+    task_count: 591
+    task_total_time_ms: 74
     transform_count: 187
-    transform_time_ms: 68
+    transform_time_ms: 50
     transform_yield_count: 108
     insert_time_ms: 1
     insert_new_count: 50
@@ -307,10 +307,10 @@ max_ever_aggregate:
     ref: index-ddl-aggregates-only.yamsql:288
     explain: 'AISCAN(IDX_MV_MAX_EVER_QTY_BY_REGION <,> BY_GROUP -> [_0: KEY:[0], _1:
         VALUE:[0]]) | MAP (_._0 AS REGION, _._1 AS MAX_QTY)'
-    task_count: 509
-    task_total_time_ms: 77
+    task_count: 511
+    task_total_time_ms: 59
     transform_count: 171
-    transform_time_ms: 55
+    transform_time_ms: 40
     transform_yield_count: 103
     insert_time_ms: 0
     insert_new_count: 33
@@ -320,10 +320,10 @@ max_ever_aggregate:
     ref: index-ddl-aggregates-only.yamsql:292
     explain: 'AISCAN(IDX_IOT_MAX_EVER_QTY_BY_REGION <,> BY_GROUP -> [_0: KEY:[0],
         _1: VALUE:[0]]) | MAP (_._0 AS REGION, _._1 AS MAX_QTY)'
-    task_count: 509
-    task_total_time_ms: 77
+    task_count: 511
+    task_total_time_ms: 60
     transform_count: 171
-    transform_time_ms: 55
+    transform_time_ms: 39
     transform_yield_count: 103
     insert_time_ms: 0
     insert_new_count: 33
@@ -334,10 +334,10 @@ aggregate_in_middle_of_key:
     ref: index-ddl-aggregates-only.yamsql:302
     explain: 'AISCAN(IDX_MV_CAT_MAX_REGION <,> BY_GROUP -> [_0: KEY:[0], _1: KEY:[1],
         _2: KEY:[2]]) | MAP (_._0 AS CATEGORY, _._2 AS MAX_AMT, _._1 AS REGION)'
-    task_count: 579
-    task_total_time_ms: 129
+    task_count: 581
+    task_total_time_ms: 85
     transform_count: 184
-    transform_time_ms: 89
+    transform_time_ms: 59
     transform_yield_count: 108
     insert_time_ms: 1
     insert_new_count: 46
@@ -348,10 +348,10 @@ aggregate_in_middle_of_key:
     explain: ISCAN(IDX_IOT_MIN_CAT_REGION <,>) | MAP (_ AS _0) | AGG (max_l(_._0.AMOUNT)
         AS _0) GROUP BY (_._0.CATEGORY AS _0, _._0.REGION AS _1) | MAP (_._0._0 AS
         CATEGORY, _._1._0 AS MAX_AMT, _._0._1 AS REGION)
-    task_count: 454
-    task_total_time_ms: 114
+    task_count: 456
+    task_total_time_ms: 79
     transform_count: 150
-    transform_time_ms: 82
+    transform_time_ms: 55
     transform_yield_count: 101
     insert_time_ms: 1
     insert_new_count: 33
@@ -361,10 +361,10 @@ aggregate_in_middle_of_key:
     ref: index-ddl-aggregates-only.yamsql:312
     explain: 'AISCAN(IDX_MV_MIN_CAT_REGION <,> BY_GROUP -> [_0: KEY:[0], _1: KEY:[1],
         _2: KEY:[2]]) | MAP (_._2 AS MIN_AMT, _._0 AS CATEGORY, _._1 AS REGION)'
-    task_count: 579
-    task_total_time_ms: 126
+    task_count: 581
+    task_total_time_ms: 86
     transform_count: 184
-    transform_time_ms: 89
+    transform_time_ms: 61
     transform_yield_count: 108
     insert_time_ms: 1
     insert_new_count: 46
@@ -375,10 +375,10 @@ aggregate_in_middle_of_key:
     explain: ISCAN(IDX_IOT_MIN_CAT_REGION <,>) | MAP (_ AS _0) | AGG (min_l(_._0.AMOUNT)
         AS _0) GROUP BY (_._0.CATEGORY AS _0, _._0.REGION AS _1) | MAP (_._1._0 AS
         MIN_AMT, _._0._0 AS CATEGORY, _._0._1 AS REGION)
-    task_count: 454
-    task_total_time_ms: 110
+    task_count: 456
+    task_total_time_ms: 80
     transform_count: 150
-    transform_time_ms: 82
+    transform_time_ms: 56
     transform_yield_count: 101
     insert_time_ms: 1
     insert_new_count: 33

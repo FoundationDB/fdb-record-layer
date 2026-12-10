@@ -5,7 +5,7 @@ versions-dml:
         | FILTER _.COL1 EQUALS promote(@c11 AS STRING) | FETCH | MAP (_.ID AS ID,
         _.COL1 AS COL1, _.COL2 AS COL2) | DISTINCT BY PK | UPDATE T3 | MAP ((_.new).ID
         AS ID, (_.new).COL1 AS COL1, (_.new).COL2 AS COL2)'
-    task_count: 549
+    task_count: 552
     task_total_time_ms: 7
     transform_count: 136
     transform_time_ms: 2
@@ -19,7 +19,7 @@ versions-queries:
     ref: versions-tests.yamsql:163
     explain: ISCAN(I1 [EQUALS promote(@c13 AS LONG)]) | MAP (_.__ROW_VERSION AS VERSION,
         _.COL2 AS COL2)
-    task_count: 697
+    task_count: 698
     task_total_time_ms: 50
     transform_count: 179
     transform_time_ms: 15
@@ -32,10 +32,10 @@ versions-queries:
     ref: versions-tests.yamsql:168
     explain: ISCAN(GROUPED_VERSION_INDEX [EQUALS promote(@c13 AS LONG), [NOT_NULL]])
         | MAP (_.__ROW_VERSION AS VERSION, _.COL2 AS COL2)
-    task_count: 759
+    task_count: 760
     task_total_time_ms: 54
     transform_count: 185
-    transform_time_ms: 16
+    transform_time_ms: 12
     transform_yield_count: 61
     insert_time_ms: 1
     insert_new_count: 83
@@ -45,7 +45,7 @@ versions-queries:
     ref: versions-tests.yamsql:173
     explain: ISCAN(GROUPED_VERSION_INDEX [EQUALS promote(@c13 AS LONG), IS_NULL])
         | MAP (_.__ROW_VERSION AS VERSION, _.COL2 AS COL2)
-    task_count: 730
+    task_count: 731
     task_total_time_ms: 57
     transform_count: 173
     transform_time_ms: 15
@@ -58,7 +58,7 @@ versions-queries:
     ref: versions-tests.yamsql:178
     explain: ISCAN(I1 [EQUALS promote(@c13 AS LONG)]) | FILTER _.__ROW_VERSION IS_DISTINCT_FROM
         NULL | MAP (_.__ROW_VERSION AS VERSION, _.COL2 AS COL2)
-    task_count: 759
+    task_count: 760
     task_total_time_ms: 60
     transform_count: 187
     transform_time_ms: 16
@@ -71,10 +71,10 @@ versions-queries:
     ref: versions-tests.yamsql:183
     explain: ISCAN(GROUPED_VERSION_INDEX [EQUALS promote(@c13 AS LONG), NOT_DISTINCT_FROM
         NULL]) | MAP (_.__ROW_VERSION AS VERSION, _.COL2 AS COL2)
-    task_count: 730
-    task_total_time_ms: 33
+    task_count: 731
+    task_total_time_ms: 51
     transform_count: 173
-    transform_time_ms: 8
+    transform_time_ms: 17
     transform_yield_count: 57
     insert_time_ms: 0
     insert_new_count: 81
@@ -83,8 +83,8 @@ versions-queries:
     ref: versions-tests.yamsql:188
     explain: ISCAN(I1 [EQUALS promote(@c9 AS LONG)]) | MAP (_.ID AS ID, _.COL1 AS
         COL1, _.COL2 AS COL2)
-    task_count: 697
-    task_total_time_ms: 45
+    task_count: 698
+    task_total_time_ms: 55
     transform_count: 179
     transform_time_ms: 14
     transform_yield_count: 58
@@ -95,7 +95,7 @@ versions-queries:
     ref: versions-tests.yamsql:193
     explain: ISCAN(I1 [EQUALS promote(@c7 AS LONG)]) | MAP (_.ID AS ID, _.COL1 AS
         COL1, _.COL2 AS COL2)
-    task_count: 697
+    task_count: 698
     task_total_time_ms: 58
     transform_count: 179
     transform_time_ms: 16
@@ -107,7 +107,7 @@ versions-queries:
     ref: versions-tests.yamsql:198
     explain: ISCAN(I1 [EQUALS promote(@c11 AS LONG)]) | MAP ((_.ID AS ID, _.COL1 AS
         COL1, _.COL2 AS COL2) AS T1)
-    task_count: 697
+    task_count: 698
     task_total_time_ms: 61
     transform_count: 179
     transform_time_ms: 17
@@ -119,7 +119,7 @@ versions-queries:
     ref: versions-tests.yamsql:209
     explain: ISCAN(I1 [EQUALS promote(@c13 AS LONG)]) | MAP (_.ID AS ID, _.COL1 AS
         COL1, _.COL2 AS COL2)
-    task_count: 697
+    task_count: 698
     task_total_time_ms: 57
     transform_count: 179
     transform_time_ms: 16
@@ -131,7 +131,7 @@ versions-queries:
     ref: versions-tests.yamsql:220
     explain: ISCAN(I1 [EQUALS promote(@c15 AS LONG)]) | MAP ((_.ID AS ID, _.COL1 AS
         COL1, _.COL2 AS COL2) AS A)
-    task_count: 697
+    task_count: 698
     task_total_time_ms: 62
     transform_count: 179
     transform_time_ms: 16
@@ -143,10 +143,10 @@ versions-queries:
     ref: versions-tests.yamsql:261
     explain: ISCAN(I1 [EQUALS promote(@c9 AS LONG)]) | MAP ((_.ID AS ID, _.COL1 AS
         COL1, _.COL2 AS COL2) AS T1)
-    task_count: 697
-    task_total_time_ms: 69
+    task_count: 698
+    task_total_time_ms: 50
     transform_count: 179
-    transform_time_ms: 21
+    transform_time_ms: 13
     transform_yield_count: 58
     insert_time_ms: 1
     insert_new_count: 76
@@ -155,7 +155,7 @@ versions-queries:
     ref: versions-tests.yamsql:272
     explain: ISCAN(I1 [EQUALS promote(@c7 AS LONG)]) | MAP (_.__ROW_VERSION AS __ROW_VERSION,
         _.ID AS ID, _.COL1 AS COL1, _.COL2 AS COL2)
-    task_count: 831
+    task_count: 842
     task_total_time_ms: 91
     transform_count: 209
     transform_time_ms: 23
@@ -168,7 +168,7 @@ versions-queries:
     ref: versions-tests.yamsql:277
     explain: ISCAN(I1 [EQUALS promote(@c25 AS LONG)]) | MAP (_.__ROW_VERSION AS VERSION,
         _.COL2 AS COL2)
-    task_count: 720
+    task_count: 723
     task_total_time_ms: 59
     transform_count: 184
     transform_time_ms: 17
@@ -181,7 +181,7 @@ versions-queries:
     ref: versions-tests.yamsql:282
     explain: ISCAN(I1 [EQUALS promote(@c21 AS LONG)]) | MAP (_.__ROW_VERSION AS __ROW_VERSION,
         _.COL2 AS COL2)
-    task_count: 720
+    task_count: 723
     task_total_time_ms: 55
     transform_count: 184
     transform_time_ms: 16
@@ -194,7 +194,7 @@ versions-queries:
     ref: versions-tests.yamsql:287
     explain: ISCAN(I1 [EQUALS promote(@c23 AS LONG)]) | MAP (_.__ROW_VERSION AS VERSION,
         _.COL2 AS COL2)
-    task_count: 854
+    task_count: 867
     task_total_time_ms: 66
     transform_count: 214
     transform_time_ms: 19
@@ -206,7 +206,7 @@ versions-queries:
     ref: versions-tests.yamsql:291
     explain: ISCAN(I1 [EQUALS promote(@c13 AS LONG)]) | MAP (_.__ROW_VERSION AS VERSION,
         _.ID AS ID, _.COL1 AS COL1, _.COL2 AS COL2)
-    task_count: 697
+    task_count: 698
     task_total_time_ms: 60
     transform_count: 179
     transform_time_ms: 16
@@ -219,7 +219,7 @@ versions-queries:
     ref: versions-tests.yamsql:295
     explain: ISCAN(I1 [EQUALS promote(@c15 AS LONG)]) | MAP (_.__ROW_VERSION AS VERSION,
         (_.ID AS ID, _.COL1 AS COL1, _.COL2 AS COL2) AS T1)
-    task_count: 697
+    task_count: 698
     task_total_time_ms: 63
     transform_count: 179
     transform_time_ms: 19
@@ -231,7 +231,7 @@ versions-queries:
     ref: versions-tests.yamsql:299
     explain: ISCAN(I1 [EQUALS promote(@c11 AS LONG)]) | MAP (_.__ROW_VERSION AS __ROW_VERSION,
         _.ID AS ID, _.COL1 AS COL1, _.COL2 AS COL2)
-    task_count: 697
+    task_count: 698
     task_total_time_ms: 66
     transform_count: 179
     transform_time_ms: 16
@@ -243,7 +243,7 @@ versions-queries:
     ref: versions-tests.yamsql:303
     explain: ISCAN(I1 [EQUALS promote(@c13 AS LONG)]) | MAP (_.__ROW_VERSION AS __ROW_VERSION,
         (_.ID AS ID, _.COL1 AS COL1, _.COL2 AS COL2) AS T1)
-    task_count: 697
+    task_count: 698
     task_total_time_ms: 62
     transform_count: 179
     transform_time_ms: 16
@@ -255,10 +255,10 @@ versions-queries:
     ref: versions-tests.yamsql:308
     explain: 'COVERING(I1 <,> -> [COL1: KEY:[0], ID: KEY:[2]]) | MAP (_.COL1 AS COL1,
         _.ID AS ID)'
-    task_count: 315
+    task_count: 316
     task_total_time_ms: 25
     transform_count: 76
-    transform_time_ms: 9
+    transform_time_ms: 11
     transform_yield_count: 40
     insert_time_ms: 0
     insert_new_count: 33
@@ -266,7 +266,7 @@ versions-queries:
 -   query: EXPLAIN select col1, id, "__ROW_VERSION" from t1 order by col1;
     ref: versions-tests.yamsql:327
     explain: ISCAN(I1 <,>) | MAP (_.COL1 AS COL1, _.ID AS ID, _.__ROW_VERSION AS __ROW_VERSION)
-    task_count: 259
+    task_count: 260
     task_total_time_ms: 23
     transform_count: 68
     transform_time_ms: 10
@@ -278,10 +278,10 @@ versions-queries:
         col1 = 20;
     ref: versions-tests.yamsql:346
     explain: ISCAN(I1 [EQUALS promote(@c21 AS LONG)])
-    task_count: 623
-    task_total_time_ms: 62
+    task_count: 624
+    task_total_time_ms: 48
     transform_count: 141
-    transform_time_ms: 17
+    transform_time_ms: 12
     transform_yield_count: 60
     insert_time_ms: 1
     insert_new_count: 68
@@ -291,7 +291,7 @@ versions-queries:
     ref: versions-tests.yamsql:350
     explain: ISCAN(T1_VERSION_INDEX <,>) | MAP (_.__ROW_VERSION AS __ROW_VERSION,
         _.ID AS ID)
-    task_count: 204
+    task_count: 205
     task_total_time_ms: 15
     transform_count: 57
     transform_time_ms: 7
@@ -304,10 +304,10 @@ versions-queries:
     ref: versions-tests.yamsql:354
     explain: ISCAN(T1_VERSION_INDEX <,> REVERSE) | MAP (_.__ROW_VERSION AS __ROW_VERSION,
         _.ID AS ID)
-    task_count: 204
+    task_count: 205
     task_total_time_ms: 18
     transform_count: 57
-    transform_time_ms: 10
+    transform_time_ms: 7
     transform_yield_count: 32
     insert_time_ms: 0
     insert_new_count: 17
@@ -317,7 +317,7 @@ versions-queries:
     ref: versions-tests.yamsql:358
     explain: ISCAN(GROUPED_VERSION_INDEX [EQUALS promote(@c13 AS LONG)]) | MAP (_.__ROW_VERSION
         AS __ROW_VERSION, _.ID AS ID)
-    task_count: 349
+    task_count: 350
     task_total_time_ms: 30
     transform_count: 101
     transform_time_ms: 10
@@ -330,7 +330,7 @@ versions-queries:
     ref: versions-tests.yamsql:362
     explain: ISCAN(GROUPED_VERSION_INDEX [EQUALS promote(@c11 AS LONG)]) | MAP (_.__ROW_VERSION
         AS __ROW_VERSION, _.ID AS ID)
-    task_count: 483
+    task_count: 494
     task_total_time_ms: 42
     transform_count: 131
     transform_time_ms: 15
@@ -343,7 +343,7 @@ versions-queries:
     ref: versions-tests.yamsql:366
     explain: ISCAN(GROUPED_VERSION_INDEX [EQUALS promote(@c11 AS LONG)] REVERSE) |
         MAP (_.__ROW_VERSION AS __ROW_VERSION, _.ID AS ID)
-    task_count: 349
+    task_count: 350
     task_total_time_ms: 27
     transform_count: 101
     transform_time_ms: 12
@@ -355,7 +355,7 @@ versions-queries:
     ref: versions-tests.yamsql:376
     explain: ISCAN(GROUPED_VERSION_INDEX [EQUALS promote(@c7 AS LONG)] REVERSE) |
         MAP (_.ID AS ID, _.COL1 AS COL1, _.COL2 AS COL2)
-    task_count: 398
+    task_count: 400
     task_total_time_ms: 30
     transform_count: 101
     transform_time_ms: 8
@@ -367,7 +367,7 @@ versions-queries:
         desc;
     ref: versions-tests.yamsql:387
     explain: ISCAN(GROUPED_VERSION_INDEX [EQUALS promote(@c9 AS LONG)] REVERSE)
-    task_count: 312
+    task_count: 313
     task_total_time_ms: 24
     transform_count: 82
     transform_time_ms: 7
@@ -381,7 +381,7 @@ versions-queries:
     explain: ISCAN(GROUPED_VERSION_INDEX [EQUALS promote(@c9 AS LONG)] REVERSE) |
         MAP (_.__ROW_VERSION AS __ROW_VERSION, _.ID AS ID, _.COL1 AS COL1, _.COL2
         AS COL2)
-    task_count: 349
+    task_count: 350
     task_total_time_ms: 36
     transform_count: 101
     transform_time_ms: 12
@@ -395,10 +395,10 @@ versions-queries:
     explain: ISCAN(GROUPED_VERSION_INDEX [EQUALS promote(@c17 AS LONG)] REVERSE) |
         MAP ((_.__ROW_VERSION AS __ROW_VERSION, (_.ID AS ID, _.COL1 AS COL1, _.COL2
         AS COL2) AS T1) AS _0)
-    task_count: 349
+    task_count: 350
     task_total_time_ms: 36
     transform_count: 101
-    transform_time_ms: 16
+    transform_time_ms: 12
     transform_yield_count: 39
     insert_time_ms: 0
     insert_new_count: 33
@@ -408,7 +408,7 @@ versions-queries:
     ref: versions-tests.yamsql:420
     explain: ISCAN(GROUPED_VERSION_INDEX [EQUALS promote(@c9 AS LONG)] REVERSE) |
         MAP (_.ID AS ID, _.COL1 AS COL1, _.COL2 AS COL2)
-    task_count: 398
+    task_count: 400
     task_total_time_ms: 28
     transform_count: 101
     transform_time_ms: 8
@@ -422,10 +422,10 @@ versions-queries:
     explain: ISCAN(GROUPED_VERSION_INDEX [EQUALS promote(@c23 AS LONG)] REVERSE) |
         MAP ((_.__ROW_VERSION AS __ROW_VERSION, (_.ID AS ID, _.COL1 AS COL1, _.COL2
         AS COL2) AS t2_data) AS _0)
-    task_count: 349
+    task_count: 350
     task_total_time_ms: 38
     transform_count: 101
-    transform_time_ms: 17
+    transform_time_ms: 12
     transform_yield_count: 39
     insert_time_ms: 0
     insert_new_count: 33
@@ -435,7 +435,7 @@ versions-queries:
     ref: versions-tests.yamsql:446
     explain: ISCAN(GROUPED_VERSION_INDEX [[GREATER_THAN promote(@c13 AS LONG)]]) |
         MAP (_.__ROW_VERSION AS __ROW_VERSION, _.COL1 AS COL1, _.ID AS ID)
-    task_count: 311
+    task_count: 312
     task_total_time_ms: 24
     transform_count: 85
     transform_time_ms: 10
@@ -448,7 +448,7 @@ versions-queries:
     ref: versions-tests.yamsql:457
     explain: ISCAN(T4_COL4_VERSION [EQUALS promote(@c20 AS LONG)]) | MAP (_.__ROW_VERSION
         AS __ROW_VERSION, _.ID AS ID, _.COL1 AS COL1)
-    task_count: 692
+    task_count: 694
     task_total_time_ms: 73
     transform_count: 216
     transform_time_ms: 30
@@ -461,7 +461,7 @@ versions-queries:
     explain: ISCAN(T4_COL2 <,>) | FLATMAP q0 -> { TF explode(arrayDistinct(q0.COL4))
         | FILTER _._0 EQUALS promote(@c9 AS LONG) AS q1 RETURN (q0.__ROW_VERSION AS
         __ROW_VERSION, q0.ID AS ID, q0.COL1 AS COL1) }
-    task_count: 657
+    task_count: 658
     task_total_time_ms: 66
     transform_count: 193
     transform_time_ms: 24
@@ -474,7 +474,7 @@ versions-queries:
     ref: versions-tests.yamsql:492
     explain: ISCAN(T4_COL4_VERSION [EQUALS promote(@c20 AS LONG)] REVERSE) | MAP (_.__ROW_VERSION
         AS __ROW_VERSION, _.ID AS ID, _.COL1 AS COL1)
-    task_count: 395
+    task_count: 397
     task_total_time_ms: 31
     transform_count: 133
     transform_time_ms: 13
@@ -486,7 +486,7 @@ versions-queries:
     ref: versions-tests.yamsql:508
     explain: SCAN([IS UNINDEXED_T]) | FILTER _.COL2 EQUALS promote(@c7 AS STRING)
         | MAP (_.ID AS ID, _.COL1 AS COL1, _.COL2 AS COL2)
-    task_count: 218
+    task_count: 220
     task_total_time_ms: 13
     transform_count: 64
     transform_time_ms: 3
@@ -499,7 +499,7 @@ versions-queries:
     ref: versions-tests.yamsql:516
     explain: SCAN([IS UNINDEXED_T]) | FILTER _.COL2 EQUALS promote(@c11 AS STRING)
         | MAP (_.__ROW_VERSION AS __ROW_VERSION, _.ID AS ID, _.COL1 AS COL1)
-    task_count: 218
+    task_count: 220
     task_total_time_ms: 13
     transform_count: 64
     transform_time_ms: 3
@@ -513,7 +513,7 @@ versions-queries:
         OR _.COL2 EQUALS promote(@c14 AS STRING)) AND _.COL1 EQUALS promote(@c5 AS
         LONG) | MAP (_.__ROW_VERSION AS __ROW_VERSION, _.ID AS ID, _.COL1 AS COL1,
         _.COL2 AS COL2)
-    task_count: 360
+    task_count: 373
     task_total_time_ms: 34
     transform_count: 97
     transform_time_ms: 11
@@ -528,8 +528,8 @@ versions-queries:
         q0.COL2 AS q1 RETURN (q0.__ROW_VERSION AS __ROW_VERSION, (q0.ID AS ID, q0.COL1
         AS COL1, q0.COL2 AS COL2) AS A, (q1.ID AS ID, q1.COL1 AS COL1, q1.COL2 AS
         COL2) AS B) }
-    task_count: 875
-    task_total_time_ms: 115
+    task_count: 878
+    task_total_time_ms: 148
     transform_count: 250
     transform_time_ms: 56
     transform_yield_count: 89
@@ -545,10 +545,10 @@ versions-queries:
         [EQUALS q0.COL2]) | FILTER _.COL1 EQUALS promote(@c41 AS STRING) AS q1 RETURN
         (q0.__ROW_VERSION AS VERSION3, q0.ID AS ID3, q1.__ROW_VERSION AS VERSION4,
         q1.ID AS ID4, q0.COL2 AS COL2, q1.COL4 AS COL4) }'
-    task_count: 1339
+    task_count: 1341
     task_total_time_ms: 144
     transform_count: 355
-    transform_time_ms: 54
+    transform_time_ms: 68
     transform_yield_count: 115
     insert_time_ms: 3
     insert_new_count: 187
@@ -563,7 +563,7 @@ versions-queries:
         [EQUALS q0.COL2, EQUALS promote(@c69 AS LONG)]) | FILTER _.COL1 EQUALS promote(@c41
         AS STRING) AS q1 RETURN (q0.__ROW_VERSION AS VERSION3, q0.ID AS ID3, q1.__ROW_VERSION
         AS VERSION4, q1.ID AS ID4, q0.COL2 AS COL2, q1.COL4 AS COL4) }'
-    task_count: 2513
+    task_count: 2516
     task_total_time_ms: 360
     transform_count: 833
     transform_time_ms: 138
@@ -580,7 +580,7 @@ versions-queries:
         [EQUALS q0.COL2, EQUALS promote(@c63 AS LONG)]) | FILTER _.COL1 EQUALS promote(@c35
         AS STRING) AS q1 RETURN (q0.ID AS ID3, q1.__ROW_VERSION AS VERSION4, q1.ID
         AS ID4, q0.COL2 AS COL2, q1.COL4 AS COL4) }'
-    task_count: 2513
+    task_count: 2516
     task_total_time_ms: 350
     transform_count: 832
     transform_time_ms: 129
@@ -597,12 +597,12 @@ versions-queries:
         q0.COL2]) | FILTER _.COL1 EQUALS @c43 AND promote(@c53 AS LONG) IN _.COL4
         AS q1 RETURN (q0.__ROW_VERSION AS VERSION3, q0.ID AS ID3, q1.__ROW_VERSION
         AS VERSION4, q1.ID AS ID4, q0.COL2 AS COL2, q1.COL4 AS COL4) }'
-    task_count: 3413
+    task_count: 3433
     task_total_time_ms: 522
     transform_count: 1105
     transform_time_ms: 188
     transform_yield_count: 240
-    insert_time_ms: 10
+    insert_time_ms: 14
     insert_new_count: 546
     insert_reused_count: 42
 -   query: EXPLAIN select "__ROW_VERSION", id, col1, col3 from t4 where col3 in (1,
@@ -611,7 +611,7 @@ versions-queries:
     explain: TF explode(arrayDistinct(promote(@c13 AS ARRAY(LONG)))) | FLATMAP q0
         -> { ISCAN(T4_COL3_VERSION [EQUALS q0._0]) AS q1 RETURN (q1.__ROW_VERSION
         AS __ROW_VERSION, q1.ID AS ID, q1.COL1 AS COL1, q1.COL3 AS COL3) }
-    task_count: 1414
+    task_count: 1415
     task_total_time_ms: 126
     transform_count: 395
     transform_time_ms: 33
@@ -625,8 +625,8 @@ versions-queries:
     explain: '[IN arrayDistinct(promote(@c13 AS ARRAY(LONG))) SORTED] | INJOIN q0
         -> { ISCAN(T4_COL3_VERSION [EQUALS q0._0]) | MAP (_.__ROW_VERSION AS __ROW_VERSION,
         _.ID AS ID, _.COL1 AS COL1, _.COL3 AS COL3) }'
-    task_count: 824
-    task_total_time_ms: 72
+    task_count: 825
+    task_total_time_ms: 89
     transform_count: 258
     transform_time_ms: 24
     transform_yield_count: 71
@@ -639,10 +639,10 @@ versions-queries:
     explain: '[IN arrayDistinct(promote(@c13 AS ARRAY(LONG))) SORTED] | INJOIN q0
         -> { ISCAN(T4_COL3_VERSION [EQUALS q0._0] REVERSE) | MAP (_.__ROW_VERSION
         AS __ROW_VERSION, _.ID AS ID, _.COL1 AS COL1, _.COL3 AS COL3) }'
-    task_count: 479
-    task_total_time_ms: 83
+    task_count: 480
+    task_total_time_ms: 39
     transform_count: 187
-    transform_time_ms: 39
+    transform_time_ms: 18
     transform_yield_count: 53
     insert_time_ms: 0
     insert_new_count: 34
@@ -654,7 +654,7 @@ versions-queries:
         <,> -> [COL1: VALUE:[0], ID: KEY:[2]]) | FILTER _.COL1 EQUALS promote(@c21
         AS STRING) | FETCH AS q1 RETURN ((q0.ID AS ID, q0.COL1 AS COL1, q0.COL2 AS
         COL2) AS T2, (q1.ID AS ID, q1.COL1 AS COL1, q1.COL2 AS COL2) AS T3) }'
-    task_count: 824
+    task_count: 826
     task_total_time_ms: 117
     transform_count: 206
     transform_time_ms: 37
@@ -670,8 +670,8 @@ versions-queries:
         _.COL1 EQUALS promote(@c21 AS STRING) | FETCH AS q1 RETURN ((q0.ID AS ID,
         q0.COL1 AS COL1, q0.COL2 AS COL2) AS T2, (q1.ID AS ID, q1.COL1 AS COL1, q1.COL2
         AS COL2) AS T3) }'
-    task_count: 1221
-    task_total_time_ms: 113
+    task_count: 1223
+    task_total_time_ms: 139
     transform_count: 314
     transform_time_ms: 38
     transform_yield_count: 92
@@ -686,7 +686,7 @@ versions-queries:
         promote(@c15 AS LONG) AS q1 RETURN ((q1.__ROW_VERSION AS __ROW_VERSION, q1.ID
         AS ID, q1.COL1 AS COL1, q1.COL2 AS COL2) AS A, (q0.__ROW_VERSION AS __ROW_VERSION,
         q0.ID AS ID, q0.COL1 AS COL1, q0.COL2 AS COL2) AS B) }
-    task_count: 1341
+    task_count: 1361
     task_total_time_ms: 166
     transform_count: 355
     transform_time_ms: 54
@@ -706,11 +706,11 @@ versions-queries:
         AS __ROW_VERSION, q0.ID AS ID, q0.COL1 AS COL1, q0.COL2 AS COL2) AS B, (q3._1.__ROW_VERSION
         AS __ROW_VERSION, q3._1.ID AS ID, q3._1.COL1 AS COL1, q3._1.COL2 AS COL2)
         AS C) }
-    task_count: 4614
-    task_total_time_ms: 241
+    task_count: 4643
+    task_total_time_ms: 513
     transform_count: 1533
-    transform_time_ms: 92
+    transform_time_ms: 225
     transform_yield_count: 293
-    insert_time_ms: 10
+    insert_time_ms: 17
     insert_new_count: 732
     insert_reused_count: 65

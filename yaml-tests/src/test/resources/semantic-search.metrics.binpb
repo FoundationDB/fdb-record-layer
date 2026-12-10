@@ -1,7 +1,7 @@
 Â
 É
 semantic-search-queriesÁEXPLAIN select docId, title, euclidean_distance(embedding, ?) from documents where zone = 'zone1' and bookshelf = 'fiction' qualify row_number() over (partition by zone, bookshelf order by euclidean_distance(embedding, ?) asc) <= 1‹
-”¢¡—	B ›à€(0õÛ8@ÚISCAN(DOCUMENTSEUCLIDEANINDEX [EQUALS promote(@c16 AS STRING), EQUALS promote(@c20 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL @c9: @c44}:[] BY_DISTANCE) | MAP (_.DOCID AS DOCID, _.TITLE AS TITLE, (_.EMBEDDING) euclidean_distance @c9 AS _2)…digraph G {
+’¢¡—	B ›à€(0õÛ8@ÚISCAN(DOCUMENTSEUCLIDEANINDEX [EQUALS promote(@c16 AS STRING), EQUALS promote(@c20 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL @c9: @c44}:[] BY_DISTANCE) | MAP (_.DOCID AS DOCID, _.TITLE AS TITLE, (_.EMBEDDING) euclidean_distance @c9 AS _2)…digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -13,7 +13,7 @@
 }®
 ¸
 semantic-search-queries‡EXPLAIN select docId, euclidean_distance(embedding, ?) from documents where zone = 'zone1' and bookshelf = 'fiction' qualify row_number() over (partition by zone, bookshelf order by euclidean_distance(embedding, ?) asc) <= 3¶
-”≠¶ÿB ªá≠(0™ª8@‡ISCAN(DOCUMENTSEUCLIDEANINDEX [EQUALS promote(@c14 AS STRING), EQUALS promote(@c18 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL @c7: @c42}:[] BY_DISTANCE) | MAP (_.DOCID AS DOCID, (_.EMBEDDING) euclidean_distance @c7 AS _1)•digraph G {
+’áïÜB  √‚(0™ª8@‡ISCAN(DOCUMENTSEUCLIDEANINDEX [EQUALS promote(@c14 AS STRING), EQUALS promote(@c18 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL @c7: @c42}:[] BY_DISTANCE) | MAP (_.DOCID AS DOCID, (_.EMBEDDING) euclidean_distance @c7 AS _1)•digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -22,24 +22,10 @@
   3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index</td></tr><tr><td align="left">DOCUMENTSEUCLIDEANINDEX</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(STRING AS ZONE, STRING AS DOCID, STRING AS BOOKSHELF, STRING AS TITLE, VECTOR(16, 3) AS EMBEDDING)" ];
   3 -> 2 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   2 -> 1 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
-}ü
+}®
 ¸
-semantic-search-queries‡EXPLAIN select docId, euclidean_distance(embedding, ?) from documents where zone = 'zone1' and bookshelf = 'fiction' qualify 3 >= row_number() over (partition by zone, bookshelf order by euclidean_distance(embedding, ?) asc)ù
-”òç•B ∂ˆ®
-(0ﬂ–A8@‡ISCAN(DOCUMENTSEUCLIDEANINDEX [EQUALS promote(@c14 AS STRING), EQUALS promote(@c18 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL @c7: @c20}:[] BY_DISTANCE) | MAP (_.DOCID AS DOCID, (_.EMBEDDING) euclidean_distance @c7 AS _1)údigraph G {
-  fontname=courier;
-  rankdir=BT;
-  splines=line;
-  1 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">MAP (q2.DOCID AS DOCID, (q2.EMBEDDING) euclidean_distance @c7 AS _1)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(STRING AS DOCID, DOUBLE AS _1)" ];
-  2 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index Scan</td></tr><tr><td align="left">prefix comparisons: [EQUALS promote(@c14 AS STRING), EQUALS promote(@c18 AS STRING)]</td></tr><tr><td align="left">distanceRank: DISTANCE_RANK_LESS_THAN @c7: @c20</td></tr><tr><td align="left">scan options: []</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(STRING AS ZONE, STRING AS DOCID, STRING AS BOOKSHELF, STRING AS TITLE, VECTOR(16, 3) AS EMBEDDING)" ];
-  3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index</td></tr><tr><td align="left">DOCUMENTSEUCLIDEANINDEX</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(STRING AS ZONE, STRING AS DOCID, STRING AS BOOKSHELF, STRING AS TITLE, VECTOR(16, 3) AS EMBEDDING)" ];
-  3 -> 2 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
-  2 -> 1 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
-}û
-˚
-semantic-search-queriesﬂEXPLAIN select docId, euclidean_distance(embedding, ?) from documents where zone = 'zone1' and bookshelf = 'fiction' qualify 3 > row_number() over (partition by zone, bookshelf order by euclidean_distance(embedding, ?) asc)ù
-”œØ÷B îı§
-(0§◊\8@◊ISCAN(DOCUMENTSEUCLIDEANINDEX [EQUALS promote(@c14 AS STRING), EQUALS promote(@c18 AS STRING)]:{DISTANCE_RANK_LESS_THAN @c7: @c20}:[] BY_DISTANCE) | MAP (_.DOCID AS DOCID, (_.EMBEDDING) euclidean_distance @c7 AS _1)•digraph G {
+semantic-search-queries‡EXPLAIN select docId, euclidean_distance(embedding, ?) from documents where zone = 'zone1' and bookshelf = 'fiction' qualify 3 >= row_number() over (partition by zone, bookshelf order by euclidean_distance(embedding, ?) asc)¶
+’ÌÛªB —”¿(0ﬂ–A8@‡ISCAN(DOCUMENTSEUCLIDEANINDEX [EQUALS promote(@c14 AS STRING), EQUALS promote(@c18 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL @c7: @c20}:[] BY_DISTANCE) | MAP (_.DOCID AS DOCID, (_.EMBEDDING) euclidean_distance @c7 AS _1)•digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -48,10 +34,23 @@
   3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index</td></tr><tr><td align="left">DOCUMENTSEUCLIDEANINDEX</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(STRING AS ZONE, STRING AS DOCID, STRING AS BOOKSHELF, STRING AS TITLE, VECTOR(16, 3) AS EMBEDDING)" ];
   3 -> 2 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   2 -> 1 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+}ï
+˚
+semantic-search-queriesﬂEXPLAIN select docId, euclidean_distance(embedding, ?) from documents where zone = 'zone1' and bookshelf = 'fiction' qualify 3 > row_number() over (partition by zone, bookshelf order by euclidean_distance(embedding, ?) asc)î
+’ã˛¢
+B µñû(0§◊\8@◊ISCAN(DOCUMENTSEUCLIDEANINDEX [EQUALS promote(@c14 AS STRING), EQUALS promote(@c18 AS STRING)]:{DISTANCE_RANK_LESS_THAN @c7: @c20}:[] BY_DISTANCE) | MAP (_.DOCID AS DOCID, (_.EMBEDDING) euclidean_distance @c7 AS _1)údigraph G {
+  fontname=courier;
+  rankdir=BT;
+  splines=line;
+  1 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">MAP (q2.DOCID AS DOCID, (q2.EMBEDDING) euclidean_distance @c7 AS _1)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(STRING AS DOCID, DOUBLE AS _1)" ];
+  2 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index Scan</td></tr><tr><td align="left">prefix comparisons: [EQUALS promote(@c14 AS STRING), EQUALS promote(@c18 AS STRING)]</td></tr><tr><td align="left">distanceRank: DISTANCE_RANK_LESS_THAN @c7: @c20</td></tr><tr><td align="left">scan options: []</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(STRING AS ZONE, STRING AS DOCID, STRING AS BOOKSHELF, STRING AS TITLE, VECTOR(16, 3) AS EMBEDDING)" ];
+  3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index</td></tr><tr><td align="left">DOCUMENTSEUCLIDEANINDEX</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(STRING AS ZONE, STRING AS DOCID, STRING AS BOOKSHELF, STRING AS TITLE, VECTOR(16, 3) AS EMBEDDING)" ];
+  3 -> 2 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  2 -> 1 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
 }Ÿ
 Ú
 semantic-search-queries÷EXPLAIN select docId from documents where zone = 'zone1' and bookshelf = 'science' qualify row_number() over (partition by zone, bookshelf order by euclidean_distance(embedding, ?) asc options ef_search = 100) <= 2·
-”©¨…B œÑØ(0ô±8@≈ISCAN(DOCUMENTSEUCLIDEANINDEX [EQUALS promote(@c7 AS STRING), EQUALS promote(@c11 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL @c29: @c39}:[hnswEfSearch: 100] BY_DISTANCE) | MAP (_.DOCID AS DOCID)˚digraph G {
+’Ó¿◊B ¬Êé(0ô±8@≈ISCAN(DOCUMENTSEUCLIDEANINDEX [EQUALS promote(@c7 AS STRING), EQUALS promote(@c11 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL @c29: @c39}:[hnswEfSearch: 100] BY_DISTANCE) | MAP (_.DOCID AS DOCID)˚digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -63,7 +62,7 @@
 }∆
 Ò
 semantic-search-queries’EXPLAIN select docId from documents where zone = 'zone1' and bookshelf = 'science' qualify row_number() over (partition by zone, bookshelf order by euclidean_distance(embedding, ?) asc options ef_search = 200) < 3œ
-”È›—B îßÁ(0â˙8@ºISCAN(DOCUMENTSEUCLIDEANINDEX [EQUALS promote(@c7 AS STRING), EQUALS promote(@c11 AS STRING)]:{DISTANCE_RANK_LESS_THAN @c29: @c38}:[hnswEfSearch: 200] BY_DISTANCE) | MAP (_.DOCID AS DOCID)Údigraph G {
+’È›—B îßÁ(0â˙8@ºISCAN(DOCUMENTSEUCLIDEANINDEX [EQUALS promote(@c7 AS STRING), EQUALS promote(@c11 AS STRING)]:{DISTANCE_RANK_LESS_THAN @c29: @c38}:[hnswEfSearch: 200] BY_DISTANCE) | MAP (_.DOCID AS DOCID)Údigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -75,7 +74,7 @@
 }å
 Ÿ
 semantic-search-queriesΩEXPLAIN select docId from documents where zone = 'zone2' and bookshelf = 'fiction' qualify row_number() over (partition by zone, bookshelf order by euclidean_distance(embedding, ?) asc) < 2≠
-”´Ù§B ≥ﬁÆ(0õÆ8@´ISCAN(DOCUMENTSEUCLIDEANINDEX [EQUALS promote(@c7 AS STRING), EQUALS promote(@c11 AS STRING)]:{DISTANCE_RANK_LESS_THAN @c29: @c34}:[] BY_DISTANCE) | MAP (_.DOCID AS DOCID)·digraph G {
+’äÜï	B ≥ﬁÆ(0õÆ8@´ISCAN(DOCUMENTSEUCLIDEANINDEX [EQUALS promote(@c7 AS STRING), EQUALS promote(@c11 AS STRING)]:{DISTANCE_RANK_LESS_THAN @c29: @c34}:[] BY_DISTANCE) | MAP (_.DOCID AS DOCID)·digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -87,7 +86,7 @@
 }ñ
 ˆ
 semantic-search-queries⁄EXPLAIN select docId, cosine_distance(embedding, ?) from documents where zone = 'zone1' and bookshelf = 'fiction' qualify row_number() over (partition by zone, bookshelf order by cosine_distance(embedding, ?) asc) <= 2ö
-”≈¶â	B Ø÷≥(0•8@⁄ISCAN(DOCUMENTSCOSINEINDEX [EQUALS promote(@c14 AS STRING), EQUALS promote(@c18 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL @c7: @c42}:[] BY_DISTANCE) | MAP (_.DOCID AS DOCID, (_.EMBEDDING) cosine_distance @c7 AS _1)üdigraph G {
+’≈¶â	B Ø÷≥(0•8@⁄ISCAN(DOCUMENTSCOSINEINDEX [EQUALS promote(@c14 AS STRING), EQUALS promote(@c18 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL @c7: @c42}:[] BY_DISTANCE) | MAP (_.DOCID AS DOCID, (_.EMBEDDING) cosine_distance @c7 AS _1)üdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -99,7 +98,7 @@
 }–
 Ô
 semantic-search-queries”EXPLAIN select docId from documents where zone = 'zone1' and bookshelf = 'science' qualify row_number() over (partition by zone, bookshelf order by cosine_distance(embedding, ?) asc options ef_search = 150) <= 3€
-”Ü˘ÁB ﬂŸπ(0–ÿ8@¬ISCAN(DOCUMENTSCOSINEINDEX [EQUALS promote(@c7 AS STRING), EQUALS promote(@c11 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL @c29: @c39}:[hnswEfSearch: 150] BY_DISTANCE) | MAP (_.DOCID AS DOCID)¯digraph G {
+’¸Ÿç	B ﬂŸπ(0–ÿ8@¬ISCAN(DOCUMENTSCOSINEINDEX [EQUALS promote(@c7 AS STRING), EQUALS promote(@c11 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL @c29: @c39}:[hnswEfSearch: 150] BY_DISTANCE) | MAP (_.DOCID AS DOCID)¯digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -111,7 +110,7 @@
 }ü
 ⁄
 semantic-search-queriesæEXPLAIN select docId from documents where zone = 'zone2' and bookshelf = 'science' qualify row_number() over (partition by zone, bookshelf order by euclidean_distance(embedding, ?) asc) <= 1ø
-”Â”…B ‹ÒÓ(0¨¯8@¥ISCAN(DOCUMENTSEUCLIDEANINDEX [EQUALS promote(@c7 AS STRING), EQUALS promote(@c11 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL @c29: @c35}:[] BY_DISTANCE) | MAP (_.DOCID AS DOCID)Ídigraph G {
+’ “œB ≤ø‹(0¨¯8@¥ISCAN(DOCUMENTSEUCLIDEANINDEX [EQUALS promote(@c7 AS STRING), EQUALS promote(@c11 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL @c29: @c35}:[] BY_DISTANCE) | MAP (_.DOCID AS DOCID)Ídigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -123,7 +122,7 @@
 }ü
 ⁄
 semantic-search-queriesæEXPLAIN select docId from documents where zone = 'zone1' and bookshelf = 'fiction' qualify row_number() over (partition by zone, bookshelf order by euclidean_distance(embedding, ?) asc) <= ?ø
-”Â”…B ‹ÒÓ(0¨¯8@¥ISCAN(DOCUMENTSEUCLIDEANINDEX [EQUALS promote(@c7 AS STRING), EQUALS promote(@c11 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL @c29: @c35}:[] BY_DISTANCE) | MAP (_.DOCID AS DOCID)Ídigraph G {
+’ “œB ≤ø‹(0¨¯8@¥ISCAN(DOCUMENTSEUCLIDEANINDEX [EQUALS promote(@c7 AS STRING), EQUALS promote(@c11 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL @c29: @c35}:[] BY_DISTANCE) | MAP (_.DOCID AS DOCID)Ídigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -135,7 +134,7 @@
 }ü
 ⁄
 semantic-search-queriesæEXPLAIN select docId from documents where zone = 'zone1' and bookshelf = 'science' qualify row_number() over (partition by zone, bookshelf order by euclidean_distance(embedding, ?) asc) <= 1ø
-”Â”…B ‹ÒÓ(0¨¯8@¥ISCAN(DOCUMENTSEUCLIDEANINDEX [EQUALS promote(@c7 AS STRING), EQUALS promote(@c11 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL @c29: @c35}:[] BY_DISTANCE) | MAP (_.DOCID AS DOCID)Ídigraph G {
+’ “œB ≤ø‹(0¨¯8@¥ISCAN(DOCUMENTSEUCLIDEANINDEX [EQUALS promote(@c7 AS STRING), EQUALS promote(@c11 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL @c29: @c35}:[] BY_DISTANCE) | MAP (_.DOCID AS DOCID)Ídigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -147,7 +146,7 @@
 }ü
 ⁄
 semantic-search-queriesæEXPLAIN select docId from documents where zone = 'zone1' and bookshelf = 'fiction' qualify row_number() over (partition by zone, bookshelf order by euclidean_distance(embedding, ?) asc) <= 5ø
-”Â”…B ‹ÒÓ(0¨¯8@¥ISCAN(DOCUMENTSEUCLIDEANINDEX [EQUALS promote(@c7 AS STRING), EQUALS promote(@c11 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL @c29: @c35}:[] BY_DISTANCE) | MAP (_.DOCID AS DOCID)Ídigraph G {
+’ “œB ≤ø‹(0¨¯8@¥ISCAN(DOCUMENTSEUCLIDEANINDEX [EQUALS promote(@c7 AS STRING), EQUALS promote(@c11 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL @c29: @c35}:[] BY_DISTANCE) | MAP (_.DOCID AS DOCID)Ídigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -159,7 +158,7 @@
 }Á 
 ¿
 semantic-search-queries§EXPLAIN select title from documents where zone = 'zone1' and bookshelf = 'fiction' qualify (row_number() over (partition by zone, bookshelf order by cosine_distance(embedding, ?) asc) <= 1 or row_number() over (partition by zone, bookshelf order by euclidean_distance(embedding, ?) asc) <= 1)°
-–à˛ëé ∫™π(10¨Ê?8'@˜ISCAN(DOCUMENTSCOSINEINDEX [EQUALS promote(@c7 AS STRING), EQUALS promote(@c11 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL @c30: @c36}:[] BY_DISTANCE) ‚à™ ISCAN(DOCUMENTSEUCLIDEANINDEX [EQUALS promote(@c7 AS STRING), EQUALS promote(@c11 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL @c54: @c36}:[] BY_DISTANCE) COMPARE BY (recordType([_]), _.DOCID) | MAP (_.TITLE AS TITLE)àdigraph G {
+“à˛ëé ¥‹Í(10¨Ê?8'@˜ISCAN(DOCUMENTSCOSINEINDEX [EQUALS promote(@c7 AS STRING), EQUALS promote(@c11 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL @c30: @c36}:[] BY_DISTANCE) ‚à™ ISCAN(DOCUMENTSEUCLIDEANINDEX [EQUALS promote(@c7 AS STRING), EQUALS promote(@c11 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL @c54: @c36}:[] BY_DISTANCE) COMPARE BY (recordType([_]), _.DOCID) | MAP (_.TITLE AS TITLE)àdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -177,7 +176,7 @@
 }Ò-
 ˛
 semantic-search-queries‚EXPLAIN select r.reviewId, r.rating, d2.docId, d2.title from reviews r join documents d1 on r.zone = d1.zone and r.docId = d1.docId join documents d2 on d2.zone = d1.zone and d2.bookshelf = d1.bookshelf where r.reviewId = 'r1' qualify row_number() over (partition by d2.zone, d2.bookshelf order by euclidean_distance(d2.embedding, d1.embedding) asc) <= 3Ì*
-œΩïö&≤ “ˇ˙({0¡ºŒ8Ü@åSCAN([IS REVIEWS, EQUALS promote(@c62 AS STRING)]) | FLATMAP q0 -> { SCAN([IS DOCUMENTS, EQUALS q0.ZONE, EQUALS q0.DOCID]) | FLATMAP q1 -> { ISCAN(DOCUMENTSEUCLIDEANINDEX [EQUALS q1.ZONE, EQUALS q1.BOOKSHELF]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL q1.EMBEDDING: @c94}:[] BY_DISTANCE) AS q2 RETURN q2 } AS q2 RETURN (q0.REVIEWID AS REVIEWID, q0.RATING AS RATING, q2.DOCID AS DOCID, q2.TITLE AS TITLE) }Ω'digraph G {
+—¸«Ø]≤ ‘Ì¶#({0¡ºŒ8Ü@åSCAN([IS REVIEWS, EQUALS promote(@c62 AS STRING)]) | FLATMAP q0 -> { SCAN([IS DOCUMENTS, EQUALS q0.ZONE, EQUALS q0.DOCID]) | FLATMAP q1 -> { ISCAN(DOCUMENTSEUCLIDEANINDEX [EQUALS q1.ZONE, EQUALS q1.BOOKSHELF]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL q1.EMBEDDING: @c94}:[] BY_DISTANCE) AS q2 RETURN q2 } AS q2 RETURN (q0.REVIEWID AS REVIEWID, q0.RATING AS RATING, q2.DOCID AS DOCID, q2.TITLE AS TITLE) }Ω'digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -197,14 +196,6 @@
   8 -> 6 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   4 -> 1 [ label=<&nbsp;q8> label="q8" color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   {
-    6 -> 4 [ color="blue" style="dotted" arrowhead="none" tailport="nw" headport="s" constraint="false" ];
-  }
-  {
-    rank=same;
-    rankDir=LR;
-    5 -> 6 [ color="red" style="invis" ];
-  }
-  {
     5 -> 1 [ color="blue" style="dotted" arrowhead="none" tailport="nw" headport="s" constraint="false" ];
   }
   {
@@ -215,10 +206,18 @@
     rankDir=LR;
     2 -> 4 [ color="red" style="invis" ];
   }
+  {
+    6 -> 4 [ color="blue" style="dotted" arrowhead="none" tailport="nw" headport="s" constraint="false" ];
+  }
+  {
+    rank=same;
+    rankDir=LR;
+    5 -> 6 [ color="red" style="invis" ];
+  }
 }µ2
 ‚
 semantic-search-queries∆EXPLAIN select r.reviewText, d2.title from reviews r join documents d1 on r.zone = d1.zone and r.docId = d1.docId join documents d2 on d2.zone = d1.zone and d2.bookshelf = 'fiction' where r.rating >= 5 qualify row_number() over (partition by d2.zone, d2.bookshelf order by cosine_distance(d2.embedding, d1.embedding) asc) <= 2Õ/
-˘Êè2° ÔÕÕ(Ñ0ËÃ›8Ñ@0èSCAN([IS REVIEWS]) | FILTER _.RATING GREATER_THAN_OR_EQUALS promote(@c53 AS LONG) | FLATMAP q0 -> { SCAN([IS DOCUMENTS, EQUALS q0.ZONE, EQUALS q0.DOCID]) | FLATMAP q1 -> { ISCAN(DOCUMENTSCOSINEINDEX [EQUALS q1.ZONE, EQUALS promote(@c46 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL q1.EMBEDDING: @c85}:[] BY_DISTANCE) AS q2 RETURN q2 } AS q2 RETURN (q0.REVIEWTEXT AS REVIEWTEXT, q2.TITLE AS TITLE) }ô,digraph G {
+Ú´õ¢F° ÔÕÕ(Ñ0ËÃ›8Ñ@0èSCAN([IS REVIEWS]) | FILTER _.RATING GREATER_THAN_OR_EQUALS promote(@c53 AS LONG) | FLATMAP q0 -> { SCAN([IS DOCUMENTS, EQUALS q0.ZONE, EQUALS q0.DOCID]) | FLATMAP q1 -> { ISCAN(DOCUMENTSCOSINEINDEX [EQUALS q1.ZONE, EQUALS promote(@c46 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL q1.EMBEDDING: @c85}:[] BY_DISTANCE) AS q2 RETURN q2 } AS q2 RETURN (q0.REVIEWTEXT AS REVIEWTEXT, q2.TITLE AS TITLE) }ô,digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -240,12 +239,7 @@
   9 -> 7 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   5 -> 1 [ label=<&nbsp;q8> label="q8" color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   {
-    7 -> 5 [ color="blue" style="dotted" arrowhead="none" tailport="nw" headport="s" constraint="false" ];
-  }
-  {
-    rank=same;
-    rankDir=LR;
-    6 -> 7 [ color="red" style="invis" ];
+    2 -> 1 [ color="blue" style="dotted" arrowhead="none" tailport="nw" headport="s" constraint="false" ];
   }
   {
     6 -> 1 [ color="blue" style="dotted" arrowhead="none" tailport="nw" headport="s" constraint="false" ];
@@ -254,19 +248,23 @@
     5 -> 1 [ color="blue" style="dotted" arrowhead="none" tailport="nw" headport="s" constraint="false" ];
   }
   {
-    2 -> 1 [ color="blue" style="dotted" arrowhead="none" tailport="nw" headport="s" constraint="false" ];
-  }
-  {
     rank=same;
     rankDir=LR;
     2 -> 5 [ color="red" style="invis" ];
   }
+  {
+    7 -> 5 [ color="blue" style="dotted" arrowhead="none" tailport="nw" headport="s" constraint="false" ];
+  }
+  {
+    rank=same;
+    rankDir=LR;
+    6 -> 7 [ color="red" style="invis" ];
+  }
 }∞3
 á
 semantic-search-queriesÎEXPLAIN select r.reviewId, d2.docId, d2.title from reviews r join documents d1 on r.zone = d1.zone and r.docId = d1.docId join documents d2 on d2.zone = d1.zone and d2.bookshelf = 'science' where r.zone = 'zone1' qualify row_number() over (partition by d2.zone, d2.bookshelf order by euclidean_distance(d2.embedding, d1.embedding) asc options ef_search = 100) < 2£0
-Û
-æ◊ï´ —∏È
-(v0ı›è8g@ØSCAN([IS REVIEWS]) | FLATMAP q0 -> { SCAN([IS DOCUMENTS]) | FILTER q0.ZONE EQUALS _.ZONE AND q0.ZONE EQUALS promote(@c56 AS STRING) AND _.DOCID EQUALS q0.DOCID | FLATMAP q1 -> { ISCAN(DOCUMENTSEUCLIDEANINDEX [EQUALS q1.ZONE, EQUALS promote(@c50 AS STRING)]:{DISTANCE_RANK_LESS_THAN q1.EMBEDDING: @c91}:[hnswEfSearch: 100] BY_DISTANCE) AS q2 RETURN q2 } AS q2 RETURN (q0.REVIEWID AS REVIEWID, q2.DOCID AS DOCID, q2.TITLE AS TITLE) }—,digraph G {
+ı
+–⁄éF´ û»…(v0ı›è8g@ØSCAN([IS REVIEWS]) | FLATMAP q0 -> { SCAN([IS DOCUMENTS]) | FILTER q0.ZONE EQUALS _.ZONE AND q0.ZONE EQUALS promote(@c56 AS STRING) AND _.DOCID EQUALS q0.DOCID | FLATMAP q1 -> { ISCAN(DOCUMENTSEUCLIDEANINDEX [EQUALS q1.ZONE, EQUALS promote(@c50 AS STRING)]:{DISTANCE_RANK_LESS_THAN q1.EMBEDDING: @c91}:[hnswEfSearch: 100] BY_DISTANCE) AS q2 RETURN q2 } AS q2 RETURN (q0.REVIEWID AS REVIEWID, q2.DOCID AS DOCID, q2.TITLE AS TITLE) }—,digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -312,7 +310,7 @@
 }Ï
 é
 semantic-search-queriesÚEXPLAIN select docId, title, euclidean_distance(embedding, ?) from multiTypePartitionDocs where zoneId = 1 and bookshelf = 'fiction' qualify row_number() over (partition by zoneId, bookshelf order by euclidean_distance(embedding, ?) asc) <= 1ÿ
-”ì©´B û¬ø(0‰’8@ISCAN(MULTITYPEEUCLIDEANINDEX [EQUALS promote(@c16 AS LONG), EQUALS promote(@c20 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL @c9: @c16}:[] BY_DISTANCE) | MAP (_.DOCID AS DOCID, _.TITLE AS TITLE, (_.EMBEDDING) euclidean_distance @c9 AS _2)«digraph G {
+’ªïÁ	B û¬ø(0‰’8@ISCAN(MULTITYPEEUCLIDEANINDEX [EQUALS promote(@c16 AS LONG), EQUALS promote(@c20 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL @c9: @c16}:[] BY_DISTANCE) | MAP (_.DOCID AS DOCID, _.TITLE AS TITLE, (_.EMBEDDING) euclidean_distance @c9 AS _2)«digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -324,7 +322,7 @@
 }¶
 Â
 semantic-search-queries…EXPLAIN select docId from multiTypePartitionDocs where zoneId = 1 and bookshelf = 'science' qualify row_number() over (partition by zoneId, bookshelf order by euclidean_distance(embedding, ?) asc) <= 2ª
-”ßÊ“B ÙªÔ(0äœ8@≤ISCAN(MULTITYPEEUCLIDEANINDEX [EQUALS promote(@c7 AS LONG), EQUALS promote(@c11 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL @c29: @c35}:[] BY_DISTANCE) | MAP (_.DOCID AS DOCID)Ëdigraph G {
+’çôí	B ÙªÔ(0äœ8@≤ISCAN(MULTITYPEEUCLIDEANINDEX [EQUALS promote(@c7 AS LONG), EQUALS promote(@c11 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL @c29: @c35}:[] BY_DISTANCE) | MAP (_.DOCID AS DOCID)Ëdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -336,7 +334,7 @@
 }ë
 ‰
 semantic-search-queries»EXPLAIN select docId from multiTypePartitionDocs where zoneId = 2 and bookshelf = 'fiction' qualify row_number() over (partition by zoneId, bookshelf order by euclidean_distance(embedding, ?) asc) < 2ß
-”ÏÇÿB ú˛≠(0‹„8@®ISCAN(MULTITYPEEUCLIDEANINDEX [EQUALS promote(@c7 AS LONG), EQUALS promote(@c11 AS STRING)]:{DISTANCE_RANK_LESS_THAN @c29: @c7}:[] BY_DISTANCE) | MAP (_.DOCID AS DOCID)ﬁdigraph G {
+’öÿßB ®©à(0‹„8@®ISCAN(MULTITYPEEUCLIDEANINDEX [EQUALS promote(@c7 AS LONG), EQUALS promote(@c11 AS STRING)]:{DISTANCE_RANK_LESS_THAN @c29: @c7}:[] BY_DISTANCE) | MAP (_.DOCID AS DOCID)ﬁdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -348,7 +346,7 @@
 }ù
 Å
 semantic-search-queriesÂEXPLAIN select docId, cosine_distance(embedding, ?) from multiTypePartitionDocs where zoneId = 1 and bookshelf = 'fiction' qualify row_number() over (partition by zoneId, bookshelf order by cosine_distance(embedding, ?) asc) <= 3ñ
-”ƒ‰ÁB å⁄¬(0ÑË8@ÿISCAN(MULTITYPECOSINEINDEX [EQUALS promote(@c14 AS LONG), EQUALS promote(@c18 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL @c7: @c42}:[] BY_DISTANCE) | MAP (_.DOCID AS DOCID, (_.EMBEDDING) cosine_distance @c7 AS _1)ùdigraph G {
+’íÄ«B å⁄¬(0ÑË8@ÿISCAN(MULTITYPECOSINEINDEX [EQUALS promote(@c14 AS LONG), EQUALS promote(@c18 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL @c7: @c42}:[] BY_DISTANCE) | MAP (_.DOCID AS DOCID, (_.EMBEDDING) cosine_distance @c7 AS _1)ùdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -360,7 +358,7 @@
 }‡
 ˝
 semantic-search-queries·EXPLAIN select docId from multiTypePartitionDocs where zoneId = 2 and bookshelf = 'science' qualify row_number() over (partition by zoneId, bookshelf order by euclidean_distance(embedding, ?) asc options ef_search = 100) <= 1›
-”™í∫B ŒÊ‰(0Ø8@√ISCAN(MULTITYPEEUCLIDEANINDEX [EQUALS promote(@c7 AS LONG), EQUALS promote(@c11 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL @c29: @c39}:[hnswEfSearch: 100] BY_DISTANCE) | MAP (_.DOCID AS DOCID)˘digraph G {
+’ù§†	B ∞è(0Ø8@√ISCAN(MULTITYPEEUCLIDEANINDEX [EQUALS promote(@c7 AS LONG), EQUALS promote(@c11 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL @c29: @c39}:[hnswEfSearch: 100] BY_DISTANCE) | MAP (_.DOCID AS DOCID)˘digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -372,7 +370,7 @@
 }·
 Ï
 semantic-search-queries–EXPLAIN select docId, title from multiTypePartitionDocs where zoneId = ? and bookshelf = 'fiction' qualify row_number() over (partition by zoneId, bookshelf order by euclidean_distance(embedding, ?) asc) <= ?Ô
-”»™˚B °’∆(0ê¯8@√ISCAN(MULTITYPEEUCLIDEANINDEX [EQUALS promote(@c9 AS LONG), EQUALS promote(@c13 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL @c31: @c9}:[] BY_DISTANCE) | MAP (_.DOCID AS DOCID, _.TITLE AS TITLE)ãdigraph G {
+’»™˚B °’∆(0ê¯8@√ISCAN(MULTITYPEEUCLIDEANINDEX [EQUALS promote(@c9 AS LONG), EQUALS promote(@c13 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL @c31: @c9}:[] BY_DISTANCE) | MAP (_.DOCID AS DOCID, _.TITLE AS TITLE)ãdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -384,7 +382,7 @@
 }Ì
 ¯
 semantic-search-queries‹EXPLAIN select docId, title from multiTypePartitionDocs where zoneId = ? and bookshelf = 'fiction' qualify row_number() over (partition by zoneId, bookshelf order by euclidean_distance(embedding, ?) asc nulls first) <= ?Ô
-”·èﬂB Ú∂‘(0åÂ8@√ISCAN(MULTITYPEEUCLIDEANINDEX [EQUALS promote(@c9 AS LONG), EQUALS promote(@c13 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL @c31: @c9}:[] BY_DISTANCE) | MAP (_.DOCID AS DOCID, _.TITLE AS TITLE)ãdigraph G {
+’Û ﬁB Ù∫Ç(0åÂ8@√ISCAN(MULTITYPEEUCLIDEANINDEX [EQUALS promote(@c9 AS LONG), EQUALS promote(@c13 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL @c31: @c9}:[] BY_DISTANCE) | MAP (_.DOCID AS DOCID, _.TITLE AS TITLE)ãdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -396,7 +394,7 @@
 }È
 Ù
 semantic-search-queriesÿEXPLAIN select docId, title from multiTypePartitionDocs where zoneId = ? and bookshelf = 'fiction' qualify row_number() over (partition by zoneId, bookshelf order by euclidean_distance(embedding, ?) nulls first) <= ?Ô
-”úöÃB Áø°(0¨π8@√ISCAN(MULTITYPEEUCLIDEANINDEX [EQUALS promote(@c9 AS LONG), EQUALS promote(@c13 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL @c31: @c9}:[] BY_DISTANCE) | MAP (_.DOCID AS DOCID, _.TITLE AS TITLE)ãdigraph G {
+’úöÃB Áø°(0¨π8@√ISCAN(MULTITYPEEUCLIDEANINDEX [EQUALS promote(@c9 AS LONG), EQUALS promote(@c13 AS STRING)]:{DISTANCE_RANK_LESS_THAN_OR_EQUAL @c31: @c9}:[] BY_DISTANCE) | MAP (_.DOCID AS DOCID, _.TITLE AS TITLE)ãdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;

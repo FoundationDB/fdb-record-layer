@@ -3,10 +3,10 @@ join-tests:
     ref: cross-join-tests.yamsql:79
     explain: SCAN([IS PROJECT]) | FLATMAP q0 -> { ISCAN(DEPTNAME <,>) AS q1 RETURN
         (q0.NAME AS _0, q1.NAME AS _1) }
-    task_count: 244
-    task_total_time_ms: 30
+    task_count: 245
+    task_total_time_ms: 19
     transform_count: 69
-    transform_time_ms: 17
+    transform_time_ms: 6
     transform_yield_count: 29
     insert_time_ms: 0
     insert_new_count: 28
@@ -15,10 +15,10 @@ join-tests:
     ref: cross-join-tests.yamsql:87
     explain: SCAN([IS PROJECT]) | FLATMAP q0 -> { ISCAN(DEPTNAME <,>) AS q1 RETURN
         (q0.NAME AS _0, q1.NAME AS _1) }
-    task_count: 244
+    task_count: 245
     task_total_time_ms: 19
     transform_count: 69
-    transform_time_ms: 10
+    transform_time_ms: 7
     transform_yield_count: 29
     insert_time_ms: 0
     insert_new_count: 28
@@ -28,10 +28,10 @@ join-tests:
     ref: cross-join-tests.yamsql:153
     explain: ISCAN(EMPDEPT <,>) | FLATMAP q0 -> { SCAN([IS DEPT, EQUALS q0.DEPT_ID])
         AS q1 RETURN (q0.FNAME AS FNAME, q1.NAME AS NAME) }
-    task_count: 843
+    task_count: 844
     task_total_time_ms: 73
     transform_count: 228
-    transform_time_ms: 21
+    transform_time_ms: 29
     transform_yield_count: 78
     insert_time_ms: 2
     insert_new_count: 121
@@ -41,7 +41,7 @@ join-tests:
     ref: cross-join-tests.yamsql:161
     explain: ISCAN(EMPDEPT <,>) | FLATMAP q0 -> { SCAN([IS DEPT, EQUALS q0.DEPT_ID])
         AS q1 RETURN (q0.FNAME AS FNAME, q1.NAME AS NAME) }
-    task_count: 843
+    task_count: 844
     task_total_time_ms: 79
     transform_count: 228
     transform_time_ms: 28
@@ -53,8 +53,8 @@ join-tests:
     ref: cross-join-tests.yamsql:169
     explain: SCAN([IS JB]) | FLATMAP q0 -> { SCAN([IS JA, EQUALS q0.C1]) AS q1 RETURN
         (q1.C2 AS C2, q0.C3 AS C3) }
-    task_count: 425
-    task_total_time_ms: 30
+    task_count: 426
+    task_total_time_ms: 37
     transform_count: 135
     transform_time_ms: 6
     transform_yield_count: 36
@@ -65,10 +65,10 @@ join-tests:
     ref: cross-join-tests.yamsql:174
     explain: SCAN([IS JB]) | FLATMAP q0 -> { SCAN([IS JA, EQUALS q0.C1]) AS q1 RETURN
         (q1.C2 AS C2, q0.C3 AS C3) }
-    task_count: 425
-    task_total_time_ms: 31
+    task_count: 426
+    task_total_time_ms: 37
     transform_count: 135
-    transform_time_ms: 5
+    transform_time_ms: 11
     transform_yield_count: 36
     insert_time_ms: 0
     insert_new_count: 43
@@ -77,10 +77,10 @@ join-tests:
     ref: cross-join-tests.yamsql:179
     explain: SCAN([IS JB]) | FLATMAP q0 -> { SCAN([IS JA, EQUALS q0.C1]) AS q1 RETURN
         (q1.C2 AS C2, q0.C3 AS C3) }
-    task_count: 425
-    task_total_time_ms: 30
+    task_count: 426
+    task_total_time_ms: 42
     transform_count: 135
-    transform_time_ms: 6
+    transform_time_ms: 10
     transform_yield_count: 36
     insert_time_ms: 0
     insert_new_count: 43
@@ -89,8 +89,8 @@ join-tests:
     ref: cross-join-tests.yamsql:184
     explain: SCAN([IS JB]) | FLATMAP q0 -> { SCAN([IS JA]) AS q1 RETURN (q1.C2 AS
         C2, q0.C3 AS C3) }
-    task_count: 209
-    task_total_time_ms: 6
+    task_count: 210
+    task_total_time_ms: 16
     transform_count: 58
     transform_time_ms: 2
     transform_yield_count: 22
@@ -101,8 +101,8 @@ join-tests:
     ref: cross-join-tests.yamsql:189
     explain: SCAN([IS JB]) | FLATMAP q0 -> { SCAN([IS JA]) AS q1 RETURN (q1.C2 AS
         C2, q0.C3 AS C3) }
-    task_count: 209
-    task_total_time_ms: 5
+    task_count: 210
+    task_total_time_ms: 16
     transform_count: 58
     transform_time_ms: 2
     transform_yield_count: 22
@@ -116,7 +116,7 @@ join-tests:
         | FLATMAP q1 -> { SCAN([IS DEPT, EQUALS q1.DEPT_ID]) AS q2 RETURN (q1 AS _0,
         q2 AS _1) } AS q3 RETURN (q3._0.FNAME AS FNAME, q3._1.NAME AS _1, q0.NAME
         AS _2) }
-    task_count: 3253
+    task_count: 3254
     task_total_time_ms: 369
     transform_count: 1002
     transform_time_ms: 111
@@ -131,7 +131,7 @@ join-tests:
         PROJECT]) | FLATMAP q1 -> { SCAN([IS EMP, EQUALS q1.EMP_ID]) AS q2 RETURN
         (q2 AS _0, q1 AS _1) } AS q3 RETURN (q3._0.FNAME AS FNAME, q3._1.NAME AS _1,
         q0.NAME AS _2) }
-    task_count: 3269
+    task_count: 3270
     task_total_time_ms: 479
     transform_count: 934
     transform_time_ms: 123
@@ -146,7 +146,7 @@ join-tests:
         | FLATMAP q1 -> { SCAN([IS DEPT, EQUALS q1.DEPT_ID]) AS q2 RETURN (q1 AS _0,
         q2 AS _1) } AS q3 RETURN (q3._0.FNAME AS FNAME, q3._1.NAME AS _1, q0.NAME
         AS _2) }
-    task_count: 3253
+    task_count: 3254
     task_total_time_ms: 298
     transform_count: 1002
     transform_time_ms: 93
@@ -160,38 +160,38 @@ join-tests:
     explain: 'ISCAN(EMPDEPT <,>) | FLATMAP q0 -> { COVERING(EMPDEPT [EQUALS q0.DEPT_ID]
         -> [DEPT_ID: KEY:[0], ID: KEY:[2]]) | FILTER _.ID GREATER_THAN q0.ID | FETCH
         AS q1 RETURN (q0.FNAME AS _0, q1.FNAME AS _1) }'
-    task_count: 1073
-    task_total_time_ms: 83
+    task_count: 1074
+    task_total_time_ms: 106
     transform_count: 265
-    transform_time_ms: 31
+    transform_time_ms: 41
     transform_yield_count: 85
     insert_time_ms: 1
     insert_new_count: 169
     insert_reused_count: 9
 -   query: EXPLAIN SELECT fname FROM emp WHERE NOT EXISTS (SELECT * FROM dept CROSS
         JOIN project WHERE project.emp_id = emp.id AND dept.id = emp.dept_id)
-    ref: cross-join-tests.yamsql:283
+    ref: cross-join-tests.yamsql:286
     explain: ISCAN(EMPDEPT <,>) | FLATMAP q0 -> { SCAN([IS DEPT, EQUALS q0.DEPT_ID])
         | FLATMAP q1 -> { SCAN([IS PROJECT]) | FILTER _.EMP_ID EQUALS q0.ID AS q2
         RETURN (q1.ID AS _0, q1.NAME AS _1, q2.ID AS _2, q2.NAME AS _3, q2.DSC AS
         DSC, q2.EMP_ID AS EMP_ID) } | DEFAULT NULL | FILTER NOT _ NOT_NULL AS q3 RETURN
         (q0.FNAME AS FNAME) }
-    task_count: 949
-    task_total_time_ms: 203
+    task_count: 951
+    task_total_time_ms: 151
     transform_count: 266
-    transform_time_ms: 76
+    transform_time_ms: 48
     transform_yield_count: 90
-    insert_time_ms: 4
+    insert_time_ms: 2
     insert_new_count: 127
     insert_reused_count: 8
 -   query: EXPLAIN SELECT emp.fname, dept.name, project.name FROM emp CROSS JOIN dept
         CROSS JOIN project WHERE emp.dept_id = dept.id AND project.emp_id = emp.id
-    ref: cross-join-tests.yamsql:343
+    ref: cross-join-tests.yamsql:347
     explain: SCAN([IS PROJECT]) | FLATMAP q0 -> { SCAN([IS EMP, EQUALS q0.EMP_ID])
         | FLATMAP q1 -> { SCAN([IS DEPT, EQUALS q1.DEPT_ID]) AS q2 RETURN (q1 AS _0,
         q2 AS _1) } AS q3 RETURN (q3._0.FNAME AS FNAME, q3._1.NAME AS _1, q0.NAME
         AS _2) }
-    task_count: 3253
+    task_count: 3254
     task_total_time_ms: 348
     transform_count: 1002
     transform_time_ms: 108
@@ -201,12 +201,12 @@ join-tests:
     insert_reused_count: 30
 -   query: EXPLAIN SELECT emp.fname, dept.name, project.name FROM emp JOIN dept ON
         emp.dept_id = dept.id JOIN project ON project.emp_id = emp.id
-    ref: cross-join-tests.yamsql:349
+    ref: cross-join-tests.yamsql:353
     explain: SCAN([IS PROJECT]) | FLATMAP q0 -> { SCAN([IS EMP, EQUALS q0.EMP_ID])
         | FLATMAP q1 -> { SCAN([IS DEPT, EQUALS q1.DEPT_ID]) AS q2 RETURN (q1 AS _0,
         q2 AS _1) } AS q3 RETURN (q3._0.FNAME AS FNAME, q3._1.NAME AS _1, q0.NAME
         AS _2) }
-    task_count: 3253
+    task_count: 3254
     task_total_time_ms: 348
     transform_count: 1002
     transform_time_ms: 112
@@ -222,12 +222,12 @@ join-tests:
         [EQUALS q0.ID]) | FLATMAP q1 -> { SCAN([IS PROJECT]) | FILTER _.EMP_ID EQUALS
         q1.ID | ON EMPTY NULL AS q2 RETURN (q1 AS _0, q2 AS _1) } AS q3 RETURN (q3._0.FNAME
         AS FNAME, q0.NAME AS _1, q3._1.NAME AS _2) }
-    task_count: 1362
-    task_total_time_ms: 376
-    transform_count: 417
-    transform_time_ms: 150
+    task_count: 1365
+    task_total_time_ms: 89
+    transform_count: 419
+    transform_time_ms: 34
     transform_yield_count: 115
-    insert_time_ms: 12
+    insert_time_ms: 2
     insert_new_count: 179
     insert_reused_count: 12
 -   query: EXPLAIN SELECT emp.fname, dept.name, project.name FROM emp JOIN dept ON
@@ -238,12 +238,12 @@ join-tests:
         [EQUALS q0.ID]) | FLATMAP q1 -> { SCAN([IS PROJECT]) | FILTER _.EMP_ID EQUALS
         q1.ID | ON EMPTY NULL AS q2 RETURN (q1 AS _0, q2 AS _1) } AS q3 RETURN (q3._0.FNAME
         AS FNAME, q0.NAME AS _1, q3._1.NAME AS _2) }
-    task_count: 1362
-    task_total_time_ms: 289
-    transform_count: 417
-    transform_time_ms: 101
+    task_count: 1365
+    task_total_time_ms: 148
+    transform_count: 419
+    transform_time_ms: 51
     transform_yield_count: 115
-    insert_time_ms: 8
+    insert_time_ms: 2
     insert_new_count: 179
     insert_reused_count: 12
 -   query: EXPLAIN SELECT emp.fname, project.name FROM emp CROSS JOIN dept RIGHT JOIN
@@ -251,17 +251,17 @@ join-tests:
         = 'Sales'
     ref: cross-join-tests.yamsql:375
     explain: SCAN([IS PROJECT]) | FLATMAP q0 -> { SCAN([IS EMP, EQUALS q0.EMP_ID])
-        | FLATMAP q1 -> { ISCAN(DEPTNAME <,>) AS q2 RETURN (q1 AS _0, q2 AS _1) }
-        | FILTER _._0.DEPT_ID EQUALS _._1.ID AND _._1.NAME EQUALS promote(@c37 AS
-        STRING) AS q3 RETURN (q3._0.FNAME AS FNAME, q0.NAME AS NAME) }
-    task_count: 1205
+        | FLATMAP q1 -> { SCAN([IS DEPT, EQUALS q1.DEPT_ID]) | FILTER _.NAME EQUALS
+        promote(@c37 AS STRING) AS q2 RETURN q1 } AS q1 RETURN (q1.FNAME AS FNAME,
+        q0.NAME AS NAME) }
+    task_count: 4151
     task_total_time_ms: 476
-    transform_count: 312
+    transform_count: 1252
     transform_time_ms: 147
-    transform_yield_count: 98
+    transform_yield_count: 268
     insert_time_ms: 14
-    insert_new_count: 180
-    insert_reused_count: 9
+    insert_new_count: 685
+    insert_reused_count: 40
 -   query: EXPLAIN SELECT emp.fname, project.name FROM emp JOIN dept ON emp.dept_id
         = dept.id AND dept.name = 'Sales' RIGHT JOIN project ON project.emp_id = emp.id
     ref: cross-join-tests.yamsql:382
@@ -269,11 +269,11 @@ join-tests:
         | FLATMAP q1 -> { SCAN([IS DEPT, EQUALS q1.DEPT_ID]) | FILTER _.NAME EQUALS
         promote(@c25 AS STRING) AS q2 RETURN (q1 AS _0, q2 AS _1) } | ON EMPTY NULL
         AS q3 RETURN (q3._0.FNAME AS FNAME, q0.NAME AS NAME) }
-    task_count: 1619
-    task_total_time_ms: 350
-    transform_count: 412
-    transform_time_ms: 143
+    task_count: 1622
+    task_total_time_ms: 156
+    transform_count: 413
+    transform_time_ms: 52
     transform_yield_count: 132
-    insert_time_ms: 13
+    insert_time_ms: 4
     insert_new_count: 236
     insert_reused_count: 11

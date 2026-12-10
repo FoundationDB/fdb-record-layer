@@ -1,8 +1,7 @@
 Û<
 ¦
 !simple-query-graph-name-tag-index€EXPLAIN select r.rest_no from restaurant_record as r where r.name in ? and exists (select 1 from r.tags as t where t.value in ?)¯;
-´‹ü·³ èË÷
-(‰0 ‰ã8´@÷[IN arrayDistinct(@c13)] | INJOIN q0 -> { COVERING(RESTAURANT_RECORD_NAME [EQUALS q0._0] -> [NAME: KEY:[0], REST_NO: KEY:[1]]) } | FETCH | FLATMAP q1 -> { TF explode(q1.TAGS) | FLATMAP q2 -> { TF explode(arrayDistinct(@c30)) | FILTER _._0 EQUALS q2._0.VALUE AS q3 RETURN (@c18 AS _0) } | DEFAULT NULL | FILTER _ NOT_NULL | MAP (1 AS _0) AS q4 RETURN (q1.REST_NO AS REST_NO) }“8digraph G {
+¶Ñ¦œ!³ Ãª¥(‰0 ‰ã8´@÷[IN arrayDistinct(@c13)] | INJOIN q0 -> { COVERING(RESTAURANT_RECORD_NAME [EQUALS q0._0] -> [NAME: KEY:[0], REST_NO: KEY:[1]]) } | FETCH | FLATMAP q1 -> { TF explode(q1.TAGS) | FLATMAP q2 -> { TF explode(arrayDistinct(@c30)) | FILTER _._0 EQUALS q2._0.VALUE AS q3 RETURN (@c18 AS _0) } | DEFAULT NULL | FILTER _ NOT_NULL | MAP (1 AS _0) AS q4 RETURN (q1.REST_NO AS REST_NO) }“8digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -32,6 +31,19 @@
   13 -> 12 [ label=<&nbsp;q84> label="q84" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   7 -> 1 [ label=<&nbsp;q8> label="q8" color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   {
+    12 -> 10 [ color="blue" style="dotted" arrowhead="none" tailport="nw" headport="s" constraint="false" ];
+  }
+  {
+    rank=same;
+    rankDir=LR;
+    11 -> 12 [ color="red" style="invis" ];
+  }
+  {
+    rank=same;
+    rankDir=LR;
+    4 -> 5 [ color="red" style="invis" ];
+  }
+  {
     11 -> 1 [ color="blue" style="dotted" arrowhead="none" tailport="nw" headport="s" constraint="false" ];
   }
   {
@@ -41,18 +53,5 @@
     rank=same;
     rankDir=LR;
     2 -> 7 [ color="red" style="invis" ];
-  }
-  {
-    rank=same;
-    rankDir=LR;
-    4 -> 5 [ color="red" style="invis" ];
-  }
-  {
-    12 -> 10 [ color="blue" style="dotted" arrowhead="none" tailport="nw" headport="s" constraint="false" ];
-  }
-  {
-    rank=same;
-    rankDir=LR;
-    11 -> 12 [ color="red" style="invis" ];
   }
 }

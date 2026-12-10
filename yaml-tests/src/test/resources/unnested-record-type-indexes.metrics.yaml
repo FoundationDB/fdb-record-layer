@@ -7,12 +7,12 @@ unnamed-3:
         [region: KEY:[1], rest_no: KEY:[4, 1]], unnesting_0: [rating: KEY:[2], reviewer:
         KEY:[0]]]) | MAP (_.unnesting_0.reviewer AS reviewer, _.parent.region AS region,
         _.unnesting_0.rating AS rating)'
-    task_count: 261
-    task_total_time_ms: 181
+    task_count: 264
+    task_total_time_ms: 30
     transform_count: 78
-    transform_time_ms: 111
+    transform_time_ms: 12
     transform_yield_count: 24
-    insert_time_ms: 13
+    insert_time_ms: 0
     insert_new_count: 26
     insert_reused_count: 0
 -   query: EXPLAIN SELECT SQ."reviewer", "restaurant"."region", SQ."rating" FROM "restaurant",
@@ -22,12 +22,12 @@ unnamed-3:
         [region: KEY:[1], rest_no: KEY:[4, 1]], unnesting_0: [rating: KEY:[2], reviewer:
         KEY:[0]]]) | MAP (_.unnesting_0.reviewer AS reviewer, _.parent.region AS region,
         _.unnesting_0.rating AS rating)'
-    task_count: 290
-    task_total_time_ms: 190
+    task_count: 293
+    task_total_time_ms: 18
     transform_count: 85
-    transform_time_ms: 115
+    transform_time_ms: 5
     transform_yield_count: 27
-    insert_time_ms: 13
+    insert_time_ms: 0
     insert_new_count: 31
     insert_reused_count: 0
 -   query: EXPLAIN SELECT SQ."reviewer" FROM "restaurant", (SELECT "reviewer", "rating"
@@ -36,12 +36,12 @@ unnamed-3:
     explain: 'COVERING(mv_split <,> -> [__positions: [unnesting_0: KEY:[5, 0]], parent:
         [region: KEY:[1], rest_no: KEY:[4, 1]], unnesting_0: [rating: KEY:[2], reviewer:
         KEY:[0]]]) | MAP (_.unnesting_0.reviewer AS reviewer)'
-    task_count: 268
-    task_total_time_ms: 177
+    task_count: 271
+    task_total_time_ms: 22
     transform_count: 82
-    transform_time_ms: 113
+    transform_time_ms: 7
     transform_yield_count: 25
-    insert_time_ms: 13
+    insert_time_ms: 0
     insert_new_count: 27
     insert_reused_count: 0
 -   query: EXPLAIN SELECT "r"."reviewer", "restaurant"."region", "r"."rating" FROM
@@ -52,10 +52,10 @@ unnamed-3:
         [region: KEY:[1], rest_no: KEY:[4, 1]], unnesting_0: [rating: KEY:[2], reviewer:
         KEY:[0]]]) | MAP (_.unnesting_0.reviewer AS reviewer, _.parent.region AS region,
         _.unnesting_0.rating AS rating)'
-    task_count: 236
-    task_total_time_ms: 43
+    task_count: 237
+    task_total_time_ms: 29
     transform_count: 73
-    transform_time_ms: 22
+    transform_time_ms: 13
     transform_yield_count: 22
     insert_time_ms: 0
     insert_new_count: 21
@@ -68,12 +68,12 @@ unnamed-3:
         [unnesting_0: KEY:[5, 0]], parent: [region: KEY:[1], rest_no: KEY:[4, 1]],
         unnesting_0: [rating: KEY:[2], reviewer: KEY:[0]]]) | MAP (_.unnesting_0.reviewer
         AS reviewer, _.parent.region AS region, _.unnesting_0.rating AS rating)'
-    task_count: 397
-    task_total_time_ms: 189
+    task_count: 402
+    task_total_time_ms: 42
     transform_count: 129
-    transform_time_ms: 110
+    transform_time_ms: 15
     transform_yield_count: 35
-    insert_time_ms: 7
+    insert_time_ms: 0
     insert_new_count: 47
     insert_reused_count: 1
 -   query: EXPLAIN SELECT SQ."reviewer", "restaurant"."region", SQ."rating" FROM "restaurant",
@@ -85,12 +85,12 @@ unnamed-3:
         rest_no: KEY:[4, 1]], unnesting_0: [rating: KEY:[2], reviewer: KEY:[0]]])
         | MAP (_.unnesting_0.reviewer AS reviewer, _.parent.region AS region, _.unnesting_0.rating
         AS rating)'
-    task_count: 467
-    task_total_time_ms: 193
+    task_count: 472
+    task_total_time_ms: 44
     transform_count: 149
-    transform_time_ms: 112
+    transform_time_ms: 14
     transform_yield_count: 37
-    insert_time_ms: 8
+    insert_time_ms: 0
     insert_new_count: 53
     insert_reused_count: 3
 -   query: EXPLAIN SELECT "r"."reviewer", "restaurant"."region", "r"."rating" FROM
@@ -100,12 +100,12 @@ unnamed-3:
         [unnesting_0: KEY:[5, 0]], parent: [region: KEY:[1], rest_no: KEY:[4, 1]],
         unnesting_0: [rating: KEY:[2], reviewer: KEY:[0]]]) | MAP (_.unnesting_0.reviewer
         AS reviewer, _.parent.region AS region, _.unnesting_0.rating AS rating)'
-    task_count: 362
-    task_total_time_ms: 190
+    task_count: 364
+    task_total_time_ms: 23
     transform_count: 123
-    transform_time_ms: 115
+    transform_time_ms: 11
     transform_yield_count: 32
-    insert_time_ms: 5
+    insert_time_ms: 0
     insert_new_count: 39
     insert_reused_count: 1
 -   query: EXPLAIN SELECT SQ."reviewer", "restaurant"."region", SQ."rating" FROM "restaurant",
@@ -116,12 +116,12 @@ unnamed-3:
         [unnesting_0: KEY:[5, 0]], parent: [region: KEY:[1], rest_no: KEY:[4, 1]],
         unnesting_0: [rating: KEY:[2], reviewer: KEY:[0]]]) | MAP (_.unnesting_0.reviewer
         AS reviewer, _.parent.region AS region, _.unnesting_0.rating AS rating)'
-    task_count: 397
-    task_total_time_ms: 96
+    task_count: 402
+    task_total_time_ms: 41
     transform_count: 129
-    transform_time_ms: 42
+    transform_time_ms: 16
     transform_yield_count: 35
-    insert_time_ms: 4
+    insert_time_ms: 0
     insert_new_count: 47
     insert_reused_count: 1
 -   query: EXPLAIN SELECT SQ."reviewer", "restaurant"."region", SQ."rating" FROM "restaurant",
@@ -132,12 +132,12 @@ unnamed-3:
         [unnesting_0: KEY:[5, 0]], parent: [region: KEY:[1], rest_no: KEY:[4, 1]],
         unnesting_0: [rating: KEY:[2], reviewer: KEY:[0]]]) | MAP (_.unnesting_0.reviewer
         AS reviewer, _.parent.region AS region, _.unnesting_0.rating AS rating)'
-    task_count: 397
+    task_count: 402
     task_total_time_ms: 54
     transform_count: 129
-    transform_time_ms: 27
+    transform_time_ms: 17
     transform_yield_count: 35
-    insert_time_ms: 3
+    insert_time_ms: 0
     insert_new_count: 47
     insert_reused_count: 1
 -   query: EXPLAIN SELECT SQ."reviewer", "restaurant"."region", SQ."rating" FROM "restaurant",
@@ -149,12 +149,12 @@ unnamed-3:
         [region: KEY:[1], rest_no: KEY:[4, 1]], unnesting_0: [rating: KEY:[2], reviewer:
         KEY:[0]]]) | MAP (_.unnesting_0.reviewer AS reviewer, _.parent.region AS region,
         _.unnesting_0.rating AS rating)'
-    task_count: 397
-    task_total_time_ms: 143
+    task_count: 402
+    task_total_time_ms: 49
     transform_count: 129
-    transform_time_ms: 66
+    transform_time_ms: 21
     transform_yield_count: 35
-    insert_time_ms: 7
+    insert_time_ms: 0
     insert_new_count: 47
     insert_reused_count: 1
 -   query: EXPLAIN SELECT SQ."reviewer", "restaurant"."region", SQ."rating" FROM "restaurant",
@@ -166,12 +166,12 @@ unnamed-3:
         KEY:[1], rest_no: KEY:[4, 1]], unnesting_0: [rating: KEY:[2], reviewer: KEY:[0]]])
         | MAP (_.unnesting_0.reviewer AS reviewer, _.parent.region AS region, _.unnesting_0.rating
         AS rating)'
-    task_count: 467
-    task_total_time_ms: 147
+    task_count: 472
+    task_total_time_ms: 49
     transform_count: 149
-    transform_time_ms: 67
+    transform_time_ms: 14
     transform_yield_count: 37
-    insert_time_ms: 7
+    insert_time_ms: 1
     insert_new_count: 53
     insert_reused_count: 3
 -   query: EXPLAIN SELECT SQ."reviewer", "restaurant"."region", SQ."rating" FROM "restaurant",
@@ -183,12 +183,12 @@ unnamed-3:
         KEY:[5, 0]], parent: [region: KEY:[1], rest_no: KEY:[4, 1]], unnesting_0:
         [rating: KEY:[2], reviewer: KEY:[0]]]) | MAP (_.unnesting_0.reviewer AS reviewer,
         _.parent.region AS region, _.unnesting_0.rating AS rating)'
-    task_count: 467
-    task_total_time_ms: 152
+    task_count: 472
+    task_total_time_ms: 25
     transform_count: 149
-    transform_time_ms: 68
+    transform_time_ms: 11
     transform_yield_count: 37
-    insert_time_ms: 8
+    insert_time_ms: 0
     insert_new_count: 53
     insert_reused_count: 3
 -   query: EXPLAIN SELECT SQ."reviewer", "restaurant"."region", SQ."rating" FROM "restaurant",
@@ -200,12 +200,12 @@ unnamed-3:
         KEY:[5, 0]], parent: [region: KEY:[1], rest_no: KEY:[4, 1]], unnesting_0:
         [rating: KEY:[2], reviewer: KEY:[0]]]) | MAP (_.unnesting_0.reviewer AS reviewer,
         _.parent.region AS region, _.unnesting_0.rating AS rating)'
-    task_count: 467
-    task_total_time_ms: 150
+    task_count: 472
+    task_total_time_ms: 50
     transform_count: 149
-    transform_time_ms: 66
+    transform_time_ms: 16
     transform_yield_count: 37
-    insert_time_ms: 8
+    insert_time_ms: 1
     insert_new_count: 53
     insert_reused_count: 3
 escaped-identifiers:
@@ -217,10 +217,10 @@ escaped-identifiers:
         parent: [re__2gion: KEY:[1], rest__2no: KEY:[4, 1]], unnesting_0: [ra__1ting:
         KEY:[2], re__2viewer: KEY:[0]]]) | MAP (_.unnesting_0.re.viewer AS re.viewer,
         _.parent.re.gion AS re.gion, _.unnesting_0.ra$ting AS ra$ting)'
-    task_count: 261
-    task_total_time_ms: 63
+    task_count: 264
+    task_total_time_ms: 25
     transform_count: 78
-    transform_time_ms: 27
+    transform_time_ms: 9
     transform_yield_count: 24
     insert_time_ms: 1
     insert_new_count: 26
@@ -233,10 +233,10 @@ escaped-identifiers:
         parent: [re__2gion: KEY:[1], rest__2no: KEY:[4, 1]], unnesting_0: [ra__1ting:
         KEY:[2], re__2viewer: KEY:[0]]]) | MAP (_.unnesting_0.re.viewer AS re.viewer,
         _.parent.re.gion AS re.gion, _.unnesting_0.ra$ting AS ra$ting)'
-    task_count: 236
-    task_total_time_ms: 62
+    task_count: 237
+    task_total_time_ms: 24
     transform_count: 73
-    transform_time_ms: 25
+    transform_time_ms: 9
     transform_yield_count: 22
     insert_time_ms: 1
     insert_new_count: 21
@@ -249,12 +249,12 @@ escaped-identifiers:
         [unnesting_0: KEY:[5, 0]], parent: [re__2gion: KEY:[1], rest__2no: KEY:[4,
         1]], unnesting_0: [ra__1ting: KEY:[2], re__2viewer: KEY:[0]]]) | MAP (_.unnesting_0.re.viewer
         AS re.viewer, _.parent.re.gion AS re.gion, _.unnesting_0.ra$ting AS ra$ting)'
-    task_count: 397
-    task_total_time_ms: 99
+    task_count: 402
+    task_total_time_ms: 35
     transform_count: 129
-    transform_time_ms: 45
+    transform_time_ms: 16
     transform_yield_count: 35
-    insert_time_ms: 4
+    insert_time_ms: 0
     insert_new_count: 47
     insert_reused_count: 1
 deeply-nested-array:
@@ -266,10 +266,10 @@ deeply-nested-array:
         parent: [item_no: KEY:[4, 1], kind: KEY:[1]], unnesting_0: [label: KEY:[0],
         weight: KEY:[2]]]) | MAP (_.unnesting_0.label AS label, _.parent.kind AS kind,
         _.unnesting_0.weight AS weight)'
-    task_count: 261
-    task_total_time_ms: 58
+    task_count: 264
+    task_total_time_ms: 29
     transform_count: 78
-    transform_time_ms: 24
+    transform_time_ms: 12
     transform_yield_count: 24
     insert_time_ms: 1
     insert_new_count: 26
@@ -281,10 +281,10 @@ deeply-nested-array:
         parent: [item_no: KEY:[4, 1], kind: KEY:[1]], unnesting_0: [label: KEY:[0],
         weight: KEY:[2]]]) | MAP (_.unnesting_0.label AS label, _.parent.kind AS kind,
         _.unnesting_0.weight AS weight)'
-    task_count: 236
-    task_total_time_ms: 53
+    task_count: 237
+    task_total_time_ms: 28
     transform_count: 73
-    transform_time_ms: 22
+    transform_time_ms: 10
     transform_yield_count: 22
     insert_time_ms: 0
     insert_new_count: 21
@@ -297,12 +297,12 @@ deeply-nested-array:
         [unnesting_0: KEY:[5, 0]], parent: [item_no: KEY:[4, 1], kind: KEY:[1]], unnesting_0:
         [label: KEY:[0], weight: KEY:[2]]]) | MAP (_.unnesting_0.label AS label, _.parent.kind
         AS kind, _.unnesting_0.weight AS weight)'
-    task_count: 397
-    task_total_time_ms: 85
+    task_count: 402
+    task_total_time_ms: 40
     transform_count: 129
-    transform_time_ms: 38
+    transform_time_ms: 17
     transform_yield_count: 35
-    insert_time_ms: 3
+    insert_time_ms: 0
     insert_new_count: 47
     insert_reused_count: 1
 deeply-nested-element:
@@ -314,10 +314,10 @@ deeply-nested-element:
         0]], parent: [book_no: KEY:[4, 1], title: KEY:[1]], unnesting_0: [score: KEY:[2],
         name: [last: KEY:[0]]]]) | MAP (_.unnesting_0.name.last AS last, _.parent.title
         AS title, _.unnesting_0.score AS score)'
-    task_count: 236
-    task_total_time_ms: 50
+    task_count: 237
+    task_total_time_ms: 26
     transform_count: 73
-    transform_time_ms: 22
+    transform_time_ms: 10
     transform_yield_count: 22
     insert_time_ms: 0
     insert_new_count: 21
@@ -330,10 +330,10 @@ deeply-nested-element:
         0]], parent: [book_no: KEY:[4, 1], title: KEY:[1]], unnesting_0: [score: KEY:[2],
         name: [last: KEY:[0]]]]) | MAP (_.unnesting_0.name.last AS last, _.parent.title
         AS title, _.unnesting_0.score AS score)'
-    task_count: 261
-    task_total_time_ms: 53
+    task_count: 264
+    task_total_time_ms: 26
     transform_count: 78
-    transform_time_ms: 22
+    transform_time_ms: 10
     transform_yield_count: 24
     insert_time_ms: 1
     insert_new_count: 26
@@ -346,10 +346,10 @@ deeply-nested-element:
         [unnesting_0: KEY:[5, 0]], parent: [book_no: KEY:[4, 1], title: KEY:[1]],
         unnesting_0: [score: KEY:[2], name: [last: KEY:[0]]]]) | MAP (_.unnesting_0.name.last
         AS last, _.parent.title AS title, _.unnesting_0.score AS score)'
-    task_count: 322
-    task_total_time_ms: 70
+    task_count: 324
+    task_total_time_ms: 29
     transform_count: 113
-    transform_time_ms: 39
+    transform_time_ms: 16
     transform_yield_count: 29
     insert_time_ms: 1
     insert_new_count: 31
@@ -363,10 +363,10 @@ primary-key-in-index-key:
         parent: [venue_no: KEY:[1]], unnesting_0: [day: KEY:[0], seats: KEY:[2]]])
         | MAP (_.unnesting_0.day AS day, _.parent.venue_no AS venue_no, _.unnesting_0.seats
         AS seats)'
-    task_count: 268
-    task_total_time_ms: 57
+    task_count: 271
+    task_total_time_ms: 30
     transform_count: 82
-    transform_time_ms: 25
+    transform_time_ms: 12
     transform_yield_count: 25
     insert_time_ms: 1
     insert_new_count: 27
@@ -379,12 +379,12 @@ primary-key-in-index-key:
         AS LONG)] -> [__positions: [unnesting_0: KEY:[5, 0]], parent: [venue_no: KEY:[1]],
         unnesting_0: [day: KEY:[0], seats: KEY:[2]]]) | MAP (_.unnesting_0.day AS
         day, _.parent.venue_no AS venue_no, _.unnesting_0.seats AS seats)'
-    task_count: 479
-    task_total_time_ms: 55
+    task_count: 484
+    task_total_time_ms: 12
     transform_count: 149
-    transform_time_ms: 24
+    transform_time_ms: 6
     transform_yield_count: 39
-    insert_time_ms: 2
+    insert_time_ms: 0
     insert_new_count: 55
     insert_reused_count: 2
 -   query: EXPLAIN SELECT SQ."seats" FROM "venue", (SELECT "day", "seats" FROM "venue"."slots")
@@ -394,10 +394,10 @@ primary-key-in-index-key:
         parent: [venue_no: KEY:[1]], unnesting_0: [day: KEY:[0], seats: KEY:[2]]])
         | MAP (_.unnesting_0.seats AS seats, _.unnesting_0.day AS day, _.parent.venue_no
         AS venue_no) | MAP (_.seats AS seats)'
-    task_count: 334
-    task_total_time_ms: 66
+    task_count: 338
+    task_total_time_ms: 33
     transform_count: 98
-    transform_time_ms: 25
+    transform_time_ms: 12
     transform_yield_count: 27
     insert_time_ms: 1
     insert_new_count: 32
@@ -408,7 +408,7 @@ index-scan-with-fetch:
     ref: unnested-record-type-indexes.yamsql:416
     explain: ISCAN(mv_pk_in_key [EQUALS promote(@c32 AS STRING)]) | MAP (_.parent.city
         AS city, _.unnesting_0.day AS day, _.unnesting_0.seats AS seats)
-    task_count: 369
+    task_count: 374
     task_total_time_ms: 39
     transform_count: 125
     transform_time_ms: 19
@@ -421,10 +421,10 @@ index-scan-with-fetch:
     ref: unnested-record-type-indexes.yamsql:422
     explain: ISCAN(mv_pk_in_key <,>) | MAP (_.parent.city AS city, _.unnesting_0.day
         AS day)
-    task_count: 240
-    task_total_time_ms: 35
+    task_count: 243
+    task_total_time_ms: 15
     transform_count: 78
-    transform_time_ms: 15
+    transform_time_ms: 6
     transform_yield_count: 23
     insert_time_ms: 0
     insert_new_count: 24
@@ -436,8 +436,8 @@ index-scan-with-fetch:
     explain: ISCAN(mv_deep_element [EQUALS promote(@c35 AS STRING)]) | MAP (_.unnesting_0.name.first
         AS first, _.unnesting_0.name.last AS last, _.parent.title AS title, _.unnesting_0.score
         AS score) | MAP (_.first AS first, _.last AS last, _.title AS title)
-    task_count: 354
-    task_total_time_ms: 27
+    task_count: 357
+    task_total_time_ms: 38
     transform_count: 125
     transform_time_ms: 16
     transform_yield_count: 29
@@ -450,10 +450,10 @@ index-scan-with-fetch:
     ref: unnested-record-type-indexes.yamsql:437
     explain: ISCAN(mv_deep_array [EQUALS promote(@c40 AS STRING)]) | MAP (_.parent.meta.owner
         AS owner, _.unnesting_0.label AS label, _.unnesting_0.weight AS weight)
-    task_count: 369
-    task_total_time_ms: 60
+    task_count: 374
+    task_total_time_ms: 39
     transform_count: 125
-    transform_time_ms: 27
+    transform_time_ms: 14
     transform_yield_count: 33
     insert_time_ms: 2
     insert_new_count: 44
@@ -465,10 +465,10 @@ index-scan-with-fetch:
     explain: ISCAN(mv_pk_in_key [[GREATER_THAN_OR_EQUALS promote(@c29 AS STRING)]])
         | FILTER _.parent.city EQUALS promote(@c35 AS STRING) | MAP (_.parent.city
         AS city, _.unnesting_0.day AS day)
-    task_count: 415
-    task_total_time_ms: 68
+    task_count: 420
+    task_total_time_ms: 42
     transform_count: 144
-    transform_time_ms: 34
+    transform_time_ms: 15
     transform_yield_count: 34
     insert_time_ms: 2
     insert_new_count: 45
@@ -479,12 +479,12 @@ index-scan-with-fetch:
     explain: ISCAN(mv_pk_in_key [EQUALS promote(@c28 AS STRING)]) | FILTER _.parent.city
         EQUALS promote(@c34 AS STRING) | MAP (_.parent.city AS city, _.unnesting_0.day
         AS day)
-    task_count: 459
-    task_total_time_ms: 75
+    task_count: 464
+    task_total_time_ms: 46
     transform_count: 149
-    transform_time_ms: 31
+    transform_time_ms: 15
     transform_yield_count: 36
-    insert_time_ms: 3
+    insert_time_ms: 0
     insert_new_count: 53
     insert_reused_count: 3
 -   query: EXPLAIN SELECT ("venue".*), SQ."seats" FROM "venue", (SELECT "day", "seats"
@@ -494,12 +494,12 @@ index-scan-with-fetch:
     explain: ISCAN(mv_pk_in_key [EQUALS promote(@c30 AS STRING)]) | FILTER _.parent.city
         NOT_NULL | MAP ((_.parent.venue_no AS venue_no, _.parent.city AS city, _.parent.slots
         AS slots) AS venue, _.unnesting_0.seats AS seats)
-    task_count: 459
-    task_total_time_ms: 72
+    task_count: 464
+    task_total_time_ms: 30
     transform_count: 149
-    transform_time_ms: 30
+    transform_time_ms: 12
     transform_yield_count: 36
-    insert_time_ms: 3
+    insert_time_ms: 1
     insert_new_count: 53
     insert_reused_count: 3
 -   query: EXPLAIN SELECT * FROM "venue", (SELECT "day", "seats" FROM "venue"."slots")
@@ -508,10 +508,10 @@ index-scan-with-fetch:
     explain: ISCAN(mv_pk_in_key [EQUALS promote(@c22 AS STRING)]) | MAP (_.parent.venue_no
         AS venue_no, _.parent.city AS city, _.parent.slots AS slots, _.unnesting_0.day
         AS day, _.unnesting_0.seats AS seats)
-    task_count: 369
+    task_count: 374
     task_total_time_ms: 58
     transform_count: 125
-    transform_time_ms: 32
+    transform_time_ms: 18
     transform_yield_count: 33
     insert_time_ms: 1
     insert_new_count: 44
@@ -523,10 +523,10 @@ index-scan-with-fetch:
     explain: ISCAN(mv_pk_in_key [EQUALS promote(@c32 AS STRING)]) | MAP (_.parent.venue_no
         AS venue_no, _.parent.__ROW_VERSION AS __ROW_VERSION, _.unnesting_0.seats
         AS seats)
-    task_count: 369
-    task_total_time_ms: 73
+    task_count: 374
+    task_total_time_ms: 41
     transform_count: 125
-    transform_time_ms: 29
+    transform_time_ms: 15
     transform_yield_count: 33
     insert_time_ms: 1
     insert_new_count: 44
@@ -537,10 +537,10 @@ index-scan-with-fetch:
     explain: ISCAN(mv_pk_in_key [EQUALS promote(@c26 AS STRING)]) | MAP (_.parent.__ROW_VERSION
         AS __ROW_VERSION, _.parent.venue_no AS venue_no, _.parent.city AS city, _.parent.slots
         AS slots, _.unnesting_0.day AS day, _.unnesting_0.seats AS seats)
-    task_count: 369
+    task_count: 374
     task_total_time_ms: 44
     transform_count: 125
-    transform_time_ms: 25
+    transform_time_ms: 17
     transform_yield_count: 33
     insert_time_ms: 1
     insert_new_count: 44
@@ -551,10 +551,10 @@ index-scan-with-fetch:
     explain: ISCAN(mv_pk_in_key [EQUALS promote(@c30 AS STRING)]) | MAP ((_.parent.venue_no
         AS venue_no, _.parent.city AS city, _.parent.slots AS slots) AS venue, _.unnesting_0.seats
         AS seats)
-    task_count: 369
-    task_total_time_ms: 71
+    task_count: 374
+    task_total_time_ms: 41
     transform_count: 125
-    transform_time_ms: 32
+    transform_time_ms: 16
     transform_yield_count: 33
     insert_time_ms: 1
     insert_new_count: 44
@@ -565,10 +565,10 @@ index-scan-with-fetch:
     explain: ISCAN(mv_pk_in_key [EQUALS promote(@c34 AS STRING)]) | MAP (_.parent.__ROW_VERSION
         AS __ROW_VERSION, (_.parent.venue_no AS venue_no, _.parent.city AS city, _.parent.slots
         AS slots) AS venue, _.unnesting_0.seats AS seats)
-    task_count: 369
-    task_total_time_ms: 76
+    task_count: 374
+    task_total_time_ms: 41
     transform_count: 125
-    transform_time_ms: 34
+    transform_time_ms: 16
     transform_yield_count: 33
     insert_time_ms: 1
     insert_new_count: 44
@@ -578,10 +578,10 @@ index-scan-with-fetch:
     ref: unnested-record-type-indexes.yamsql:504
     explain: ISCAN(mv_pk_in_key <,>) | MAP (_.unnesting_0.day AS day, _.parent.__ROW_VERSION
         AS __ROW_VERSION)
-    task_count: 240
-    task_total_time_ms: 29
+    task_count: 243
+    task_total_time_ms: 22
     transform_count: 78
-    transform_time_ms: 15
+    transform_time_ms: 8
     transform_yield_count: 23
     insert_time_ms: 0
     insert_new_count: 24
@@ -593,10 +593,10 @@ aggregations:
     explain: ISCAN(mv_split <,>) | MAP (_.parent AS _0, _.unnesting_0 AS _1) | AGG
         (count_star(*) AS _0) GROUP BY () | ON EMPTY NULL | MAP (coalesce_long(_._0._0,
         0l) AS n)
-    task_count: 365
-    task_total_time_ms: 35
-    transform_count: 102
-    transform_time_ms: 10
+    task_count: 369
+    task_total_time_ms: 15
+    transform_count: 103
+    transform_time_ms: 4
     transform_yield_count: 29
     insert_time_ms: 0
     insert_new_count: 39
@@ -606,10 +606,10 @@ aggregations:
     ref: unnested-record-type-indexes.yamsql:524
     explain: ISCAN(mv_split <,>) | MAP (_.parent AS _0, _.unnesting_0 AS _1) | AGG
         (sum_l(_._1.rating) AS _0) GROUP BY () | ON EMPTY NULL | MAP (_._0._0 AS total)
-    task_count: 365
-    task_total_time_ms: 38
-    transform_count: 102
-    transform_time_ms: 12
+    task_count: 369
+    task_total_time_ms: 26
+    transform_count: 103
+    transform_time_ms: 5
     transform_yield_count: 29
     insert_time_ms: 1
     insert_new_count: 39
@@ -620,10 +620,10 @@ aggregations:
     explain: ISCAN(mv_split <,>) | MAP (_.parent AS _0, _.unnesting_0 AS _1) | AGG
         (count_star(*) AS _0) GROUP BY (_._1.reviewer AS _0) | MAP (_._0._0 AS reviewer,
         _._1._0 AS n)
-    task_count: 329
-    task_total_time_ms: 30
+    task_count: 333
+    task_total_time_ms: 19
     transform_count: 99
-    transform_time_ms: 13
+    transform_time_ms: 6
     transform_yield_count: 27
     insert_time_ms: 1
     insert_new_count: 32
@@ -635,10 +635,10 @@ aggregations:
     explain: ISCAN(mv_split <,>) | MAP (_.parent AS _0, _.unnesting_0 AS _1) | AGG
         (sum_l(_._1.rating) AS _0, max_l(_._1.rating) AS _1) GROUP BY (_._1.reviewer
         AS _0) | MAP (_._0._0 AS reviewer, _._1._0 AS total, _._1._1 AS best)
-    task_count: 329
-    task_total_time_ms: 38
+    task_count: 333
+    task_total_time_ms: 23
     transform_count: 99
-    transform_time_ms: 14
+    transform_time_ms: 7
     transform_yield_count: 27
     insert_time_ms: 0
     insert_new_count: 32
@@ -649,10 +649,10 @@ aggregations:
     explain: ISCAN(mv_split [EQUALS promote(@c29 AS STRING)]) | MAP (_.parent AS _0,
         _.unnesting_0 AS _1) | AGG (sum_l(_._1.rating) AS _0) GROUP BY () | ON EMPTY
         NULL | MAP (_._0._0 AS total)
-    task_count: 472
-    task_total_time_ms: 59
-    transform_count: 146
-    transform_time_ms: 26
+    task_count: 478
+    task_total_time_ms: 37
+    transform_count: 147
+    transform_time_ms: 12
     transform_yield_count: 37
     insert_time_ms: 2
     insert_new_count: 55
@@ -664,10 +664,10 @@ aggregations:
     explain: SCAN([IS venue]) | FLATMAP q0 -> { TF explode(q0.slots) AS q1 RETURN
         (q0 AS _0, q1._0 AS _1) } | AGG (sum_l(_._1.seats) AS _0) GROUP BY (_._0.venue_no
         AS _0) | MAP (_._0._0 AS venue_no, _._1._0 AS total)
-    task_count: 283
-    task_total_time_ms: 35
+    task_count: 287
+    task_total_time_ms: 24
     transform_count: 81
-    transform_time_ms: 12
+    transform_time_ms: 6
     transform_yield_count: 25
     insert_time_ms: 0
     insert_new_count: 28
@@ -679,12 +679,12 @@ stored-table-index-vs-synthetic-type-index:
     explain: ISCAN(kiosk_city [EQUALS promote(@c32 AS STRING)]) | FLATMAP q0 -> {
         TF explode(q0.lines) AS q1 RETURN (q0.kiosk_no AS kiosk_no, q1._0.sku AS sku,
         q1._0.qty AS qty) }
-    task_count: 468
-    task_total_time_ms: 78
+    task_count: 473
+    task_total_time_ms: 46
     transform_count: 127
-    transform_time_ms: 32
+    transform_time_ms: 12
     transform_yield_count: 38
-    insert_time_ms: 4
+    insert_time_ms: 0
     insert_new_count: 62
     insert_reused_count: 3
 -   query: EXPLAIN SELECT "kiosk"."kiosk_no", SQ."qty" FROM "kiosk", (SELECT "sku",
@@ -694,12 +694,12 @@ stored-table-index-vs-synthetic-type-index:
     explain: ISCAN(kiosk_city [EQUALS promote(@c28 AS STRING)]) | FLATMAP q0 -> {
         TF explode(q0.lines) | FILTER _._0.sku EQUALS promote(@c34 AS STRING) AS q1
         RETURN (q0.kiosk_no AS kiosk_no, q1._0.qty AS qty) }
-    task_count: 520
-    task_total_time_ms: 69
+    task_count: 525
+    task_total_time_ms: 47
     transform_count: 140
-    transform_time_ms: 27
+    transform_time_ms: 15
     transform_yield_count: 39
-    insert_time_ms: 4
+    insert_time_ms: 1
     insert_new_count: 66
     insert_reused_count: 3
 -   query: EXPLAIN SELECT "shop"."shop_no", SQ."sku", SQ."qty" FROM "shop", (SELECT
@@ -708,12 +708,12 @@ stored-table-index-vs-synthetic-type-index:
     explain: ISCAN(shop_city [EQUALS promote(@c32 AS STRING)]) | FLATMAP q0 -> { TF
         explode(q0.lines) AS q1 RETURN (q0.shop_no AS shop_no, q1._0.sku AS sku, q1._0.qty
         AS qty) }
-    task_count: 627
-    task_total_time_ms: 97
+    task_count: 632
+    task_total_time_ms: 65
     transform_count: 170
-    transform_time_ms: 36
+    transform_time_ms: 23
     transform_yield_count: 52
-    insert_time_ms: 3
+    insert_time_ms: 1
     insert_new_count: 81
     insert_reused_count: 4
 -   query: EXPLAIN SELECT "shop"."city", SQ."qty" FROM "shop", (SELECT "sku", "qty"
@@ -723,12 +723,12 @@ stored-table-index-vs-synthetic-type-index:
         [unnesting_0: KEY:[5, 0]], parent: [city: KEY:[1], shop_no: KEY:[4, 1]], unnesting_0:
         [qty: KEY:[2], sku: KEY:[0]]]) | MAP (_.parent.city AS city, _.unnesting_0.qty
         AS qty)'
-    task_count: 441
+    task_count: 446
     task_total_time_ms: 64
     transform_count: 139
-    transform_time_ms: 27
+    transform_time_ms: 19
     transform_yield_count: 42
-    insert_time_ms: 2
+    insert_time_ms: 0
     insert_new_count: 55
     insert_reused_count: 0
 -   query: EXPLAIN SELECT SQ."qty" FROM "shop", (SELECT "sku", "qty" FROM "shop"."lines")
@@ -738,12 +738,12 @@ stored-table-index-vs-synthetic-type-index:
         AS STRING)] -> [__positions: [unnesting_0: KEY:[5, 0]], parent: [city: KEY:[1],
         shop_no: KEY:[4, 1]], unnesting_0: [qty: KEY:[2], sku: KEY:[0]]]) | MAP (_.unnesting_0.qty
         AS qty)'
-    task_count: 629
-    task_total_time_ms: 102
+    task_count: 634
+    task_total_time_ms: 38
     transform_count: 179
-    transform_time_ms: 46
+    transform_time_ms: 13
     transform_yield_count: 52
-    insert_time_ms: 5
+    insert_time_ms: 1
     insert_new_count: 77
     insert_reused_count: 3
 -   query: EXPLAIN SELECT "shop"."owner", SQ."sku" FROM "shop", (SELECT "sku", "qty"
@@ -751,8 +751,8 @@ stored-table-index-vs-synthetic-type-index:
     ref: unnested-record-type-indexes.yamsql:638
     explain: ISCAN(shop_city [EQUALS promote(@c28 AS STRING)]) | FLATMAP q0 -> { TF
         explode(q0.lines) AS q1 RETURN (q0.owner AS owner, q1._0.sku AS sku) }
-    task_count: 596
-    task_total_time_ms: 49
+    task_count: 601
+    task_total_time_ms: 61
     transform_count: 167
     transform_time_ms: 23
     transform_yield_count: 50
@@ -764,12 +764,12 @@ stored-table-index-vs-synthetic-type-index:
     ref: unnested-record-type-indexes.yamsql:648
     explain: ISCAN(shop_sku_city_qty [EQUALS promote(@c28 AS STRING)]) | MAP (_.parent.owner
         AS owner, _.unnesting_0.qty AS qty)
-    task_count: 413
-    task_total_time_ms: 72
+    task_count: 418
+    task_total_time_ms: 53
     transform_count: 135
-    transform_time_ms: 35
+    transform_time_ms: 21
     transform_yield_count: 40
-    insert_time_ms: 2
+    insert_time_ms: 0
     insert_new_count: 52
     insert_reused_count: 0
 -   query: EXPLAIN SELECT "shop"."owner", SQ."qty" FROM "shop", (SELECT "sku", "qty"
@@ -777,10 +777,10 @@ stored-table-index-vs-synthetic-type-index:
     ref: unnested-record-type-indexes.yamsql:654
     explain: ISCAN(shop_sku_city_qty [EQUALS promote(@c34 AS STRING), EQUALS promote(@c28
         AS STRING)]) | MAP (_.parent.owner AS owner, _.unnesting_0.qty AS qty)
-    task_count: 601
-    task_total_time_ms: 86
+    task_count: 606
+    task_total_time_ms: 58
     transform_count: 175
-    transform_time_ms: 36
+    transform_time_ms: 18
     transform_yield_count: 50
     insert_time_ms: 3
     insert_new_count: 74
@@ -794,10 +794,10 @@ stored-table-index-vs-synthetic-type-index:
         stall_no: KEY:[5, 1]], unnesting_0: [qty: KEY:[3], sku: KEY:[1]]]) | MAP (_.parent.stall_no
         AS stall_no, _.parent.owner AS owner, _.unnesting_0.sku AS sku, _.unnesting_0.qty
         AS qty)'
-    task_count: 575
-    task_total_time_ms: 64
+    task_count: 580
+    task_total_time_ms: 44
     transform_count: 161
-    transform_time_ms: 28
+    transform_time_ms: 14
     transform_yield_count: 50
     insert_time_ms: 3
     insert_new_count: 73
@@ -806,22 +806,22 @@ stored-table-index-vs-synthetic-type-index:
     ref: unnested-record-type-indexes.yamsql:670
     explain: ISCAN(stall_city [EQUALS promote(@c9 AS STRING)]) | MAP (_.stall_no AS
         stall_no, _.owner AS owner)
-    task_count: 396
-    task_total_time_ms: 40
+    task_count: 398
+    task_total_time_ms: 18
     transform_count: 107
-    transform_time_ms: 20
+    transform_time_ms: 5
     transform_yield_count: 34
-    insert_time_ms: 3
+    insert_time_ms: 0
     insert_new_count: 42
     insert_reused_count: 3
 -   query: EXPLAIN SELECT "booth_no", "owner" FROM "booth" WHERE "city" = 'SF'
     ref: unnested-record-type-indexes.yamsql:675
     explain: SCAN([IS booth]) | FILTER _.city EQUALS promote(@c9 AS STRING) | MAP
         (_.booth_no AS booth_no, _.owner AS owner)
-    task_count: 222
-    task_total_time_ms: 26
+    task_count: 224
+    task_total_time_ms: 15
     transform_count: 66
-    transform_time_ms: 11
+    transform_time_ms: 4
     transform_yield_count: 19
     insert_time_ms: 2
     insert_new_count: 22
@@ -835,10 +835,10 @@ index-predicates:
         [__positions: [unnesting_0: KEY:[5, 0]], parent: [city: KEY:[1], outlet_no:
         KEY:[4, 1]], unnesting_0: [qty: KEY:[2], sku: KEY:[0]]]) | MAP (_.unnesting_0.sku
         AS sku, _.parent.city AS city, _.unnesting_0.qty AS qty)'
-    task_count: 467
-    task_total_time_ms: 17
+    task_count: 472
+    task_total_time_ms: 47
     transform_count: 149
-    transform_time_ms: 9
+    transform_time_ms: 15
     transform_yield_count: 37
     insert_time_ms: 1
     insert_new_count: 53
@@ -851,10 +851,10 @@ index-predicates:
         KEY:[5, 0]], parent: [city: KEY:[1], outlet_no: KEY:[4, 1]], unnesting_0:
         [qty: KEY:[2], sku: KEY:[0]]]) | MAP (_.unnesting_0.sku AS sku, _.parent.city
         AS city, _.unnesting_0.qty AS qty)'
-    task_count: 342
-    task_total_time_ms: 13
+    task_count: 347
+    task_total_time_ms: 26
     transform_count: 114
-    transform_time_ms: 7
+    transform_time_ms: 10
     transform_yield_count: 30
     insert_time_ms: 0
     insert_new_count: 36
@@ -865,7 +865,7 @@ index-predicates:
     explain: SCAN([IS outlet]) | FLATMAP q0 -> { TF explode(q0.lines) | FILTER _._0.sku
         EQUALS promote(@c32 AS STRING) AS q1 RETURN (q1._0.sku AS sku, q0.city AS
         city, q1._0.qty AS qty) }
-    task_count: 294
+    task_count: 299
     task_total_time_ms: 9
     transform_count: 98
     transform_time_ms: 4
@@ -881,10 +881,10 @@ index-predicates:
         | FLATMAP q0 -> { TF explode(q0.lines) | FILTER _._0.sku EQUALS promote(@c38
         AS STRING) AS q1 RETURN (q1._0.sku AS sku, q0.city AS city, q1._0.qty AS qty)
         }
-    task_count: 368
-    task_total_time_ms: 14
+    task_count: 373
+    task_total_time_ms: 24
     transform_count: 121
-    transform_time_ms: 6
+    transform_time_ms: 8
     transform_yield_count: 29
     insert_time_ms: 0
     insert_new_count: 42
@@ -898,10 +898,10 @@ index-predicates:
         [qty: KEY:[2], sku: KEY:[0]]]) | FILTER _.unnesting_0.qty GREATER_THAN promote(@c38
         AS LONG) | MAP (_.unnesting_0.sku AS sku, _.parent.city AS city, _.unnesting_0.qty
         AS qty)'
-    task_count: 519
-    task_total_time_ms: 71
+    task_count: 524
+    task_total_time_ms: 29
     transform_count: 158
-    transform_time_ms: 26
+    transform_time_ms: 9
     transform_yield_count: 39
     insert_time_ms: 2
     insert_new_count: 61
@@ -914,8 +914,8 @@ index-predicates:
         AS STRING)] -> [__positions: [unnesting_0: KEY:[5, 0]], parent: [city: KEY:[1],
         mart_no: KEY:[4, 1]], unnesting_0: [qty: KEY:[2], sku: KEY:[0]]]) | MAP (_.unnesting_0.sku
         AS sku, _.parent.city AS city, _.unnesting_0.qty AS qty)'
-    task_count: 467
-    task_total_time_ms: 16
+    task_count: 472
+    task_total_time_ms: 22
     transform_count: 149
     transform_time_ms: 8
     transform_yield_count: 37
@@ -928,8 +928,8 @@ index-predicates:
     explain: SCAN([IS mart]) | FLATMAP q0 -> { TF explode(q0.lines) | FILTER _._0.sku
         EQUALS promote(@c32 AS STRING) AS q1 RETURN (q1._0.sku AS sku, q0.city AS
         city, q1._0.qty AS qty) }
-    task_count: 294
-    task_total_time_ms: 10
+    task_count: 299
+    task_total_time_ms: 20
     transform_count: 98
     transform_time_ms: 5
     transform_yield_count: 25
@@ -944,10 +944,10 @@ index-predicates:
         [__positions: [unnesting_0: KEY:[5, 0]], parent: [city: KEY:[1], depot_no:
         KEY:[4, 1]], unnesting_0: [qty: KEY:[2], sku: KEY:[0]]]) | MAP (_.unnesting_0.sku
         AS sku, _.parent.city AS city, _.unnesting_0.qty AS qty)'
-    task_count: 393
-    task_total_time_ms: 17
+    task_count: 398
+    task_total_time_ms: 44
     transform_count: 126
-    transform_time_ms: 8
+    transform_time_ms: 14
     transform_yield_count: 33
     insert_time_ms: 0
     insert_new_count: 46
@@ -960,10 +960,10 @@ index-predicates:
         [__positions: [unnesting_0: KEY:[5, 0]], parent: [city: KEY:[1], depot_no:
         KEY:[4, 1]], unnesting_0: [qty: KEY:[2], sku: KEY:[0]]]) | MAP (_.unnesting_0.sku
         AS sku, _.parent.city AS city, _.unnesting_0.qty AS qty)'
-    task_count: 407
-    task_total_time_ms: 23
+    task_count: 413
+    task_total_time_ms: 46
     transform_count: 132
-    transform_time_ms: 11
+    transform_time_ms: 14
     transform_yield_count: 35
     insert_time_ms: 1
     insert_new_count: 51
@@ -975,8 +975,8 @@ index-predicates:
         [__positions: [unnesting_0: KEY:[5, 0]], parent: [city: KEY:[1], depot_no:
         KEY:[4, 1]], unnesting_0: [qty: KEY:[2], sku: KEY:[0]]]) | MAP (_.unnesting_0.sku
         AS sku, _.parent.city AS city, _.unnesting_0.qty AS qty)'
-    task_count: 358
-    task_total_time_ms: 26
+    task_count: 360
+    task_total_time_ms: 40
     transform_count: 120
     transform_time_ms: 14
     transform_yield_count: 30
@@ -989,10 +989,10 @@ index-predicates:
     explain: SCAN([IS depot]) | FLATMAP q0 -> { TF explode(q0.stocks) | FILTER _._0.sku
         EQUALS promote(@c32 AS STRING) AS q1 RETURN (q1._0.sku AS sku, q0.city AS
         city, q1._0.qty AS qty) }
-    task_count: 294
-    task_total_time_ms: 11
+    task_count: 299
+    task_total_time_ms: 28
     transform_count: 98
-    transform_time_ms: 6
+    transform_time_ms: 9
     transform_yield_count: 25
     insert_time_ms: 0
     insert_new_count: 35
@@ -1004,10 +1004,10 @@ index-predicates:
         [unnesting_0: KEY:[5, 0]], parent: [city: KEY:[1], yard_no: KEY:[4, 1]], unnesting_0:
         [qty: KEY:[2], sku: KEY:[0]]]) | MAP (_.unnesting_0.sku AS sku, _.parent.city
         AS city, _.unnesting_0.qty AS qty)'
-    task_count: 393
-    task_total_time_ms: 15
+    task_count: 398
+    task_total_time_ms: 43
     transform_count: 126
-    transform_time_ms: 7
+    transform_time_ms: 12
     transform_yield_count: 33
     insert_time_ms: 0
     insert_new_count: 46
@@ -1020,10 +1020,10 @@ index-predicates:
         [qty: KEY:[2], sku: KEY:[0]]]) | FILTER _.unnesting_0.qty GREATER_THAN promote(@c38
         AS LONG) | MAP (_.unnesting_0.sku AS sku, _.parent.city AS city, _.unnesting_0.qty
         AS qty)'
-    task_count: 445
-    task_total_time_ms: 73
+    task_count: 450
+    task_total_time_ms: 46
     transform_count: 135
-    transform_time_ms: 25
+    transform_time_ms: 15
     transform_yield_count: 35
     insert_time_ms: 2
     insert_new_count: 54
@@ -1037,10 +1037,10 @@ index-predicate-maintenance:
         [__positions: [unnesting_0: KEY:[5, 0]], parent: [city: KEY:[1], outlet_no:
         KEY:[4, 1]], unnesting_0: [qty: KEY:[2], sku: KEY:[0]]]) | MAP (_.unnesting_0.sku
         AS sku, _.parent.city AS city, _.unnesting_0.qty AS qty)'
-    task_count: 467
-    task_total_time_ms: 62
+    task_count: 472
+    task_total_time_ms: 47
     transform_count: 149
-    transform_time_ms: 24
+    transform_time_ms: 15
     transform_yield_count: 37
     insert_time_ms: 2
     insert_new_count: 53
@@ -1053,10 +1053,10 @@ index-predicate-maintenance:
         [__positions: [unnesting_0: KEY:[5, 0]], parent: [city: KEY:[1], depot_no:
         KEY:[4, 1]], unnesting_0: [qty: KEY:[2], sku: KEY:[0]]]) | MAP (_.unnesting_0.sku
         AS sku, _.parent.city AS city, _.unnesting_0.qty AS qty)'
-    task_count: 393
-    task_total_time_ms: 69
+    task_count: 398
+    task_total_time_ms: 44
     transform_count: 126
-    transform_time_ms: 30
+    transform_time_ms: 14
     transform_yield_count: 33
     insert_time_ms: 2
     insert_new_count: 46

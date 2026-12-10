@@ -299,6 +299,7 @@ public class ExpressionPropertiesMap<E extends RelationalExpression> {
                 ImmutableSet.of(
                         ExpressionCountProperty.selectCount(),
                         ExpressionCountProperty.tableFunctionCount(),
+                        ExpressionCountProperty.nullOnEmptyCount(),
                         PredicateComplexityProperty.predicateComplexity()
                 ),
                 ImmutableList.of());

@@ -1,7 +1,7 @@
-Ë
+Á
 {
-transactions-testsEXPLAIN select * from t2Kcreate temporary function t2() on commit drop function AS SELECT * FROM t1;Ë
-°ùÃÜ/ ÿï˛(0¶ß48@SCAN([IS T1])ªdigraph G {
+transactions-testsEXPLAIN select * from t2Kcreate temporary function t2() on commit drop function AS SELECT * FROM t1;Á
+§Å˙√/ ì_(0¶ß48@SCAN([IS T1])ªdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -11,7 +11,7 @@
 }¡
 â
 transactions-testsEXPLAIN select * from t2Ycreate temporary function t2() on commit drop function AS SELECT * FROM t1 where id < 50;≤
-µ∏˝˛2 û«ù(0∆˛&8@2SCAN([IS T1, [LESS_THAN promote(@cT218 AS LONG)]])‡digraph G {
+∏Í©ó2 íÁá(0∆˛&8@2SCAN([IS T1, [LESS_THAN promote(@cT218 AS LONG)]])‡digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -21,7 +21,7 @@
 }Ì
 <
 transactions-tests&EXPLAIN select * from t1 where id < 50¨
-û“ÉŸ- ﬁïî(0•ï8@/SCAN([IS T1, [LESS_THAN promote(@c7 AS LONG)]])›digraph G {
+üÚôı- ¯ΩÄ(0•ï8@/SCAN([IS T1, [LESS_THAN promote(@c7 AS LONG)]])›digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;

@@ -5,12 +5,12 @@ in-query-header:
     explain: '[IN arrayDistinct(@c15)] | INJOIN q0 -> { COVERING(IND [EQUALS promote(@c9
         AS LONG), EQUALS q0._0] -> [STR_VALUE: KEY:[2], HEADER: [PATH: KEY:[1], REC_NO:
         KEY:[0]]]) } | FETCH'
-    task_count: 1051
-    task_total_time_ms: 233
+    task_count: 1052
+    task_total_time_ms: 22
     transform_count: 257
-    transform_time_ms: 136
+    transform_time_ms: 11
     transform_yield_count: 73
-    insert_time_ms: 12
+    insert_time_ms: 1
     insert_new_count: 133
     insert_reused_count: 7
 -   query: EXPLAIN select * from my_record where header.rec_no in (1, 4) and header.path
@@ -19,7 +19,7 @@ in-query-header:
     explain: '[IN arrayDistinct(promote(@c9 AS ARRAY(LONG)))] | INJOIN q0 -> { [IN
         arrayDistinct(@c19)] | INJOIN q1 -> { COVERING(IND [EQUALS q0._0, EQUALS q1._0]
         -> [STR_VALUE: KEY:[2], HEADER: [PATH: KEY:[1], REC_NO: KEY:[0]]]) } } | FETCH'
-    task_count: 2851
+    task_count: 2852
     task_total_time_ms: 59
     transform_count: 855
     transform_time_ms: 23
@@ -35,7 +35,7 @@ in-query-header:
         { [IN arrayDistinct(@c19) SORTED] | INJOIN q1 -> { COVERING(IND [EQUALS q0._0,
         EQUALS q1._0] -> [STR_VALUE: KEY:[2], HEADER: [PATH: KEY:[1], REC_NO: KEY:[0]]])
         } } | FETCH'
-    task_count: 3172
+    task_count: 3173
     task_total_time_ms: 49
     transform_count: 921
     transform_time_ms: 18
@@ -49,12 +49,12 @@ in-query-header:
     explain: '[IN arrayDistinct(@c15)] | INJOIN q0 -> { COVERING(IND [EQUALS promote(@c9
         AS LONG), EQUALS q0._0] -> [STR_VALUE: KEY:[2], HEADER: [PATH: KEY:[1], REC_NO:
         KEY:[0]]]) } | FETCH'
-    task_count: 1051
-    task_total_time_ms: 233
+    task_count: 1052
+    task_total_time_ms: 22
     transform_count: 257
-    transform_time_ms: 136
+    transform_time_ms: 11
     transform_yield_count: 73
-    insert_time_ms: 12
+    insert_time_ms: 1
     insert_new_count: 133
     insert_reused_count: 7
 -   query: EXPLAIN select * from my_record where header.rec_no = 1 and header.path
@@ -63,11 +63,11 @@ in-query-header:
     explain: '[IN arrayDistinct(@c15)] | INJOIN q0 -> { COVERING(IND [EQUALS promote(@c9
         AS LONG), EQUALS q0._0] -> [STR_VALUE: KEY:[2], HEADER: [PATH: KEY:[1], REC_NO:
         KEY:[0]]]) } | FETCH'
-    task_count: 1051
-    task_total_time_ms: 233
+    task_count: 1052
+    task_total_time_ms: 22
     transform_count: 257
-    transform_time_ms: 136
+    transform_time_ms: 11
     transform_yield_count: 73
-    insert_time_ms: 12
+    insert_time_ms: 1
     insert_new_count: 133
     insert_reused_count: 7

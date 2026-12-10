@@ -1,7 +1,7 @@
 ﬁ
 6
 pseudo-field-clash-queriesEXPLAIN SELECT * FROM t1£
-ä€˙∂* Å°V(0˙√8
+ã€˙∂* Å°V(0˙√8
 @SCAN([IS T1])˜digraph G {
   fontname=courier;
   rankdir=BT;
@@ -12,7 +12,7 @@
 }’
 6
 pseudo-field-clash-queriesEXPLAIN SELECT * FROM t2ö
-¨ÿä≠
+≠ÿä≠
 R ∆ªÇ(%0€∫8@
 ISCAN(T2_VERSION <,>)Âdigraph G {
   fontname=courier;
@@ -24,7 +24,7 @@
 }µ
 6
 pseudo-field-clash-queriesEXPLAIN SELECT * FROM t3˙
-ñ‚†‰
+ó‚†‰
 F âÙ≤(!0‡´(8 @HISCAN(T3_VERSION <,>) | MAP (_.ID AS ID, _.COL1 AS COL1, _.COL2 AS COL2)ídigraph G {
   fontname=courier;
   rankdir=BT;
@@ -37,7 +37,7 @@
 }¨
 H
 pseudo-field-clash-queries*EXPLAIN SELECT ID, "__ROW_VERSION" FROM t1ﬂ
-êöùà( ¶Â°(0ºÄ8@BSCAN([IS T1]) | MAP (_.ID AS ID, _.__ROW_VERSION AS __ROW_VERSION)˝
+ëöîª( ¶Â°(0ºÄ8@BSCAN([IS T1]) | MAP (_.ID AS ID, _.__ROW_VERSION AS __ROW_VERSION)˝
 digraph G {
   fontname=courier;
   rankdir=BT;
@@ -50,7 +50,7 @@ digraph G {
 }‹
 H
 pseudo-field-clash-queries*EXPLAIN SELECT ID, "__ROW_VERSION" FROM t2è
-ŒÂÅ≈N ™ïª(%0∞Î48&@vCOVERING(T2_VERSION <,> -> [ID: KEY:[2], __ROW_VERSION: KEY:[0]]) | MAP (_.ID AS ID, _.__ROW_VERSION AS __ROW_VERSION)˘
+œÂÅ≈N ÿ÷§(%0∞Î48&@vCOVERING(T2_VERSION <,> -> [ID: KEY:[2], __ROW_VERSION: KEY:[0]]) | MAP (_.ID AS ID, _.__ROW_VERSION AS __ROW_VERSION)˘
 digraph G {
   fontname=courier;
   rankdir=BT;
@@ -63,7 +63,7 @@ digraph G {
 }∆
 H
 pseudo-field-clash-queries*EXPLAIN SELECT ID, "__ROW_VERSION" FROM t3˘
-ñëû‘
+óëû‘
 F ˛ıí(!0∫õ(8 @JISCAN(T3_VERSION <,>) | MAP (_.ID AS ID, _.__ROW_VERSION AS __ROW_VERSION)èdigraph G {
   fontname=courier;
   rankdir=BT;
@@ -76,7 +76,7 @@ H
 }≠
 T
 pseudo-field-clash-queries6EXPLAIN SELECT * FROM t2 ORDER BY "__ROW_VERSION" DESC‘
-Œ˘√Ô: õ˝˚(0ü‡8@ISCAN(T2_VERSION <,> REVERSE)ódigraph G {
+œ˘√Ô: õ˝˚(0ü‡8@ISCAN(T2_VERSION <,> REVERSE)ódigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -86,8 +86,7 @@ T
 }ç
 T
 pseudo-field-clash-queries6EXPLAIN SELECT * FROM t3 ORDER BY "__ROW_VERSION" DESC¥
-∫©ﬂö
-S ˘‹∆(!0¿ì8@PISCAN(T3_VERSION <,> REVERSE) | MAP (_.ID AS ID, _.COL1 AS COL1, _.COL2 AS COL2)ƒdigraph G {
+º¢ÏÄS ˘‹∆(!0¿ì8@PISCAN(T3_VERSION <,> REVERSE) | MAP (_.ID AS ID, _.COL1 AS COL1, _.COL2 AS COL2)ƒdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -99,7 +98,7 @@ T
 }¡
 [
 pseudo-field-clash-queries=EXPLAIN SELECT id, col1 FROM t2 ORDER BY "__ROW_VERSION" DESC·
-∫ëﬂÓS ÇÁΩ(!0ïö8@@ISCAN(T2_VERSION <,> REVERSE) | MAP (_.ID AS ID, _.COL1 AS COL1)Ådigraph G {
+ºëﬂÓS ÇÁΩ(!0ïö8@@ISCAN(T2_VERSION <,> REVERSE) | MAP (_.ID AS ID, _.COL1 AS COL1)Ådigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -111,7 +110,7 @@ T
 }–
 [
 pseudo-field-clash-queries=EXPLAIN SELECT id, col1 FROM t3 ORDER BY "__ROW_VERSION" DESC
-¸—óÙE ¶ê˜(0ÙË8@ÖISCAN(T3_VERSION <,> REVERSE) | MAP (_.ID AS ID, _.COL1 AS COL1, _.__ROW_VERSION AS __ROW_VERSION) | MAP (_.ID AS ID, _.COL1 AS COL1) digraph G {
+˛—óÙE ¶ê˜(0ÙË8@ÖISCAN(T3_VERSION <,> REVERSE) | MAP (_.ID AS ID, _.COL1 AS COL1, _.__ROW_VERSION AS __ROW_VERSION) | MAP (_.ID AS ID, _.COL1 AS COL1) digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -125,7 +124,7 @@ T
 }’
 V
 pseudo-field-clash-queries8EXPLAIN SELECT * FROM t1 WHERE "__ROW_VERSION" > x'0010'˙
-ØØíÎ3 ±Ø…(0Âœ8@ISCAN([IS T1]) | FILTER _.__ROW_VERSION GREATER_THAN promote(@c7 AS BYTES)ëdigraph G {
+±ØíÎ3 ±Ø…(0Âœ8@ISCAN([IS T1]) | FILTER _.__ROW_VERSION GREATER_THAN promote(@c7 AS BYTES)ëdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -137,7 +136,7 @@ V
 }≤
 S
 pseudo-field-clash-queries5EXPLAIN SELECT * FROM t2 WHERE "__ROW_VERSION" > 'ab'⁄
-⁄èòπp ·∆¥(/0ËÓ:88@9ISCAN(T2_VERSION [[GREATER_THAN promote(@c7 AS STRING)]])Ådigraph G {
+‹èòπp ·∆¥(/0ËÓ:88@9ISCAN(T2_VERSION [[GREATER_THAN promote(@c7 AS STRING)]])Ådigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -147,7 +146,7 @@ S
 }õ
 F
 pseudo-field-clash-queries(EXPLAIN SELECT * FROM t2 WHERE col1 = 20–
-•„§e ¬≈Œ(+0π±&8.@4ISCAN(T2_COL1_VERSION [EQUALS promote(@c7 AS LONG)])¸digraph G {
+¶„§e ¬≈Œ(+0π±&8.@4ISCAN(T2_COL1_VERSION [EQUALS promote(@c7 AS LONG)])¸digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -157,7 +156,7 @@ F
 }¸
 F
 pseudo-field-clash-queries(EXPLAIN SELECT * FROM t3 WHERE col1 = 20±
-ã±ªÿä π‡(+0åò<88@gISCAN(T3_COL1_VERSION [EQUALS promote(@c7 AS LONG)]) | MAP (_.ID AS ID, _.COL1 AS COL1, _.COL2 AS COL2)©digraph G {
+å±ªÿä π‡(+0åò<88@gISCAN(T3_COL1_VERSION [EQUALS promote(@c7 AS LONG)]) | MAP (_.ID AS ID, _.COL1 AS COL1, _.COL2 AS COL2)©digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -169,7 +168,7 @@ F
 }Û
 d
 pseudo-field-clash-queriesFEXPLAIN SELECT * FROM t2 WHERE col1 = 20 ORDER BY "__ROW_VERSION" DESCä
-óû∞ºK Æ™û(!0ûÅ8@<ISCAN(T2_COL1_VERSION [EQUALS promote(@c7 AS LONG)] REVERSE)Ædigraph G {
+òû∞ºK Æ™û(!0ûÅ8@<ISCAN(T2_COL1_VERSION [EQUALS promote(@c7 AS LONG)] REVERSE)Ædigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -179,7 +178,7 @@ d
 }”
 d
 pseudo-field-clash-queriesFEXPLAIN SELECT * FROM t3 WHERE col1 = 20 ORDER BY "__ROW_VERSION" DESCÍ
-ÇâÏôa ≥Ÿ£(%0ÓÁ8%@oISCAN(T3_COL1_VERSION [EQUALS promote(@c7 AS LONG)] REVERSE) | MAP (_.ID AS ID, _.COL1 AS COL1, _.COL2 AS COL2)€digraph G {
+ÑâÏôa ≥Ÿ£(%0ÓÁ8%@oISCAN(T3_COL1_VERSION [EQUALS promote(@c7 AS LONG)] REVERSE) | MAP (_.ID AS ID, _.COL1 AS COL1, _.COL2 AS COL2)€digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -191,7 +190,7 @@ d
 }–
 k
 pseudo-field-clash-queriesMEXPLAIN SELECT id, col1 FROM t2 WHERE col1 = 20 ORDER BY "__ROW_VERSION" DESC‡
-îå¡¶	d ßŒŸ(&0Ì8'@öCOVERING(T2_COL1_VERSION [EQUALS promote(@c9 AS LONG)] REVERSE -> [COL1: KEY:[0], ID: KEY:[3], __ROW_VERSION: KEY:[1]]) | MAP (_.ID AS ID, _.COL1 AS COL1)•digraph G {
+ñÖœ¥d ßŒŸ(&0Ì8'@öCOVERING(T2_COL1_VERSION [EQUALS promote(@c9 AS LONG)] REVERSE -> [COL1: KEY:[0], ID: KEY:[3], __ROW_VERSION: KEY:[1]]) | MAP (_.ID AS ID, _.COL1 AS COL1)•digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -203,7 +202,7 @@ k
 }ñ
 k
 pseudo-field-clash-queriesMEXPLAIN SELECT id, col1 FROM t3 WHERE col1 = 20 ORDER BY "__ROW_VERSION" DESC¶
-ìﬁ»õq ı–©(#0›˘!8&@§ISCAN(T3_COL1_VERSION [EQUALS promote(@c9 AS LONG)] REVERSE) | MAP (_.ID AS ID, _.COL1 AS COL1, _.__ROW_VERSION AS __ROW_VERSION) | MAP (_.ID AS ID, _.COL1 AS COL1)·digraph G {
+ïﬁ»õq ı–©(#0›˘!8&@§ISCAN(T3_COL1_VERSION [EQUALS promote(@c9 AS LONG)] REVERSE) | MAP (_.ID AS ID, _.COL1 AS COL1, _.__ROW_VERSION AS __ROW_VERSION) | MAP (_.ID AS ID, _.COL1 AS COL1)·digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -217,7 +216,7 @@ k
 }Û&
 y
 pseudo-field-clash-queries[EXPLAIN SELECT (t1.*), (t2.*), (t3.*) FROM t1, t2, t3 WHERE t2.id = t1.id AND t3.id = t1.idı%
-ÌÔùƒíπ µë‚0(∂0ÁπÆ8—@ÙSCAN([IS T1]) | FLATMAP q0 -> { SCAN([IS T3, EQUALS q0.ID]) | FLATMAP q1 -> { SCAN([IS T2, EQUALS q0.ID]) AS q2 RETURN (q2 AS _0, q1 AS _1) } AS q3 RETURN (q0 AS T1, q3._0 AS T2, (q3._1.ID AS ID, q3._1.COL1 AS COL1, q3._1.COL2 AS COL2) AS T3) }€#digraph G {
+ÓÔùƒíπ µë‚0(∂0ÁπÆ8—@ÙSCAN([IS T1]) | FLATMAP q0 -> { SCAN([IS T3, EQUALS q0.ID]) | FLATMAP q1 -> { SCAN([IS T2, EQUALS q0.ID]) AS q2 RETURN (q2 AS _0, q1 AS _1) } AS q3 RETURN (q0 AS T1, q3._0 AS T2, (q3._1.ID AS ID, q3._1.COL1 AS COL1, q3._1.COL2 AS COL2) AS T3) }€#digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -252,10 +251,10 @@ y
     rankDir=LR;
     5 -> 6 [ color="red" style="invis" ];
   }
-}…*
+}»*
 ›
-pseudo-field-clash-queriesæEXPLAIN SELECT (t1.id, t1.col1, t1."__ROW_VERSION"), (t2.id, t2.col1, t2."__ROW_VERSION"), (t3.id, t3.col1, t3.col2, t3."__ROW_VERSION") FROM t1, t2, t3 WHERE t2.id = t1.id AND t3.id = t1.idÊ(
-ÌÕˆóõπ Ÿî†<(∂0≈üî8—@ûSCAN([IS T1]) | FLATMAP q0 -> { SCAN([IS T3, EQUALS q0.ID]) | FLATMAP q1 -> { SCAN([IS T2, EQUALS q0.ID]) AS q2 RETURN (q2 AS _0, q1 AS _1) } AS q3 RETURN ((q0.ID AS ID, q0.COL1 AS COL1, q0.__ROW_VERSION AS __ROW_VERSION) AS _0, (q3._0.ID AS ID, q3._0.COL1 AS COL1, q3._0.__ROW_VERSION AS __ROW_VERSION) AS _1, (q3._1.ID AS ID, q3._1.COL1 AS COL1, q3._1.COL2 AS COL2, q3._1.__ROW_VERSION AS __ROW_VERSION) AS _2) }¢%digraph G {
+pseudo-field-clash-queriesæEXPLAIN SELECT (t1.id, t1.col1, t1."__ROW_VERSION"), (t2.id, t2.col1, t2."__ROW_VERSION"), (t3.id, t3.col1, t3.col2, t3."__ROW_VERSION") FROM t1, t2, t3 WHERE t2.id = t1.id AND t3.id = t1.idÂ(
+Ó´÷îtπ Ÿ√ì+(∂0≈üî8—@ûSCAN([IS T1]) | FLATMAP q0 -> { SCAN([IS T3, EQUALS q0.ID]) | FLATMAP q1 -> { SCAN([IS T2, EQUALS q0.ID]) AS q2 RETURN (q2 AS _0, q1 AS _1) } AS q3 RETURN ((q0.ID AS ID, q0.COL1 AS COL1, q0.__ROW_VERSION AS __ROW_VERSION) AS _0, (q3._0.ID AS ID, q3._0.COL1 AS COL1, q3._0.__ROW_VERSION AS __ROW_VERSION) AS _1, (q3._1.ID AS ID, q3._1.COL1 AS COL1, q3._1.COL2 AS COL2, q3._1.__ROW_VERSION AS __ROW_VERSION) AS _2) }¢%digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -275,11 +274,6 @@ y
   8 -> 6 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   4 -> 1 [ label=<&nbsp;q97> label="q97" color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   {
-    rank=same;
-    rankDir=LR;
-    5 -> 6 [ color="red" style="invis" ];
-  }
-  {
     5 -> 1 [ color="blue" style="dotted" arrowhead="none" tailport="nw" headport="s" constraint="false" ];
   }
   {
@@ -289,5 +283,10 @@ y
     rank=same;
     rankDir=LR;
     2 -> 4 [ color="red" style="invis" ];
+  }
+  {
+    rank=same;
+    rankDir=LR;
+    5 -> 6 [ color="red" style="invis" ];
   }
 }

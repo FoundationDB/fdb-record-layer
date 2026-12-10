@@ -6,7 +6,7 @@ in-query-compound-index:
         q0._0] -> [NUM_VALUE_3_INDEXED: KEY:[0], REC_NO: KEY:[2], STR_VALUE_INDEXED:
         KEY:[1]]) } COMPARE BY (_.STR_VALUE_INDEXED, _.REC_NO, _.NUM_VALUE_3_INDEXED)
         | FETCH'
-    task_count: 678
+    task_count: 679
     task_total_time_ms: 15
     transform_count: 202
     transform_time_ms: 7
@@ -23,10 +23,10 @@ in-query-compound-index:
         STRING)]] -> [NUM_VALUE_3_INDEXED: KEY:[0], REC_NO: KEY:[2], STR_VALUE_INDEXED:
         KEY:[1]]) } COMPARE BY (_.STR_VALUE_INDEXED, _.REC_NO, _.NUM_VALUE_3_INDEXED)
         | FETCH'
-    task_count: 938
-    task_total_time_ms: 25
+    task_count: 940
+    task_total_time_ms: 18
     transform_count: 258
-    transform_time_ms: 13
+    transform_time_ms: 9
     transform_yield_count: 95
     insert_time_ms: 1
     insert_new_count: 107
@@ -40,10 +40,10 @@ in-query-compound-index-prepared:
         STRING)]] -> [NUM_VALUE_3_INDEXED: KEY:[0], REC_NO: KEY:[2], STR_VALUE_INDEXED:
         KEY:[1]]) } COMPARE BY (_.STR_VALUE_INDEXED, _.REC_NO, _.NUM_VALUE_3_INDEXED)
         | FETCH'
-    task_count: 938
-    task_total_time_ms: 25
+    task_count: 940
+    task_total_time_ms: 18
     transform_count: 258
-    transform_time_ms: 12
+    transform_time_ms: 9
     transform_yield_count: 95
     insert_time_ms: 1
     insert_new_count: 107
