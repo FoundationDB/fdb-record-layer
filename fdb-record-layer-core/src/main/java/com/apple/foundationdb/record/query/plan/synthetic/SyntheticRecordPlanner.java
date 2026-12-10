@@ -34,19 +34,23 @@ import com.apple.foundationdb.record.provider.foundationdb.FDBStoreTimer;
 import com.apple.foundationdb.record.query.RecordQuery;
 import com.apple.foundationdb.record.query.plan.RecordQueryPlanner;
 import com.apple.foundationdb.record.query.plan.plans.RecordQueryPlan;
+import com.google.common.annotations.VisibleForTesting;
 import com.google.common.collect.ArrayListMultimap;
+import com.google.common.collect.Iterables;
 import com.google.common.collect.Multimap;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * A planner for {@link SyntheticRecordPlan} and {@link SyntheticRecordFromStoredRecordPlan} plans.
@@ -119,9 +123,7 @@ public class SyntheticRecordPlanner {
     @Nonnull
     @SuppressWarnings("PMD.CompareObjectsWithEquals")
     public SyntheticRecordFromStoredRecordPlan forType(@Nonnull SyntheticRecordType<?> syntheticRecordType) {
-        if (syntheticRecordType.getRecordMetaData() != recordMetaData) {
-            throw mismatchedMetaData();
-        }
+        verifyMetaDataMatch(syntheticRecordType);
         if (syntheticRecordType instanceof JoinedRecordType) {
             return forType((JoinedRecordType)syntheticRecordType);
         }
@@ -141,30 +143,88 @@ public class SyntheticRecordPlanner {
      */
     @Nonnull
     @SuppressWarnings("PMD.CompareObjectsWithEquals")
-    public SyntheticRecordFromStoredRecordPlan forType(@Nonnull JoinedRecordType joinedRecordType) {
-        if (joinedRecordType.getRecordMetaData() != recordMetaData) {
-            throw mismatchedMetaData();
-        }
-        // If there is some constituent that isn't outer-joined, then we can start with it.
-        Optional<JoinedRecordType.JoinConstituent> maybeConstituent = joinedRecordType.getConstituents().stream().filter(c -> !c.isOuterJoined()).findFirst();
-        if (maybeConstituent.isPresent()) {
-            return forJoinConstituent(joinedRecordType, maybeConstituent.get());
+    private SyntheticRecordFromStoredRecordPlan forType(@Nonnull JoinedRecordType joinedRecordType) {
+        verifyMetaDataMatch(joinedRecordType);
+        final List<JoinedRecordType.JoinConstituent> seedConstituents = getSeedJoinConstituents(joinedRecordType);
+        if (seedConstituents.size() == 1 && !Iterables.getOnlyElement(seedConstituents).isOuterJoined()) {
+            return forSeedConstituent(joinedRecordType, Iterables.getOnlyElement(seedConstituents));
         } else {
             Multimap<String, SyntheticRecordFromStoredRecordPlan> byType = ArrayListMultimap.create();
-            for (JoinedRecordType.JoinConstituent joinConstituent : joinedRecordType.getConstituents()) {
+            for (JoinedRecordType.JoinConstituent joinConstituent : seedConstituents) {
                 addToByType(byType, joinedRecordType, joinConstituent);
             }
             return createByType(byType);
         }
     }
 
+    /**
+     * Get the constituents from which all records of a joined record type are generated. That is a single constituent
+     * that is not outer-joined, if there is one, chosen as described in {@link #preferredConstituent}. If every
+     * constituent is outer-joined, records are generated from each of them.
+     *
+     * @param joinedRecordType the joined record type
+     * @return the constituents to generate all records of the type from
+     */
+    @Nonnull
+    private static List<JoinedRecordType.JoinConstituent> getSeedJoinConstituents(@Nonnull JoinedRecordType joinedRecordType) {
+        return preferredConstituent(joinedRecordType, constituent -> !constituent.isOuterJoined())
+                .map(Collections::singletonList)
+                .orElseGet(joinedRecordType::getConstituents);
+    }
+
+    /**
+     * Choose a constituent of a joined record type to start generating its records from, among those that satisfy a
+     * condition. That is the first such constituent of a stored record type, so that generating the records starts from
+     * stored records, or otherwise the first such constituent of a synthetic record type, whose own records then have
+     * to be generated first.
+     *
+     * @param joinedRecordType the joined record type
+     * @param eligible the condition on the constituents to choose from
+     * @return the chosen constituent, or {@code null} if no constituent satisfies the condition
+     */
+    static Optional<JoinedRecordType.JoinConstituent> preferredConstituent(@Nonnull JoinedRecordType joinedRecordType,
+                                                                           @Nonnull Predicate<JoinedRecordType.JoinConstituent> eligible) {
+        JoinedRecordType.JoinConstituent syntheticConstituent = null;
+        for (JoinedRecordType.JoinConstituent constituent : joinedRecordType.getConstituents()) {
+            if (eligible.test(constituent)) {
+                if (!constituent.getRecordType().isSynthetic()) {
+                    return Optional.of(constituent);
+                }
+                if (syntheticConstituent == null) {
+                    syntheticConstituent = constituent;
+                }
+            }
+        }
+        return Optional.ofNullable(syntheticConstituent);
+    }
+
+    /**
+     * Given a constituent to start with, construct a plan for generating records of the given JoinedRecordType. If the
+     * given constituent is itself on a SyntheticRecordType, generate its plan and chain it with the parent's plan.
+     */
+    @Nonnull
+    private SyntheticRecordFromStoredRecordPlan forSeedConstituent(@Nonnull JoinedRecordType joinedRecordType,
+                                                                   @Nonnull JoinedRecordType.JoinConstituent joinConstituent) {
+        final SyntheticRecordFromStoredRecordPlan plan = forJoinConstituent(joinedRecordType, joinConstituent);
+        final RecordType constituentType = joinConstituent.getRecordType();
+        if (constituentType.isSynthetic()) {
+            final SyntheticRecordFromStoredRecordPlan planForSyntheticType = forType((SyntheticRecordType<?>)constituentType);
+            return new SyntheticRecordChainPlan(planForSyntheticType, plan);
+        }
+        return plan;
+    }
+
     @Nonnull
     @SuppressWarnings("PMD.CompareObjectsWithEquals")
     public SyntheticRecordFromStoredRecordPlan forType(@Nonnull UnnestedRecordType unnestedRecordType) {
-        if (unnestedRecordType.getRecordMetaData() != recordMetaData) {
-            throw mismatchedMetaData();
+        verifyMetaDataMatch(unnestedRecordType);
+        final SyntheticRecordFromStoredRecordPlan plan = new UnnestStoredRecordPlan(unnestedRecordType);
+        final RecordType parentType = unnestedRecordType.getParentConstituent().getRecordType();
+        if (parentType.isSynthetic()) {
+            // Generate the synthetic parent records first, and unnest each of them.
+            return new SyntheticRecordChainPlan(forType((SyntheticRecordType<?>)parentType), plan);
         }
-        return new UnnestStoredRecordPlan(unnestedRecordType);
+        return plan;
     }
 
     /**
@@ -182,9 +242,7 @@ public class SyntheticRecordPlanner {
     @Nullable
     @SuppressWarnings("PMD.CompareObjectsWithEquals")
     public SyntheticRecordFromStoredRecordPlan fromStoredType(@Nonnull RecordType storedRecordType, boolean onlyIfIndexed) {
-        if (storedRecordType.getRecordMetaData() != recordMetaData) {
-            throw mismatchedMetaData();
-        }
+        verifyMetaDataMatch(storedRecordType);
         if (storedRecordType.isSynthetic()) {
             throw new RecordCoreArgumentException("Record type is not a stored record type");
         }
@@ -254,25 +312,35 @@ public class SyntheticRecordPlanner {
         }
         Set<RecordType> result = new HashSet<>();
         for (RecordType recordType : recordTypes) {
-            if (recordType instanceof JoinedRecordType) {
-                JoinedRecordType joinedRecordType = (JoinedRecordType)recordType;
-                Optional<JoinedRecordType.JoinConstituent> maybeConstituent = joinedRecordType.getConstituents().stream().filter(c -> !c.isOuterJoined()).findFirst();
-                if (maybeConstituent.isPresent()) {
-                    result.add(maybeConstituent.get().getRecordType());
-                } else {
-                    for (JoinedRecordType.JoinConstituent joinConstituent : joinedRecordType.getConstituents()) {
-                        result.add(joinConstituent.getRecordType());
-                    }
-                }
-            } else if (recordType instanceof UnnestedRecordType) {
-                // In an unnested record type, only the parent provides a real record
-                UnnestedRecordType unnestedRecordType = (UnnestedRecordType)recordType;
-                result.add(unnestedRecordType.getParentConstituent().getRecordType());
-            } else {
-                throw unknownSyntheticType(recordType);
-            }
+            addSeedRecordTypes(recordType, result);
         }
         return result;
+    }
+
+    /**
+     * Add the stored record types that {@link #forType} generates all records of a synthetic record type from. For a
+     * synthetic seed constituent, those are the stored record types its own records are generated from.
+     */
+    private static void addSeedRecordTypes(@Nonnull RecordType recordType, @Nonnull Set<RecordType> result) {
+        final List<RecordType> seedTypes;
+        if (recordType instanceof JoinedRecordType) {
+            seedTypes = new ArrayList<>();
+            for (JoinedRecordType.JoinConstituent joinConstituent : getSeedJoinConstituents((JoinedRecordType)recordType)) {
+                seedTypes.add(joinConstituent.getRecordType());
+            }
+        } else if (recordType instanceof UnnestedRecordType) {
+            // In an unnested record type, only the parent provides a real record
+            seedTypes = Collections.singletonList(((UnnestedRecordType)recordType).getParentConstituent().getRecordType());
+        } else {
+            throw unknownSyntheticType(recordType);
+        }
+        for (RecordType seedType : seedTypes) {
+            if (seedType.isSynthetic()) {
+                addSeedRecordTypes(seedType, result);
+            } else {
+                result.add(seedType);
+            }
+        }
     }
 
     /**
@@ -289,7 +357,6 @@ public class SyntheticRecordPlanner {
     public Set<RecordType> storedRecordTypesForIndex(@Nonnull Index index, @Nullable Collection<RecordType> recordTypes) {
         return storedRecordTypesForIndex(recordMetaData, index, recordTypes);
     }
-
 
     /**
      * Construct a plan for generating synthetic records for a given index.
@@ -313,17 +380,11 @@ public class SyntheticRecordPlanner {
         }
         Multimap<String, SyntheticRecordFromStoredRecordPlan> byType = ArrayListMultimap.create();
         for (RecordType recordType : recordTypes) {
-            if (!(recordType instanceof JoinedRecordType)) {
+            if (!(recordType instanceof final JoinedRecordType joinedRecordType)) {
                 throw unknownSyntheticType(recordType);
             }
-            JoinedRecordType joinedRecordType = (JoinedRecordType)recordType;
-            Optional<JoinedRecordType.JoinConstituent> maybeConstituent = joinedRecordType.getConstituents().stream().filter(c -> !c.isOuterJoined()).findFirst();
-            if (maybeConstituent.isPresent()) {
-                addToByType(byType, joinedRecordType, maybeConstituent.get());
-            } else {
-                for (JoinedRecordType.JoinConstituent joinConstituent : joinedRecordType.getConstituents()) {
-                    addToByType(byType, joinedRecordType, joinConstituent);
-                }
+            for (JoinedRecordType.JoinConstituent joinConstituent : getSeedJoinConstituents(joinedRecordType)) {
+                addToByType(byType, joinedRecordType, joinConstituent);
             }
         }
         return createByType(byType);
@@ -342,9 +403,7 @@ public class SyntheticRecordPlanner {
     @SuppressWarnings("PMD.CompareObjectsWithEquals")
     public SyntheticRecordFromStoredRecordPlan forJoinConstituent(@Nonnull JoinedRecordType joinedRecordType,
                                                                   @Nonnull JoinedRecordType.JoinConstituent joinConstituent) {
-        if (joinedRecordType.getRecordMetaData() != recordMetaData) {
-            throw mismatchedMetaData();
-        }
+        verifyMetaDataMatch(joinedRecordType);
         if (!joinedRecordType.getConstituents().contains(joinConstituent)) {
             throw new RecordCoreArgumentException("Join constituent is not from record type");
         }
@@ -363,11 +422,9 @@ public class SyntheticRecordPlanner {
      */
     @Nonnull
     @SuppressWarnings("PMD.CompareObjectsWithEquals") // want pointer equality for record meta-data object
-    public SyntheticRecordFromStoredRecordPlan forUnnestedConstituent(@Nonnull UnnestedRecordType unnestedRecordType,
+    private SyntheticRecordFromStoredRecordPlan forUnnestedConstituent(@Nonnull UnnestedRecordType unnestedRecordType,
                                                                       @Nonnull UnnestedRecordType.NestedConstituent constituent) {
-        if (unnestedRecordType.getRecordMetaData() != recordMetaData) {
-            throw mismatchedMetaData();
-        }
+        verifyMetaDataMatch(unnestedRecordType);
         if (!unnestedRecordType.getConstituents().contains(constituent)) {
             throw new RecordCoreArgumentException("Constituent is not from record type");
         }
@@ -376,7 +433,10 @@ public class SyntheticRecordPlanner {
 
     private void addToByType(@Nonnull Multimap<String, SyntheticRecordFromStoredRecordPlan> byType,
                              @Nonnull JoinedRecordType joinedRecordType, @Nonnull JoinedRecordType.JoinConstituent joinConstituent) {
-        byType.put(joinConstituent.getRecordType().getName(), forJoinConstituent(joinedRecordType, joinConstituent));
+        final SyntheticRecordFromStoredRecordPlan plan = forSeedConstituent(joinedRecordType, joinConstituent);
+        for (String storedRecordType : plan.getStoredRecordTypes()) {
+            byType.put(storedRecordType, plan);
+        }
     }
 
     @Nonnull
@@ -390,11 +450,13 @@ public class SyntheticRecordPlanner {
         return new SyntheticRecordByTypePlan(map);
     }
 
-    static RecordCoreException mismatchedMetaData() {
-        return new RecordCoreArgumentException("Record type does not belong to same meta-data");
+    private void verifyMetaDataMatch(@Nonnull RecordType recordType) {
+        if (recordType.getRecordMetaData() != recordMetaData) {
+            throw new RecordCoreArgumentException("Record type does not belong to same meta-data");
+        }
     }
 
-    static RecordCoreException unknownSyntheticType(@Nonnull RecordType syntheticRecordType) {
+    private static RecordCoreException unknownSyntheticType(@Nonnull RecordType syntheticRecordType) {
         return new RecordCoreException("Do not know how to generate synthetic records for " + syntheticRecordType);
     }
 

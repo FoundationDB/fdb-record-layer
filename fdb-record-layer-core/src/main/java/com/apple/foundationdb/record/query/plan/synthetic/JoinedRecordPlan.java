@@ -32,11 +32,9 @@ import com.apple.foundationdb.record.RecordCursor;
 import com.apple.foundationdb.record.metadata.JoinedRecordType;
 import com.apple.foundationdb.record.metadata.Key;
 import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
-import com.apple.foundationdb.record.provider.foundationdb.FDBQueriedRecord;
+import com.apple.foundationdb.record.provider.foundationdb.FDBIndexableRecord;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStore;
-import com.apple.foundationdb.record.provider.foundationdb.FDBStoredRecord;
 import com.apple.foundationdb.record.provider.foundationdb.FDBSyntheticRecord;
-import com.apple.foundationdb.record.query.plan.plans.RecordQueryPlan;
 import com.google.protobuf.Message;
 
 import javax.annotation.Nonnull;
@@ -51,9 +49,10 @@ import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
 /**
- * Generate {@link JoinedRecordType} {@linkplain FDBSyntheticRecord records} starting with a stored {@link com.apple.foundationdb.record.metadata.RecordType}
- * by executing a stack of queries for the nesting of joins that define the synthetic record type. Each nested query generates another cursor of stored
- * records using parameters bound to the join key fields of outer cursors' stored records.
+ * Generate {@link JoinedRecordType} {@linkplain FDBSyntheticRecord records} starting with a record of one constituent
+ * by executing a stack of lookups for the nesting of joins that define the synthetic record type. Each nested lookup generates another cursor of
+ * constituent records using parameters bound to the join key fields of outer cursors' records. A lookup of a constituent of a synthetic record type
+ * generates its records from the stored records they are made of.
  *
  */
 class JoinedRecordPlan implements SyntheticRecordFromStoredRecordPlan  {
@@ -64,7 +63,7 @@ class JoinedRecordPlan implements SyntheticRecordFromStoredRecordPlan  {
     @Nonnull
     private final List<JoinedType> joinedTypes;
     @Nonnull
-    private final List<RecordQueryPlan> queries;
+    private final List<ConstituentLookupPlan> lookups;
 
     protected static class JoinedType implements PlanHashable {
         private static final ObjectPlanHash BASE_HASH = new ObjectPlanHash("Joined-Type");
@@ -79,7 +78,7 @@ class JoinedRecordPlan implements SyntheticRecordFromStoredRecordPlan  {
             this.bindingPlans = bindingPlans;
         }
 
-        public <M extends Message> EvaluationContext bind(@Nonnull EvaluationContext context, @Nullable FDBStoredRecord<M> record) {
+        public <M extends Message> EvaluationContext bind(@Nonnull EvaluationContext context, @Nullable FDBIndexableRecord<M> record) {
             EvaluationContextBuilder builder = context.childBuilder();
             builder.setBinding(constituent.getName(), record);
             for (BindingPlan bindingPlan : bindingPlans) {
@@ -135,7 +134,7 @@ class JoinedRecordPlan implements SyntheticRecordFromStoredRecordPlan  {
             this.singleton = singleton;
         }
 
-        public <M extends Message> Object evaluate(@Nullable FDBStoredRecord<M> record) {
+        public <M extends Message> Object evaluate(@Nullable FDBIndexableRecord<M> record) {
             if (singleton) {
                 return toValue(expression.evaluateSingleton(record));
             } else {
@@ -192,7 +191,7 @@ class JoinedRecordPlan implements SyntheticRecordFromStoredRecordPlan  {
         }
     }
 
-    public JoinedRecordPlan(@Nonnull JoinedRecordType joinedRecordType, @Nonnull List<JoinedType> joinedTypes, @Nonnull List<RecordQueryPlan> queries) {
+    public JoinedRecordPlan(@Nonnull JoinedRecordType joinedRecordType, @Nonnull List<JoinedType> joinedTypes, @Nonnull List<ConstituentLookupPlan> lookups) {
         if (joinedTypes.size() != joinedRecordType.getConstituents().size()) {
             throw new RecordCoreArgumentException("should join all constituents");
         }
@@ -201,13 +200,13 @@ class JoinedRecordPlan implements SyntheticRecordFromStoredRecordPlan  {
                 throw new RecordCoreArgumentException("constituent " + joinedType.constituent + " does not come from joined record type");
             }
         }
-        if (queries.size() != joinedTypes.size() - 1) {
-            throw new RecordCoreArgumentException("should have one query for each join");
+        if (lookups.size() != joinedTypes.size() - 1) {
+            throw new RecordCoreArgumentException("should have one lookup for each join");
         }
 
         this.joinedRecordType = joinedRecordType;
         this.joinedTypes = joinedTypes;
-        this.queries = queries;
+        this.lookups = lookups;
     }
 
     @Override
@@ -226,12 +225,12 @@ class JoinedRecordPlan implements SyntheticRecordFromStoredRecordPlan  {
     @Nonnull
     @SuppressWarnings("PMD.CloseResource")
     public <M extends Message> RecordCursor<FDBSyntheticRecord> execute(@Nonnull FDBRecordStore store,
-                                                                        @Nonnull FDBStoredRecord<M> record,
+                                                                        @Nonnull FDBIndexableRecord<M> record,
                                                                         @Nullable byte[] continuation,
                                                                         @Nonnull ExecuteProperties executeProperties) {
         final EvaluationContext context = joinedTypes.get(0).bind(EvaluationContext.EMPTY, record);
         final RecordCursor<EvaluationContext> joinedContexts;
-        if (queries.size() == 1) {
+        if (lookups.size() == 1) {
             joinedContexts = query(0, store, context, continuation, executeProperties);
         } else {
             final ExecuteProperties baseProperties = executeProperties.clearSkipAndLimit();
@@ -244,34 +243,34 @@ class JoinedRecordPlan implements SyntheticRecordFromStoredRecordPlan  {
     @SuppressWarnings("PMD.CloseResource")
     private RecordCursor<EvaluationContext> query(int depth, @Nonnull FDBRecordStore store, @Nonnull EvaluationContext context,
                                                   @Nullable byte[] continuation, @Nonnull ExecuteProperties executeProperties) {
-        final RecordCursor<FDBQueriedRecord<Message>> records;
+        final RecordCursor<FDBIndexableRecord<Message>> records;
         final JoinedType joinedType = joinedTypes.get(depth + 1);
         if (joinedType.constituent.isOuterJoined()) {
-            records = RecordCursor.orElse(innerContinuation -> queries.get(depth).execute(store, context, innerContinuation, executeProperties),
+            records = RecordCursor.orElse(innerContinuation -> lookups.get(depth).execute(store, context, innerContinuation, executeProperties),
                     (executor, elseContinuation) -> RecordCursor.fromFuture(executor, CompletableFuture.completedFuture(null), elseContinuation),
                     continuation);
         } else {
-            records = queries.get(depth).execute(store, context, continuation, executeProperties);
+            records = lookups.get(depth).execute(store, context, continuation, executeProperties);
         }
-        return records.map(qr -> joinedType.bind(context, qr == null ? null : qr.getStoredRecord()));
+        return records.map(record -> joinedType.bind(context, record));
     }
 
     private RecordCursor<EvaluationContext> nest(int depth, int pipelineSize, @Nonnull FDBRecordStore store, @Nonnull EvaluationContext context,
                                                  @Nullable byte[] continuation, @Nonnull ExecuteProperties executeProperties) {
-        if (depth == queries.size() - 1) {
+        if (depth == lookups.size() - 1) {
             return query(depth, store, context, continuation, executeProperties);
         } else {
             return RecordCursor.flatMapPipelined(
                     outerContinuation -> query(depth, store, context, outerContinuation, executeProperties),
-                    (innerContext, innerContination) -> nest(depth + 1, pipelineSize, store, innerContext, innerContination, executeProperties),
+                    (innerContext, innerContinuation) -> nest(depth + 1, pipelineSize, store, innerContext, innerContinuation, executeProperties),
                     continuation, pipelineSize);
         }
     }
 
     private FDBSyntheticRecord toSyntheticRecord(@Nonnull EvaluationContext context) {
-        final Map<String, FDBStoredRecord<? extends Message>> records = new HashMap<>();
+        final Map<String, FDBIndexableRecord<? extends Message>> records = new HashMap<>();
         for (JoinedRecordType.JoinConstituent joinConstituent : joinedRecordType.getConstituents()) {
-            records.put(joinConstituent.getName(), (FDBStoredRecord<? extends Message>)context.getBinding(joinConstituent.getName()));
+            records.put(joinConstituent.getName(), (FDBIndexableRecord<? extends Message>)context.getBinding(joinConstituent.getName()));
         }
         return FDBSyntheticRecord.of(joinedRecordType, records);
     }
@@ -287,8 +286,8 @@ class JoinedRecordPlan implements SyntheticRecordFromStoredRecordPlan  {
     }
 
     @Nonnull
-    public List<RecordQueryPlan> getQueries() {
-        return queries;
+    public List<ConstituentLookupPlan> getLookups() {
+        return lookups;
     }
 
     @Override
@@ -301,7 +300,7 @@ class JoinedRecordPlan implements SyntheticRecordFromStoredRecordPlan  {
             if (i == 0) {
                 str.append("?");
             } else {
-                str.append(queries.get(i - 1));
+                str.append(lookups.get(i - 1));
             }
             for (BindingPlan bindingPlan : joinedType.bindingPlans) {
                 str.append(", ").append(bindingPlan);
@@ -323,23 +322,20 @@ class JoinedRecordPlan implements SyntheticRecordFromStoredRecordPlan  {
         JoinedRecordPlan that = (JoinedRecordPlan)o;
         return Objects.equals(joinedRecordType, that.joinedRecordType) &&
                Objects.equals(joinedTypes, that.joinedTypes) &&
-               Objects.equals(queries, that.queries);
+               Objects.equals(lookups, that.lookups);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(joinedRecordType, joinedTypes, queries);
+        return Objects.hash(joinedRecordType, joinedTypes, lookups);
     }
 
     @Override
     public int planHash(@Nonnull final PlanHashMode mode) {
-        switch (mode.getKind()) {
-            case LEGACY:
-                return PlanHashable.objectsPlanHash(mode, joinedRecordType.getName(), joinedTypes, queries);
-            case FOR_CONTINUATION:
-                return PlanHashable.objectsPlanHash(mode, BASE_HASH, joinedRecordType.getName(), joinedTypes, queries);
-            default:
-                throw new UnsupportedOperationException("Hash kind " + mode.getKind() + " is not supported");
-        }
+        return switch (mode.getKind()) {
+            case LEGACY -> PlanHashable.objectsPlanHash(mode, joinedRecordType.getName(), joinedTypes, lookups);
+            case FOR_CONTINUATION ->
+                    PlanHashable.objectsPlanHash(mode, BASE_HASH, joinedRecordType.getName(), joinedTypes, lookups);
+        };
     }
 }

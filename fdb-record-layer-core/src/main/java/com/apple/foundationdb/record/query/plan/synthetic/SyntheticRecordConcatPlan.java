@@ -22,13 +22,11 @@ package com.apple.foundationdb.record.query.plan.synthetic;
 
 import com.apple.foundationdb.record.ExecuteProperties;
 import com.apple.foundationdb.record.ObjectPlanHash;
-import com.apple.foundationdb.record.PipelineOperation;
 import com.apple.foundationdb.record.PlanHashable;
 import com.apple.foundationdb.record.RecordCursor;
+import com.apple.foundationdb.record.provider.foundationdb.FDBIndexableRecord;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStore;
-import com.apple.foundationdb.record.provider.foundationdb.FDBStoredRecord;
 import com.apple.foundationdb.record.provider.foundationdb.FDBSyntheticRecord;
-import com.apple.foundationdb.tuple.Tuple;
 import com.google.protobuf.Message;
 
 import javax.annotation.Nonnull;
@@ -90,27 +88,15 @@ class SyntheticRecordConcatPlan implements SyntheticRecordFromStoredRecordPlan  
 
     @Override
     @Nonnull
-    @SuppressWarnings("PMD.CloseResource")
     public <M extends Message> RecordCursor<FDBSyntheticRecord> execute(@Nonnull FDBRecordStore store,
-                                                                        @Nonnull FDBStoredRecord<M> record,
+                                                                        @Nonnull FDBIndexableRecord<M> record,
                                                                         @Nullable byte[] continuation,
                                                                         @Nonnull ExecuteProperties executeProperties) {
-        final ExecuteProperties baseProperties = executeProperties.clearSkipAndLimit();
-        RecordCursor<FDBSyntheticRecord> cursor = RecordCursor.flatMapPipelined(
-                outerContinuation -> RecordCursor.fromList(store.getExecutor(), subPlans, outerContinuation),
-                (subPlan, innerContinuation) -> subPlan.execute(store, record, innerContinuation, baseProperties),
-                continuation,
-                store.getPipelineSize(PipelineOperation.SYNTHETIC_RECORD_JOIN));
-        if (needDistinct) {
-            cursor = addDistinct(cursor);
-        }
-        cursor = cursor.skipThenLimit(executeProperties.getSkip(), executeProperties.getReturnedRowLimit());
-        return cursor;
-    }
-
-    public static RecordCursor<FDBSyntheticRecord> addDistinct(RecordCursor<FDBSyntheticRecord> cursor) {
-        final Set<Tuple> seen = new HashSet<>();
-        return cursor.filter(r -> seen.add(r.getPrimaryKey()));
+        return SyntheticRecordCursors.generateFromEach(store,
+                (outerContinuation, properties) -> RecordCursor.fromList(store.getExecutor(), subPlans, outerContinuation),
+                (subPlan, innerContinuation, properties) -> subPlan.execute(store, record, innerContinuation, properties),
+                needDistinct ? SyntheticRecordCursors.distinctPrimaryKeys() : null,
+                continuation, executeProperties);
     }
 
     @Override

@@ -22,7 +22,6 @@ package com.apple.foundationdb.record.query.plan.synthetic;
 
 import com.apple.foundationdb.record.ExecuteProperties;
 import com.apple.foundationdb.record.ObjectPlanHash;
-import com.apple.foundationdb.record.PipelineOperation;
 import com.apple.foundationdb.record.PlanHashable;
 import com.apple.foundationdb.record.RecordCursor;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStore;
@@ -69,21 +68,14 @@ class SyntheticRecordScanPlan implements SyntheticRecordPlan  {
 
     @Override
     @Nonnull
-    @SuppressWarnings("PMD.CloseResource")
     public RecordCursor<FDBSyntheticRecord> execute(@Nonnull FDBRecordStore store,
                                                     @Nullable byte[] continuation,
                                                     @Nonnull ExecuteProperties executeProperties) {
-        final ExecuteProperties baseProperties = executeProperties.clearSkipAndLimit();
-        RecordCursor<FDBSyntheticRecord> cursor = RecordCursor.flatMapPipelined(
-                outerContinuation -> store.executeQuery(seedPlan, outerContinuation, baseProperties),
-                (queriedRecord, innerContinuation) -> fromSeedPlan.execute(store, queriedRecord.getStoredRecord(), innerContinuation, baseProperties),
-                continuation,
-                store.getPipelineSize(PipelineOperation.SYNTHETIC_RECORD_JOIN));
-        if (needDistinct) {
-            cursor = SyntheticRecordConcatPlan.addDistinct(cursor);
-        }
-        cursor = cursor.skipThenLimit(executeProperties.getSkip(), executeProperties.getReturnedRowLimit());
-        return cursor;
+        return SyntheticRecordCursors.generateFromEach(store,
+                (outerContinuation, properties) -> store.executeQuery(seedPlan, outerContinuation, properties),
+                (queriedRecord, innerContinuation, properties) -> fromSeedPlan.execute(store, queriedRecord.getStoredRecord(), innerContinuation, properties),
+                needDistinct ? SyntheticRecordCursors.distinctPrimaryKeys() : null,
+                continuation, executeProperties);
     }
 
     @Override
