@@ -36,6 +36,7 @@ import com.apple.foundationdb.record.query.QueryToKeyMatcher;
 import com.apple.foundationdb.record.query.expressions.AndComponent;
 import com.apple.foundationdb.record.query.expressions.AndOrComponent;
 import com.apple.foundationdb.record.query.expressions.BaseField;
+import com.apple.foundationdb.record.query.expressions.ComponentWithChildren;
 import com.apple.foundationdb.record.query.expressions.ComponentWithSingleChild;
 import com.apple.foundationdb.record.query.expressions.FieldWithComparison;
 import com.apple.foundationdb.record.query.expressions.NestedField;
@@ -179,12 +180,12 @@ public class LucenePlanner extends RecordQueryPlanner {
     }
 
     private static boolean getIncludeScoreValue(@Nonnull QueryComponent queryComponent) {
-        if (queryComponent instanceof LuceneQueryComponent) {
-            return ((LuceneQueryComponent)queryComponent).isIncludeScoreValue();
-        } else if (queryComponent instanceof NestedField) {
-            return getIncludeScoreValue(((NestedField)queryComponent).getChild());
-        } else if (queryComponent instanceof AndOrComponent) {
-            for (QueryComponent child : ((AndOrComponent)queryComponent).getChildren()) {
+        if (queryComponent instanceof LuceneQueryComponent luceneQueryComponent) {
+            return luceneQueryComponent.isIncludeScoreValue();
+        } else if (queryComponent instanceof ComponentWithSingleChild componentWithSingleChild) {
+            return getIncludeScoreValue(componentWithSingleChild.getChild());
+        } else if (queryComponent instanceof ComponentWithChildren componentWithChildren) {
+            for (QueryComponent child : componentWithChildren.getChildren()) {
                 if (getIncludeScoreValue(child)) {
                     return true;
                 }

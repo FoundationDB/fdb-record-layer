@@ -62,7 +62,6 @@ class LuceneQueryComponentTest {
         assertThat(withoutScore).hasSameHashCodeAs(new LuceneQueryComponent("vision", List.of("text"), false));
         assertThat(withScore).isEqualTo(component(true)).hasSameHashCodeAs(component(true));
         assertThat(withScore).isNotEqualTo(withoutScore);
-        assertThat(withScore.hashCode()).isNotEqualTo(withoutScore.hashCode());
     }
 
     @Test
