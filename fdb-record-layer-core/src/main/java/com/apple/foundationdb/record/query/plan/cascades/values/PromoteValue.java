@@ -505,10 +505,9 @@ public class PromoteValue extends AbstractValue implements CreatesDynamicTypesVa
             final var inField = inTypeFields.get(i);
             final var toField = promoteToTypeFields.get(i);
 
-            // If the input type is named, the name on the field is likely to have a semantic meaning,
-            // so it shouldn't be allowed to change across promotions.
-            if (inType.isNamed() && inField.isNamed() && toField.isNamed() &&
-                    !inField.getFieldName().equals(toField.getFieldName())) {
+            // If the input field is named, it shouldn't be promoted to a field with a different name, but it is allowed
+            // to remove the name by promoting it to an unnamed field.
+            if (inField.isNamed() && toField.isNamed() && !inField.getFieldName().equals(toField.getFieldName())) {
                 return false;
             }
 

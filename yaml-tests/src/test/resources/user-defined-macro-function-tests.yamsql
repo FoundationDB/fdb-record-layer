@@ -228,8 +228,8 @@ setup:
              create type as struct st4(a bigint, b bigint)
              create type as enum color ('red', 'green', 'blue')
              create function add_udf(in a bigint, in b bigint) returns bigint return a + b 
-             create function st1_constructor(in a bigint) returns st1 return (a, 0L)
-             create function st1_constructor_alt(in a bigint) returns st1 as (a, 5L)
+             create function st1_constructor(in a bigint) returns st1 return (a AS y, 0L AS z)
+             create function st1_constructor_alt(in a bigint) returns st1 as (a AS y, 5L AS z)
              create function z(in x type st3) returns bigint return x.v.z
              create function z_alt(in x type st3) returns bigint as x.v.z
              create function st1_array(in a type st1) RETURNS st1 array as [a]
@@ -271,7 +271,7 @@ test_block:
       - unorderedResult: [{ !l 15 }]
     -
       - query: select st1_constructor(r.u.x) from nested
-      - explain: "SCAN([IS NESTED]) | MAP (promote((_.R.U.X AS A, 0l AS _1) AS LONG AS Y, LONG AS Z) AS _0)"
+      - explain: "SCAN([IS NESTED]) | MAP (promote((_.R.U.X AS Y, 0l AS Z) AS LONG AS Y, LONG AS Z) AS _0)"
       - unorderedResult: [{ {!l 11, !l 0} },
                           { {!l 12, !l 0} },
                           { {!l 13, !l 0} },
@@ -280,7 +280,7 @@ test_block:
                           { {!l 16, !l 0} }]
     -
       - query: select st1_constructor_alt(r.u.x) from nested
-      - explain: "SCAN([IS NESTED]) | MAP (promote((_.R.U.X AS A, 5l AS _1) AS LONG AS Y, LONG AS Z) AS _0)"
+      - explain: "SCAN([IS NESTED]) | MAP (promote((_.R.U.X AS Y, 5l AS Z) AS LONG AS Y, LONG AS Z) AS _0)"
       - unorderedResult: [{ {!l 11, !l 5} },
                           { {!l 12, !l 5} },
                           { {!l 13, !l 5} },
@@ -329,7 +329,7 @@ test_block:
     -
       - query: select temp_constructor(r.u.w) from nested where id = 1
       - supported_version: 4.18.4.0
-      - setup: create temporary function temp_constructor(IN x bigint) returns st1 on commit drop function return (x, 5L)
+      - setup: create temporary function temp_constructor(IN x bigint) returns st1 on commit drop function return (x AS y, 5L AS z)
       - unorderedResult: [{ {y: !l 5, z: !l 5} }]
     -
       - query: select temp_constructor(r.u.w) from nested where id = 1
