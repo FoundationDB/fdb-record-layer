@@ -1464,12 +1464,12 @@ class TypeTest {
                         Type.Record.fromFields(ImmutableList.of(intFieldA, intFieldC)),
                         Type.Record.fromFields(ImmutableList.of(intFieldA, intField))),
 
-                Arguments.argumentSet("record(record(a, b) as R1 as x), record((record(a, b) as R1 as y) -> record((record(a, b) as R1)",
+                Arguments.argumentSet("record(record(a, b) as R1 as x), record(record(a, b) as R1 as y) -> record(record(a, b) as R1)",
                         Type.Record.fromFields(ImmutableList.of(Type.Record.Field.of(r1WithAb, Optional.of("x")))),
                         Type.Record.fromFields(ImmutableList.of(Type.Record.Field.of(r1WithAb, Optional.of("y")))),
                         Type.Record.fromFields(ImmutableList.of(Type.Record.Field.unnamedOf(r1WithAb)))),
 
-                Arguments.argumentSet("record(record(a, b) as R1 as x) as T, record(record(a, b) as R1 as x) as T -> record(record(a, b) as R1) as T",
+                Arguments.argumentSet("record(record(a, b) as R1 as x) as T, record(record(a, b) as R1 as x) as T -> record(record(a, b) as R1 as x) as T",
                         Type.Record.fromFieldsWithName("T", false, ImmutableList.of(Type.Record.Field.of(r1WithAb, Optional.of("x")))),
                         Type.Record.fromFieldsWithName("T", false, ImmutableList.of(Type.Record.Field.of(r1WithAb, Optional.of("x")))),
                         Type.Record.fromFieldsWithName("T", false, ImmutableList.of(Type.Record.Field.of(r1WithAb, Optional.of("x"))))),
