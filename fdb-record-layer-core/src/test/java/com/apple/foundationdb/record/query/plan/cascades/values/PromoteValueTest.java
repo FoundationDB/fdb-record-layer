@@ -90,7 +90,7 @@ class PromoteValueTest {
      */
     @Nonnull
     private static Type.Record record(@Nonnull final Type... fieldTypes) {
-        return Type.Record.fromFields(Arrays.stream(fieldTypes)
+        return Type.Record.fromFields(false, Arrays.stream(fieldTypes)
                 .map(Type.Record.Field::unnamedOf)
                 .toList());
     }
@@ -110,8 +110,8 @@ class PromoteValueTest {
                 Arguments.argumentSet("double -> float", DOUBLE, FLOAT, false),
                 Arguments.argumentSet("int -> string", INT, STRING, false),
                 Arguments.argumentSet("boolean -> int", BOOLEAN, INT, false),
-                Arguments.argumentSet("int -> int", INT, INT, false),
-                Arguments.argumentSet("long -> long", LONG, LONG, false),
+                Arguments.argumentSet("int -> int", INT, INT, true),
+                Arguments.argumentSet("long -> long", LONG, LONG, true),
                 Arguments.argumentSet("enum -> string", ENUM, STRING, false),
 
                 Arguments.argumentSet("null -> int", Type.nullType(), INT, true),
@@ -134,6 +134,8 @@ class PromoteValueTest {
                 Arguments.argumentSet("int -> array(int)", INT, new Type.Array(INT), false),
 
                 Arguments.argumentSet("record(int, string) -> record(int, string)", record(INT, STRING), record(INT, STRING), true),
+                Arguments.argumentSet("record(int, string) ∪ ∅ -> record(int, string) ∪ ∅", record(INT, STRING).nullable(), record(INT, STRING).nullable(), true),
+                Arguments.argumentSet("record(int, string) ∪ ∅ -> record(int, string)", record(INT, STRING).nullable(), record(INT, STRING), true),
                 Arguments.argumentSet("record(int, string) -> record(long, string)", record(INT, STRING), record(LONG, STRING), true),
                 Arguments.argumentSet("record(int, float) -> record(double, double)", record(INT, FLOAT), record(DOUBLE, DOUBLE), true),
                 Arguments.argumentSet("record(long, string) -> record(int, string)", record(LONG, STRING), record(INT, STRING), false),
@@ -154,6 +156,11 @@ class PromoteValueTest {
                         record(record(INT), STRING), record(record(LONG), STRING), true),
                 Arguments.argumentSet("record(record(long), string) -> record(record(int), string)",
                         record(record(LONG), STRING), record(record(INT), STRING), false),
+                Arguments.argumentSet("record(record(int) AS R1, string) -> record(record(int), string)",
+                        record(record(INT).withName("R1"), STRING), record(record(INT), STRING), true),
+                Arguments.argumentSet("record(record(long ∪ ∅), string ∪ ∅) -> record(record(long), string)",
+                        record(record(LONG.nullable()), STRING.nullable()),
+                        record(record(LONG.notNullable()), STRING.notNullable()), true),
                 Arguments.argumentSet("record(array(int)) -> record(array(long))", record(INT_ARRAY), record(LONG_ARRAY), true),
                 Arguments.argumentSet("record(array(long)) -> record(array(int))", record(LONG_ARRAY), record(INT_ARRAY), false),
                 Arguments.argumentSet("record(int) -> int", record(INT), INT, false),
