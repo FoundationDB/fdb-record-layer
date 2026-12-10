@@ -271,6 +271,7 @@ public class StoredQueriesTest {
             // OfflineStoredQueriesProcessor ran during fresh-engine construction and
             // warmed both stored queries into the stored-query plans, not the plan cache.
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_WRITE_ONLY_STORE));
+            Assertions.assertEquals(2, eventCounterCount(RelationalMetric.RelationalCount.STORED_QUERY_PLANS_ADDED));
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_MISS));
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_HIT));
             Assertions.assertEquals(Long.valueOf(2), connectionUtils.getFromCatalog(c -> countStoredPlans(c, templateName)));
@@ -285,6 +286,7 @@ public class StoredQueriesTest {
                 }
             });
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_HIT));
+            Assertions.assertEquals(1, eventCounterCount(RelationalMetric.RelationalCount.STORED_QUERY_PLANS_HIT));
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_MISS));
             Assertions.assertEquals(Long.valueOf(0), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
 
@@ -297,6 +299,7 @@ public class StoredQueriesTest {
                 }
             });
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_HIT));
+            Assertions.assertEquals(2, eventCounterCount(RelationalMetric.RelationalCount.STORED_QUERY_PLANS_HIT));
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_MISS));
             Assertions.assertEquals(Long.valueOf(0), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
 
@@ -311,6 +314,7 @@ public class StoredQueriesTest {
             Assertions.assertEquals(Long.valueOf(1), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
             Assertions.assertEquals(Long.valueOf(2), connectionUtils.getFromCatalog(c -> countStoredPlans(c, templateName)));
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_HIT));
+            Assertions.assertEquals(2, eventCounterCount(RelationalMetric.RelationalCount.STORED_QUERY_PLANS_HIT));
             Assertions.assertEquals(1, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_MISS));
         }
     }
@@ -477,6 +481,7 @@ public class StoredQueriesTest {
             Assertions.assertEquals(1, eventCounterCount(RelationalMetric.RelationalCount.OFFLINE_STORED_QUERIES_QUERIES_FAILED));
             // Warm-up does not use the plan cache, so none of its counters move.
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_WRITE_ONLY_STORE));
+            Assertions.assertEquals(1, eventCounterCount(RelationalMetric.RelationalCount.STORED_QUERY_PLANS_ADDED));
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_MISS));
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_HIT));
 
@@ -530,6 +535,7 @@ public class StoredQueriesTest {
             Assertions.assertEquals(Long.valueOf(1), connectionUtils.getFromCatalog(c -> countStoredPlans(c, templateName)));
             // Warm-up does not use the plan cache, so none of its counters move.
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_WRITE_ONLY_STORE));
+            Assertions.assertEquals(1, eventCounterCount(RelationalMetric.RelationalCount.STORED_QUERY_PLANS_ADDED));
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_MISS));
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_HIT));
         }
@@ -560,6 +566,7 @@ public class StoredQueriesTest {
 
             // pre-warmed: 1 stored query (SELECT * FROM sq1(10)) in the stored-query plans.
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_WRITE_ONLY_STORE));
+            Assertions.assertEquals(1, eventCounterCount(RelationalMetric.RelationalCount.STORED_QUERY_PLANS_ADDED));
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_MISS));
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_HIT));
             Assertions.assertEquals(Long.valueOf(1), connectionUtils.getFromCatalog(c -> countStoredPlans(c, templateName)));
@@ -587,6 +594,7 @@ public class StoredQueriesTest {
 
             // SELECT found the pre-warmed plan: the plan cache stays empty.
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_HIT));
+            Assertions.assertEquals(1, eventCounterCount(RelationalMetric.RelationalCount.STORED_QUERY_PLANS_HIT));
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_MISS));
             Assertions.assertEquals(Long.valueOf(0), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
         }
@@ -608,6 +616,7 @@ public class StoredQueriesTest {
             // sq2 references sq1; both must install correctly for the SELECT to plan.
             Assertions.assertEquals(Long.valueOf(1), connectionUtils.getFromCatalog(c -> countStoredPlans(c, templateName)));
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_WRITE_ONLY_STORE));
+            Assertions.assertEquals(1, eventCounterCount(RelationalMetric.RelationalCount.STORED_QUERY_PLANS_ADDED));
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_MISS));
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_HIT));
         }
@@ -684,6 +693,7 @@ public class StoredQueriesTest {
             });
 
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_HIT));
+            Assertions.assertEquals(1, eventCounterCount(RelationalMetric.RelationalCount.STORED_QUERY_PLANS_HIT));
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_MISS));
         }
     }
@@ -831,6 +841,7 @@ public class StoredQueriesTest {
                     com.apple.foundationdb.record.provider.foundationdb.FormatVersion.getDefaultFormatVersion());
             final var connectionUtils = new ConnectionUtils(engineDriver);
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_WRITE_ONLY_STORE));
+            Assertions.assertEquals(4, eventCounterCount(RelationalMetric.RelationalCount.STORED_QUERY_PLANS_ADDED));
             Assertions.assertEquals(Long.valueOf(4), connectionUtils.getFromCatalog(c -> countStoredPlans(c, templateName)));
 
             final boolean[][] cases = {{true, true}, {false, true}, {true, false}, {false, false}};
@@ -838,6 +849,7 @@ public class StoredQueriesTest {
                 final long expectedId = i + 1;
                 runPerFunctionQuery(connectionUtils, dbUri, schemaName, cases[i][0], cases[i][1], expectedId);
                 Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_HIT));
+                Assertions.assertEquals(i + 1, eventCounterCount(RelationalMetric.RelationalCount.STORED_QUERY_PLANS_HIT));
                 Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_MISS));
                 Assertions.assertEquals(Long.valueOf(0), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
             }

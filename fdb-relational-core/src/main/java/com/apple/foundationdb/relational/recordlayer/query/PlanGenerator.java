@@ -48,6 +48,7 @@ import com.apple.foundationdb.relational.api.exceptions.ErrorCode;
 import com.apple.foundationdb.relational.api.exceptions.RelationalException;
 import com.apple.foundationdb.relational.api.exceptions.UncheckedRelationalException;
 import com.apple.foundationdb.relational.api.metadata.DataType;
+import com.apple.foundationdb.relational.api.metadata.StoredQuery;
 import com.apple.foundationdb.relational.api.metrics.MetricCollector;
 import com.apple.foundationdb.relational.api.metrics.RelationalMetric;
 import com.apple.foundationdb.relational.continuation.CompiledStatement;
@@ -73,6 +74,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 import java.net.URI;
 import java.sql.SQLException;
 import java.util.Arrays;
@@ -113,7 +115,11 @@ public final class PlanGenerator {
 
     private long currentTime = beginTime;
 
-    private boolean forStoredQuery;
+    @Nullable
+    private String storedQueryName;
+
+    @Nonnull
+    private Map<String, StoredQuery.ParameterState> preparedCase = Map.of();
 
     /**
      * Picks the cheapest of the cached plans that match the lookup, according to a {@link PlanCacheCostModel} built
@@ -220,20 +226,24 @@ public final class PlanGenerator {
                 });
             }
 
-            if (forStoredQuery) {
+            if (storedQueryName != null) {
                 final Plan<?> plan = generatePhysicalPlan(astHashResult, validPlanHashModes, currentPlanHashMode);
                 cache.get().getStoredQueryPlans().add(astHashResult.getSchemaTemplateName(), astHashResult.getQueryCacheKey(),
-                        StoredQueryPlan.of(Assert.castUnchecked(plan, QueryPlan.PhysicalQueryPlan.class)));
+                        StoredQueryPlan.of(Assert.castUnchecked(plan, QueryPlan.PhysicalQueryPlan.class), storedQueryName, preparedCase),
+                        planContext.getMetricsCollector());
                 return plan;
             }
 
             if (!options.<Boolean>getOption(Options.Name.PLAN_CACHE_WRITE_ONLY)) {
-                final var storedQueryPlan = cache.get().getStoredQueryPlans().lookup(
-                        astHashResult.getSchemaTemplateName(),
-                        astHashResult.getQueryCacheKey(),
-                        astHashResult.getQueryExecutionContext().getEvaluationContext(),
-                        planner.getRecordStoreState(),
-                        new PlanCacheCostModel(astHashResult.getQueryCacheKey().getPlannerConfiguration().getRecordQueryPlannerConfiguration()));
+                final var storedQueryPlan = planContext.getMetricsCollector().clock(RelationalMetric.RelationalEvent.STORED_QUERY_PLANS_LOOKUP, () ->
+                        cache.get().getStoredQueryPlans().lookup(
+                                astHashResult.getSchemaTemplateName(),
+                                astHashResult.getQueryCacheKey(),
+                                astHashResult.getQueryExecutionContext().getEvaluationContext(),
+                                planner.getRecordStoreState(),
+                                new PlanCacheCostModel(astHashResult.getQueryCacheKey().getPlannerConfiguration().getRecordQueryPlannerConfiguration()),
+                                planContext.getMetricsCollector(),
+                                message));
                 if (storedQueryPlan.isPresent()) {
                     return storedQueryPlan.get().getPlan().withExecutionContext(astHashResult.getQueryExecutionContext());
                 }
@@ -536,11 +546,15 @@ public final class PlanGenerator {
      * Makes {@link #getPlan} put each plan into the stored-query plans of the cache instead of the plan cache, for
      * warm-up. The plan cache is neither read nor written.
      *
+     * @param name the name of the stored query
+     * @param preparedCase the prepared case being planned; empty if the stored query declares no parameters
      * @return this plan generator
      */
     @Nonnull
-    public PlanGenerator forStoredQuery() {
-        this.forStoredQuery = true;
+    public PlanGenerator forStoredQuery(@Nonnull final String name,
+                                        @Nonnull final Map<String, StoredQuery.ParameterState> preparedCase) {
+        this.storedQueryName = name;
+        this.preparedCase = preparedCase;
         return this;
     }
 

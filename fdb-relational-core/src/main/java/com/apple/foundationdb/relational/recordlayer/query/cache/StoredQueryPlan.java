@@ -25,14 +25,17 @@ import com.apple.foundationdb.record.EvaluationContext;
 import com.apple.foundationdb.record.RecordStoreState;
 import com.apple.foundationdb.record.query.plan.QueryPlanConstraint;
 import com.apple.foundationdb.record.query.plan.plans.RecordQueryPlan;
+import com.apple.foundationdb.relational.api.metadata.StoredQuery;
 import com.apple.foundationdb.relational.recordlayer.query.QueryPlan;
+import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
 
 import javax.annotation.Nonnull;
+import java.util.Map;
 import java.util.Set;
 
 /**
- * A plan warmed for a stored query. It was planned with every index readable.
+ * A plan warmed for one case of a stored query. It was planned with every index readable.
  */
 @API(API.Status.EXPERIMENTAL)
 public final class StoredQueryPlan {
@@ -46,20 +49,37 @@ public final class StoredQueryPlan {
     @Nonnull
     private final Set<String> usedIndexes;
 
-    private StoredQueryPlan(@Nonnull final QueryPlan.PhysicalQueryPlan plan) {
+    @Nonnull
+    private final String storedQueryName;
+
+    @Nonnull
+    private final Map<String, StoredQuery.ParameterState> preparedCase;
+
+    private StoredQueryPlan(@Nonnull final QueryPlan.PhysicalQueryPlan plan,
+                            @Nonnull final String storedQueryName,
+                            @Nonnull final Map<String, StoredQuery.ParameterState> preparedCase) {
         this.plan = plan;
         this.usedIndexes = ImmutableSet.copyOf(plan.getRecordQueryPlan().getUsedIndexes());
+        this.storedQueryName = storedQueryName;
+        this.preparedCase = ImmutableMap.copyOf(preparedCase);
     }
 
     /**
-     * Whether this plan can run on a record store with the given state and the given bound values.
+     * Whether every index the plan uses is readable in the record store.
      */
-    boolean fits(@Nonnull final RecordStoreState storeState, @Nonnull final EvaluationContext evaluationContext) {
+    boolean matchesIndexes(@Nonnull final RecordStoreState storeState) {
         for (final String index : usedIndexes) {
             if (!storeState.isReadable(index)) {
                 return false;
             }
         }
+        return true;
+    }
+
+    /**
+     * Whether the plan's constraint holds for the bound values.
+     */
+    boolean matchesConstraint(@Nonnull final EvaluationContext evaluationContext) {
         return plan.getConstraint().compileTimeEval(evaluationContext);
     }
 
@@ -78,13 +98,28 @@ public final class StoredQueryPlan {
         return plan.getRecordQueryPlan();
     }
 
+    @Nonnull
+    public String getStoredQueryName() {
+        return storedQueryName;
+    }
+
+    /**
+     * The prepared case this plan was warmed for; empty if the stored query declares no parameters.
+     */
+    @Nonnull
+    public Map<String, StoredQuery.ParameterState> getPreparedCase() {
+        return preparedCase;
+    }
+
     @Override
     public String toString() {
-        return plan.getRecordQueryPlan().toString();
+        return storedQueryName + preparedCase + "||" + plan.getRecordQueryPlan();
     }
 
     @Nonnull
-    public static StoredQueryPlan of(@Nonnull final QueryPlan.PhysicalQueryPlan plan) {
-        return new StoredQueryPlan(plan);
+    public static StoredQueryPlan of(@Nonnull final QueryPlan.PhysicalQueryPlan plan,
+                                     @Nonnull final String storedQueryName,
+                                     @Nonnull final Map<String, StoredQuery.ParameterState> preparedCase) {
+        return new StoredQueryPlan(plan, storedQueryName, preparedCase);
     }
 }

@@ -260,7 +260,7 @@ public final class OfflineStoredQueriesProcessor {
             // No declared parameters, so one plan to build. Parameters without cases cannot occur: CREATE requires
             // them together.
             if (planOneCase(cache, metricCollector, template, recordMetaData, options, storedQuery,
-                    PreparedParams.empty(), counts)) {
+                    Map.of(), PreparedParams.empty(), counts)) {
                 counts.plansWarmed++;
                 counts.queriesProcessed++;
             } else {
@@ -289,8 +289,8 @@ public final class OfflineStoredQueriesProcessor {
                 allCasesPlanned = false;
                 continue;
             }
-            if (planOneCase(cache, metricCollector, template, recordMetaData, options, storedQuery, preparedParams,
-                    counts)) {
+            if (planOneCase(cache, metricCollector, template, recordMetaData, options, storedQuery, preparedCase,
+                    preparedParams, counts)) {
                 counts.plansWarmed++;
             } else {
                 counts.plansFailed++;
@@ -325,6 +325,7 @@ public final class OfflineStoredQueriesProcessor {
                                        @Nonnull final RecordMetaData recordMetaData,
                                        @Nonnull final Options options,
                                        @Nonnull final StoredQuery storedQuery,
+                                       @Nonnull final Map<String, StoredQuery.ParameterState> preparedCase,
                                        @Nonnull final PreparedParams preparedParams,
                                        @Nonnull final Counts counts) {
         final var templateKey = templateKey(template);
@@ -357,7 +358,7 @@ public final class OfflineStoredQueriesProcessor {
                             metricCollector,
                             options,
                             preparedParams)
-                    .forStoredQuery()
+                    .forStoredQuery(storedQuery.getName(), preparedCase)
                     .getPlan(sql, Map.of(
                             "schemaTemplate", templateKey,
                             "storedQueryName", storedQuery.getName(),

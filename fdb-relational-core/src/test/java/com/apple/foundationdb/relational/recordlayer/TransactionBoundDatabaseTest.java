@@ -195,6 +195,7 @@ public class TransactionBoundDatabaseTest {
         }
         Assertions.assertThat(timer.getCount(RelationalMetric.RelationalCount.PLAN_CACHE_SECONDARY_MISS)).isZero();
         Assertions.assertThat(timer.getCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_HIT)).isZero();
+        Assertions.assertThat(timer.getCount(RelationalMetric.RelationalCount.STORED_QUERY_PLANS_HIT)).isEqualTo(1);
         Assertions.assertThat(engine.getPlanCache().getStats().getAllSecondaryKeys(schemaTemplate.getName())).isEmpty();
     }
 

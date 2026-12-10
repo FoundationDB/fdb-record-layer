@@ -42,11 +42,13 @@ import com.codahale.metrics.MetricRegistry;
 import org.junit.jupiter.api.Test;
 
 import javax.annotation.Nonnull;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.entry;
 
 /**
  * Tests warm-up with record metadata and options passed by the caller. Needs no database.
@@ -101,10 +103,15 @@ class OfflineStoredQueriesProcessorTest {
 
         OfflineStoredQueriesProcessor.planStoredQueries(cache, template, metaData, NoOpMetricCollector.INSTANCE, options);
 
-        planWithCache(cache, template, metaData, allReadable(), options);
+        final var sameOptions = new FDBStoreTimer();
+        planWithCache(cache, template, metaData, allReadable(), options, QUERY, sameOptions);
+        assertThat(storedQueryPlanCounts(sameOptions)).containsExactly(entry(RelationalMetric.RelationalCount.STORED_QUERY_PLANS_HIT, 1));
         assertThat(cachedPlans(cache, template)).isZero();
 
-        planWithCache(cache, template, metaData, allReadable(), Options.NONE);
+        final var otherOptions = new FDBStoreTimer();
+        planWithCache(cache, template, metaData, allReadable(), Options.NONE, QUERY, otherOptions);
+        assertThat(storedQueryPlanCounts(otherOptions))
+                .containsExactly(entry(RelationalMetric.RelationalCount.STORED_QUERY_PLANS_MISS_PLANNER_CONFIGURATION, 1));
         assertThat(cachedPlans(cache, template)).isOne();
     }
 
@@ -115,9 +122,11 @@ class OfflineStoredQueriesProcessorTest {
         final var cache = RelationalPlanCache.buildWithDefaults();
         OfflineStoredQueriesProcessor.planStoredQueries(cache, template, metaData, NoOpMetricCollector.INSTANCE, Options.NONE);
 
-        final var plan = planWithCache(cache, template, metaData, withDisabled("TITLE_IDX"), Options.NONE);
+        final var timer = new FDBStoreTimer();
+        final var plan = planWithCache(cache, template, metaData, withDisabled("TITLE_IDX"), Options.NONE, QUERY, timer);
 
         assertThat(plan.getRecordQueryPlan().getUsedIndexes()).containsExactly("YEAR_IDX");
+        assertThat(storedQueryPlanCounts(timer)).containsExactly(entry(RelationalMetric.RelationalCount.STORED_QUERY_PLANS_HIT, 1));
         assertThat(cachedPlans(cache, template)).isZero();
     }
 
@@ -128,29 +137,65 @@ class OfflineStoredQueriesProcessorTest {
         final var cache = RelationalPlanCache.buildWithDefaults();
         OfflineStoredQueriesProcessor.planStoredQueries(cache, template, metaData, NoOpMetricCollector.INSTANCE, Options.NONE);
 
-        final var plan = planWithCache(cache, template, metaData, withDisabled("YEAR_IDX"), Options.NONE);
+        final var timer = new FDBStoreTimer();
+        final var plan = planWithCache(cache, template, metaData, withDisabled("YEAR_IDX"), Options.NONE, QUERY, timer);
 
         assertThat(plan.getRecordQueryPlan().getUsedIndexes()).doesNotContain("YEAR_IDX");
+        assertThat(storedQueryPlanCounts(timer))
+                .containsExactly(entry(RelationalMetric.RelationalCount.STORED_QUERY_PLANS_MISS_INDEX_NOT_READABLE, 1));
+        assertThat(cachedPlans(cache, template)).isOne();
+    }
+
+    @Test
+    void lookupWithAnotherTemplateVersionCountsVersionMiss() throws Exception {
+        final var metaData = booksMetaDataWithIndexes();
+        final var cache = RelationalPlanCache.buildWithDefaults();
+        OfflineStoredQueriesProcessor.planStoredQueries(cache, booksTemplate(false, VERSION, QUERY, List.of()), metaData,
+                NoOpMetricCollector.INSTANCE, Options.NONE);
+
+        final var timer = new FDBStoreTimer();
+        planWithCache(cache, booksTemplate(false, VERSION + 1, QUERY, List.of()), metaData, allReadable(), Options.NONE,
+                QUERY, timer);
+
+        assertThat(storedQueryPlanCounts(timer)).containsExactly(entry(RelationalMetric.RelationalCount.STORED_QUERY_PLANS_MISS_VERSION, 1));
+    }
+
+    /**
+     * A query that is not a stored query is not a miss of the stored-query plans.
+     */
+    @Test
+    void lookupOfAnotherQueryCountsNothing() throws Exception {
+        final var template = booksTemplate(false, VERSION, QUERY, List.of());
+        final var metaData = booksMetaDataWithIndexes();
+        final var cache = RelationalPlanCache.buildWithDefaults();
+        OfflineStoredQueriesProcessor.planStoredQueries(cache, template, metaData, NoOpMetricCollector.INSTANCE, Options.NONE);
+
+        final var timer = new FDBStoreTimer();
+        planWithCache(cache, template, metaData, allReadable(), Options.NONE, "SELECT * FROM BOOKS WHERE TITLE = 'X'", timer);
+
+        assertThat(storedQueryPlanCounts(timer)).isEmpty();
         assertThat(cachedPlans(cache, template)).isOne();
     }
 
     /**
-     * Warming the same template version again stores nothing new. Another version has another key, so its plan is
-     * stored too.
+     * Warming the same template version again adds nothing. Another version has another key, so its plan is added too.
      */
     @Test
-    void planStoredQueriesTwiceStoresEachPlanOnce() {
+    void planStoredQueriesTwiceAddsEachPlanOnce() {
         final var metaData = booksMetaDataWithIndexes();
         final var cache = RelationalPlanCache.buildWithDefaults();
         final var template = booksTemplate(false, VERSION, QUERY, List.of());
+        final var timer = new FDBStoreTimer();
+        final var metricCollector = StoreTimerMetricCollector.fromStoreTimer(timer);
 
-        OfflineStoredQueriesProcessor.planStoredQueries(cache, template, metaData, NoOpMetricCollector.INSTANCE, Options.NONE);
-        OfflineStoredQueriesProcessor.planStoredQueries(cache, template, metaData, NoOpMetricCollector.INSTANCE, Options.NONE);
-        assertThat(storedRecordQueryPlans(cache, template)).hasSize(1);
-
+        OfflineStoredQueriesProcessor.planStoredQueries(cache, template, metaData, metricCollector, Options.NONE);
+        OfflineStoredQueriesProcessor.planStoredQueries(cache, template, metaData, metricCollector, Options.NONE);
         OfflineStoredQueriesProcessor.planStoredQueries(cache, booksTemplate(false, VERSION + 1, QUERY, List.of()),
-                metaData, NoOpMetricCollector.INSTANCE, Options.NONE);
+                metaData, metricCollector, Options.NONE);
+
         assertThat(storedRecordQueryPlans(cache, template)).hasSize(2);
+        assertThat(timer.getCount(RelationalMetric.RelationalCount.OFFLINE_STORED_QUERIES_PLANS_WARMED)).isEqualTo(3);
+        assertThat(timer.getCount(RelationalMetric.RelationalCount.STORED_QUERY_PLANS_ADDED)).isEqualTo(2);
     }
 
     @Test
@@ -186,10 +231,27 @@ class OfflineStoredQueriesProcessorTest {
                                                              @Nonnull final RecordLayerSchemaTemplate template,
                                                              @Nonnull final RecordMetaData metaData,
                                                              @Nonnull final RecordStoreState storeState,
-                                                             @Nonnull final Options options) throws Exception {
+                                                             @Nonnull final Options options,
+                                                             @Nonnull final String query,
+                                                             @Nonnull final FDBStoreTimer timer) throws Exception {
         return (QueryPlan.PhysicalQueryPlan) PlanGenerator.create(Optional.of(cache), template, metaData, storeState,
-                        NoOpMetricCollector.INSTANCE, options, PreparedParams.empty())
-                .getPlan(QUERY);
+                        StoreTimerMetricCollector.fromStoreTimer(timer), options, PreparedParams.empty())
+                .getPlan(query);
+    }
+
+    /**
+     * The stored-query plan lookup counters that are not zero.
+     */
+    @Nonnull
+    private static Map<RelationalMetric.RelationalCount, Integer> storedQueryPlanCounts(@Nonnull final FDBStoreTimer timer) {
+        final var counts = new EnumMap<RelationalMetric.RelationalCount, Integer>(RelationalMetric.RelationalCount.class);
+        for (final var count : RelationalMetric.RelationalCount.values()) {
+            if (count.name().startsWith("STORED_QUERY_PLANS_") && count != RelationalMetric.RelationalCount.STORED_QUERY_PLANS_ADDED
+                    && timer.getCount(count) != 0) {
+                counts.put(count, timer.getCount(count));
+            }
+        }
+        return counts;
     }
 
     @Nonnull

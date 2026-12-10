@@ -63,6 +63,10 @@ public class RelationalMetric {
          * */
         CACHE_LOOKUP("lookup in the cache"),
         /**
+         * Time taken to look a query up in the stored-query plans, which happens before the plan cache lookup.
+         * */
+        STORED_QUERY_PLANS_LOOKUP("lookup in the stored-query plans"),
+        /**
          * Time taken to optimize the logical plan. This is triggered if there is a need to generate the plan, that
          * is, the plan is not there in the cache, and the query is not a DDL. It is a subevent of either
          * {@link RelationalEvent#CACHE_LOOKUP} or {@link RelationalEvent#CACHE_BYPASS}.
@@ -103,10 +107,10 @@ public class RelationalMetric {
          * */
         TOTAL_PROCESS_QUERY("process the query"),
         /**
-         * Time taken by the offline stored-queries processor to warm up the plan cache, planning every
+         * Time taken by the offline stored-queries processor to warm up the stored-query plans, planning every
          * stored query declared on every schema template returned by the catalog read.
          * */
-        OFFLINE_STORED_QUERIES_WARM_UP("warm up plan cache from stored queries")
+        OFFLINE_STORED_QUERIES_WARM_UP("warm up stored-query plans from stored queries")
         ;
 
         private final String title;
@@ -139,13 +143,20 @@ public class RelationalMetric {
         PLAN_CACHE_PRIMARY_LRU_EVICTION("primary cache LRU eviction", false),
         PLAN_CACHE_SECONDARY_LRU_EVICTION("secondary cache LRU eviction", false),
         PLAN_CACHE_TERTIARY_LRU_EVICTION("tertiary cache LRU eviction", false),
+        STORED_QUERY_PLANS_HIT("stored-query plan hit", false),
+        STORED_QUERY_PLANS_MISS_VERSION("stored-query plan miss: template version not warmed", false),
+        STORED_QUERY_PLANS_MISS_TEMPORARY_FUNCTIONS("stored-query plan miss: temporary functions differ", false),
+        STORED_QUERY_PLANS_MISS_PLANNER_CONFIGURATION("stored-query plan miss: planner options differ", false),
+        STORED_QUERY_PLANS_MISS_INDEX_NOT_READABLE("stored-query plan miss: no plan has all used indexes readable", false),
+        STORED_QUERY_PLANS_MISS_CONSTRAINT("stored-query plan miss: no case matches the values", false),
+        STORED_QUERY_PLANS_ADDED("plans added to the stored-query plans", false),
         CONTINUATION_ACCEPTED("continuation accepted", false),
         CONTINUATION_REJECTED("continuation rejected", false),
         CONTINUATION_DOWN_LEVEL("continuation accepted from down-level plan serialization mode", false),
         OFFLINE_STORED_QUERIES_TEMPLATES_PROCESSED("schema templates successfully processed by offline stored-queries warm-up", false),
         OFFLINE_STORED_QUERIES_QUERIES_PROCESSED("stored queries successfully planned by offline stored-queries warm-up", false),
         OFFLINE_STORED_QUERIES_QUERIES_FAILED("stored queries that failed to plan during offline stored-queries warm-up", false),
-        OFFLINE_STORED_QUERIES_PLANS_WARMED("plans inserted into the cache by offline stored-queries warm-up", false),
+        OFFLINE_STORED_QUERIES_PLANS_WARMED("plans built by offline stored-queries warm-up", false),
         OFFLINE_STORED_QUERIES_PLANS_FAILED("plans that failed to build during offline stored-queries warm-up", false),
         OFFLINE_STORED_QUERIES_TEMP_FUNCTIONS_PROCESSED("temporary functions successfully planned by offline stored-queries warm-up", false),
         OFFLINE_STORED_QUERIES_TEMP_FUNCTIONS_FAILED("temporary functions that failed to plan during offline stored-queries warm-up", false)
