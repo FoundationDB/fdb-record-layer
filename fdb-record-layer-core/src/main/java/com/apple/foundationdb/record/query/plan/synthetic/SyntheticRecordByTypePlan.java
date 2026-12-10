@@ -24,8 +24,8 @@ import com.apple.foundationdb.record.ExecuteProperties;
 import com.apple.foundationdb.record.ObjectPlanHash;
 import com.apple.foundationdb.record.PlanHashable;
 import com.apple.foundationdb.record.RecordCursor;
+import com.apple.foundationdb.record.provider.foundationdb.FDBIndexableRecord;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStore;
-import com.apple.foundationdb.record.provider.foundationdb.FDBStoredRecord;
 import com.apple.foundationdb.record.provider.foundationdb.FDBSyntheticRecord;
 import com.google.protobuf.Message;
 
@@ -77,7 +77,7 @@ class SyntheticRecordByTypePlan implements SyntheticRecordFromStoredRecordPlan  
     @Override
     @Nonnull
     public <M extends Message> RecordCursor<FDBSyntheticRecord> execute(@Nonnull FDBRecordStore store,
-                                                                        @Nonnull FDBStoredRecord<M> record,
+                                                                        @Nonnull FDBIndexableRecord<M> record,
                                                                         @Nullable byte[] continuation,
                                                                         @Nonnull ExecuteProperties executeProperties) {
         final SyntheticRecordFromStoredRecordPlan subPlan = subPlans.get(record.getRecordType().getName());

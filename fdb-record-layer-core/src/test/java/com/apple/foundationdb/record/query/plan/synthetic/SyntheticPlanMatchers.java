@@ -103,12 +103,14 @@ public class SyntheticPlanMatchers {
                 return false;
             }
             JoinedRecordPlan joinedPlan = (JoinedRecordPlan)plan;
-            List<RecordQueryPlan> queries = joinedPlan.getQueries();
-            if (queries.size() != planMatchers.size()) {
+            List<ConstituentLookupPlan> lookups = joinedPlan.getLookups();
+            if (lookups.size() != planMatchers.size()) {
                 return false;
             }
-            for (int i = 0; i < queries.size(); i++) {
-                if (!planMatchers.get(i).matches(queries.get(i))) {
+            for (int i = 0; i < lookups.size(); i++) {
+                // Lookups of stored constituents are queries, which the matchers match.
+                if (!(lookups.get(i) instanceof QueryLookupPlan) ||
+                        !planMatchers.get(i).matches(((QueryLookupPlan)lookups.get(i)).getQuery())) {
                     return false;
                 }
             }
