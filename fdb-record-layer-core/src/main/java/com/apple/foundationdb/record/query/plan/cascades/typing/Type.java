@@ -656,7 +656,7 @@ public interface Type extends Narrowable<Type>, PlanSerializable {
                 }
 
                 final var resultFieldsBuilder = ImmutableList.<Type.Record.Field>builder();
-                var anyCalcualtedFieldTypeUnnamed = false;
+                var anyCalculatedFieldTypeUnnamed = false;
                 for (int i = 0; i < t1Fields.size(); i++) {
                     final var t1Field = t1Fields.get(i);
                     final var t2Field = t2Fields.get(i);
@@ -667,10 +667,12 @@ public interface Type extends Narrowable<Type>, PlanSerializable {
                     }
 
                     if (resultFieldType.isRecord()) {
-                        final var t1FieldTypeIsNamed = ((Type.Record)t1Field.getFieldType()).isNamed();
-                        final var t2FieldTypeIsNamed = ((Type.Record)t2Field.getFieldType()).isNamed();
-                        anyCalcualtedFieldTypeUnnamed |= (t1FieldTypeIsNamed || t2FieldTypeIsNamed)
-                                && !((Type.Record)resultFieldType).isNamed();
+                        final var t1FieldTypeIsNamed = t1Field.getFieldType().isRecord() &&
+                                ((Type.Record)t1Field.getFieldType()).isNamed();
+                        final var t2FieldTypeIsNamed = t2Field.getFieldType().isRecord() &&
+                                ((Type.Record)t2Field.getFieldType()).isNamed();
+                        anyCalculatedFieldTypeUnnamed |= (t1FieldTypeIsNamed || t2FieldTypeIsNamed) &&
+                                !((Type.Record)resultFieldType).isNamed();
                     }
 
                     Optional<String> resultFieldNameOptional = Optional.empty();
@@ -693,7 +695,7 @@ public interface Type extends Narrowable<Type>, PlanSerializable {
                 // and one of the input field types was named since this means the return type should be different.
                 final var calculatedFields = resultFieldsBuilder.build();
                 final var unnamedRecordType = Type.Record.fromFields(isResultNullable, calculatedFields);
-                if (anyCalcualtedFieldTypeUnnamed) {
+                if (anyCalculatedFieldTypeUnnamed) {
                     return unnamedRecordType;
                 }
 
