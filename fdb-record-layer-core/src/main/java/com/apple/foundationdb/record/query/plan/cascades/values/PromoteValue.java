@@ -467,7 +467,22 @@ public class PromoteValue extends AbstractValue implements CreatesDynamicTypesVa
         return new PromoteValue(inValue, promoteToType, promotionTrie);
     }
 
+    /**
+     * Whether the provided type can be promoted to another type.
+     *
+     * <p>This function returns {@code true} in cases where a promotion is not actually needed, for example
+     * if both types are equal. Use {@link #isPromotionNeeded} to check if the promotion is actually needed.
+     *
+     * @param inType The source type of the promotion
+     * @param promoteToType The target type of the promotion
+     * @return {@code true} if the types can be promoted (regardless of whether it is needed or not), {@code false} if
+     *         the types are incompatible.
+     */
     public static boolean isPromotable(@Nonnull final Type inType, @Nonnull final Type promoteToType) {
+        if (promoteToType.isAny()) {
+            return true;
+        }
+
         if (resolvePhysicalOperator(inType, promoteToType) != null) {
             return true;
         }
@@ -486,7 +501,8 @@ public class PromoteValue extends AbstractValue implements CreatesDynamicTypesVa
                     Verify.verifyNotNull(promoteToArray.getElementType()));
         }
 
-        return false;
+        // There is no specific operator for the input types, so the only allowed promotion is a change in nullability.
+        return inType.nullable().equals(promoteToType.nullable());
     }
 
     private static boolean isRecordTypePromotable(@Nonnull final Type.Record inType, @Nonnull final Type.Record promoteToType) {
@@ -513,8 +529,7 @@ public class PromoteValue extends AbstractValue implements CreatesDynamicTypesVa
 
             final var inFieldType = inField.getFieldType();
             final var toFieldType = toField.getFieldType();
-            if (isPromotionNeeded(inFieldType, toFieldType) &&
-                    !isPromotable(inFieldType, toFieldType)) {
+            if (!isPromotable(inFieldType, toFieldType)) {
                 return false;
             }
         }
@@ -527,6 +542,17 @@ public class PromoteValue extends AbstractValue implements CreatesDynamicTypesVa
         return PROMOTION_MAP.get(NonnullPair.of(inType.getTypeCode(), promoteToType.getTypeCode()));
     }
 
+    /**
+     * Whether the provided type needs to be promoted to the target type.
+     *
+     * <p>This function assumes that the provided input type can be promoted to the provided target type and throws
+     * an exception otherwise. You can use {@link #isPromotable(Type, Type)} to check this before calling this function.
+     *
+     * @param inType The source type of the promotion
+     * @param promoteToType The target type of the promotion
+     * @return {@code true} if the promotion is needed (i.e. the types are not binary compatible), {@code false}
+     *         otherwise.
+     */
     public static boolean isPromotionNeeded(@Nonnull final Type inType, @Nonnull final Type promoteToType) {
         if (promoteToType.getTypeCode() == Type.TypeCode.ANY) {
             return false;
