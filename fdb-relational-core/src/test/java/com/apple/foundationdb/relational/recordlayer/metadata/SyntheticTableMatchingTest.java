@@ -21,11 +21,13 @@
 package com.apple.foundationdb.relational.recordlayer.metadata;
 
 import com.apple.foundationdb.record.metadata.IndexTypes;
+import com.apple.foundationdb.record.metadata.Key;
 import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
 import com.apple.foundationdb.record.query.plan.cascades.AliasMap;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
 import com.apple.foundationdb.relational.api.exceptions.ErrorCode;
 import com.apple.foundationdb.relational.api.exceptions.UncheckedRelationalException;
+import com.apple.foundationdb.relational.api.metadata.DataType;
 import org.junit.jupiter.api.Test;
 
 import javax.annotation.Nonnull;
@@ -277,6 +279,24 @@ class SyntheticTableMatchingTest {
     }
 
     @Test
+    void addIndexOnStoredTableMovesItLast() {
+        // the record type keys of the stored tables are numbered in table order, and an index has always moved its
+        // table last, so the same definitions keep getting the same keys
+        final var template = RecordLayerSchemaTemplate.newBuilder()
+                .setName("test_template")
+                .addTable(storedTable("A"))
+                .addTable(storedTable("B"))
+                .addIndex(index("A", "I1"))
+                .build();
+
+        assertThat(template.getTables()).extracting(RecordLayerTable::getName).containsExactly("B", "A");
+        final var metaData = template.toRecordMetadata();
+        assertThat(template.getTables())
+                .extracting(table -> ((Number)metaData.getRecordType(table.getType().getStorageName()).getRecordTypeKey()).longValue())
+                .containsExactly(0L, 1L);
+    }
+
+    @Test
     void addIndexOnUnknownTableFails() {
         final var builder = RecordLayerSchemaTemplate.newBuilder();
         assertThatThrownBy(() -> builder.addIndex(index("__unnested_1", "I1")))
@@ -321,6 +341,19 @@ class SyntheticTableMatchingTest {
     private static Map<String, String> byName(@Nonnull final AliasMap aliasMap) {
         return aliasMap.entrySet().stream()
                 .collect(Collectors.toMap(entry -> entry.getKey().getId(), entry -> entry.getValue().getId()));
+    }
+
+    /** A stored table of the given name, keyed by its single column. */
+    @Nonnull
+    private static RecordLayerTable storedTable(@Nonnull final String name) {
+        return RecordLayerTable.newBuilder(false)
+                .setName(name)
+                .addColumn(RecordLayerColumn.newBuilder()
+                        .setName("ID")
+                        .setDataType(DataType.Primitives.LONG.type())
+                        .build())
+                .setPrimaryKey(Key.Expressions.concat(Key.Expressions.recordType(), field("ID")))
+                .build();
     }
 
     @Nonnull
