@@ -40,6 +40,7 @@ import com.apple.foundationdb.record.metadata.expressions.EmptyKeyExpression;
 import com.apple.foundationdb.record.metadata.expressions.GroupingKeyExpression;
 import com.apple.foundationdb.record.metadata.expressions.VersionKeyExpression;
 import com.apple.foundationdb.record.provider.foundationdb.indexes.ValueIndexMaintainerFactory;
+import com.apple.foundationdb.record.provider.foundationdb.indexing.IndexingRangeSet;
 import com.apple.foundationdb.record.provider.foundationdb.indexes.ValueIndexMaintainerWithQueue;
 import com.apple.foundationdb.record.provider.foundationdb.properties.RecordLayerPropertyStorage;
 import com.apple.foundationdb.record.provider.foundationdb.queue.PendingWritesQueue;
@@ -53,6 +54,7 @@ import com.google.protobuf.Descriptors;
 import com.google.protobuf.InvalidProtocolBufferException;
 import com.google.protobuf.Message;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -1208,6 +1210,39 @@ class OnlineIndexerPendingWriteQueueTest extends OnlineIndexerTest {
         assertEquals(Set.of(7L), indexRecNosForGroup(index, 1));
         assertEquals(Set.of(3L, 4L, 6L), indexRecNosForGroup(index, 2));
         assertNull(queueSizeCounter(index));
+    }
+
+    @Disabled("Marking readable from a fresh indexer skips the pending write queue check and erases queued writes")
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void markReadableFromFreshIndexerKeepsQueuedWrites(boolean ifBuilt) {
+        // The empty-queue check before marking readable is driven by the list of queued indexes that an indexer caches
+        // in the first transaction of buildIndex. An indexer that only marks readable never fills that list, so it
+        // neither drains nor checks the queue, and markIndexReadable then clears the queue along with the build data.
+        populateEvenRecords(0);
+        openSimpleMetaData(allIndexesHook(List.of(myIndex)));
+        disableAll(List.of(myIndex));
+        markWriteOnlyWithQueue(myIndex);
+        // There are no records yet, so a complete range set is a correctly built index.
+        try (FDBRecordContext context = openContext()) {
+            IndexingRangeSet.forIndexBuild(recordStore, myIndex).insertRangeAsync(null, null).join();
+            context.commit();
+        }
+        final List<Integer> queuedRecNos = List.of(1, 3);
+        writeNewRecords(queuedRecNos);
+        assertEquals(queuedRecNos.size(), queueSizeCounter(myIndex).intValue());
+
+        try (OnlineIndexer indexer = queueIndexerBuilder(myIndex, List.of(myIndex)).build()) {
+            if (ifBuilt) {
+                indexer.markReadableIfBuilt().join();
+            } else {
+                indexer.markReadable().join();
+            }
+        }
+
+        assertReadable(myIndex);
+        assertEquals(queuedRecNos.size(), indexEntryCount(myIndex), "the queued writes must reach the index");
+        scrubAndValidate(List.of(myIndex));
     }
 
     private void concurrentWritesWhileBuildingWithQueue(final int numInitialRecords, final int limit, final int maxWriteIterations) throws InterruptedException {
