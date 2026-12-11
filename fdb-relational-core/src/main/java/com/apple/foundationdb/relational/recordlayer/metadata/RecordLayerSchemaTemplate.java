@@ -53,6 +53,7 @@ import javax.annotation.Nonnull;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -526,7 +527,6 @@ public final class RecordLayerSchemaTemplate implements SchemaTemplate {
         @Nonnull
         private final Map<String, RecordLayerStoredQuery> storedQueries;
 
-
         private RecordMetaData cachedMetadata;
 
         private Builder() {
@@ -653,6 +653,31 @@ public final class RecordLayerSchemaTemplate implements SchemaTemplate {
         public Builder addSyntheticTable(@Nonnull final RecordLayerSyntheticTable table) {
             verifyNameIsNotUsed(table.getName());
             syntheticTables.put(table.getName(), table);
+            return this;
+        }
+
+        @Nonnull
+        public Collection<RecordLayerSyntheticTable> getSyntheticTables() {
+            return Collections.unmodifiableCollection(syntheticTables.values());
+        }
+
+        /**
+         * Defines an index on the table it names, which is either a stored table or a synthetic one.
+         *
+         * @param index the index
+         * @return this builder
+         */
+        @Nonnull
+        public Builder addIndex(@Nonnull final RecordLayerIndex index) {
+            final var tableName = index.getTableName();
+            final var table = tables.remove(tableName);
+            if (table != null) {
+                tables.put(tableName, RecordLayerTable.Builder.from(table).addIndex(index).build());
+                return this;
+            }
+            final var syntheticTable = syntheticTables.get(tableName);
+            Assert.notNullUnchecked(syntheticTable, ErrorCode.UNDEFINED_TABLE, "could not find '%s'", tableName);
+            syntheticTables.put(tableName, syntheticTable.withIndex(index));
             return this;
         }
 

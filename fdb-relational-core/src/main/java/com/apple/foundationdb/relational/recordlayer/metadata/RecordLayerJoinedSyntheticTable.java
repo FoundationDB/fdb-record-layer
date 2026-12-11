@@ -22,16 +22,24 @@ package com.apple.foundationdb.relational.recordlayer.metadata;
 
 import com.apple.foundationdb.annotation.API;
 import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
+import com.apple.foundationdb.record.query.plan.cascades.AliasMap;
+import com.apple.foundationdb.record.query.plan.cascades.CorrelationIdentifier;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
 import com.apple.foundationdb.relational.api.exceptions.ErrorCode;
 import com.apple.foundationdb.relational.util.Assert;
+import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMultiset;
 import com.google.common.collect.ImmutableSet;
+import com.google.common.collect.Streams;
 
 import javax.annotation.Nonnull;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -90,6 +98,87 @@ public final class RecordLayerJoinedSyntheticTable extends RecordLayerSyntheticT
         return constituents.stream()
                 .map(JoinedConstituent::tableName)
                 .collect(Collectors.toUnmodifiableSet());
+    }
+
+    /**
+     * How a joined table of the given constituents and join conditions corresponds to an existing joined table, without
+     * building it. Constituents are paired by the table they join, and a pairing is taken if it relates the paired
+     * constituents by the same join conditions, whichever side of the equality each column is written on.
+     *
+     * @param constituents the joined constituents
+     * @param joinConditions the equalities relating them
+     * @param existing an existing joined table
+     * @return for each of the given aliases, the alias of the constituent of {@code existing} it corresponds to, or
+     * empty if {@code existing} does not produce the same synthetic records
+     */
+    @Nonnull
+    public static Optional<AliasMap> findMatch(@Nonnull final List<JoinedConstituent> constituents,
+                                               @Nonnull final List<JoinCondition> joinConditions,
+                                               @Nonnull final RecordLayerJoinedSyntheticTable existing) {
+        // number of join conditions do not match, bail out early
+        if (joinConditions.size() != existing.joinConditions.size()) {
+            return Optional.empty();
+        }
+        final var storageNames = storageNameByAlias(constituents);
+        final var existingStorageNames = storageNameByAlias(existing.constituents);
+        // constituents' stored names should match
+        if (!ImmutableMultiset.copyOf(storageNames.values()).equals(ImmutableMultiset.copyOf(existingStorageNames.values()))) {
+            return Optional.empty();
+        }
+        final var existingJoinConditions = inBothOrientations(existing.joinConditions);
+        final Iterable<AliasMap> aliasMaps = AliasMap.emptyMap().findCompleteMatches(
+                storageNames.keySet(), ignored -> ImmutableSet.of(),
+                existingStorageNames.keySet(), ignored -> ImmutableSet.of(),
+                (alias, existingAlias, ignored) -> storageNames.get(alias).equals(existingStorageNames.get(existingAlias)));
+        return Streams.stream(aliasMaps)
+                .filter(aliasMap -> inBothOrientations(renamed(joinConditions, aliasMap)).equals(existingJoinConditions))
+                .findFirst();
+    }
+
+    /**
+     * {@return the storage name of each constituent's table, by the constituent's alias, in registration order} The
+     * order is the one pairings are enumerated in, so the same existing constituents are picked on every run.
+     */
+    @Nonnull
+    private static Map<CorrelationIdentifier, String> storageNameByAlias(@Nonnull final List<JoinedConstituent> constituents) {
+        final var storageNames = new LinkedHashMap<CorrelationIdentifier, String>();
+        for (final var constituent : constituents) {
+            storageNames.put(CorrelationIdentifier.of(constituent.alias()), constituent.tableStorageName());
+        }
+        return storageNames;
+    }
+
+    @Nonnull
+    private static List<JoinCondition> renamed(@Nonnull final List<JoinCondition> joinConditions,
+                                               @Nonnull final AliasMap aliasMap) {
+        return joinConditions.stream()
+                .map(condition -> new JoinCondition(
+                        aliasMap.getTargetOrThrow(CorrelationIdentifier.of(condition.leftAlias())).getId(),
+                        condition.leftExpression(),
+                        aliasMap.getTargetOrThrow(CorrelationIdentifier.of(condition.rightAlias())).getId(),
+                        condition.rightExpression()))
+                .collect(ImmutableList.toImmutableList());
+    }
+
+    /**
+     * {@return each join condition as written and with its sides swapped} An equality reads the same either way, so two
+     * lists of join conditions relate their constituents in the same way exactly if these are equal.
+     */
+    @Nonnull
+    private static ImmutableMultiset<JoinCondition> inBothOrientations(@Nonnull final List<JoinCondition> joinConditions) {
+        final var conditions = ImmutableMultiset.<JoinCondition>builder();
+        for (final var condition : joinConditions) {
+            conditions.add(condition);
+            conditions.add(new JoinCondition(condition.rightAlias(), condition.rightExpression(),
+                    condition.leftAlias(), condition.leftExpression()));
+        }
+        return conditions.build();
+    }
+
+    @Nonnull
+    @Override
+    public RecordLayerJoinedSyntheticTable withIndex(@Nonnull final RecordLayerIndex index) {
+        return new RecordLayerJoinedSyntheticTable(constituents, joinConditions, indexesWith(index), type);
     }
 
     @Override

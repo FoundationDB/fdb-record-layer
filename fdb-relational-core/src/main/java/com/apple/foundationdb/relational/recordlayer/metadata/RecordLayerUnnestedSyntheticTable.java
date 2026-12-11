@@ -24,18 +24,24 @@ import com.apple.foundationdb.annotation.API;
 import com.apple.foundationdb.record.metadata.expressions.FieldKeyExpression;
 import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
 import com.apple.foundationdb.record.metadata.expressions.NestingKeyExpression;
+import com.apple.foundationdb.record.query.plan.cascades.AliasMap;
+import com.apple.foundationdb.record.query.plan.cascades.CorrelationIdentifier;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
 import com.apple.foundationdb.relational.api.exceptions.ErrorCode;
 import com.apple.foundationdb.relational.util.Assert;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
+import com.google.common.collect.Streams;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -97,6 +103,88 @@ public final class RecordLayerUnnestedSyntheticTable extends RecordLayerSyntheti
     @Override
     public Set<String> getUnderlyingTableNames() {
         return Set.of(parentTableName);
+    }
+
+    /**
+     * How an unnested table of the given constituents corresponds to an existing unnested table, without building it.
+     * Both have to unnest the same stored table. The parent is matched first and every constituent after the one it is
+     * unnested from, the way the planner matches quantifiers: a constituent corresponds to one reached by the same
+     * nesting expression from the counterpart of its own parent.
+     *
+     * @param parentTableStorageName the storage name of the stored table the constituents are unnested from
+     * @param parentAlias the alias of the parent constituent
+     * @param constituents the nested constituents
+     * @param existing an existing unnested table
+     * @return for each of the given aliases, the alias of the constituent of {@code existing} it corresponds to, or
+     * empty if {@code existing} does not produce the same synthetic records
+     */
+    @Nonnull
+    public static Optional<AliasMap> findMatch(@Nonnull final String parentTableStorageName,
+                                               @Nonnull final String parentAlias,
+                                               @Nonnull final List<NestedConstituent> constituents,
+                                               @Nonnull final RecordLayerUnnestedSyntheticTable existing) {
+        if (!parentTableStorageName.equals(existing.parentTableStorageName)) {
+            return Optional.empty();
+        }
+        final var constituentsByAlias = constituentByAlias(constituents);
+        final var existingConstituentsByAlias = constituentByAlias(existing.constituents);
+        // The match predicate is handed the bindings of the constituents an alias depends on, so its parent's
+        // counterpart is known by the time it is matched.
+        final Iterable<AliasMap> aliasMaps = AliasMap.emptyMap().findCompleteMatches(
+                aliases(parentAlias, constituentsByAlias), alias -> dependsOn(constituentsByAlias.get(alias)),
+                aliases(existing.alias, existingConstituentsByAlias), alias -> dependsOn(existingConstituentsByAlias.get(alias)),
+                (alias, existingAlias, boundParents) -> {
+                    final var constituent = constituentsByAlias.get(alias);
+                    final var existingConstituent = existingConstituentsByAlias.get(existingAlias);
+                    if (constituent == null || existingConstituent == null) {
+                        return constituent == null && existingConstituent == null;
+                    }
+                    return constituent.getNestingExpression().equals(existingConstituent.getNestingExpression())
+                            && CorrelationIdentifier.of(existingConstituent.getParentAlias())
+                                    .equals(boundParents.getTarget(CorrelationIdentifier.of(constituent.getParentAlias())));
+                });
+        return Streams.stream(aliasMaps).findFirst();
+    }
+
+    /**
+     * {@return the nested constituents by their alias, in registration order} The order is the one correspondences are
+     * enumerated in, so the same existing constituents are picked on every run.
+     */
+    @Nonnull
+    private static Map<CorrelationIdentifier, NestedConstituent> constituentByAlias(
+            @Nonnull final List<NestedConstituent> constituents) {
+        final var constituentsByAlias = new LinkedHashMap<CorrelationIdentifier, NestedConstituent>();
+        for (final var constituent : constituents) {
+            constituentsByAlias.put(CorrelationIdentifier.of(constituent.getAlias()), constituent);
+        }
+        return constituentsByAlias;
+    }
+
+    /**
+     * {@return the parent's alias, then those of the nested constituents}
+     */
+    @Nonnull
+    private static Set<CorrelationIdentifier> aliases(@Nonnull final String parentAlias,
+                                                      @Nonnull final Map<CorrelationIdentifier, NestedConstituent> constituentsByAlias) {
+        return ImmutableSet.<CorrelationIdentifier>builder()
+                .add(CorrelationIdentifier.of(parentAlias))
+                .addAll(constituentsByAlias.keySet())
+                .build();
+    }
+
+    /**
+     * {@return the constituent the given one is unnested from, or nothing for the parent}
+     */
+    @Nonnull
+    private static Set<CorrelationIdentifier> dependsOn(@Nullable final NestedConstituent constituent) {
+        return constituent == null ? ImmutableSet.of() : ImmutableSet.of(CorrelationIdentifier.of(constituent.getParentAlias()));
+    }
+
+    @Nonnull
+    @Override
+    public RecordLayerUnnestedSyntheticTable withIndex(@Nonnull final RecordLayerIndex index) {
+        return new RecordLayerUnnestedSyntheticTable(alias, parentTableName, parentTableStorageName, constituents,
+                indexesWith(index), type);
     }
 
     @Override

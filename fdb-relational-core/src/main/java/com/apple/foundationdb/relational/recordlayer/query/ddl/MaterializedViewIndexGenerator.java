@@ -37,6 +37,7 @@ import com.apple.foundationdb.relational.util.NullableArrayUtils;
 import javax.annotation.Nonnull;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import static com.apple.foundationdb.record.metadata.Key.Expressions.keyWithValue;
 
@@ -87,17 +88,29 @@ public final class MaterializedViewIndexGenerator implements IndexGenerator {
         return new MaterializedViewIndexGenerator(relationalExpression, schemaTemplateBuilder, indexName, options);
     }
 
+    /**
+     * {@inheritDoc}
+     *
+     * <p>An index that needs a synthetic table is defined on an existing one if the schema template has one producing
+     * the same synthetic records, up to a renaming of their constituents. Otherwise its own synthetic table is added to
+     * the schema template, once the definition is known to be valid, without any index: the caller defines the index on
+     * it.
+     */
     @Nonnull
     @Override
-    public IndexGenerationResult generate() {
+    public RecordLayerIndex.Builder generate() {
         final var quantifierValues = QuantifierValues.collect(relationalExpression);
         var spec = IndexSpec.collect(relationalExpression, quantifierValues, schemaTemplateBuilder);
         final var syntheticTableGeneratorMaybe = SyntheticTableGeneratorFactory.forDefinition(
                 spec, indexName, quantifierValues);
+        Optional<SyntheticTableGenerator.EquivalentTable> equivalentTableMaybe = Optional.empty();
         if (syntheticTableGeneratorMaybe.isPresent()) {
             final var syntheticTableGenerator = syntheticTableGeneratorMaybe.get();
             syntheticTableGenerator.checkSupported(spec);
-            spec = syntheticTableGenerator.rewrite(spec);
+            equivalentTableMaybe = syntheticTableGenerator.findEquivalent(schemaTemplateBuilder);
+            spec = equivalentTableMaybe.map(syntheticTableGenerator::forEquivalent)
+                    .orElse(syntheticTableGenerator)
+                    .rewrite(spec);
         }
         spec.checkValidity();
         final var tableType = spec.source().getRecordType();
@@ -124,7 +137,11 @@ public final class MaterializedViewIndexGenerator implements IndexGenerator {
         }
         indexBuilder.setKeyExpression(KeyExpression.fromProto(
                 NullableArrayUtils.wrapArray(keyExpression.toKeyExpression(), tableType, options.containsNullableArray())));
-        return new IndexGenerationResult(indexBuilder, spec.source().syntheticTableBuilder());
+        if (syntheticTableGeneratorMaybe.isPresent() && equivalentTableMaybe.isEmpty()) {
+            // The index is valid and no existing synthetic table can carry it, so it gets one of its own.
+            schemaTemplateBuilder.addSyntheticTable(syntheticTableGeneratorMaybe.get().generate().build());
+        }
+        return indexBuilder;
     }
 
     /**
