@@ -23,6 +23,8 @@ package com.apple.foundationdb.relational.yamltests;
 import com.apple.foundationdb.relational.yamltests.configs.AddExplains;
 import com.apple.foundationdb.relational.yamltests.configs.AddResultMetadata;
 import com.apple.foundationdb.annotation.API;
+import com.apple.foundationdb.record.PlanHashable;
+import com.apple.foundationdb.record.logging.KeyValueLogMessage;
 import com.apple.foundationdb.relational.yamltests.configs.CorrectExplains;
 import com.apple.foundationdb.relational.yamltests.configs.CorrectExpectations;
 import com.apple.foundationdb.relational.yamltests.configs.CorrectExplainsAndMetrics;
@@ -34,6 +36,7 @@ import com.apple.foundationdb.relational.yamltests.configs.ForceContinuations;
 import com.apple.foundationdb.relational.yamltests.configs.JDBCInProcessConfig;
 import com.apple.foundationdb.relational.yamltests.configs.JDBCMultiServerConfig;
 import com.apple.foundationdb.relational.yamltests.configs.ShowPlanOnDiff;
+import com.apple.foundationdb.relational.yamltests.configs.WithPlanHashMode;
 import com.apple.foundationdb.relational.yamltests.configs.YamlTestConfig;
 import com.apple.foundationdb.relational.yamltests.connectionfactory.Clusters;
 import com.apple.foundationdb.relational.yamltests.server.ExternalServer;
@@ -57,10 +60,12 @@ import org.opentest4j.TestAbortedException;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.io.File;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -120,7 +125,10 @@ public class YamlTestExtension implements TestTemplateInvocationContextProvider,
                 new AddExplains(new EmbeddedConfig(clusterFiles)),
                 new ShowPlanOnDiff(new EmbeddedConfig(clusterFiles))
         );
-        if (Boolean.parseBoolean(System.getProperty("tests.runQuick", "false"))) {
+        final String planHashModeProperty = System.getProperty(WithPlanHashMode.PLAN_HASH_MODE_PROPERTY);
+        if (planHashModeProperty != null) {
+            testConfigs = planHashModeConfigs(WithPlanHashMode.resolve(planHashModeProperty));
+        } else if (Boolean.parseBoolean(System.getProperty("tests.runQuick", "false"))) {
             testConfigs = List.of(new EmbeddedConfig(clusterFiles));
         } else if (Boolean.parseBoolean(System.getProperty("tests.runRPC", "false"))) {
             testConfigs = List.of(new JDBCInProcessConfig(clusterFiles));
@@ -167,6 +175,29 @@ public class YamlTestExtension implements TestTemplateInvocationContextProvider,
         for (final YamlTestConfig testConfig : Iterables.concat(testConfigs, maintainConfigs)) {
             testConfig.beforeAll();
         }
+    }
+
+    /**
+     * The configs that run the current version against itself, producing continuations in {@code planHashMode}.
+     * Continuations are forced as well, since they are what the plan hash mode affects. No external servers are
+     * used: an older server may not accept continuations in a newer mode.
+     */
+    @Nonnull
+    private List<YamlTestConfig> planHashModeConfigs(@Nonnull final PlanHashable.PlanHashMode planHashMode) throws SQLException {
+        if (planHashMode == PlanHashable.CURRENT_FOR_CONTINUATION && logger.isWarnEnabled()) {
+            logger.warn(KeyValueLogMessage.of("plan hash mode is the current mode, so the run adds no coverage",
+                    "planHashMode", planHashMode));
+        }
+        final List<Supplier<YamlTestConfig>> localConfigs = List.of(
+                () -> new EmbeddedConfig(clusterFiles),
+                () -> new JDBCInProcessConfig(clusterFiles));
+        final List<YamlTestConfig> configs = new ArrayList<>();
+        for (final Supplier<YamlTestConfig> localConfig : localConfigs) {
+            // Each wrapper needs its own underlying config: beforeAll() starts the servers of the config it wraps.
+            configs.add(new WithPlanHashMode(localConfig.get(), planHashMode));
+            configs.add(new WithPlanHashMode(new ForceContinuations(localConfig.get()), planHashMode));
+        }
+        return configs;
     }
 
     private Stream<YamlTestConfig> localConfigs(final boolean mixedModeOnly, final boolean singleExternalVersionOnly) {

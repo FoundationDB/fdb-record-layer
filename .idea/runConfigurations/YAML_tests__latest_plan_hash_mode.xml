@@ -1,0 +1,12 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="YAML tests (latest plan hash mode)" type="JUnit" factoryName="JUnit">
+    <module name="fdb-record-layer.yaml-tests.test" />
+    <option name="MAIN_CLASS_NAME" value="YamlIntegrationTests" />
+    <option name="METHOD_NAME" value="" />
+    <option name="TEST_OBJECT" value="class" />
+    <option name="VM_PARAMETERS" value="-ea -Dtests.planHashMode=latest" />
+    <method v="2">
+      <option name="Make" enabled="true" />
+    </method>
+  </configuration>
+</component>

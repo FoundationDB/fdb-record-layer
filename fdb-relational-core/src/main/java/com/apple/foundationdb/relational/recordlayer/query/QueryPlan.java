@@ -305,7 +305,7 @@ public abstract class QueryPlan extends Plan<RelationalResultSet> implements Typ
             try {
                 final var planSerializationMode = PlanValidator.validateSerializedPlanSerializationMode(
                         compiledStatement,
-                        OptionsUtils.getValidPlanHashModes(executionContext.getOptions())
+                        OptionsUtils.getValidPlanHashModes()
                 );
                 final var serializationContext = new PlanSerializationContext(
                         DefaultPlanSerializationRegistry.INSTANCE, planSerializationMode
@@ -429,7 +429,7 @@ public abstract class QueryPlan extends Plan<RelationalResultSet> implements Typ
 
             final var options = executionContext.getOptions();
 
-            validatePlanAgainstEnvironment(parsedContinuation, fdbRecordStore, executionContext, OptionsUtils.getValidPlanHashModes(options));
+            validatePlanAgainstEnvironment(parsedContinuation, fdbRecordStore, executionContext, OptionsUtils.getValidPlanHashModes());
 
             final var executeProperties = applyOptions(options, connection.getExecuteProperties());
             final RecordCursor<QueryResult> cursor = executionContext.metricCollector.clock(
