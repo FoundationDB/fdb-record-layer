@@ -1278,6 +1278,16 @@ class SchemaTemplateSerDeTests {
         Assertions.assertFalse(updatedTemplate.findViewByName("test_view").isPresent());
     }
 
+    @Test
+    void removeNonExistentInvokedRoutineFails() {
+        final var builder = RecordLayerSchemaTemplate.newBuilder()
+                .setName("TestSchemaTemplate")
+                .setVersion(1);
+        final var thrown = Assertions.assertThrows(UncheckedRelationalException.class, () ->
+                builder.removeInvokedRoutine("no_such_function"));
+        Assertions.assertEquals(ErrorCode.UNDEFINED_FUNCTION, thrown.unwrap().getErrorCode());
+    }
+
     /**
      * Navigates to an array's elements, the way the DDL layer does: a nullable array is stored wrapped as
      * {@code { repeated T values; }}, a non-nullable one is a plain repeated field.
