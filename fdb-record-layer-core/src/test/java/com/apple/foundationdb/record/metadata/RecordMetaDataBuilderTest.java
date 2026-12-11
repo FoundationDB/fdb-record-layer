@@ -58,9 +58,11 @@ import com.apple.foundationdb.record.logging.LogMessageKeys;
 import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
 import com.apple.foundationdb.record.metadata.expressions.VersionKeyExpression;
 import com.apple.foundationdb.record.provider.foundationdb.MetaDataProtoEditor;
+import com.apple.foundationdb.record.query.combinatorics.PartiallyOrderedSet;
 import com.apple.foundationdb.tuple.Tuple;
 import com.apple.test.BooleanSource;
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSetMultimap;
 import com.google.protobuf.DescriptorProtos;
 import com.google.protobuf.Descriptors;
 import org.junit.jupiter.api.Test;
@@ -75,23 +77,32 @@ import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Collectors;
 
+import static com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper.ENTRY_OTHER;
+import static com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper.OUTER_ENTRY;
+import static com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper.OUTER_OTHER;
+import static com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper.OUTER_OTHER_ENTRY;
 import static com.apple.foundationdb.record.metadata.Key.Expressions.concat;
 import static com.apple.foundationdb.record.metadata.Key.Expressions.concatenateFields;
 import static com.apple.foundationdb.record.metadata.Key.Expressions.field;
+import static com.apple.foundationdb.record.metadata.Key.Expressions.list;
+import static com.apple.foundationdb.record.metadata.Key.Expressions.recordType;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.both;
 import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.greaterThan;
 import static org.hamcrest.Matchers.hasEntry;
 import static org.hamcrest.Matchers.lessThan;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertIterableEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Tests for {@link RecordMetaDataBuilder}.
@@ -862,6 +873,147 @@ public class RecordMetaDataBuilderTest {
     @Nonnull
     private static Set<String> syntheticRecordTypeNames(@Nonnull final Collection<SyntheticRecordType<?>> syntheticRecordTypes) {
         return syntheticRecordTypes.stream().map(RecordType::getName).collect(Collectors.toSet());
+    }
+
+    @Test
+    void buildJoinedTypeWithUnnestedConstituent() {
+        final RecordMetaDataBuilder metaDataBuilder = CompositeSyntheticRecordTypesHelper.newMetaDataBuilder();
+        CompositeSyntheticRecordTypesHelper.addOuterEntry(metaDataBuilder);
+        CompositeSyntheticRecordTypesHelper.addOuterEntryIntValueIndex(metaDataBuilder);
+        CompositeSyntheticRecordTypesHelper.addEntryOther(metaDataBuilder);
+        final RecordMetaData metaData = metaDataBuilder.build();
+
+        final SyntheticRecordType<?> outerEntry = metaData.getSyntheticRecordType(OUTER_ENTRY);
+        final JoinedRecordType entryOther = (JoinedRecordType)metaData.getSyntheticRecordType(ENTRY_OTHER);
+        assertFalse(outerEntry.hasSyntheticConstituent());
+        assertTrue(entryOther.hasSyntheticConstituent());
+        assertSame(outerEntry, entryOther.getConstituents().get(0).getRecordType());
+        assertEquals(Set.of(metaData.getRecordType("OuterRecord"), metaData.getRecordType("OtherRecord")),
+                entryOther.getStoredRecordTypes());
+
+        // The constituent field is a message of the inner synthetic type, in the same synthesized file.
+        final Descriptors.FieldDescriptor oeField = entryOther.getDescriptor().findFieldByName("oe");
+        assertSame(outerEntry.getDescriptor(), oeField.getMessageType());
+
+        // The inner primary key is nested in full, as it is for a stored constituent.
+        final KeyExpression innerPrimaryKey = concat(recordType(),
+                list(field("outer").nest(field("rec_id")), field(UnnestedRecordType.POSITIONS_FIELD).nest("entry")));
+        assertEquals(innerPrimaryKey, outerEntry.getPrimaryKey());
+        assertEquals(concat(recordType(), list(field("oe").nest(innerPrimaryKey), field("other").nest(field("rec_id")))),
+                entryOther.getPrimaryKey());
+    }
+
+    @Test
+    void buildUnnestedTypeWithJoinedParent() {
+        final RecordMetaDataBuilder metaDataBuilder = CompositeSyntheticRecordTypesHelper.newMetaDataBuilder();
+        CompositeSyntheticRecordTypesHelper.addOuterOther(metaDataBuilder);
+        CompositeSyntheticRecordTypesHelper.addOuterOtherEntry(metaDataBuilder);
+        final RecordMetaData metaData = metaDataBuilder.build();
+
+        final SyntheticRecordType<?> outerOther = metaData.getSyntheticRecordType(OUTER_OTHER);
+        final UnnestedRecordType outerOtherEntry = (UnnestedRecordType)metaData.getSyntheticRecordType(OUTER_OTHER_ENTRY);
+        assertTrue(outerOtherEntry.hasSyntheticConstituent());
+        assertSame(outerOther, outerOtherEntry.getParentConstituent().getRecordType());
+        assertEquals(Set.of(metaData.getRecordType("OuterRecord"), metaData.getRecordType("OtherRecord")),
+                outerOtherEntry.getStoredRecordTypes());
+
+        final KeyExpression innerPrimaryKey = concat(recordType(),
+                list(field("outer").nest(field("rec_id")), field("other").nest(field("rec_id"))));
+        assertEquals(innerPrimaryKey, outerOther.getPrimaryKey());
+        assertEquals(concat(recordType(), list(field("oo").nest(innerPrimaryKey), field(UnnestedRecordType.POSITIONS_FIELD).nest("entry"))),
+                outerOtherEntry.getPrimaryKey());
+    }
+
+    @Test
+    void addConstituentByNameResolvesSyntheticType() {
+        final RecordMetaDataBuilder metaDataBuilder = CompositeSyntheticRecordTypesHelper.newMetaDataBuilder();
+        CompositeSyntheticRecordTypesHelper.addOuterEntry(metaDataBuilder);
+        CompositeSyntheticRecordTypesHelper.addOuterEntryIntValueIndex(metaDataBuilder);
+        final JoinedRecordTypeBuilder entryOther = metaDataBuilder.addJoinedRecordType(ENTRY_OTHER);
+        final JoinedRecordTypeBuilder.JoinConstituent oe = entryOther.addConstituent("oe", OUTER_ENTRY);
+        final JoinedRecordTypeBuilder.JoinConstituent other = entryOther.addConstituent("other", "OtherRecord");
+        entryOther.addJoin("oe", field("entry").nest("int_value"), "other", field("rec_id"));
+
+        assertTrue(oe.isSynthetic());
+        assertSame(metaDataBuilder.getSyntheticRecordType(OUTER_ENTRY), oe.getRecordType());
+        assertFalse(other.isSynthetic());
+        assertEquals("OtherRecord", other.getRecordType().getName());
+        assertTrue(metaDataBuilder.build().getSyntheticRecordType(ENTRY_OTHER).hasSyntheticConstituent());
+    }
+
+    @Test
+    void buildKeepsDependenciesOfSyntheticTypesOnTheirSyntheticConstituents() {
+        final RecordMetaDataBuilder metaDataBuilder = CompositeSyntheticRecordTypesHelper.newMetaDataBuilder();
+        CompositeSyntheticRecordTypesHelper.addOuterEntry(metaDataBuilder);
+        CompositeSyntheticRecordTypesHelper.addOuterEntryIntValueIndex(metaDataBuilder);
+        CompositeSyntheticRecordTypesHelper.addEntryOther(metaDataBuilder);
+        CompositeSyntheticRecordTypesHelper.addOuterOther(metaDataBuilder);
+        CompositeSyntheticRecordTypesHelper.addOuterOtherEntry(metaDataBuilder);
+        final PartiallyOrderedSet<String> dependencies = metaDataBuilder.build().getSyntheticRecordTypeDependencies();
+
+        // Every synthetic type is in the order, and only synthetic constituents are dependencies.
+        assertEquals(Set.of(OUTER_ENTRY, ENTRY_OTHER, OUTER_OTHER, OUTER_OTHER_ENTRY), dependencies.getSet());
+        assertEquals(ImmutableSetMultimap.of(ENTRY_OTHER, OUTER_ENTRY, OUTER_OTHER_ENTRY, OUTER_OTHER), dependencies.getDependencyMap());
+    }
+
+    @Test
+    void buildWithoutSyntheticTypesHasNoDependencies() {
+        assertTrue(CompositeSyntheticRecordTypesHelper.newMetaDataBuilder().build().getSyntheticRecordTypeDependencies().isEmpty());
+    }
+
+    @Test
+    void buildWithCycleOfSyntheticTypesFails() {
+        final RecordMetaDataBuilder metaDataBuilder = CompositeSyntheticRecordTypesHelper.newMetaDataBuilder();
+        final JoinedRecordTypeBuilder first = metaDataBuilder.addJoinedRecordType("First");
+        final JoinedRecordTypeBuilder second = metaDataBuilder.addJoinedRecordType("Second");
+        first.addConstituent("outer", metaDataBuilder.getRecordType("OuterRecord"));
+        first.addConstituent("second", second);
+        second.addConstituent("other", metaDataBuilder.getRecordType("OtherRecord"));
+        second.addConstituent("first", first);
+        assertBuildFails(metaDataBuilder, "synthetic record types form a cycle through their constituents");
+    }
+
+    @Test
+    void buildWithCycleThroughUnnestedTypeFails() {
+        final RecordMetaDataBuilder metaDataBuilder = CompositeSyntheticRecordTypesHelper.newMetaDataBuilder();
+        final JoinedRecordTypeBuilder joined = metaDataBuilder.addJoinedRecordType("Joined");
+        final UnnestedRecordTypeBuilder unnested = metaDataBuilder.addUnnestedRecordType("Unnested");
+        unnested.addParentConstituent("parent", joined);
+        joined.addConstituent("unnested", unnested);
+        joined.addConstituent("other", metaDataBuilder.getRecordType("OtherRecord"));
+        assertBuildFails(metaDataBuilder, "synthetic record types form a cycle through their constituents");
+    }
+
+    @Test
+    void buildWithSyntheticTypeAsOwnConstituentFails() {
+        // The only synthetic type in the meta-data, so the cycle is not one that a topological sort would find.
+        final RecordMetaDataBuilder joinedMetaDataBuilder = CompositeSyntheticRecordTypesHelper.newMetaDataBuilder();
+        final JoinedRecordTypeBuilder joined = joinedMetaDataBuilder.addJoinedRecordType("Joined");
+        joined.addConstituent("self", joined);
+        assertBuildFails(joinedMetaDataBuilder, "synthetic record types form a cycle through their constituents");
+
+        final RecordMetaDataBuilder unnestedMetaDataBuilder = CompositeSyntheticRecordTypesHelper.newMetaDataBuilder();
+        final UnnestedRecordTypeBuilder unnested = unnestedMetaDataBuilder.addUnnestedRecordType("Unnested");
+        unnested.addParentConstituent("self", unnested);
+        assertBuildFails(unnestedMetaDataBuilder, "synthetic record types form a cycle through their constituents");
+    }
+
+    @Test
+    void buildWithSyntheticTypeFromOtherMetaDataFails() {
+        final RecordMetaDataBuilder otherMetaDataBuilder = CompositeSyntheticRecordTypesHelper.newMetaDataBuilder();
+        final UnnestedRecordTypeBuilder otherOuterEntry = CompositeSyntheticRecordTypesHelper.addOuterEntry(otherMetaDataBuilder);
+
+        // This meta-data has a different type of the same name, which the constituent must not resolve to.
+        final RecordMetaDataBuilder metaDataBuilder = CompositeSyntheticRecordTypesHelper.newMetaDataBuilder();
+        CompositeSyntheticRecordTypesHelper.addOuterEntry(metaDataBuilder);
+        final JoinedRecordTypeBuilder joined = metaDataBuilder.addJoinedRecordType("Joined");
+        joined.addConstituent("oe", otherOuterEntry);
+        assertBuildFails(metaDataBuilder, "synthetic constituent type is not part of the meta-data");
+    }
+
+    private static void assertBuildFails(@Nonnull RecordMetaDataBuilder metaDataBuilder, @Nonnull String message) {
+        final MetaDataException e = assertThrows(MetaDataException.class, metaDataBuilder::build);
+        assertThat(e.getMessage(), containsString(message));
     }
 
     @Test

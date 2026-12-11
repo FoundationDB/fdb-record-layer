@@ -1,5 +1,5 @@
 /*
- * CompositeSyntheticRecordTypes.java
+ * CompositeSyntheticRecordTypesHelper.java
  *
  * This source file is part of the FoundationDB open source project
  *
@@ -42,7 +42,7 @@ import static com.apple.foundationdb.record.metadata.Key.Expressions.field;
  *     unnested.</li>
  * </ul>
  */
-public final class CompositeSyntheticRecordTypes {
+public final class CompositeSyntheticRecordTypesHelper {
     public static final String OUTER_ENTRY = "OuterEntry";
     public static final String ENTRY_OTHER = "EntryOther";
     public static final String OUTER_OTHER = "OuterOther";
@@ -53,7 +53,7 @@ public final class CompositeSyntheticRecordTypes {
     @Nonnull
     private static final KeyExpression ENTRIES = field("map").nest(field("entry", KeyExpression.FanType.FanOut));
 
-    private CompositeSyntheticRecordTypes() {
+    private CompositeSyntheticRecordTypesHelper() {
     }
 
     @Nonnull
