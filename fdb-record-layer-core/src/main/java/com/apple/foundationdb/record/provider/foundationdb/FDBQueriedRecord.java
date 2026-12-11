@@ -70,7 +70,7 @@ public abstract class FDBQueriedRecord<M extends Message> implements FDBRecord<M
     public abstract IndexEntry getIndexEntry();
 
     /**
-     * Get the synthetic record if this is a synthetic record type..
+     * Get the synthetic record if this is a synthetic record type.
      *
      * @return a synthetic record of {@code null}
      */
@@ -456,8 +456,13 @@ public abstract class FDBQueriedRecord<M extends Message> implements FDBRecord<M
         @Override
         @SuppressWarnings("unchecked")
         public FDBQueriedRecord<M> getConstituent(@Nonnull String constituentName) {
-            if (syntheticRecord.getConstituent(constituentName) == null) {
+            final FDBIndexableRecord<? extends Message> constituent = syntheticRecord.getConstituent(constituentName);
+            if (constituent == null) {
                 return null;
+            }
+            if (constituent instanceof FDBSyntheticRecord) {
+                // A constituent of a synthetic record type is itself a synthetic record.
+                return new Synthetic<>(index, indexEntry, (FDBSyntheticRecord)constituent);
             }
             return new Constituent<>(index, indexEntry, syntheticRecord, constituentName);
         }
