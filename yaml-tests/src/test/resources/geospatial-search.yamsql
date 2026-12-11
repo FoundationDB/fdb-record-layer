@@ -23,11 +23,11 @@
 # back to a residual filter). Result rows are identical between the two because real coordinates never sit exactly on
 # the boundary — the plan shape is what differs.
 #
-# supported_version is !current_version because SPATIAL INDEX DDL and the haversine_distance built-in did not exist in any
+# supported_version is 4.19.7.0 because SPATIAL INDEX DDL and the haversine_distance built-in did not exist in any
 # released server, so this file only runs against the current build (and is skipped in mixed-version mode).
 ---
 options:
-  supported_version: !current_version
+  supported_version: 4.19.7.0
 ---
 schema_template:
     create table places(zone string, id string, lat double, lon double, name string, primary key (zone, id))

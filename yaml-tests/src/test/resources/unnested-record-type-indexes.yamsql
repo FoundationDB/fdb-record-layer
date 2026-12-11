@@ -471,14 +471,14 @@ test_block:
       - query: SELECT "venue"."venue_no", "venue"."__ROW_VERSION", SQ."seats"
                  FROM "venue", (SELECT "day", "seats" FROM "venue"."slots") AS SQ
                 WHERE SQ."day" = 'mon'
-      - supported_version: !current_version
+      - supported_version: 4.19.7.0
       - explain: "ISCAN(mv_pk_in_key [EQUALS promote(@c32 AS STRING)]) | MAP (_.parent.venue_no AS venue_no, _.parent.__ROW_VERSION AS __ROW_VERSION, _.unnesting_0.seats AS seats)"
       - result: [{venue_no: 1, __ROW_VERSION: !not_null _, seats: 10}]
     -
       - query: SELECT "venue"."__ROW_VERSION", *
                  FROM "venue", (SELECT "day", "seats" FROM "venue"."slots") AS SQ
                 WHERE SQ."day" = 'mon'
-      - supported_version: !current_version
+      - supported_version: 4.19.7.0
       - explain: "ISCAN(mv_pk_in_key [EQUALS promote(@c26 AS STRING)]) | MAP (_.parent.__ROW_VERSION AS __ROW_VERSION, _.parent.venue_no AS venue_no, _.parent.city AS city, _.parent.slots AS slots, _.unnesting_0.day AS day, _.unnesting_0.seats AS seats)"
       - result: [{__ROW_VERSION: !not_null _, venue_no: 1, city: 'SF', slots: !ignore x, day: 'mon', seats: 10}]
     -
@@ -492,7 +492,7 @@ test_block:
       - query: SELECT "venue"."__ROW_VERSION", ("venue".*), SQ."seats"
                  FROM "venue", (SELECT "day", "seats" FROM "venue"."slots") AS SQ
                 WHERE SQ."day" = 'mon'
-      - supported_version: !current_version
+      - supported_version: 4.19.7.0
       - explain: "ISCAN(mv_pk_in_key [EQUALS promote(@c34 AS STRING)]) | MAP (_.parent.__ROW_VERSION AS __ROW_VERSION, (_.parent.venue_no AS venue_no, _.parent.city AS city, _.parent.slots AS slots) AS venue, _.unnesting_0.seats AS seats)"
       - result: [{__ROW_VERSION: !not_null _, venue: {venue_no: 1, city: 'SF', slots: !ignore x}, seats: 10}]
     -
@@ -500,7 +500,7 @@ test_block:
       - query: SELECT SQ."day", "venue"."__ROW_VERSION"
                  FROM "venue", (SELECT "day", "seats" FROM "venue"."slots") AS SQ
                 ORDER BY SQ."day"
-      - supported_version: !current_version
+      - supported_version: 4.19.7.0
       - explain: "ISCAN(mv_pk_in_key <,>) | MAP (_.unnesting_0.day AS day, _.parent.__ROW_VERSION AS __ROW_VERSION)"
       - result: [{day: 'mon', __ROW_VERSION: !not_null _}, {day: 'tue', __ROW_VERSION: !not_null _},
                  {day: 'wed', __ROW_VERSION: !not_null _}]

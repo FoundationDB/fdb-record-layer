@@ -586,7 +586,7 @@ test_block:
   preset: single_repetition_ordered
   options:
     # Older versions used to report an anonymous record type for the array elements instead.
-    supported_version: !current_version
+    supported_version: 4.19.7.0
   tests:
     -
       # ARRAY_AGG() over the null-supplying side. The revision 10 has no asset that passes the ON clause, so its array

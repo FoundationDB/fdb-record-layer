@@ -1,6 +1,6 @@
 ---
 options:
-  supported_version: !current_version
+  supported_version: 4.19.7.0
 ---
 schema_template:
     create table places(zone string, id string, name string, lat double, lon double, primary key (zone, id))
