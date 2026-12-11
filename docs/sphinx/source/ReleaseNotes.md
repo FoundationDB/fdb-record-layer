@@ -8,6 +8,55 @@ As the [versioning guide](Versioning.md) details, it cannot always be determined
 
 ## 4.19
 
+{#release-4-19-7-0}
+
+### 4.19.7.0
+
+<h4> New Features </h4>
+
+* Cascades and SQL support for Geospatial RTree indexes - [PR #4539](https://github.com/FoundationDB/fdb-record-layer/pull/4539)
+* Preserve the record type name over the sides of an `OUTER JOIN` - [PR #4975](https://github.com/FoundationDB/fdb-record-layer/pull/4975)
+* Refine OUTER JOIN translation; eliminate `OuterJoinExpression` - [PR #4974](https://github.com/FoundationDB/fdb-record-layer/pull/4974)
+<h4> Bug Fixes </h4>
+
+* Fix pruning of a reference that is shared within an expression in `Traversal` - [PR #4978](https://github.com/FoundationDB/fdb-record-layer/pull/4978)
+* Prevent concurrent Lucene index merges from multiple active indexers - [PR #4963](https://github.com/FoundationDB/fdb-record-layer/pull/4963)
+* Fill in the row version of the constituents of a synthetic record - [PR #4965](https://github.com/FoundationDB/fdb-record-layer/pull/4965)
+
+<details>
+<summary>
+
+<h4> Build/Test/Documentation/Style Improvements (click to expand) </h4>
+
+</summary>
+
+* Run the index scenarios against a MULTIDIMENSIONAL index - [PR #4905](https://github.com/FoundationDB/fdb-record-layer/pull/4905)
+* Run the index scenarios against a TIME_WINDOW_LEADERBOARD index - [PR #4903](https://github.com/FoundationDB/fdb-record-layer/pull/4903)
+* Run the index scenarios against VECTOR indexes - [PR #4909](https://github.com/FoundationDB/fdb-record-layer/pull/4909)
+* Use /sbin/fdbmonitor in setup-fdb for FDB 8.0 and later - [PR #5006](https://github.com/FoundationDB/fdb-record-layer/pull/5006)
+* Clean up isolated tests and run nightly against multiple FDB server versions - [PR #4947](https://github.com/FoundationDB/fdb-record-layer/pull/4947)
+* Run the index scenarios against a BITMAP_VALUE index - [PR #4902](https://github.com/FoundationDB/fdb-record-layer/pull/4902)
+* Run the index scenarios against a Lucene index - [PR #4904](https://github.com/FoundationDB/fdb-record-layer/pull/4904)
+* Run the index scenarios against a RANK index - [PR #4900](https://github.com/FoundationDB/fdb-record-layer/pull/4900)
+* Bump actions/setup-java from 6.2.0 to 6.3.0 in /actions/setup-base-env - [PR #4986](https://github.com/FoundationDB/fdb-record-layer/pull/4986)
+* Bump actions/setup-java from 6.2.0 to 6.3.0 - [PR #4985](https://github.com/FoundationDB/fdb-record-layer/pull/4985)
+* Bump soupsieve from 4.1 to 4.1.2 in /docs/sphinx - [PR #4984](https://github.com/FoundationDB/fdb-record-layer/pull/4984)
+
+</details>
+
+
+**[Full Changelog (4.19.6.0...4.19.7.0)](https://github.com/FoundationDB/fdb-record-layer/compare/4.19.6.0...4.19.7.0)**
+
+<h4> Mixed Mode Test Results </h4>
+
+Mixed mode testing run against the following previous versions:
+
+❌`4.18.3.0`, ✅`4.18.4.0`, ✅`4.18.5.0`, ✅`4.18.7.0`, ✅`4.19.1.0`, ✅`4.19.2.0`, ✅`4.19.3.0`, ✅`4.19.4.0`, ✅`4.19.5.0`, ✅`4.19.6.0`
+
+[See full test run](https://github.com/FoundationDB/fdb-record-layer/actions/runs/48766064973)
+
+
+
 {#release-4-19-6-0}
 
 ### 4.19.6.0
