@@ -41,7 +41,7 @@ import java.util.Locale;
  *     <li>{@code test-summary.md} and {@code test-failures.md} are for people. CI publishes them
  *         into the job summary, and they are human-readable.</li>
  *     <li>{@code test-results.jsonl} is for tools. It exists so that nothing downstream has to
- *         parse the markdown.</li>
+ *         parse the markdown: {@code scripts/run_tests.py} reads this instead.</li>
  * </ul>
  *
  * <p>All three are append-only, one line or one block per event, because several Gradle test tasks
@@ -205,9 +205,9 @@ public final class TestReportWriter {
 
     /**
      * The JSON shape of a failure. Declared separately from {@link TestFailure} so that the on-disk
-     * contract that tools depend on is visible in one place, and so that the
-     * full stack trace is left out: it belongs in the markdown, and including it here would multiply
-     * the file size for data no tool needs.
+     * contract that tools such as {@code scripts/run_tests.py} depend on is visible in one place,
+     * and so that the full stack trace is left out: it belongs in the markdown, and including it
+     * here would multiply the file size for data no tool needs.
      */
     private record FailureRecord(String kind,
                                  String test,
