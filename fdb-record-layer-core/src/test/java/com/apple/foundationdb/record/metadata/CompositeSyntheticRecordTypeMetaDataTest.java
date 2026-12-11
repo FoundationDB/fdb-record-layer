@@ -250,15 +250,12 @@ class CompositeSyntheticRecordTypeMetaDataTest {
     }
 
     @Test
-    void buildJoinIntoSyntheticConstituentWithoutIndexFails() {
+    void buildJoinIntoSyntheticConstituentWithoutIndex() {
         final RecordMetaDataBuilder metaDataBuilder = CompositeSyntheticRecordTypes.newMetaDataBuilder();
         CompositeSyntheticRecordTypes.addOuterEntry(metaDataBuilder);
         CompositeSyntheticRecordTypes.addEntryOther(metaDataBuilder);
-        // Joining from OtherRecord has to look up OuterEntry records by entry.int_value, and there is no index for that.
-        assertThatThrownBy(metaDataBuilder::build)
-                .isInstanceOf(MetaDataException.class)
-                .hasMessageContaining("cannot plan joins of joined record type from constituent");
-        CompositeSyntheticRecordTypes.addOuterEntryIntValueIndex(metaDataBuilder);
+        // Building the meta-data does not plan the joins, so the join from OtherRecord, which looks up OuterEntry
+        // records by entry.int_value, does not need an index on OuterEntry.
         assertThat(metaDataBuilder.build().getSyntheticRecordType(ENTRY_OTHER)).isNotNull();
     }
 

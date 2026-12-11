@@ -25,7 +25,6 @@ import com.apple.foundationdb.record.RecordMetaData;
 import com.apple.foundationdb.record.RecordMetaDataProvider;
 import com.apple.foundationdb.record.logging.LogMessageKeys;
 import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
-import com.apple.foundationdb.record.query.plan.synthetic.SyntheticRecordPlanner;
 import com.google.protobuf.Descriptors;
 
 import javax.annotation.Nonnull;
@@ -87,9 +86,6 @@ public class MetaDataValidator implements RecordMetaDataProvider {
             throw new MetaDataException("indexes on synthetic record types with synthetic constituents are not supported",
                     LogMessageKeys.RECORD_TYPE, syntheticRecordType.getName(),
                     LogMessageKeys.INDEX_NAME, indexes.get(0).getName());
-        }
-        if (syntheticRecordType instanceof JoinedRecordType) {
-            SyntheticRecordPlanner.validateJoinedRecordType(metaData, (JoinedRecordType)syntheticRecordType);
         }
     }
 
