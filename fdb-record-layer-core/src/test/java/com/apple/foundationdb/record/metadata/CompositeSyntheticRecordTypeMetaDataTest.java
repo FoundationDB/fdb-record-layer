@@ -25,6 +25,8 @@ import com.apple.foundationdb.record.RecordMetaDataBuilder;
 import com.apple.foundationdb.record.RecordMetaDataOptionsProto;
 import com.apple.foundationdb.record.RecordMetaDataProto;
 import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
+import com.apple.foundationdb.record.query.combinatorics.PartiallyOrderedSet;
+import com.google.common.collect.ImmutableSetMultimap;
 import com.google.protobuf.Descriptors;
 import org.junit.jupiter.api.Test;
 
@@ -125,6 +127,28 @@ class CompositeSyntheticRecordTypeMetaDataTest {
         assertThat(other.isSynthetic()).isFalse();
         assertThat(other.getRecordType().getName()).isEqualTo("OtherRecord");
         assertThat(metaDataBuilder.build().getSyntheticRecordType(ENTRY_OTHER).hasSyntheticConstituent()).isTrue();
+    }
+
+    @Test
+    void buildKeepsDependenciesOfSyntheticTypesOnTheirSyntheticConstituents() {
+        final RecordMetaDataBuilder metaDataBuilder = CompositeSyntheticRecordTypes.newMetaDataBuilder();
+        CompositeSyntheticRecordTypes.addOuterEntry(metaDataBuilder);
+        CompositeSyntheticRecordTypes.addOuterEntryIntValueIndex(metaDataBuilder);
+        CompositeSyntheticRecordTypes.addEntryOther(metaDataBuilder);
+        CompositeSyntheticRecordTypes.addOuterOther(metaDataBuilder);
+        CompositeSyntheticRecordTypes.addOuterOtherEntry(metaDataBuilder);
+        final PartiallyOrderedSet<String> dependencies = metaDataBuilder.build().getSyntheticRecordTypeDependencies();
+
+        // Every synthetic type is in the order, and only synthetic constituents are dependencies.
+        assertThat(dependencies.getSet()).containsExactlyInAnyOrder(OUTER_ENTRY, ENTRY_OTHER, OUTER_OTHER, OUTER_OTHER_ENTRY);
+        assertThat(dependencies.getDependencyMap())
+                .isEqualTo(ImmutableSetMultimap.of(ENTRY_OTHER, OUTER_ENTRY, OUTER_OTHER_ENTRY, OUTER_OTHER));
+    }
+
+    @Test
+    void buildWithoutSyntheticTypesHasNoDependencies() {
+        assertThat(CompositeSyntheticRecordTypes.newMetaDataBuilder().build().getSyntheticRecordTypeDependencies().isEmpty())
+                .isTrue();
     }
 
     @Test

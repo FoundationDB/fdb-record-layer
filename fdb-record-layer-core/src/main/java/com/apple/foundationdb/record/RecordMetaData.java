@@ -32,6 +32,7 @@ import com.apple.foundationdb.record.metadata.UnnestedRecordType;
 import com.apple.foundationdb.record.metadata.View;
 import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
 import com.apple.foundationdb.record.metadata.expressions.LiteralKeyExpression;
+import com.apple.foundationdb.record.query.combinatorics.PartiallyOrderedSet;
 import com.apple.foundationdb.record.query.plan.cascades.UserDefinedFunction;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
 import com.apple.foundationdb.record.query.plan.synthetic.SyntheticRecordPlanner;
@@ -91,6 +92,8 @@ public class RecordMetaData implements RecordMetaDataProvider {
     @Nonnull
     private final Map<Object, SyntheticRecordType<?>> recordTypeKeyToSyntheticTypeMap;
     @Nonnull
+    private final PartiallyOrderedSet<String> syntheticRecordTypeDependencies;
+    @Nonnull
     private final Supplier<Set<Descriptors.GenericDescriptor>> nonRecordTypeDescriptorsSupplier;
     @Nonnull
     private final Map<String, UserDefinedFunction> userDefinedFunctionMap;
@@ -125,6 +128,7 @@ public class RecordMetaData implements RecordMetaDataProvider {
                 Collections.unmodifiableMap(orig.recordTypes),
                 Collections.unmodifiableMap(orig.syntheticRecordTypes),
                 Collections.unmodifiableMap(orig.recordTypeKeyToSyntheticTypeMap),
+                orig.syntheticRecordTypeDependencies,
                 Collections.unmodifiableMap(orig.indexes),
                 Collections.unmodifiableMap(orig.universalIndexes),
                 Collections.unmodifiableList(orig.formerIndexes),
@@ -147,6 +151,7 @@ public class RecordMetaData implements RecordMetaDataProvider {
                              @Nonnull Map<String, RecordType> recordTypes,
                              @Nonnull Map<String, SyntheticRecordType<?>> syntheticRecordTypes,
                              @Nonnull Map<Object, SyntheticRecordType<?>> recordTypeKeyToSyntheticTypeMap,
+                             @Nonnull PartiallyOrderedSet<String> syntheticRecordTypeDependencies,
                              @Nonnull Map<String, Index> indexes,
                              @Nonnull Map<String, Index> universalIndexes,
                              @Nonnull List<FormerIndex> formerIndexes,
@@ -166,6 +171,7 @@ public class RecordMetaData implements RecordMetaDataProvider {
         this.recordTypes = recordTypes;
         this.syntheticRecordTypes = syntheticRecordTypes;
         this.recordTypeKeyToSyntheticTypeMap = recordTypeKeyToSyntheticTypeMap;
+        this.syntheticRecordTypeDependencies = syntheticRecordTypeDependencies;
         this.indexes = indexes;
         this.universalIndexes = universalIndexes;
         this.formerIndexes = formerIndexes;
@@ -279,6 +285,19 @@ public class RecordMetaData implements RecordMetaDataProvider {
             throw new MetaDataException("Unknown synthetic record type " + name);
         }
         return recordType;
+    }
+
+    /**
+     * Get the names of the synthetic record types, partially ordered by their constituents: a synthetic record type
+     * depends on the synthetic record types of its constituents. Constituents of stored record types are not part of
+     * the order.
+     *
+     * @return the partial order of synthetic record type names by their synthetic constituents
+     */
+    @Nonnull
+    @API(API.Status.INTERNAL)
+    public PartiallyOrderedSet<String> getSyntheticRecordTypeDependencies() {
+        return syntheticRecordTypeDependencies;
     }
 
     /**

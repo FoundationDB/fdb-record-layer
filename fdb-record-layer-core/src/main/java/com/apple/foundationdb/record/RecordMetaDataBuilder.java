@@ -1480,14 +1480,17 @@ public class RecordMetaDataBuilder implements RecordMetaDataProvider {
     }
 
     /**
-     * Get the synthetic record types ordered so that each one comes after the synthetic record types of its
-     * constituents.
+     * Get the names of the synthetic record types partially ordered so that each one depends on the synthetic record
+     * types of its constituents.
      *
-     * @return the synthetic record types in dependency order
-     * @throws MetaDataException if synthetic record types form a cycle through their constituents
+     * <p>A cycle of more than one type is not detected here, but when the types are built in dependency order.</p>
+     *
+     * @return the synthetic record type names in dependency order
+     * @throws MetaDataException if a synthetic constituent is not a synthetic record type of this meta-data or if
+     * a synthetic record type is its own constituent
      */
     @Nonnull
-    private static List<SyntheticRecordTypeBuilder<?>> syntheticRecordTypesInDependencyOrder(
+    private static PartiallyOrderedSet<String> syntheticRecordTypeDependencies(
             @Nonnull Map<String, SyntheticRecordTypeBuilder<?>> syntheticRecordTypes) {
         final PartiallyOrderedSet.Builder<String> dependencies = PartiallyOrderedSet.builder();
         for (Map.Entry<String, SyntheticRecordTypeBuilder<?>> entry : syntheticRecordTypes.entrySet()) {
@@ -1501,8 +1504,7 @@ public class RecordMetaDataBuilder implements RecordMetaDataProvider {
                                 LogMessageKeys.RECORD_TYPE, name,
                                 LogMessageKeys.CONSTITUENT, constituent.getName());
                     }
-                    // A type that is its own constituent is a cycle of length one. TopologicalSort returns a
-                    // single-element set as is, without looking at its dependencies, so it would not report it.
+                    // Cycle of length 1
                     if (constituentTypeName.equals(name)) {
                         throw new MetaDataException("synthetic record types form a cycle through their constituents",
                                 LogMessageKeys.RECORD_TYPE, name,
@@ -1512,11 +1514,7 @@ public class RecordMetaDataBuilder implements RecordMetaDataProvider {
                 }
             }
         }
-        return TopologicalSort.anyTopologicalOrderPermutation(dependencies.build())
-                .orElseThrow(() -> new MetaDataException("synthetic record types form a cycle through their constituents"))
-                .stream()
-                .<SyntheticRecordTypeBuilder<?>>map(syntheticRecordTypes::get)
-                .toList();
+        return dependencies.build();
     }
 
     @Nonnull
@@ -1549,8 +1547,9 @@ public class RecordMetaDataBuilder implements RecordMetaDataProvider {
         Map<String, RecordType> builtRecordTypes = Maps.newHashMapWithExpectedSize(recordTypes.size());
         Map<String, SyntheticRecordType<?>> builtSyntheticRecordTypes = Maps.newHashMapWithExpectedSize(syntheticRecordTypes.size());
         Map<Object, SyntheticRecordType<?>> recordTypeKeyToSyntheticRecordTypeMap = Maps.newHashMapWithExpectedSize(syntheticRecordTypes.size());
+        final PartiallyOrderedSet<String> syntheticRecordTypeDependencies = syntheticRecordTypeDependencies(syntheticRecordTypes);
         RecordMetaData metaData = new RecordMetaData(recordsDescriptor, getUnionDescriptor(), unionFields,
-                builtRecordTypes, builtSyntheticRecordTypes, recordTypeKeyToSyntheticRecordTypeMap,
+                builtRecordTypes, builtSyntheticRecordTypes, recordTypeKeyToSyntheticRecordTypeMap, syntheticRecordTypeDependencies,
                 indexes, universalIndexes, formerIndexes, userDefinedFunctionMap, viewMap, storedQueries,
                 splitLongRecords, storeRecordVersions, version, subspaceKeyCounter, usesSubspaceKeyCounter, recordCountKey, localFileDescriptor != null);
         for (RecordTypeBuilder recordTypeBuilder : recordTypes.values()) {
@@ -1580,7 +1579,11 @@ public class RecordMetaDataBuilder implements RecordMetaDataProvider {
             } catch (Descriptors.DescriptorValidationException ex) {
                 throw new MetaDataException("Could not build synthesized file descriptor", ex);
             }
-            for (SyntheticRecordTypeBuilder<?> syntheticRecordTypeBuilder : syntheticRecordTypesInDependencyOrder(syntheticRecordTypes)) {
+            // A synthetic record type is built after those of its synthetic constituents, which it refers to.
+            final List<String> dependencyOrder = TopologicalSort.anyTopologicalOrderPermutation(syntheticRecordTypeDependencies)
+                    .orElseThrow(() -> new MetaDataException("synthetic record types form a cycle through their constituents"));
+            for (String syntheticRecordTypeName : dependencyOrder) {
+                final SyntheticRecordTypeBuilder<?> syntheticRecordTypeBuilder = syntheticRecordTypes.get(syntheticRecordTypeName);
                 final SyntheticRecordType<?> syntheticType = syntheticRecordTypeBuilder.build(metaData, fileDescriptor);
                 builtSyntheticRecordTypes.put(syntheticRecordTypeBuilder.getName(), syntheticType);
                 recordTypeKeyToSyntheticRecordTypeMap.put(syntheticType.getRecordTypeKey(), syntheticType);
