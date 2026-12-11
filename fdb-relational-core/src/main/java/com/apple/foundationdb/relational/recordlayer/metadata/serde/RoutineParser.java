@@ -69,8 +69,14 @@ public interface RoutineParser {
                                          @Nonnull final String viewDefinition,
                                          boolean isCaseSensitive) {
             return parse(viewDefinition, viewName, PreparedParams.empty(), QueryParser::parseView,
-                    (v, p) -> v.getPlanGenerationContext().withDisabledLiteralProcessing(() ->
-                            Assert.castUnchecked(v.visit(p), LogicalOperator.class)), isCaseSensitive);
+                    (v, p) -> {
+                        // a view is nested in the query that references it, so it must not be compiled as top-level.
+                        v.pushPlanFragment();
+                        final var view = v.getPlanGenerationContext().withDisabledLiteralProcessing(() ->
+                                Assert.castUnchecked(v.visit(p), LogicalOperator.class));
+                        v.popPlanFragment();
+                        return view;
+                    }, isCaseSensitive);
         }
 
         @Nonnull

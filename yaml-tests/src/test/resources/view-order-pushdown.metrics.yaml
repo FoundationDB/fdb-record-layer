@@ -1,0 +1,84 @@
+view-order-pushdown:
+-   query: EXPLAIN select * from v_plain order by v
+    ref: view-order-pushdown.yamsql:46
+    explain: ISCAN(T_V <,>)
+    task_count: 217
+    task_total_time_ms: 83
+    transform_count: 59
+    transform_time_ms: 59
+    transform_yield_count: 24
+    insert_time_ms: 5
+    insert_new_count: 20
+    insert_reused_count: 4
+-   query: EXPLAIN select * from v_plain order by v desc
+    ref: view-order-pushdown.yamsql:50
+    explain: ISCAN(T_V <,> REVERSE)
+    task_count: 217
+    task_total_time_ms: 20
+    transform_count: 59
+    transform_time_ms: 10
+    transform_yield_count: 24
+    insert_time_ms: 1
+    insert_new_count: 20
+    insert_reused_count: 4
+-   query: EXPLAIN select * from v_vv order by v desc
+    ref: view-order-pushdown.yamsql:57
+    explain: ISCAN(T_V <,> REVERSE)
+    task_count: 240
+    task_total_time_ms: 19
+    transform_count: 64
+    transform_time_ms: 9
+    transform_yield_count: 26
+    insert_time_ms: 1
+    insert_new_count: 24
+    insert_reused_count: 4
+-   query: EXPLAIN select * from v_corr_agg order by v desc
+    ref: view-order-pushdown.yamsql:61
+    explain: ISCAN(T_V <,> REVERSE) | FLATMAP q0 -> { SCAN([IS S]) | FILTER _.K EQUALS
+        q0.ID | MAP (_ AS _0) | AGG (min_l(_._0.X) AS _0) GROUP BY () | ON EMPTY NULL
+        AS q0 RETURN (q0.ID AS ID, q0.G AS G, q0.V AS V, q0._0._0 AS MX) }
+    task_count: 426
+    task_total_time_ms: 65
+    transform_count: 120
+    transform_time_ms: 38
+    transform_yield_count: 38
+    insert_time_ms: 2
+    insert_new_count: 45
+    insert_reused_count: 2
+-   query: EXPLAIN select * from v_join order by v desc
+    ref: view-order-pushdown.yamsql:65
+    explain: ISCAN(T_V <,> REVERSE) | FLATMAP q0 -> { SCAN([IS S]) | FILTER _.K EQUALS
+        q0.ID AS q1 RETURN (q0.ID AS ID, q0.G AS G, q0.V AS V, q1.X AS X) }
+    task_count: 499
+    task_total_time_ms: 56
+    transform_count: 160
+    transform_time_ms: 29
+    transform_yield_count: 44
+    insert_time_ms: 3
+    insert_new_count: 54
+    insert_reused_count: 4
+-   query: EXPLAIN select a.v, b.x from v_plain as a, s as b where a.id = b.k order
+        by a.v desc
+    ref: view-order-pushdown.yamsql:69
+    explain: ISCAN(T_V <,> REVERSE) | FLATMAP q0 -> { SCAN([IS S]) | FILTER q0.ID
+        EQUALS _.K AS q1 RETURN (q0.V AS V, q1.X AS X) }
+    task_count: 510
+    task_total_time_ms: 49
+    transform_count: 161
+    transform_time_ms: 23
+    transform_yield_count: 45
+    insert_time_ms: 2
+    insert_new_count: 56
+    insert_reused_count: 4
+-   query: EXPLAIN select v, count(*) as c from v_plain group by v order by v desc
+    ref: view-order-pushdown.yamsql:73
+    explain: ISCAN(T_V <,> REVERSE) | MAP (_ AS _0) | AGG (count_star(*) AS _0) GROUP
+        BY (_._0.V AS _0) | MAP (_._0._0 AS V, _._1._0 AS C)
+    task_count: 292
+    task_total_time_ms: 17
+    transform_count: 75
+    transform_time_ms: 8
+    transform_yield_count: 26
+    insert_time_ms: 1
+    insert_new_count: 29
+    insert_reused_count: 2

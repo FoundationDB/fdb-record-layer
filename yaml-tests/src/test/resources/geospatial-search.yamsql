@@ -101,13 +101,13 @@ test_block:
     -
       - query: select id from northern_places
                where haversine_distance(lat, lon, 37.5, -122.0) <= 100000.0
-      - explain: "ISCAN(NORTHERN_GEO_IDX <,>:{WITHIN @c18 OF (promote(@c11 AS DOUBLE), promote(@c13 AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ZONE AS ZONE, _.ID AS ID, _.NAME AS NAME, _.LAT AS LAT, _.LON AS LON) | MAP (_.ID AS ID)"
+      - explain: "ISCAN(NORTHERN_GEO_IDX <,>:{WITHIN @c18 OF (promote(@c11 AS DOUBLE), promote(@c13 AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ID AS ID)"
       - unorderedResult: [{id: 'p1'}, {id: 'p2'}]
     # San Jose is within 10 km of the center, but is not in the view, so the view returns nothing ...
     -
       - query: select id from northern_places
                where haversine_distance(lat, lon, 37.3382, -121.8863) <= 10000.0
-      - explain: "ISCAN(NORTHERN_GEO_IDX <,>:{WITHIN @c18 OF (promote(@c11 AS DOUBLE), promote(@c13 AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ZONE AS ZONE, _.ID AS ID, _.NAME AS NAME, _.LAT AS LAT, _.LON AS LON) | MAP (_.ID AS ID)"
+      - explain: "ISCAN(NORTHERN_GEO_IDX <,>:{WITHIN @c18 OF (promote(@c11 AS DOUBLE), promote(@c13 AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ID AS ID)"
       - result: []
     # ... while the same query over the table finds it, through the unfiltered index.
     -

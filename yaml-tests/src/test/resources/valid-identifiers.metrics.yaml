@@ -321,39 +321,39 @@ all-tests:
     insert_reused_count: 2
 -   query: EXPLAIN select * from "$yay__view";
     ref: valid-identifiers.yamsql:374
-    explain: SCAN([IS foo__2tableE]) | FILTER _.foo.tableE.E3.S1 EQUALS 4 | MAP (_.foo.tableE.E1
+    explain: SCAN([IS foo.tableE]) | FILTER _.foo.tableE.E3.S1 EQUALS 4 | MAP (_.foo.tableE.E1
         AS _$x.id)
-    task_count: 294
-    task_total_time_ms: 14
-    transform_count: 80
-    transform_time_ms: 3
-    transform_yield_count: 19
+    task_count: 227
+    task_total_time_ms: 10
+    transform_count: 64
+    transform_time_ms: 2
+    transform_yield_count: 17
     insert_time_ms: 0
-    insert_new_count: 24
+    insert_new_count: 22
     insert_reused_count: 2
 -   query: EXPLAIN select * from "__2yay__view";
     ref: valid-identifiers.yamsql:378
-    explain: SCAN([IS foo__2tableE]) | FILTER _.foo.tableE.E3.S1 EQUALS 5 | MAP (_.foo.tableE.E1
+    explain: SCAN([IS foo.tableE]) | FILTER _.foo.tableE.E3.S1 EQUALS 5 | MAP (_.foo.tableE.E1
         AS _$y.id)
-    task_count: 294
-    task_total_time_ms: 14
-    transform_count: 80
-    transform_time_ms: 3
-    transform_yield_count: 19
+    task_count: 227
+    task_total_time_ms: 5
+    transform_count: 64
+    transform_time_ms: 1
+    transform_yield_count: 17
     insert_time_ms: 0
-    insert_new_count: 24
+    insert_new_count: 22
     insert_reused_count: 2
 -   query: EXPLAIN select * from "வணக்கம்";
     ref: valid-identifiers.yamsql:382
-    explain: SCAN([IS foo__2tableE]) | FILTER _.foo.tableE.E3.S1 EQUALS 6 | MAP (_.foo.tableE.E1
+    explain: SCAN([IS foo.tableE]) | FILTER _.foo.tableE.E3.S1 EQUALS 6 | MAP (_.foo.tableE.E1
         AS _$z.id)
-    task_count: 294
-    task_total_time_ms: 15
-    transform_count: 80
-    transform_time_ms: 3
-    transform_yield_count: 19
+    task_count: 227
+    task_total_time_ms: 7
+    transform_count: 64
+    transform_time_ms: 2
+    transform_yield_count: 17
     insert_time_ms: 0
-    insert_new_count: 24
+    insert_new_count: 22
     insert_reused_count: 2
 -   query: EXPLAIN select * from values (1, 2, 3), (4, 5, 6) as "_$$$$"("_$$$", "_$$",
         "_$")
@@ -694,13 +694,13 @@ unnamed-12:
     ref: valid-identifiers.yamsql:730
     explain: SCAN([IS T4]) | FILTER _.T4.COL1 GREATER_THAN 0 AND _.T4.COL2 GREATER_THAN
         0 | MAP (_.T4.COL1 AS c__1, _.T4.COL2 AS c__2)
-    task_count: 294
-    task_total_time_ms: 7
-    transform_count: 80
+    task_count: 227
+    task_total_time_ms: 11
+    transform_count: 64
     transform_time_ms: 2
-    transform_yield_count: 19
+    transform_yield_count: 17
     insert_time_ms: 0
-    insert_new_count: 24
+    insert_new_count: 22
     insert_reused_count: 2
 -   query: EXPLAIN SELECT "___hidden"."a" FROM T4
     ref: valid-identifiers.yamsql:740
