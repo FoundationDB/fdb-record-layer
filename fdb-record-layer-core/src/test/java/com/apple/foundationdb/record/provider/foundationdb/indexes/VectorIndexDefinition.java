@@ -20,7 +20,6 @@
 
 package com.apple.foundationdb.record.provider.foundationdb.indexes;
 
-import com.apple.foundationdb.half.Half;
 import com.apple.foundationdb.linear.HalfRealVector;
 import com.apple.foundationdb.record.EvaluationContext;
 import com.apple.foundationdb.record.IndexEntry;
@@ -54,7 +53,7 @@ class VectorIndexDefinition implements IndexDefinition {
     // a well-defined, tie-free order under Euclidean distance: under cosine distance the zero query has no
     // direction, and every record is the same distance from any other query. So the engines' index options
     // need to use the Euclidean metric.
-    private final HalfRealVector queryVector = new HalfRealVector(constantHalfComponents(0.0f));
+    private static final HalfRealVector queryVector = new HalfRealVector(ScenarioRecords.zeroVector());
 
     VectorIndexDefinition(@Nonnull final Map<String, String> indexOptions) {
         this.indexOptions = indexOptions;
@@ -88,14 +87,5 @@ class VectorIndexDefinition implements IndexDefinition {
                 VectorIndexTestBase.createVectorIndexScanComparisons(queryVector, 1000, options);
         return store.scanIndex(index, comparisons.bind(store, index, EvaluationContext.empty()),
                 null, scanProperties);
-    }
-
-    @Nonnull
-    private static Half[] constantHalfComponents(final float value) {
-        final Half[] components = new Half[ScenarioRecords.VECTOR_DIMENSIONS];
-        for (int i = 0; i < components.length; i++) {
-            components[i] = Half.valueOf(value);
-        }
-        return components;
     }
 }
