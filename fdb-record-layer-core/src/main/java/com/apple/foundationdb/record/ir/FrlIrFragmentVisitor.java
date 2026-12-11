@@ -1,0 +1,3419 @@
+/*
+ * FrlIrFragmentVisitor.java
+ *
+ * This source file is part of the FoundationDB open source project
+ *
+ * Copyright 2015-2026 Apple Inc. and the FoundationDB project authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.apple.foundationdb.record.ir;
+
+import com.apple.foundationdb.annotation.API;
+import com.apple.foundationdb.half.Half;
+import com.apple.foundationdb.record.ir.fragments.IAnnotationFragment;
+import com.apple.foundationdb.record.ir.fragments.IArrayConstructorFragment;
+import com.apple.foundationdb.record.ir.fragments.IArrayType;
+import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
+import com.apple.foundationdb.record.ir.fragments.ICheckedBlockFragment;
+import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
+import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
+import com.apple.foundationdb.record.ir.fragments.IContinueFragment;
+import com.apple.foundationdb.record.ir.fragments.IControlFlowFragment;
+import com.apple.foundationdb.record.ir.fragments.IEnumType;
+import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
+import com.apple.foundationdb.record.ir.fragments.IFieldAccessFragment;
+import com.apple.foundationdb.record.ir.fragments.IForFragment;
+import com.apple.foundationdb.record.ir.fragments.IFragment;
+import com.apple.foundationdb.record.ir.fragments.IFunctionCallFragment;
+import com.apple.foundationdb.record.ir.fragments.IFunctionDeclarationFragment;
+import com.apple.foundationdb.record.ir.fragments.IFunctionDefinitionFragment;
+import com.apple.foundationdb.record.ir.fragments.IFunctionFragment;
+import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
+import com.apple.foundationdb.record.ir.fragments.IFunctionType;
+import com.apple.foundationdb.record.ir.fragments.IGenericType;
+import com.apple.foundationdb.record.ir.fragments.IIfFragment;
+import com.apple.foundationdb.record.ir.fragments.IIfLetFragment;
+import com.apple.foundationdb.record.ir.fragments.IImportFragment;
+import com.apple.foundationdb.record.ir.fragments.ILiteralFragment;
+import com.apple.foundationdb.record.ir.fragments.IMetaConstructorFragment;
+import com.apple.foundationdb.record.ir.fragments.IMetaType;
+import com.apple.foundationdb.record.ir.fragments.IModuleBlockFragment;
+import com.apple.foundationdb.record.ir.fragments.IModuleFragment;
+import com.apple.foundationdb.record.ir.fragments.INullableFieldAccessFragment;
+import com.apple.foundationdb.record.ir.fragments.INullableFragment;
+import com.apple.foundationdb.record.ir.fragments.IOverloadedFunctionFragment;
+import com.apple.foundationdb.record.ir.fragments.IPackageStatementFragment;
+import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
+import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
+import com.apple.foundationdb.record.ir.fragments.IRecordConstructorFragment;
+import com.apple.foundationdb.record.ir.fragments.IRecordType;
+import com.apple.foundationdb.record.ir.fragments.IReturnFragment;
+import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
+import com.apple.foundationdb.record.ir.fragments.IStreamBlockFragment;
+import com.apple.foundationdb.record.ir.fragments.IStreamType;
+import com.apple.foundationdb.record.ir.fragments.ISubscriptFragment;
+import com.apple.foundationdb.record.ir.fragments.ISwitchFragment;
+import com.apple.foundationdb.record.ir.fragments.IType;
+import com.apple.foundationdb.record.ir.fragments.ITypeAliasFragment;
+import com.apple.foundationdb.record.ir.fragments.ITypeDeclarationFragment;
+import com.apple.foundationdb.record.ir.fragments.IVariableReferenceFragment;
+import com.apple.foundationdb.record.ir.fragments.IVectorType;
+import com.apple.foundationdb.record.ir.fragments.IYieldBreakFragment;
+import com.apple.foundationdb.record.ir.fragments.IYieldFragment;
+import com.apple.foundationdb.record.ir.fragments.ParserHelpers;
+import com.apple.foundationdb.record.ir.generated.FrlIrParser;
+import com.apple.foundationdb.record.ir.generated.FrlIrParserBaseVisitor;
+import com.google.common.base.Preconditions;
+import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
+import org.antlr.v4.runtime.Token;
+import org.antlr.v4.runtime.tree.ParseTree;
+
+import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.function.BiFunction;
+import java.util.function.Function;
+import java.util.function.Supplier;
+import java.util.regex.Pattern;
+
+/**
+ * Builds the fragments of an FRL-IR program from its parse tree: {@link #visitProgram} builds the
+ * {@link IProgramFragment} of a program, and the visit methods for types build the {@link IType} that a type denotes.
+ *
+ * <p>The visitor keeps the {@link Scope} of the construct it is in. A function definition declares its type parameters
+ * and its parameters in a scope of their own, a block opens a scope for what its statements declare, and leaving a
+ * construct returns to the enclosing scope. A name in a type is a type only if it is a type parameter, an extern type,
+ * or a type alias in scope, so a misspelled type is an error. Names are resolved once, here: a reference to a function
+ * refers to the definition or declaration that its name stands for where the reference is, an extern type to its
+ * declaration, and a type alias is replaced by its type. A visitor holds the scope of one traversal, so each parse uses
+ * a new visitor.</p>
+ *
+ * <p>The visitor types each statement in three steps, see {@code TypeInference} for the details and an example:</p>
+ * <ol>
+ *     <li>Infer: the visitor examines the statement. It declares the names of the statement in the scope, and it
+ *     states the equations of the statement in the {@code TypeInference} of the scope. The result is a builder, not a
+ *     fragment, because the types are not known yet.</li>
+ *     <li>Solve: the visitor calls {@code solve()} on the inference.</li>
+ *     <li>Build: the visitor calls the builder. The builder resolves the terms, and it makes the fragments.</li>
+ * </ol>
+ * A statement of a program or of a function body gets its own inference, and the visitor builds it immediately. A
+ * statement of a closure or a stream block uses the inference of the statement that the closure or the stream block is
+ * in. The visitor builds it together with that statement. The statements of the blocks of an if or a for are typed as
+ * the statements around the if or the for. The inference of a statement or an expression gives a builder, not a
+ * fragment. So separate visitors infer them, with one method for each alternative of the grammar:
+ * {@code StatementInferenceVisitor}, {@code ExpressionInferenceVisitor}, {@code PostfixInferenceVisitor}, and
+ * {@code ClosureParameterInferenceVisitor}.
+ *
+ * <p>A symbolic operator, such as {@code +}, is a call of the function that an {@code @infix} or a {@code @prefix}
+ * annotation in scope gives it, so the visitor infers it as a call, without labels. A call or a reference of an
+ * overloaded function refers to one of its variants, which the inference chooses from the types of the arguments and
+ * the context, see {@code TypeInference.choose}.</p>
+ *
+ * <p>A module of the runtime, {@code module scan { … }}, groups declarations and definitions of types and
+ * functions. The visitor reads its members in the scope of the module, so each member records the module and is
+ * in scope there by its simple name. A declaration with a qualified name, {@code extern func scan.foo()}, is read in
+ * the same scope, so it declares the same member as the declaration {@code extern func foo()} in the block. Outside of
+ * the module, a qualified name names a member: a type in a type, {@code scan.range}, and a function in an
+ * expression, {@code scan.foo(x)}, see {@code memberName}. An import, {@code import com.apple.scan.foo}, makes members
+ * available at the top level by their simple names, see {@code importStatement}. In a library, see
+ * {@link FrlIrLibrary}, an import can also name a module of another file, which the library checks first.</p>
+ */
+@API(API.Status.EXPERIMENTAL)
+public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
+
+    /**
+     * The message of the exception if a callee is not a function of the types of the arguments of a call.
+     */
+    @Nonnull
+    private static final String ARGUMENT_MISMATCH =
+            "a call must call a function that is not nullable with arguments of the types of its parameters";
+
+    /**
+     * The message of the exception if the value of {@code #nullable} does not have the type of its context.
+     */
+    @Nonnull
+    private static final String NULLABLE_VALUE =
+            "the value of #nullable must have the type that its context requires, without the nullability";
+
+    /**
+     * The message of the exception if an argument of a call of a declared function does not have the label of its
+     * parameter.
+     */
+    @Nonnull
+    private static final String ARGUMENT_LABELS =
+            "an argument must have the label of its parameter, and no label if the parameter has none";
+
+    /**
+     * The message of the exception if a call of a function value has a label.
+     */
+    @Nonnull
+    private static final String FUNCTION_VALUE_LABELS = "the arguments of a call of a function value have no labels";
+
+    /**
+     * The label that means "no label" in a parameter, {@code _} without backticks.
+     */
+    @Nonnull
+    private static final String NO_LABEL = "_";
+
+    /**
+     * The form of a floating-point literal that stands for two field accesses by ordinal, as {@code 0.1} in
+     * {@code x.0.1}: two whole numbers with a point between them.
+     */
+    @Nonnull
+    private static final Pattern ORDINAL_PAIR = Pattern.compile("[0-9]+\\.[0-9]+");
+
+    /**
+     * The message of the exception if a subscript is not of an array that is not nullable.
+     */
+    @Nonnull
+    private static final String SUBSCRIPT_ARRAY = "a subscript needs an array that is not nullable";
+
+    /**
+     * The message of the exception if the index of a subscript is not an int.
+     */
+    @Nonnull
+    private static final String SUBSCRIPT_INDEX = "the index of a subscript must be an int that is not nullable";
+
+    /**
+     * The message of the exception if a nullable field access is followed by a field access by ordinal that the lexer
+     * reads as one literal with it, as in {@code x?.0.1}.
+     */
+    @Nonnull
+    private static final String NULLABLE_ORDINAL_PAIR = "a nullable field access gives a nullable value, so each step "
+            + "of a chain has its own ?.: x?.0?.1, not x?.0.1";
+
+    /**
+     * The message of the exception if a yield is not a statement of a stream block.
+     */
+    @Nonnull
+    private static final String YIELD_OUTSIDE_STREAM =
+            "a yield must be in a stream block, and not in a function or a closure within one";
+
+    /**
+     * The message of the exception if a return is not in the body of a function or a closure.
+     */
+    @Nonnull
+    private static final String RETURN_OUTSIDE_BODY =
+            "a return must be in a function or a closure, and not in a stream block, which a yield break ends";
+
+    /**
+     * The message of the exception if a consume is not a statement of a stream block.
+     */
+    @Nonnull
+    private static final String CONSUME_OUTSIDE_STREAM =
+            "a consume must be in a stream block, and not in a function or a closure within one";
+
+    /**
+     * The message of the exception if the cases of a consume are not those that a consume can have.
+     */
+    @Nonnull
+    private static final String CONSUME_CASES =
+            "a consume has one .value(x) case and one .stopped(reason) case, and at most one .end case besides";
+
+    /**
+     * The message of the exception if the initial value of the state of a consume does not have the type that the
+     * state states.
+     */
+    @Nonnull
+    private static final String CONSUME_STATE =
+            "the initial value of the state of a consume must be of the type stated for the state";
+
+    /**
+     * The message of the exception if a continue is not in the value case of a consume with a state.
+     */
+    @Nonnull
+    private static final String CONTINUE_PLACE = "a continue must be in the value case of a consume with a state, and "
+            + "not in a for loop, a function, a closure, or a stream block within it";
+
+    /**
+     * The message of the exception if the value of a continue does not have the type of the state of its consume.
+     */
+    @Nonnull
+    private static final String CONTINUE_VALUE =
+            "the value of a continue must be of the type of the state of its consume";
+
+    /**
+     * The message of the exception if the value of an if let does not have a nullable type of its own.
+     */
+    @Nonnull
+    private static final String IF_LET_VALUE = "the value of an if let must have a nullable type of its own: a name, "
+            + "a call, a field access, an operation, or a nullable conversion of such a type";
+
+    /**
+     * The name of the annotation that makes a function the function of a binary symbolic operator, {@code @infix("+")}.
+     */
+    @Nonnull
+    private static final String INFIX_ANNOTATION = "infix";
+
+    /**
+     * The name of the annotation that makes a function the function of a prefix symbolic operator,
+     * {@code @prefix("-")}.
+     */
+    @Nonnull
+    private static final String PREFIX_ANNOTATION = "prefix";
+
+    /**
+     * The message of the exception if an {@code @infix} or a {@code @prefix} annotation names no symbolic operator of
+     * its kind, or if its function does not have one parameter for each operand of the operator.
+     */
+    @Nonnull
+    private static final String SYMBOLIC_OPERATOR_ANNOTATION_FORM = "an @infix or @prefix annotation has one argument "
+            + "without a label, a binary or a prefix operator, and its function has one parameter for each operand";
+
+    /**
+     * The message of the exception if an {@code @infix} or a {@code @prefix} annotation is not on a function that is
+     * not a variant.
+     */
+    @Nonnull
+    private static final String SYMBOLIC_OPERATOR_ANNOTATION_PLACE =
+            "an @infix or @prefix annotation can only be on a function that is not a variant";
+
+    /**
+     * The message of the exception if a symbolic operator has no function in scope.
+     */
+    @Nonnull
+    private static final String NO_SYMBOLIC_OPERATOR_FUNCTION =
+            "a symbolic operator needs a function in scope that an @infix or @prefix annotation gives to it";
+
+    /**
+     * The message of the exception if a module is not a statement of a program.
+     */
+    @Nonnull
+    private static final String MODULE_PLACE =
+            "a module can only be a statement of a program, not of a module, a function, or a block";
+
+    /**
+     * The message of the exception if a statement in the block of a module is not a declaration or a definition of
+     * a type or a function.
+     */
+    @Nonnull
+    private static final String MODULE_MEMBERS =
+            "the members of a module are declarations and definitions of types and functions";
+
+    /**
+     * The message of the exception if a declaration with a qualified name is not a statement of a program.
+     */
+    @Nonnull
+    private static final String QUALIFIED_DECLARATION_PLACE = "only a statement of a program can declare a member of "
+            + "a module by a qualified name; in the block of a module, a member has a simple name";
+
+    /**
+     * The message of the exception if the name of a declaration has more than two parts, as in
+     * {@code extern func com.apple.scan.foo()}.
+     */
+    @Nonnull
+    private static final String DECLARATION_NAME_PARTS = "a declaration has a name of one or two parts, the module "
+            + "and the member; the package comes from the package statement";
+
+    /**
+     * The message of the exception if an expression uses a module as a value, as in {@code let x = scan}.
+     */
+    @Nonnull
+    private static final String MODULE_NOT_VALUE = "a module is not a value; an expression names a function of an "
+            + "module by a qualified name, module.function";
+
+    /**
+     * The message of the exception if a qualified name in an expression names no function of its module.
+     */
+    @Nonnull
+    private static final String NO_SUCH_MEMBER = "the module of a qualified name has no function of this name";
+
+    /**
+     * The message of the exception if a qualified name that starts with the first part of the fully qualified name of
+     * a module does not continue with the rest of that name and one of its functions.
+     */
+    @Nonnull
+    private static final String QUALIFIED_NAME = "a qualified name that starts with the first part of the name of a "
+            + "package continues with the rest of the name of the package, then names a module that the program "
+            + "declares or imports, and one of its functions";
+
+    /**
+     * The message of the exception if a declaration with a qualified name names its module by a name that an import
+     * gives the module.
+     */
+    @Nonnull
+    private static final String IMPORTED_MODULE_NAME = "a declaration with a qualified name names its module by "
+            + "the name of the module, not by a name that an import gives it";
+
+    /**
+     * The message of the exception if a declaration with a qualified name names a module of another file.
+     */
+    @Nonnull
+    private static final String OTHER_FILE_MODULE = "a declaration with a qualified name adds a member only to a "
+            + "module of its own file, not to a module of another file that an import makes available";
+
+    /**
+     * The message of the exception if an import is not a statement of a program.
+     */
+    @Nonnull
+    private static final String IMPORT_PLACE =
+            "an import can only be a statement of a program, not of a module, a function, or a block";
+
+    /**
+     * The message of the exception if the name of an import does not name a module by its fully qualified name.
+     */
+    @Nonnull
+    private static final String IMPORT_NAME = "an import names a module by its fully qualified name, the name of "
+            + "the package and then the name of the module, and then a member of it or *; the module is a module "
+            + "that the program declares before the import, or a module of another file of the library";
+
+    /**
+     * The message of the exception if an import of every member of a module gives another name.
+     */
+    @Nonnull
+    private static final String IMPORT_RENAME = "an import of every member of a module cannot give other names";
+
+    /**
+     * The message of the exception if a comparison is an operand of another comparison without parentheses, as in
+     * {@code a < b < c}. The comparisons do not chain, as in Swift.
+     */
+    @Nonnull
+    private static final String COMPARISON_CHAIN =
+            "the comparisons do not chain: a comparison is an operand of another comparison only in parentheses";
+
+    /**
+     * The message of the exception if type arguments are given to something that takes none, or in another number.
+     */
+    @Nonnull
+    private static final String TYPE_ARGUMENTS =
+            "only a generic or an overloaded function takes type arguments, one for each of its type parameters";
+
+    /**
+     * The message of the exception if the type arguments of a record constructor do not state one field for each
+     * value.
+     */
+    @Nonnull
+    private static final String RECORD_CONSTRUCTOR_VALUES =
+            "the type arguments of a record constructor state one field for each of its values";
+
+    /**
+     * The message of the exception if a value of a record constructor with type arguments does not have the label
+     * that the call rule requires.
+     */
+    @Nonnull
+    private static final String RECORD_CONSTRUCTOR_LABELS = "with type arguments, a value of a record constructor has "
+            + "the name of its field as its label, and no label if the field has none";
+
+    /**
+     * The message of the exception if a value of a record constructor does not have the type that its type arguments
+     * state for its field.
+     */
+    @Nonnull
+    private static final String RECORD_CONSTRUCTOR_VALUE_MISMATCH =
+            "a value of a record constructor must be of the type that the type arguments state for its field";
+
+    /**
+     * The message of the exception if an element of an array constructor does not have the element type of the array.
+     */
+    @Nonnull
+    private static final String ARRAY_ELEMENT_MISMATCH =
+            "the elements of an array constructor have one type, the element type of the array";
+
+    @Nonnull
+    private Scope scope;
+
+    /**
+     * Creates a visitor for a program on its own, whose imports can name only the modules that the program declares.
+     */
+    public FrlIrFragmentVisitor() {
+        this(ImmutableMap.of());
+    }
+
+    /**
+     * Creates a visitor for a file of a library, see {@link FrlIrLibrary}, whose imports can also name the modules of
+     * the files that the library checks before it.
+     *
+     * @param libraryModules the modules of these files, by their fully qualified names
+     */
+    FrlIrFragmentVisitor(@Nonnull final Map<List<String>, Scope.ModuleBinding> libraryModules) {
+        this.scope = prelude(libraryModules);
+    }
+
+    //
+    // Programs and statements
+    //
+
+    @Nonnull
+    @Override
+    public IProgramFragment visitProgram(@Nonnull final FrlIrParser.ProgramContext ctx) {
+        return new IProgramFragment(statements(ctx.statements(), null).builder().get());
+    }
+
+    /**
+     * Returns the modules that the program declares, once {@link #visitProgram} has built it. A library gives them to
+     * the files that it checks after this one, whose imports can then name them.
+     *
+     * @return the modules, by their fully qualified names
+     */
+    @Nonnull
+    ImmutableMap<List<String>, Scope.ModuleBinding> declaredModules() {
+        return scope.declaredModules();
+    }
+
+    /**
+     * Returns the outermost scope, in which FRL-IR declares the types that it provides itself, rather than a program:
+     * the alias {@code stopReason} of the enum of the reasons why a stream stops, see
+     * {@link IConsumeFragment#STOP_REASON_TYPE}.
+     *
+     * @param libraryModules the modules of other files that the imports of the program can name
+     */
+    @Nonnull
+    private static Scope prelude(@Nonnull final Map<List<String>, Scope.ModuleBinding> libraryModules) {
+        final Scope root = Scope.root(libraryModules);
+        root.declareTypeAlias(IConsumeFragment.STOP_REASON_ALIAS);
+        return root;
+    }
+
+    /**
+     * Infers the statements of a program, a block, a closure, or a stream block. As in Swift, a single expression is
+     * the value of its statements: if there is exactly one statement and it is an expression, the expected type of the
+     * value of the statements is its context, and its type is the type of the value. Other statements have no value.
+     */
+    @Nonnull
+    private PendingStatements statements(@Nonnull final FrlIrParser.StatementsContext ctx,
+                                         @Nullable final TypeInference.Term expectedValue) {
+        final List<FrlIrParser.StatementContext> statementContexts = ctx.statement();
+        if (statementContexts.size() == 1) {
+            final PendingStatement only = statement(statementContexts.get(0), expectedValue);
+            return new PendingStatements(() -> ImmutableList.of(only.builder().get()), only.valueType());
+        }
+        final ImmutableList.Builder<Supplier<IStatementFragment>> builders = ImmutableList.builder();
+        for (final FrlIrParser.StatementContext statementContext : statementContexts) {
+            builders.add(statement(statementContext, null).builder());
+        }
+        final ImmutableList<Supplier<IStatementFragment>> pending = builders.build();
+        return new PendingStatements(() -> pending.stream()
+                .map(Supplier::get)
+                .collect(ImmutableList.toImmutableList()), null);
+    }
+
+    /**
+     * Infers a statement. If the current scope has an inference, the statement uses this inference. This is the case
+     * in a closure, in a stream block, and in a block of an if or a for that uses the inference of its statement. The
+     * builder of the statement then runs when the visitor builds the statement that owns the inference. If the current
+     * scope has no inference, the statement gets a new inference in a new statement scope. The visitor then infers,
+     * solves, and builds the statement immediately.
+     *
+     * <p>Example: in a function body, each statement gets a new inference. In {@code run { let a = 42; h(a) }}, the two
+     * statements of the closure use the inference of the statement {@code run { ... }}.</p>
+     */
+    @Nonnull
+    private PendingStatement statement(@Nonnull final FrlIrParser.StatementContext ctx,
+                                       @Nullable final TypeInference.Term expectedValue) {
+        if (scope.inference() != null) {
+            return new StatementInferenceVisitor(expectedValue, false).visit(ctx);
+        }
+        final TypeInference statementInference = new TypeInference();
+        return inScope(scope.enterStatement(statementInference), () -> {
+            final PendingStatement pending = new StatementInferenceVisitor(expectedValue, true).visit(ctx);
+            statementInference.solve();
+            final IStatementFragment statement = pending.builder().get();
+            return new PendingStatement(() -> statement, pending.valueType());
+        });
+    }
+
+    /**
+     * Builds a function definition. Its parameters are declared in the scope of the function, which its body is nested
+     * in. The scope of the function has no inference, so the statements of the body are typed one by one, also inside a
+     * closure, and the type parameters of the function stay inside it.
+     */
+    @Nonnull
+    private IFunctionDefinitionFragment functionDefinition(@Nonnull final FrlIrParser.FunctionDefinitionContext ctx) {
+        final ImmutableList<IAnnotationFragment> annotations = annotations(ctx.annotation());
+        return function(ctx.functionSignature(), ctx.type(), signature ->
+                new IFunctionDefinitionFragment(signature.name(), signature.typeParameters(), signature.parameters(),
+                        signature.resultType(), functionBody(signature, ctx.block()), annotations, null,
+                        signature.module()));
+    }
+
+    /**
+     * Builds a function declaration. The declaration records the package of the program, which, together with its
+     * annotations, says what the function is outside FRL-IR.
+     */
+    @Nonnull
+    private IFunctionDeclarationFragment functionDeclaration(
+            @Nonnull final FrlIrParser.FunctionDeclarationContext ctx) {
+        final ImmutableList<IAnnotationFragment> annotations = annotations(ctx.annotation());
+        return function(ctx.functionSignature(), ctx.type(), signature ->
+                new IFunctionDeclarationFragment(signature.name(), signature.typeParameters(), signature.parameters(),
+                        signature.resultType(), annotations, scope.packageStatement(), null, signature.module()));
+    }
+
+    /**
+     * Builds a function from its signature, what a definition and a declaration have in common. The type parameters
+     * are declared in a scope of the function, in which the signature is read and the function is built. The function
+     * is declared in the enclosing scope once it is built, so that a reference to it refers to the definition; a body
+     * therefore cannot call its own function, and FRL-IR has no recursion. An {@code @infix} or a {@code @prefix}
+     * annotation of the function declares its operator there too. A function with a qualified name is a member of a
+     * module, see {@link #declaration}.
+     *
+     * @param resultType the result type of the function, or {@code null} if it returns {@code void}
+     * @param builder builds the function, in the scope of the function, from the signature
+     */
+    @Nonnull
+    private <F extends IFunctionFragment> F function(@Nonnull final FrlIrParser.FunctionSignatureContext ctx,
+                                                     @Nullable final FrlIrParser.TypeContext resultType,
+                                                     @Nonnull final Function<Signature, F> builder) {
+        final ImmutableList<IGenericType> typeParameters = typeParameters(ctx.typeParameters());
+        return declaration(ctx.declarationName(), name -> {
+            final Scope enclosingScope = scope;
+            return inScope(scope.enterFunction(typeParameters), () -> {
+                final F function = builder.apply(new Signature(name, typeParameters, parameters(ctx.parameter()),
+                        resultType == null ? voidType() : type(resultType), enclosingScope.declaringModule()));
+                declareSymbolicOperators(enclosingScope, function.annotations(),
+                        enclosingScope.declareFunction(function), function.parameters().size());
+                return function;
+            });
+        });
+    }
+
+    /**
+     * Infers the body of a function definition, in the scope of the function: the parameters become variables of the
+     * body, and the result type is the context of a single expression of the body and of the values of its returns.
+     */
+    @Nonnull
+    private IBlockFragment functionBody(@Nonnull final Signature signature,
+                                        @Nonnull final FrlIrParser.BlockContext block) {
+        signature.parameters()
+                .forEach(parameter -> scope.declareVariable(parameter.name(), TypeInference.known(parameter.type())));
+        final IType resultType = signature.resultType();
+        final Scope.ReturnTarget target = new Scope.ReturnTarget(TypeInference.known(resultType));
+        final PendingStatements body = inScope(scope.enterBody(target), () -> statements(block.statements(),
+                resultType.isVoid() ? null : TypeInference.known(resultType)));
+        return new ICheckedBlockFragment(body.builder().get());
+    }
+
+    /**
+     * Builds an overloaded function and declares it in the current scope, which its variants must then be declared in.
+     * Like a function, it reads its parameters in a scope of its type parameters. An {@code @infix} or a
+     * {@code @prefix} annotation of it declares its operator, which then calls one of its variants.
+     */
+    @Nonnull
+    private IOverloadedFunctionFragment overloadedFunction(
+            @Nonnull final FrlIrParser.OverloadedFunctionDeclarationContext ctx) {
+        final ImmutableList<IAnnotationFragment> annotations = annotations(ctx.annotation());
+        final FrlIrParser.FunctionSignatureContext signature = ctx.functionSignature();
+        final ImmutableList<IGenericType> typeParameters = typeParameters(signature.typeParameters());
+        return declaration(signature.declarationName(), name -> {
+            final Scope enclosingScope = scope;
+            return inScope(scope.enterFunction(typeParameters), () -> {
+                final IOverloadedFunctionFragment function = new IOverloadedFunctionFragment(name, typeParameters,
+                        parameters(signature.parameter()), annotations, enclosingScope.declaringModule());
+                declareSymbolicOperators(enclosingScope, annotations,
+                        enclosingScope.declareOverloadedFunction(function), function.parameters().size());
+                return function;
+            });
+        });
+    }
+
+    /**
+     * Builds a variant definition, which implements a variant with a body, as a function definition does.
+     */
+    @Nonnull
+    private IFunctionDefinitionFragment variantDefinition(@Nonnull final FrlIrParser.VariantDefinitionContext ctx) {
+        final ImmutableList<IAnnotationFragment> annotations = annotations(ctx.annotation());
+        return variant(ctx.variantSignature(), ctx.type(), annotations, (signature, variant) ->
+                new IFunctionDefinitionFragment(signature.name(), signature.typeParameters(), signature.parameters(),
+                        signature.resultType(), functionBody(signature, ctx.block()), annotations, variant,
+                        signature.module()));
+    }
+
+    /**
+     * Builds a variant declaration, a variant that the runtime provides. Like a function declaration, it records the
+     * package of the program.
+     */
+    @Nonnull
+    private IFunctionDeclarationFragment variantDeclaration(@Nonnull final FrlIrParser.VariantDeclarationContext ctx) {
+        final ImmutableList<IAnnotationFragment> annotations = annotations(ctx.annotation());
+        return variant(ctx.variantSignature(), ctx.type(), annotations, (signature, variant) ->
+                new IFunctionDeclarationFragment(signature.name(), signature.typeParameters(), signature.parameters(),
+                        signature.resultType(), annotations, scope.packageStatement(), variant, signature.module()));
+    }
+
+    /**
+     * Builds a variant of an overloaded function. The overloaded function must be declared in the current scope, before
+     * the variant. The variant has no type parameters of its own, so its scope declares none, and the fragment checks
+     * that its signature is that of the overloaded function for its type arguments. The variant is added to the
+     * overloaded function once it is built, so that its body cannot call it. A variant of a member of a module is
+     * declared in the scope of the module, so it is a member of the same module.
+     *
+     * @param resultType the result type of the variant, or {@code null} if it returns {@code void}
+     * @param annotations the annotations of the variant, which cannot make it the function of an operator: the
+     *        operator of the overloaded function calls its variants
+     * @param builder builds the variant, in the scope of the variant, from the signature and the variant part
+     */
+    @Nonnull
+    private <F extends IFunctionFragment> F variant(
+            @Nonnull final FrlIrParser.VariantSignatureContext ctx, @Nullable final FrlIrParser.TypeContext resultType,
+            @Nonnull final List<IAnnotationFragment> annotations,
+            @Nonnull final BiFunction<Signature, IOverloadedFunctionFragment.Variant, F> builder) {
+        checkNoSymbolicOperator(annotations);
+        return declaration(ctx.declarationName(), name -> {
+            final Scope.OverloadedFunctionBinding overloadedFunction = scope.overloadedFunction(name)
+                    .orElseThrow(() -> new IllegalArgumentException(Scope.VARIANT_PLACE));
+            final IOverloadedFunctionFragment.Variant variant = new IOverloadedFunctionFragment.Variant(
+                    overloadedFunction.function(), typeArguments(ctx.typeArguments()));
+            final Scope enclosingScope = scope;
+            return inScope(scope.enterFunction(ImmutableList.of()), () -> {
+                final F function = builder.apply(new Signature(name, ImmutableList.of(), parameters(ctx.parameter()),
+                        resultType == null ? voidType() : type(resultType), enclosingScope.declaringModule()),
+                        variant);
+                enclosingScope.declareVariant(function);
+                return function;
+            });
+        });
+    }
+
+    /**
+     * Declares the symbolic operators that the {@code @infix} and {@code @prefix} annotations of a function name. Each
+     * operator then calls the function. The kind of the annotation gives the number of operands, so it decides between
+     * the two operators with the symbol {@code -}: {@code @infix("-")} is the binary minus, and {@code @prefix("-")} is
+     * the prefix minus. The function must have one parameter for each operand.
+     *
+     * <p>Example: {@code @infix("+") overloaded func add<A, B>(a: A, b: B)} makes {@code x + y} a call
+     * {@code add(x, y)}, without labels.</p>
+     *
+     * @param declaringScope the scope that declares the function
+     * @param annotations the annotations of the function
+     * @param function the function as the scope declares it
+     * @param parameterCount the number of parameters of the function
+     */
+    private static void declareSymbolicOperators(@Nonnull final Scope declaringScope,
+                                                 @Nonnull final List<IAnnotationFragment> annotations,
+                                                 @Nonnull final Scope.CalleeBinding function,
+                                                 final int parameterCount) {
+        for (final IAnnotationFragment annotation : annotations) {
+            final int operandCount = operandCount(annotation.name());
+            if (operandCount > 0) {
+                final List<IAnnotationFragment.Argument> arguments = annotation.arguments();
+                Preconditions.checkArgument(arguments.size() == 1 && arguments.get(0).label() == null
+                        && parameterCount == operandCount, SYMBOLIC_OPERATOR_ANNOTATION_FORM);
+                final SymbolicOperator operator = SymbolicOperator.of(arguments.get(0).value(), operandCount)
+                        .orElseThrow(() -> new IllegalArgumentException(SYMBOLIC_OPERATOR_ANNOTATION_FORM));
+                declaringScope.declareSymbolicOperator(operator, function);
+            }
+        }
+    }
+
+    /**
+     * Returns the number of operands of the symbolic operator that an annotation of the given name names: two for
+     * {@code @infix}, one for {@code @prefix}, and none for every other annotation.
+     */
+    private static int operandCount(@Nonnull final String annotationName) {
+        return switch (annotationName) {
+            case INFIX_ANNOTATION -> 2;
+            case PREFIX_ANNOTATION -> 1;
+            default -> 0;
+        };
+    }
+
+    /**
+     * Checks that annotations of something other than a function that is not a variant have no {@code @infix} or
+     * {@code @prefix} annotation.
+     */
+    private static void checkNoSymbolicOperator(@Nonnull final List<IAnnotationFragment> annotations) {
+        Preconditions.checkArgument(annotations.stream()
+                .noneMatch(annotation -> operandCount(annotation.name()) > 0), SYMBOLIC_OPERATOR_ANNOTATION_PLACE);
+    }
+
+    /**
+     * Builds a type declaration and declares the extern type in the current scope. Like a function declaration, it
+     * records the package of the program.
+     */
+    @Nonnull
+    private ITypeDeclarationFragment typeDeclaration(@Nonnull final FrlIrParser.TypeDeclarationContext ctx) {
+        final ImmutableList<IAnnotationFragment> annotations = annotations(ctx.annotation());
+        checkNoSymbolicOperator(annotations);
+        return declaration(ctx.declarationName(), name -> {
+            final ITypeDeclarationFragment declaration = new ITypeDeclarationFragment(name, annotations,
+                    scope.packageStatement(), scope.declaringModule());
+            scope.declareExternType(declaration);
+            return declaration;
+        });
+    }
+
+    /**
+     * Builds a type alias and declares it in the current scope. The type is read before the alias is declared, so it
+     * cannot refer to the alias.
+     */
+    @Nonnull
+    private ITypeAliasFragment typeAlias(@Nonnull final FrlIrParser.TypeAliasContext ctx) {
+        return declaration(ctx.declarationName(), name -> {
+            final ITypeAliasFragment alias = new ITypeAliasFragment(name, type(ctx.type()), scope.declaringModule());
+            scope.declareTypeAlias(alias);
+            return alias;
+        });
+    }
+
+    /**
+     * Runs the step that builds and declares a declaration or a definition of a type or a function, with the name that
+     * the declaration states. A name of one part declares in the current scope, which is the scope of a module in
+     * the block of the module. A name of two parts, {@code scan.foo}, declares the member {@code foo} of the module
+     * {@code scan}: the step runs in the scope of the module, as in the block of the module. So the declaration
+     * records the module, and it sees the members before it by their simple names. Such a declaration is a statement
+     * of a program, and it declares the module, without annotations, if no statement before it does. The module
+     * must be a module of the program: a module of another file belongs to that file, so an import of it does not
+     * let the program add members. A name of more parts is an error, because the package of a member is the package
+     * of the program.
+     *
+     * <p>Example: {@code extern func scan.foo()} declares the same member as
+     * {@code module scan { extern func foo() }}.</p>
+     *
+     * @param step builds and declares the declaration, in its scope, from its simple name
+     */
+    @Nonnull
+    private <R> R declaration(@Nonnull final FrlIrParser.DeclarationNameContext ctx,
+                              @Nonnull final Function<String, R> step) {
+        final ImmutableList<String> parts = qualifiedName(ctx.qualifiedName());
+        if (parts.size() == 1) {
+            return step.apply(parts.get(0));
+        }
+        Preconditions.checkArgument(scope.isTopLevel(), QUALIFIED_DECLARATION_PLACE);
+        Preconditions.checkArgument(parts.size() == 2, DECLARATION_NAME_PARTS);
+        final String moduleName = parts.get(0);
+        final Optional<Scope.ModuleBinding> declared = scope.lookupDeclaredModule(moduleName);
+        // a name that an import gives a module names no module that a declaration can add a member to
+        final Optional<Scope.ModuleBinding> imported =
+                declared.isPresent() ? Optional.empty() : scope.lookupModule(moduleName);
+        Preconditions.checkArgument(imported.map(scope::declaresModule).orElse(true), OTHER_FILE_MODULE);
+        Preconditions.checkArgument(imported.isEmpty(), IMPORTED_MODULE_NAME);
+        final Scope.ModuleBinding module = declared.orElseGet(() ->
+                scope.declareModule(
+                        new IModuleFragment(moduleName, ImmutableList.of(), scope.packageStatement())));
+        return inScope(scope.enterModule(module), () -> step.apply(parts.get(1)));
+    }
+
+    /**
+     * Builds a module and declares it in the outermost scope: without a block, the module itself, and with a
+     * block, the module with its members. The members are inferred one by one in the scope of the module, so each
+     * member records the module, and it is in scope by its simple name from the next member on.
+     */
+    @Nonnull
+    private IStatementFragment module(@Nonnull final FrlIrParser.ModuleDeclarationContext ctx) {
+        Preconditions.checkArgument(scope.isTopLevel(), MODULE_PLACE);
+        final ImmutableList<IAnnotationFragment> annotations = annotations(ctx.annotation());
+        checkNoSymbolicOperator(annotations);
+        final IModuleFragment module =
+                new IModuleFragment(name(ctx.identifier()), annotations, scope.packageStatement());
+        final Scope.ModuleBinding binding = scope.declareModule(module);
+        if (ctx.statements() == null) {
+            return module;
+        }
+        final ImmutableList<IStatementFragment> members = inScope(scope.enterModule(binding), () -> {
+            final ImmutableList.Builder<IStatementFragment> built = ImmutableList.builder();
+            for (final FrlIrParser.StatementContext member : ctx.statements().statement()) {
+                Preconditions.checkArgument(isModuleMember(member), MODULE_MEMBERS);
+                built.add(statement(member, null).builder().get());
+            }
+            return built.build();
+        });
+        return new IModuleBlockFragment(module, members);
+    }
+
+    /**
+     * Returns whether a statement can be a member of a module: a declaration or a definition of a type or a
+     * function, also of an overloaded function and of a variant.
+     */
+    static boolean isModuleMember(@Nonnull final FrlIrParser.StatementContext ctx) {
+        return ctx instanceof FrlIrParser.FunctionDefinitionStatementContext
+                || ctx instanceof FrlIrParser.FunctionDeclarationStatementContext
+                || ctx instanceof FrlIrParser.OverloadedFunctionStatementContext
+                || ctx instanceof FrlIrParser.VariantDefinitionStatementContext
+                || ctx instanceof FrlIrParser.VariantDeclarationStatementContext
+                || ctx instanceof FrlIrParser.TypeDeclarationStatementContext
+                || ctx instanceof FrlIrParser.TypeAliasStatementContext;
+    }
+
+    /**
+     * Builds an import and adds what it imports to the outermost scope, see {@code Scope.importMember},
+     * {@code Scope.importAllMembers}, and {@code Scope.importModule}. The name of the import is fully qualified: the
+     * parts of the name of the package of the module come first, then the name of the module, and then the name of a
+     * member, or {@code *}. The module is a module that the program declares before the import, or, in a library, a
+     * module of another file, see {@link FrlIrLibrary}. A module of the program is in scope by its own name already,
+     * so an import of it without another name changes nothing, while the same import of a module of another file
+     * makes the module available by its own name. Each import also makes the module available by its fully qualified
+     * name.
+     *
+     * <p>The name alone does not say whether its last part is a module or a member, so the modules decide: if the
+     * whole name is the name of a module, the import names that module, and else the import names a member of the
+     * module of the name without its last part. A library does not let a module and a package have the same name, so
+     * at most one of the two is a module.</p>
+     *
+     * <p>Example: in {@code package com.apple}, {@code import com.apple.scan.range as interval} names the members
+     * {@code range} of the module {@code scan}, which the outermost scope then holds by the name
+     * {@code interval}.</p>
+     */
+    @Nonnull
+    private IImportFragment importStatement(@Nonnull final FrlIrParser.ImportDeclarationContext ctx) {
+        Preconditions.checkArgument(scope.isTopLevel(), IMPORT_PLACE);
+        final boolean importsAllMembers = ctx.STAR() != null;
+        final String alias = ctx.alias == null ? null : name(ctx.alias);
+        Preconditions.checkArgument(alias == null || !importsAllMembers, IMPORT_RENAME);
+        final ImmutableList<String> name = qualifiedName(ctx.qualifiedName());
+        final Optional<Scope.ModuleBinding> named = scope.lookupImportableModule(name);
+        // an import of every member names the module, and another import names it or a member of it
+        Preconditions.checkArgument(named.isPresent() || !importsAllMembers, IMPORT_NAME);
+        final Scope.ModuleBinding module = named.or(() ->
+                        scope.lookupImportableModule(name.subList(0, name.size() - 1)))
+                .orElseThrow(() -> new IllegalArgumentException(IMPORT_NAME));
+        final String member = named.isPresent() ? null : name.get(name.size() - 1);
+        if (importsAllMembers) {
+            scope.importAllMembers(module);
+        } else if (member != null) {
+            scope.importMember(module, member, alias == null ? member : alias);
+        } else {
+            scope.importModule(module, alias == null ? module.module().name() : alias);
+        }
+        return new IImportFragment(module.module(), member, importsAllMembers, alias);
+    }
+
+    /**
+     * Builds the package statement of a program and declares the package, which the outermost scope then holds. Only
+     * the first statement of a program can name a package, so the package is in effect for everything the program
+     * declares.
+     */
+    @Nonnull
+    private IPackageStatementFragment packageStatement(@Nonnull final FrlIrParser.PackageStatementContext ctx) {
+        final FrlIrParser.StatementsContext statements = (FrlIrParser.StatementsContext)ctx.getParent();
+        Preconditions.checkArgument(statements.getParent() instanceof FrlIrParser.ProgramContext
+                        && statements.statement(0).equals(ctx),
+                "a package statement can only be the first statement of a program");
+        final FrlIrParser.PackageDeclarationContext declaration = ctx.packageDeclaration();
+        final ImmutableList<IAnnotationFragment> annotations = annotations(declaration.annotation());
+        checkNoSymbolicOperator(annotations);
+        final IPackageStatementFragment packageStatement =
+                new IPackageStatementFragment(qualifiedName(declaration.qualifiedName()), annotations);
+        scope.declarePackage(packageStatement);
+        return packageStatement;
+    }
+
+    /**
+     * Returns the parts of a qualified name, {@code com.apple.abc}, in order.
+     */
+    @Nonnull
+    static ImmutableList<String> qualifiedName(@Nonnull final FrlIrParser.QualifiedNameContext ctx) {
+        return ImmutableList.<String>builder()
+                .add(name(ctx.identifier()))
+                .addAll(ctx.nameAfterDot().stream().map(FrlIrFragmentVisitor::name).iterator())
+                .build();
+    }
+
+    @Nonnull
+    @Override
+    public IAnnotationFragment visitAnnotation(@Nonnull final FrlIrParser.AnnotationContext ctx) {
+        return new IAnnotationFragment(name(ctx.identifier()), ctx.annotationArgument()
+                .stream()
+                .map(this::visitAnnotationArgument)
+                .collect(ImmutableList.toImmutableList()));
+    }
+
+    @Nonnull
+    @Override
+    public IAnnotationFragment.Argument visitAnnotationArgument(
+            @Nonnull final FrlIrParser.AnnotationArgumentContext ctx) {
+        return new IAnnotationFragment.Argument(ctx.identifier() == null ? null : name(ctx.identifier()),
+                stringValue(ctx.STRING_LITERAL().getText()));
+    }
+
+    @Nonnull
+    private ImmutableList<IAnnotationFragment> annotations(@Nonnull final List<FrlIrParser.AnnotationContext> ctx) {
+        return ctx.stream().map(this::visitAnnotation).collect(ImmutableList.toImmutableList());
+    }
+
+    /**
+     * Creates a parameter of a function definition or a function declaration. Without a separate label, the label of
+     * the parameter is its name. The label {@code _} without backticks means that the parameter has no label.
+     */
+    @Nonnull
+    @Override
+    public IFunctionDefinitionFragment.Parameter visitParameter(@Nonnull final FrlIrParser.ParameterContext ctx) {
+        final FrlIrParser.IdentifierContext label = ctx.label == null ? ctx.name : ctx.label;
+        return new IFunctionDefinitionFragment.Parameter(isNoLabel(label) ? null : name(label), name(ctx.name),
+                type(ctx.type()));
+    }
+
+    /**
+     * Returns whether an identifier is {@code _} without backticks, which means "no label" in the place of a label.
+     */
+    private static boolean isNoLabel(@Nonnull final FrlIrParser.IdentifierContext ctx) {
+        return NO_LABEL.equals(ctx.getText());
+    }
+
+    /**
+     * Returns the value of an enum type that has the given name, for an enum value, {@code .RED}, or a case of a
+     * switch, {@code case .RED:}.
+     */
+    @Nonnull
+    private static IEnumType.Value enumValue(@Nonnull final IEnumType enumType, @Nonnull final String name) {
+        return enumType.values()
+                .stream()
+                .filter(value -> value.name().equals(name))
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("an enum value must be a value of its enum type"));
+    }
+
+    /**
+     * Returns the name of a field of a record constructor: the name that its label gives, or none if it has no label.
+     * The label {@code _} needs backticks, because Swift reads {@code (_: 1, 2)} as a tuple without labels.
+     */
+    @Nonnull
+    private static Optional<String> fieldName(@Nullable final FrlIrParser.IdentifierContext label) {
+        if (label == null) {
+            return Optional.empty();
+        }
+        Preconditions.checkArgument(!isNoLabel(label),
+                "the label of a field of a record constructor cannot be _ without backticks");
+        return Optional.of(name(label));
+    }
+
+    /**
+     * Returns the ordinal that the digits of a field access by ordinal denote. A number beyond the range of an int is
+     * the ordinal of no field.
+     */
+    private static int ordinal(@Nonnull final String digits) {
+        try {
+            return Integer.parseInt(digits);
+        } catch (final NumberFormatException e) {
+            throw new IllegalArgumentException(TypeInference.NO_SUCH_FIELD, e);
+        }
+    }
+
+    @Nonnull
+    private ImmutableList<IGenericType> typeParameters(@Nullable final FrlIrParser.TypeParametersContext ctx) {
+        return ctx == null
+                ? ImmutableList.of()
+                : ctx.identifier().stream()
+                        .map(identifier -> new IGenericType(name(identifier), false))
+                        .collect(ImmutableList.toImmutableList());
+    }
+
+    @Nonnull
+    private ImmutableList<IFunctionDefinitionFragment.Parameter> parameters(
+            @Nonnull final List<FrlIrParser.ParameterContext> ctx) {
+        return ctx.stream().map(this::visitParameter).collect(ImmutableList.toImmutableList());
+    }
+
+    /**
+     * Returns the types of type arguments, read in the current scope.
+     */
+    @Nonnull
+    private ImmutableList<IType> typeArguments(@Nonnull final FrlIrParser.TypeArgumentsContext ctx) {
+        return ctx.type().stream().map(this::type).collect(ImmutableList.toImmutableList());
+    }
+
+    /**
+     * Returns the types of type arguments that may be absent.
+     *
+     * @return the types, or {@code null} if there are no type arguments
+     */
+    @Nullable
+    private ImmutableList<IType> optionalTypeArguments(@Nullable final FrlIrParser.TypeArgumentsContext ctx) {
+        return ctx == null ? null : typeArguments(ctx);
+    }
+
+    //
+    // Expressions
+    //
+
+    /**
+     * Infers the type of an expression: a primary expression with its postfixes, or an operation, see
+     * {@link ExpressionInferenceVisitor}.
+     */
+    @Nonnull
+    private Inferred infer(@Nonnull final FrlIrParser.ExpressionContext ctx,
+                           @Nullable final TypeInference.Term expected, @Nonnull final String mismatch) {
+        return new ExpressionInferenceVisitor(expected, mismatch).visit(ctx);
+    }
+
+    /**
+     * Infers the type of the expression in front of the block of an if, a for, or a consume, or in front of the cases
+     * of a switch, whose calls take no trailing closure. Its symbolic operators are those of an expression.
+     */
+    @Nonnull
+    private Inferred infer(@Nonnull final FrlIrParser.ConditionExpressionContext ctx,
+                           @Nullable final TypeInference.Term expected, @Nonnull final String mismatch) {
+        return new ExpressionInferenceVisitor(expected, mismatch).visit(ctx);
+    }
+
+    /**
+     * Infers an operation, a call of the function that the symbolic operator has in scope, with the operands as the
+     * arguments in order and without labels. Type arguments at the operator go to that function, as at a reference to
+     * it. Each operand is inferred with the type of its parameter as its context, as an argument of a call is.
+     *
+     * @param operator the symbolic operator and its type arguments
+     * @param operands the operands, expressions or expressions in front of a block
+     * @param expected the type that the context of the operation requires, or {@code null} if it requires none
+     * @param mismatch the message of the exception if the operation cannot have the expected type
+     */
+    @Nonnull
+    private Inferred operation(@Nonnull final SymbolicOperatorUse operator,
+                               @Nonnull final List<ParseTree> operands,
+                               @Nullable final TypeInference.Term expected, @Nonnull final String mismatch) {
+        final Scope.CalleeBinding function = scope.lookupSymbolicOperator(operator.operator())
+                .orElseThrow(() -> new IllegalArgumentException(NO_SYMBOLIC_OPERATOR_FUNCTION));
+        return inferCall(reference(function, optionalTypeArguments(operator.typeArguments())), operands.stream()
+                .map(operand -> new CallArgument(null, false, hasOwnType(operand), parameterType ->
+                        new ExpressionInferenceVisitor(parameterType, ARGUMENT_MISMATCH).visit(operand)))
+                .collect(ImmutableList.toImmutableList()), expected, mismatch);
+    }
+
+    /**
+     * Returns whether an expression has a type of its own, which does not come from its context: a name, a call, a
+     * field access, an operation, or a nullable conversion. A literal, {@code null}, an enum value, a closure, a stream
+     * block, and a record, an array, or a meta constructor take their type from their context, so a nullable context
+     * makes them nullable themselves where they can be. Parentheses do not change the expression in them.
+     *
+     * @param expression an expression or an expression in front of a block
+     * @return whether the expression has a type of its own
+     */
+    private static boolean hasOwnType(@Nonnull final ParseTree expression) {
+        final FrlIrParser.PrimaryExpressionContext primary;
+        if (expression instanceof FrlIrParser.PostfixExpressionContext postfixExpression) {
+            if (!postfixExpression.postfix().isEmpty()) {
+                return true;
+            }
+            primary = postfixExpression.primaryExpression();
+        } else if (expression instanceof FrlIrParser.ConditionPostfixExpressionContext conditionPostfixExpression) {
+            if (!conditionPostfixExpression.conditionPostfix().isEmpty()) {
+                return true;
+            }
+            primary = conditionPostfixExpression.primaryExpression();
+        } else {
+            // a prefix or a binary operation, which is a call
+            return true;
+        }
+        if (primary instanceof FrlIrParser.ParenthesizedExpressionContext parenthesized) {
+            return hasOwnType(parenthesized.expression());
+        }
+        return primary instanceof FrlIrParser.NameExpressionContext
+                || primary instanceof FrlIrParser.NullableExpressionContext;
+    }
+
+    @Nonnull
+    private static SymbolicOperatorUse prefixSymbolicOperator(@Nonnull final FrlIrParser.PrefixOperatorContext ctx) {
+        final SymbolicOperator operator =
+                ctx.symbol.getType() == FrlIrParser.MINUS ? SymbolicOperator.NEGATE : SymbolicOperator.NOT;
+        return new SymbolicOperatorUse(operator, ctx.typeArguments());
+    }
+
+    /**
+     * Returns the binary symbolic operator of a token. The token type tells the operator, since a token that the lexer
+     * folds a line break into has the line break in its text.
+     */
+    @Nonnull
+    private static SymbolicOperator binarySymbolicOperator(@Nonnull final Token symbol) {
+        return switch (symbol.getType()) {
+            case FrlIrParser.STAR -> SymbolicOperator.MULTIPLY;
+            case FrlIrParser.SLASH -> SymbolicOperator.DIVIDE;
+            case FrlIrParser.PERCENT -> SymbolicOperator.REMAINDER;
+            case FrlIrParser.PLUS -> SymbolicOperator.ADD;
+            case FrlIrParser.MINUS -> SymbolicOperator.SUBTRACT;
+            case FrlIrParser.LT -> SymbolicOperator.LESS;
+            case FrlIrParser.LE -> SymbolicOperator.LESS_OR_EQUAL;
+            case FrlIrParser.GT -> SymbolicOperator.GREATER;
+            case FrlIrParser.GE -> SymbolicOperator.GREATER_OR_EQUAL;
+            case FrlIrParser.EQUAL_EQUAL -> SymbolicOperator.EQUAL;
+            case FrlIrParser.BANG_EQUAL -> SymbolicOperator.NOT_EQUAL;
+            default -> throw new IllegalStateException("the grammar allows only these binary operators");
+        };
+    }
+
+    /**
+     * Infers the type of an expression, a primary expression followed by postfixes, each of which applies to the
+     * expression before it: a call, a trailing closure, a dot call, or a field access. The expected type, if there is
+     * one, is the context of the expression: the type stated for a variable, the type of a parameter, or the result
+     * type of a body. It is the context of the last postfix, the one whose result the expression is. If the primary
+     * expression and the first postfixes are a qualified name of a function of a module, {@code scan.foo(x)}, the
+     * postfix that names the function calls it or refers to it, see {@link #memberName}.
+     *
+     * @param postfixes the postfixes, of the {@code postfix} or the {@code conditionPostfix} rule
+     * @param mismatch the message of the exception if the expression cannot have the expected type
+     */
+    @Nonnull
+    private Inferred infer(@Nonnull final FrlIrParser.PrimaryExpressionContext primary,
+                           @Nonnull final List<? extends ParseTree> postfixes,
+                           @Nullable final TypeInference.Term expected, @Nonnull final String mismatch) {
+        if (postfixes.isEmpty()) {
+            return new ExpressionInferenceVisitor(expected, mismatch).visit(primary);
+        }
+        final int last = postfixes.size() - 1;
+        final MemberName member = memberName(primary, postfixes);
+        // what a postfix applies to has no context of its own: its type follows from the call
+        Inferred expression;
+        int next;
+        if (member == null) {
+            expression = new ExpressionInferenceVisitor(null, mismatch).visit(primary);
+            next = 0;
+        } else {
+            expression = new MemberInferenceVisitor(member.module(), member.postfix() == last ? expected : null,
+                    mismatch).visit(postfixes.get(member.postfix()));
+            next = member.postfix() + 1;
+        }
+        for (int i = next; i <= last; i++) {
+            expression = new PostfixInferenceVisitor(expression, i == last ? expected : null, mismatch)
+                    .visit(postfixes.get(i));
+        }
+        return expression;
+    }
+
+    /**
+     * Returns the function of a module that a primary expression and its first postfixes name, if they are a
+     * qualified name: {@code scan.foo}, with the name of a module in scope, or {@code com.apple.scan.foo}, with the
+     * fully qualified name of a module that the program declares or imports. The parser reads such a name as a name
+     * followed by field accesses and dot calls, so the visitor reclassifies the name, as Java does. The first name
+     * decides:
+     * <ol>
+     *     <li>a variable of the name hides the module and the package, so {@code x.foo} accesses a field of
+     *     {@code x};</li>
+     *     <li>else, a module of the name hides a package of the name, so {@code scan.foo} names the function
+     *     {@code foo} of the module {@code scan}; a function of the name hides neither;</li>
+     *     <li>else, if the name is the first part of the fully qualified name of a module that the program declares
+     *     or imports, the postfixes after it must spell out the rest of the name of a package, then name a module
+     *     of that package, and then one of its functions;</li>
+     *     <li>else, the expression has no qualified name: its first name is a function, or it is unknown.</li>
+     * </ol>
+     * Only a name that a field access or a dot call follows can start a qualified name, since a module is not a
+     * value. The postfix that names the function calls it, {@code .foo(x)}, which is not a dot call, or refers to it,
+     * {@code .foo}.
+     *
+     * @return the module and the index of the postfix that names its function, or {@code null} if the expression does
+     *         not start with a qualified name
+     */
+    @Nullable
+    private MemberName memberName(@Nonnull final FrlIrParser.PrimaryExpressionContext primary,
+                                  @Nonnull final List<? extends ParseTree> postfixes) {
+        if (!(primary instanceof FrlIrParser.NameExpressionContext nameExpression)
+                || nameExpression.typeArguments() != null || postfixName(postfixes.get(0)) == null) {
+            return null;
+        }
+        final String first = name(nameExpression.identifier());
+        if (scope.lookupValue(first).orElse(null) instanceof Scope.VariableBinding) {
+            return null;
+        }
+        final Optional<Scope.ModuleBinding> module = scope.lookupModule(first);
+        if (module.isPresent()) {
+            return new MemberName(module.get(), 0);
+        }
+        final List<String> name = new ArrayList<>();
+        name.add(first);
+        if (!scope.startsQualifiedModuleName(name)) {
+            return null;
+        }
+        for (int i = 0; i < postfixes.size(); i++) {
+            final ParseTree postfix = postfixes.get(i);
+            final String part = postfixName(postfix);
+            Preconditions.checkArgument(part != null, QUALIFIED_NAME);
+            name.add(part);
+            final Optional<Scope.ModuleBinding> named = scope.lookupQualifiedModule(name);
+            if (named.isPresent()) {
+                Preconditions.checkArgument(isFieldPostfix(postfix) && i + 1 < postfixes.size()
+                        && postfixName(postfixes.get(i + 1)) != null, MODULE_NOT_VALUE);
+                return new MemberName(named.get(), i + 1);
+            }
+            // a part of the name of a package is a field access
+            Preconditions.checkArgument(isFieldPostfix(postfix) && scope.startsQualifiedModuleName(name),
+                    QUALIFIED_NAME);
+        }
+        throw new IllegalArgumentException(QUALIFIED_NAME);
+    }
+
+    /**
+     * Returns the name that a field access or a dot call writes after its {@code .}, or {@code null} if the postfix is
+     * neither, such as a call or a field access by ordinal.
+     */
+    @Nullable
+    private static String postfixName(@Nonnull final ParseTree postfix) {
+        if (postfix instanceof FrlIrParser.FieldPostfixContext field) {
+            return name(field.nameAfterDot());
+        }
+        if (postfix instanceof FrlIrParser.DotCallPostfixContext dotCall) {
+            return name(dotCall.nameAfterDot());
+        }
+        if (postfix instanceof FrlIrParser.ConditionFieldPostfixContext field) {
+            return name(field.nameAfterDot());
+        }
+        if (postfix instanceof FrlIrParser.ConditionDotCallPostfixContext dotCall) {
+            return name(dotCall.nameAfterDot());
+        }
+        return null;
+    }
+
+    /**
+     * Returns whether a postfix is a field access by name, which is the form of a part of a qualified name before the
+     * function.
+     */
+    private static boolean isFieldPostfix(@Nonnull final ParseTree postfix) {
+        return postfix instanceof FrlIrParser.FieldPostfixContext
+                || postfix instanceof FrlIrParser.ConditionFieldPostfixContext;
+    }
+
+    /**
+     * Infers the type of a call. The method makes a new variable for the type of each parameter, one for each
+     * argument, and a new variable for the result. It unifies the type of the callee with the function type of these
+     * variables, and the result variable with the expected type. Then it infers the arguments, each with the variable
+     * of its parameter as the expected type. An argument gets a term of its own when the method infers it. The
+     * inference unifies that term with the variable of the parameter. So a closure among the arguments, also a
+     * trailing closure, has the type of its parameter as its context before the visitor examines its body.
+     *
+     * <p>Example: in {@code apply(f: { x in h(x) }, x: 42)} with {@code apply<T, U>(f: (T) -> U, x: T) -> U}, the
+     * method makes {@code vP1}, {@code vP2}, and {@code vR}. It unifies {@code ((vT) -> vU, vT) -> vU} with
+     * {@code (vP1, vP2) -> vR}. So the closure gets the expected type {@code vP1}, which stands for
+     * {@code (vT) -> vU}, and {@code 42} gets {@code vP2}, which stands for the same type as {@code vT}.</p>
+     *
+     * <p>If the callee writes its type arguments, as {@code lt<int?, int?>} does, the types of the parameters are known
+     * before the arguments. Then an argument with a type of its own can stand for a parameter of a nullable type by
+     * substitution, see {@link #substitutableArgument}.</p>
+     *
+     * @param arguments the arguments in order, each of which is inferred given the type of its parameter
+     */
+    @Nonnull
+    private Inferred inferCall(@Nonnull final Inferred callee, @Nonnull final List<CallArgument> arguments,
+                               @Nullable final TypeInference.Term expected, @Nonnull final String mismatch) {
+        final TypeInference inference = inference();
+        final ImmutableList<TypeInference.Term> parameterTypes = arguments.stream()
+                .map(argument -> inference.unknown())
+                .collect(ImmutableList.toImmutableList());
+        final TypeInference.Term resultType = inference.unknown();
+        inference.unify(callee.type(), inference.function(parameterTypes, resultType), ARGUMENT_MISMATCH);
+        if (expected != null) {
+            inference.unify(resultType, expected, mismatch);
+        }
+        final ImmutableList.Builder<Inferred> inferredArguments = ImmutableList.builder();
+        for (int i = 0; i < parameterTypes.size(); i++) {
+            final CallArgument argument = arguments.get(i);
+            final TypeInference.Term parameterType = parameterTypes.get(i);
+            if (callee.writesTypeArguments() && argument.hasOwnType() && TypeInference.isNullableType(parameterType)) {
+                inferredArguments.add(substitutableArgument(argument, parameterType));
+            } else {
+                inferredArguments.add(argument.inference().apply(parameterType));
+            }
+        }
+        // the arguments can decide the variant of an overloaded function, which the code after the call can need
+        inference.propagate();
+        final ImmutableList<Inferred> builtArguments = inferredArguments.build();
+        return new Inferred(resultType, () -> new IFunctionCallFragment(callee.builder().get(), builtArguments.stream()
+                .map(argument -> argument.builder().get())
+                .collect(ImmutableList.toImmutableList())));
+    }
+
+    /**
+     * Infers an argument of a call that writes its type arguments, for a parameter of a nullable type. The argument has
+     * a type of its own, so the method infers it without the parameter as its context. Its type then stands for the
+     * type of the parameter, either as that type or as that type without the nullability, see
+     * {@code TypeInference.substitute}. In the second case, the argument becomes a nullable conversion. So in
+     * {@code i + j <<int?, int?> n} with {@code i: int} and {@code j: int}, the sum takes its variant from {@code i}
+     * and {@code j}, as it would anywhere else, and the conversion makes the sum an {@code int?}.
+     */
+    @Nonnull
+    private Inferred substitutableArgument(@Nonnull final CallArgument argument,
+                                           @Nonnull final TypeInference.Term parameterType) {
+        final TypeInference inference = inference();
+        final TypeInference.Term ownType = inference.unknown();
+        final Inferred inferred = argument.inference().apply(ownType);
+        if (!inference.substitute(ownType, parameterType, ARGUMENT_MISMATCH)) {
+            return inferred;
+        }
+        return new Inferred(parameterType, () -> new INullableFragment(inferred.builder().get()));
+    }
+
+    /**
+     * Checks the labels of the arguments of a call. A call of a declared function writes the label of each parameter
+     * before its argument, and no label for a parameter without a label. A trailing closure has no label. A call of a
+     * function value has no labels, because a function type has no labels.
+     *
+     * <p>Example: after {@code extern func range<K>(closed: K, open: K) -> range}, the call
+     * {@code range(closed: a, open: b)} is correct. The calls {@code range(a, b)} and {@code range(open: b, closed: a)}
+     * fail.</p>
+     *
+     * @param parameters the parameters of the declared function that the call names, or {@code null} if the callee is
+     *        a function value
+     * @param arguments the arguments that the call writes, in order
+     */
+    private static void checkLabels(@Nullable final List<IFunctionDefinitionFragment.Parameter> parameters,
+                                    @Nonnull final List<CallArgument> arguments) {
+        if (parameters == null) {
+            Preconditions.checkArgument(arguments.stream().allMatch(argument -> argument.label() == null),
+                    FUNCTION_VALUE_LABELS);
+            return;
+        }
+        if (parameters.size() != arguments.size()) {
+            // the unification of the callee with the arguments reports the wrong number of arguments
+            return;
+        }
+        for (int i = 0; i < arguments.size(); i++) {
+            final CallArgument argument = arguments.get(i);
+            Preconditions.checkArgument(argument.isTrailingClosure()
+                            || Objects.equals(argument.label(), parameters.get(i).label().orElse(null)),
+                    ARGUMENT_LABELS);
+        }
+    }
+
+    /**
+     * Returns the arguments of a call: those between the parentheses, if there are parentheses, followed by the
+     * trailing closure, if there is one. Each argument is inferred with the type of its parameter as its context, so a
+     * trailing closure, like every closure, has that type before its body is inferred.
+     */
+    @Nonnull
+    private ImmutableList<CallArgument> callArguments(@Nonnull final FrlIrParser.CallArgumentsContext ctx) {
+        final ImmutableList.Builder<CallArgument> arguments = ImmutableList.builder();
+        if (ctx.arguments() != null) {
+            arguments.addAll(callArguments(ctx.arguments()));
+        }
+        final FrlIrParser.ClosureContext trailingClosure = ctx.closure();
+        if (trailingClosure != null) {
+            arguments.add(new CallArgument(null, true, false, parameterType ->
+                    new ExpressionInferenceVisitor(parameterType, ARGUMENT_MISMATCH).inferClosure(trailingClosure)));
+        }
+        return arguments.build();
+    }
+
+    /**
+     * Returns the arguments between the parentheses of a call, each with its label, if it has one. Each argument is
+     * inferred with the type of its parameter as its context. A call cannot write the label {@code _} without
+     * backticks: it writes no label for a parameter without a label.
+     */
+    @Nonnull
+    private ImmutableList<CallArgument> callArguments(@Nonnull final FrlIrParser.ArgumentsContext ctx) {
+        return ctx.argument()
+                .stream()
+                .map(argument -> {
+                    Preconditions.checkArgument(argument.label == null || !isNoLabel(argument.label), ARGUMENT_LABELS);
+                    return new CallArgument(argument.label == null ? null : name(argument.label), false,
+                            hasOwnType(argument.expression()),
+                            parameterType -> infer(argument.expression(), parameterType, ARGUMENT_MISMATCH));
+                })
+                .collect(ImmutableList.toImmutableList());
+    }
+
+    /**
+     * Returns the type of a reference to a function or an overloaded function, see {@link #functionReference} and
+     * {@link #overloadedReference}. A reference that gives type arguments is marked as such, so that a call of it can
+     * substitute its arguments, see {@link #inferCall}.
+     *
+     * @param typeArguments the type arguments that the reference gives, or {@code null} if it gives none
+     */
+    @Nonnull
+    private Inferred reference(@Nonnull final Scope.CalleeBinding function,
+                               @Nullable final List<IType> typeArguments) {
+        final Inferred reference = function instanceof Scope.OverloadedFunctionBinding overloadedFunction
+                ? overloadedReference(overloadedFunction, typeArguments)
+                : functionReference((Scope.FunctionBinding)function, typeArguments);
+        return typeArguments == null ? reference : reference.withWrittenTypeArguments();
+    }
+
+    /**
+     * Returns the type of a reference to a function, in which new inference variables stand for the type parameters of
+     * the function; what they are solved as becomes the type arguments of the reference. The reference refers to the
+     * function that the name stands for where the reference is. Type arguments that the reference gives, as in
+     * {@code id<bigint>}, fix these variables.
+     *
+     * @param typeArguments the type arguments that the reference gives, or {@code null} if it gives none
+     */
+    @Nonnull
+    private Inferred functionReference(@Nonnull final Scope.FunctionBinding function,
+                                       @Nullable final List<IType> typeArguments) {
+        if (typeArguments != null) {
+            // written type arguments fail here, before the inference; inferred ones fail when the fragment is built
+            IGenericType.checkNotNullableTwice(function.typeParameters(), typeArguments,
+                    ImmutableList.of(function.type()));
+        }
+        final TypeInference.Instantiation instantiation =
+                inference().instantiate(function.typeParameters(), function.type());
+        fixTypeArguments(instantiation, typeArguments);
+        // an instantiated function type resolves to a function type
+        return new Inferred(instantiation.type(), () -> new IFunctionReferenceFragment(function.function(),
+                instantiation.typeArguments()
+                        .stream()
+                        .map(TypeInference::resolve)
+                        .collect(ImmutableList.toImmutableList()),
+                (IFunctionType)TypeInference.resolve(instantiation.type())), function.function().parameters());
+    }
+
+    /**
+     * Returns the type of a reference to an overloaded function. Its type has new inference variables for the type
+     * parameters, as for a generic function, and a new variable for the result type. The inference then chooses the
+     * variant whose key and result type fit these variables, see {@code TypeInference.choose}, from the variants
+     * declared before the reference. The reference refers to that variant. Type arguments that the reference gives, as
+     * in {@code add<int, int>}, fix the variables before the choice.
+     *
+     * @param typeArguments the type arguments that the reference gives, or {@code null} if it gives none
+     */
+    @Nonnull
+    private Inferred overloadedReference(@Nonnull final Scope.OverloadedFunctionBinding binding,
+                                         @Nullable final List<IType> typeArguments) {
+        final TypeInference inference = inference();
+        final IOverloadedFunctionFragment function = binding.function();
+        final ImmutableList<IType> parameterTypes = function.parameters()
+                .stream()
+                .map(IFunctionDefinitionFragment.Parameter::type)
+                .collect(ImmutableList.toImmutableList());
+        if (typeArguments != null) {
+            // no variant has a key that makes a type nullable twice, so such type arguments would select none
+            IGenericType.checkNotNullableTwice(function.typeParameters(), typeArguments, parameterTypes);
+        }
+        final TypeInference.Term resultType = inference.unknown();
+        final TypeInference.Instantiation instantiation =
+                inference.instantiate(function.typeParameters(), parameterTypes, resultType);
+        fixTypeArguments(instantiation, typeArguments);
+        final TypeInference.Choice choice =
+                inference.choose(instantiation.typeArguments(), resultType, binding.variants());
+        return new Inferred(instantiation.type(), () -> {
+            final IFunctionFragment variant = choice.chosen();
+            return new IFunctionReferenceFragment(variant, ImmutableList.of(), variant.type());
+        }, function.parameters());
+    }
+
+    /**
+     * Fixes the type arguments of a reference to the types that the reference gives, if it gives any. It must give one
+     * for each type parameter of the function.
+     */
+    private void fixTypeArguments(@Nonnull final TypeInference.Instantiation instantiation,
+                                  @Nullable final List<IType> typeArguments) {
+        if (typeArguments == null) {
+            return;
+        }
+        final List<TypeInference.Term> variables = instantiation.typeArguments();
+        Preconditions.checkArgument(typeArguments.size() == variables.size(), TYPE_ARGUMENTS);
+        for (int i = 0; i < variables.size(); i++) {
+            // a variable of a type parameter has no constraint yet
+            inference().unify(variables.get(i), TypeInference.known(typeArguments.get(i)), TYPE_ARGUMENTS);
+        }
+    }
+
+    /**
+     * Returns the type of a literal: a new inference variable that only a type the literal can denote can satisfy. Its
+     * value is created for that type once the type is known.
+     */
+    @Nonnull
+    private Inferred literal(@Nonnull final TypeInference.LiteralKind kind,
+                             @Nonnull final Function<IType, Object> valueOfType) {
+        final TypeInference.Term type = inference().literal(kind);
+        return new Inferred(type, () -> {
+            final IType resolvedType = TypeInference.resolve(type);
+            return new ILiteralFragment(valueOfType.apply(resolvedType), resolvedType);
+        });
+    }
+
+    /**
+     * Returns the value of a numeric literal as a value of the type that the literal has.
+     */
+    @Nonnull
+    private static Object numericValue(@Nonnull final String text, @Nonnull final IType type) {
+        // the constraint of a numeric literal only allows numeric primitive types
+        final IPrimitiveType.Kind kind = ((IPrimitiveType)type).kind();
+        final Object value;
+        try {
+            value = switch (kind) {
+                case INT -> Integer.valueOf(text);
+                case BIGINT -> Long.valueOf(text);
+                // decimal to float to half rounds twice, which can differ from rounding once at a rounding midpoint
+                case HALF -> Half.valueOf(Float.parseFloat(text));
+                case FLOAT -> Float.valueOf(text);
+                case DOUBLE -> Double.valueOf(text);
+                default -> throw new IllegalStateException("a numeric literal must have a numeric type");
+            };
+        } catch (final NumberFormatException e) {
+            throw new IllegalArgumentException("a literal must be in the range of its type", e);
+        }
+        Preconditions.checkArgument(!isInfinite(value), "a literal must be in the range of its type");
+        return value;
+    }
+
+    private static boolean isInfinite(@Nonnull final Object value) {
+        return (value instanceof Half half && half.isInfinite())
+                || (value instanceof Float floatValue && floatValue.isInfinite())
+                || (value instanceof Double doubleValue && doubleValue.isInfinite());
+    }
+
+    /**
+     * Returns the string that a string literal denotes: the text between the quotes, with every escape sequence
+     * replaced by the character it stands for. The lexer guarantees the form of the escape sequences.
+     */
+    @Nonnull
+    private static String stringValue(@Nonnull final String text) {
+        final StringBuilder value = new StringBuilder();
+        int i = 1;
+        while (i < text.length() - 1) {
+            final char c = text.charAt(i);
+            if (c != '\\') {
+                value.append(c);
+                i++;
+            } else if (text.charAt(i + 1) == 'u') {
+                final int end = text.indexOf('}', i);
+                value.appendCodePoint(unicodeScalar(text.substring(i + 3, end)));
+                i = end + 1;
+            } else {
+                value.append(escapedCharacter(text.charAt(i + 1)));
+                i += 2;
+            }
+        }
+        return value.toString();
+    }
+
+    private static char escapedCharacter(final char escaped) {
+        return switch (escaped) {
+            case '0' -> '\0';
+            case 't' -> '\t';
+            case 'n' -> '\n';
+            case 'r' -> '\r';
+            // the lexer leaves \\, \", and \', which stand for the character after the backslash
+            default -> escaped;
+        };
+    }
+
+    /**
+     * Returns the code point that the hexadecimal digits of a Unicode escape sequence denote, the digits between the
+     * braces after the backslash and the {@code u}. As in Swift, there are one to eight digits, and the code point is a
+     * Unicode scalar value: a code point that is not a surrogate.
+     */
+    private static int unicodeScalar(@Nonnull final String digits) {
+        final long codePoint = digits.length() <= 8 ? Long.parseLong(digits, 16) : -1L;
+        Preconditions.checkArgument(codePoint >= 0 && codePoint <= Character.MAX_CODE_POINT
+                        && (codePoint < Character.MIN_SURROGATE || codePoint > Character.MAX_SURROGATE),
+                "an escape sequence \\u{...} must have one to eight hexadecimal digits of a Unicode scalar value");
+        return (int)codePoint;
+    }
+
+    //
+    // Types
+    //
+
+    /**
+     * Creates the type without its trailing {@code ?} and then applies it, so the rules for the individual types need
+     * not know whether the type is nullable. Only a parenthesized type can already be nullable at this point, as in
+     * {@code (int?)?}; nullability is a property of a type rather than a wrapper around it, so that is rejected.
+     */
+    @Nonnull
+    @Override
+    public IType visitValueType(@Nonnull final FrlIrParser.ValueTypeContext ctx) {
+        final IType type = (IType)visit(ctx.baseType());
+        if (ctx.QUESTION() == null) {
+            return type;
+        }
+        Preconditions.checkArgument(!type.isNullable(), "a type can be made nullable only once");
+        return type.withNullability(true);
+    }
+
+    @Nonnull
+    @Override
+    public IType visitParenthesizedType(@Nonnull final FrlIrParser.ParenthesizedTypeContext ctx) {
+        return type(ctx.type());
+    }
+
+    @Nonnull
+    @Override
+    public IPrimitiveType visitVoidType(@Nonnull final FrlIrParser.VoidTypeContext ctx) {
+        return voidType();
+    }
+
+    /**
+     * Resolves the name of a type: to the type parameter that the nearest enclosing function declares by that name, or
+     * to the extern type or the type alias that the nearest enclosing scope declares by it; a type alias resolves to
+     * the type that it stands for. A name of several parts names a type that is a member of a module, see
+     * {@code Scope.lookupType}. Its nullability is applied by the {@code valueType} around it, which rejects the
+     * {@code ?} after an alias of a nullable type.
+     */
+    @Nonnull
+    @Override
+    public IType visitNamedType(@Nonnull final FrlIrParser.NamedTypeContext ctx) {
+        return scope.lookupType(qualifiedName(ctx.qualifiedName()))
+                .orElseThrow(() -> new IllegalArgumentException("unknown type"));
+    }
+
+    @Nonnull
+    @Override
+    public IPrimitiveType visitBooleanType(@Nonnull final FrlIrParser.BooleanTypeContext ctx) {
+        return new IPrimitiveType(IPrimitiveType.Kind.BOOLEAN, false);
+    }
+
+    @Nonnull
+    @Override
+    public IPrimitiveType visitIntType(@Nonnull final FrlIrParser.IntTypeContext ctx) {
+        return new IPrimitiveType(IPrimitiveType.Kind.INT, false);
+    }
+
+    @Nonnull
+    @Override
+    public IPrimitiveType visitBigintType(@Nonnull final FrlIrParser.BigintTypeContext ctx) {
+        return new IPrimitiveType(IPrimitiveType.Kind.BIGINT, false);
+    }
+
+    @Nonnull
+    @Override
+    public IPrimitiveType visitHalfType(@Nonnull final FrlIrParser.HalfTypeContext ctx) {
+        return new IPrimitiveType(IPrimitiveType.Kind.HALF, false);
+    }
+
+    @Nonnull
+    @Override
+    public IPrimitiveType visitFloatType(@Nonnull final FrlIrParser.FloatTypeContext ctx) {
+        return new IPrimitiveType(IPrimitiveType.Kind.FLOAT, false);
+    }
+
+    @Nonnull
+    @Override
+    public IPrimitiveType visitDoubleType(@Nonnull final FrlIrParser.DoubleTypeContext ctx) {
+        return new IPrimitiveType(IPrimitiveType.Kind.DOUBLE, false);
+    }
+
+    @Nonnull
+    @Override
+    public IPrimitiveType visitStringType(@Nonnull final FrlIrParser.StringTypeContext ctx) {
+        return new IPrimitiveType(IPrimitiveType.Kind.STRING, false);
+    }
+
+    @Nonnull
+    @Override
+    public IPrimitiveType visitBytesType(@Nonnull final FrlIrParser.BytesTypeContext ctx) {
+        return new IPrimitiveType(IPrimitiveType.Kind.BYTES, false);
+    }
+
+    @Nonnull
+    @Override
+    public IPrimitiveType visitUuidType(@Nonnull final FrlIrParser.UuidTypeContext ctx) {
+        return new IPrimitiveType(IPrimitiveType.Kind.UUID, false);
+    }
+
+    @Nonnull
+    @Override
+    public IPrimitiveType visitVersionType(@Nonnull final FrlIrParser.VersionTypeContext ctx) {
+        return new IPrimitiveType(IPrimitiveType.Kind.VERSION, false);
+    }
+
+    @Nonnull
+    @Override
+    public IRecordType visitRecordType(@Nonnull final FrlIrParser.RecordTypeContext ctx) {
+        return recordType(ctx.recordTypeArguments());
+    }
+
+    /**
+     * Returns the record type, not nullable, of the fields between angle brackets: those of a record type,
+     * {@code record<id: int>}, or the type arguments of the long form of a record constructor,
+     * {@code #record<id: int>(id: 1)}.
+     */
+    @Nonnull
+    private IRecordType recordType(@Nonnull final FrlIrParser.RecordTypeArgumentsContext ctx) {
+        return new IRecordType(false, ctx.recordField()
+                .stream()
+                .map(this::visitRecordField)
+                .collect(ImmutableList.toImmutableList()));
+    }
+
+    @Nonnull
+    @Override
+    public IRecordType.Field visitRecordField(@Nonnull final FrlIrParser.RecordFieldContext ctx) {
+        final Optional<String> fieldName = Optional.ofNullable(ctx.identifier()).map(FrlIrFragmentVisitor::name);
+        final Optional<Integer> fieldNumber = Optional.ofNullable(ctx.INTEGER_LITERAL())
+                .map(number -> Integer.parseInt(number.getText()));
+        return new IRecordType.Field(type(ctx.type()), fieldName, fieldNumber);
+    }
+
+    @Nonnull
+    @Override
+    public IArrayType visitGenericArrayType(@Nonnull final FrlIrParser.GenericArrayTypeContext ctx) {
+        return new IArrayType(false, type(ctx.type()));
+    }
+
+    @Nonnull
+    @Override
+    public IArrayType visitShorthandArrayType(@Nonnull final FrlIrParser.ShorthandArrayTypeContext ctx) {
+        return new IArrayType(false, type(ctx.type()));
+    }
+
+    /**
+     * Creates a vector type. The cast cannot fail: every alternative of the rule for the element type builds a
+     * primitive type.
+     */
+    @Nonnull
+    @Override
+    public IVectorType visitVectorType(@Nonnull final FrlIrParser.VectorTypeContext ctx) {
+        return new IVectorType(false, ((IPrimitiveType)visit(ctx.vectorElementType())).kind(),
+                Integer.parseInt(ctx.INTEGER_LITERAL().getText()));
+    }
+
+    @Nonnull
+    @Override
+    public IPrimitiveType visitHalfVectorElementType(@Nonnull final FrlIrParser.HalfVectorElementTypeContext ctx) {
+        return new IPrimitiveType(IPrimitiveType.Kind.HALF, false);
+    }
+
+    @Nonnull
+    @Override
+    public IPrimitiveType visitFloatVectorElementType(@Nonnull final FrlIrParser.FloatVectorElementTypeContext ctx) {
+        return new IPrimitiveType(IPrimitiveType.Kind.FLOAT, false);
+    }
+
+    @Nonnull
+    @Override
+    public IPrimitiveType visitDoubleVectorElementType(@Nonnull final FrlIrParser.DoubleVectorElementTypeContext ctx) {
+        return new IPrimitiveType(IPrimitiveType.Kind.DOUBLE, false);
+    }
+
+    @Nonnull
+    @Override
+    public IEnumType visitEnumType(@Nonnull final FrlIrParser.EnumTypeContext ctx) {
+        return new IEnumType(false, ctx.enumValue()
+                .stream()
+                .map(this::visitEnumValue)
+                .collect(ImmutableList.toImmutableList()));
+    }
+
+    @Nonnull
+    @Override
+    public IEnumType.Value visitEnumValue(@Nonnull final FrlIrParser.EnumValueContext ctx) {
+        return new IEnumType.Value(name(ctx.identifier()), Integer.parseInt(ctx.integer().getText()));
+    }
+
+    /**
+     * Creates a function type from {@code function<...>}, which lists the parameter types followed by the result type.
+     */
+    @Nonnull
+    @Override
+    public IFunctionType visitGenericFunctionType(@Nonnull final FrlIrParser.GenericFunctionTypeContext ctx) {
+        final ImmutableList<IType> types = types(ctx.typeList());
+        return new IFunctionType(false, types.subList(0, types.size() - 1), types.get(types.size() - 1));
+    }
+
+    @Nonnull
+    @Override
+    public IFunctionType visitArrowFunctionType(@Nonnull final FrlIrParser.ArrowFunctionTypeContext ctx) {
+        final ImmutableList<IType> parameterTypes = ctx.typeList() == null ? ImmutableList.of() : types(ctx.typeList());
+        return new IFunctionType(false, parameterTypes, type(ctx.type()));
+    }
+
+    @Nonnull
+    @Override
+    public IStreamType visitStreamType(@Nonnull final FrlIrParser.StreamTypeContext ctx) {
+        return new IStreamType(type(ctx.type()));
+    }
+
+    @Nonnull
+    @Override
+    public IMetaType visitMetaType(@Nonnull final FrlIrParser.MetaTypeContext ctx) {
+        return new IMetaType(type(ctx.type()));
+    }
+
+    //
+    // Helpers
+    //
+
+    /**
+     * Builds the type that a {@code type} rule denotes. The cast cannot fail: every alternative of the rule builds a
+     * type.
+     */
+    @Nonnull
+    private IType type(@Nonnull final FrlIrParser.TypeContext ctx) {
+        return (IType)visit(ctx);
+    }
+
+    @Nonnull
+    private ImmutableList<IType> types(@Nonnull final FrlIrParser.TypeListContext ctx) {
+        return ctx.type().stream().map(this::type).collect(ImmutableList.toImmutableList());
+    }
+
+    /**
+     * Returns the result type of a function definition or a closure that produces no value.
+     */
+    @Nonnull
+    private static IPrimitiveType voidType() {
+        return new IPrimitiveType(IPrimitiveType.Kind.VOID, false);
+    }
+
+    /**
+     * Returns the inference that types the expressions of the current scope. Expressions occur only in statements, and
+     * the scope of every statement has an inference.
+     */
+    @Nonnull
+    private TypeInference inference() {
+        final TypeInference inference = scope.inference();
+        if (inference == null) {
+            throw new IllegalStateException("an expression is inferred only as part of a statement");
+        }
+        return inference;
+    }
+
+    /**
+     * Runs a step in a scope nested in the current one, and returns to the current scope afterwards, also if the step
+     * fails.
+     */
+    @Nonnull
+    private <R> R inScope(@Nonnull final Scope nestedScope, @Nonnull final Supplier<R> step) {
+        scope = nestedScope;
+        try {
+            return step.get();
+        } finally {
+            scope = scope.exit();
+        }
+    }
+
+    /**
+     * Returns the name that an identifier denotes, see {@link ParserHelpers#readName}.
+     */
+    @Nonnull
+    static String name(@Nonnull final FrlIrParser.IdentifierContext ctx) {
+        return ParserHelpers.readName(ctx.getText());
+    }
+
+    /**
+     * Returns the name that the name after a dot denotes: the name of its identifier, or its keyword, which is a name
+     * there without backticks.
+     */
+    @Nonnull
+    static String name(@Nonnull final FrlIrParser.NameAfterDotContext ctx) {
+        return ctx.identifier() == null ? ctx.keyword().getText() : name(ctx.identifier());
+    }
+
+    //
+    // The visitors of statements and expressions, whose fragments are built once their inference is solved
+    //
+
+    /**
+     * Infers a statement, with one method for each alternative of the {@code statement} rule. Each method states the
+     * equations of the statement in the inference of the current scope, and it declares the names of the statement.
+     * It returns a {@link PendingStatement}: a builder for the fragment, and the term of the value if the statement is
+     * an expression.
+     *
+     * <p>Example: for {@code let a = 42}, the visitor makes the variable {@code vL} of the literal, and it declares
+     * {@code a} with the term {@code vL}. In a function body, the statement has its own inference. So {@code solve()}
+     * gives {@code vL := int} before the next statement. In a closure, the statement uses the inference of the
+     * statement around the closure. So a later statement {@code h(a)} with {@code h(y: bigint)} can still give
+     * {@code vL := bigint}.</p>
+     */
+    private final class StatementInferenceVisitor extends FrlIrParserBaseVisitor<PendingStatement> {
+        /**
+         * The expected type of the value of the statement, if the statement is the last one of a body whose value has
+         * an expected type. Example: in {@code func f() -> bigint { 42 }}, the statement {@code 42} has the expected
+         * type {@code bigint}.
+         */
+        @Nullable
+        private final TypeInference.Term expectedValue;
+        /**
+         * Whether the statement has its own inference, as a statement of a program or of a function body has. If it
+         * has, the statements of the blocks of an if or a for also get their own inferences. So a statement in such a
+         * block gets the same types as at the place of the if or the for.
+         */
+        private final boolean hasOwnInference;
+
+        private StatementInferenceVisitor(@Nullable final TypeInference.Term expectedValue,
+                                          final boolean hasOwnInference) {
+            this.expectedValue = expectedValue;
+            this.hasOwnInference = hasOwnInference;
+        }
+
+        @Nonnull
+        @Override
+        public PendingStatement visitFunctionDefinitionStatement(
+                @Nonnull final FrlIrParser.FunctionDefinitionStatementContext ctx) {
+            return PendingStatement.built(functionDefinition(ctx.functionDefinition()));
+        }
+
+        @Nonnull
+        @Override
+        public PendingStatement visitFunctionDeclarationStatement(
+                @Nonnull final FrlIrParser.FunctionDeclarationStatementContext ctx) {
+            return PendingStatement.built(functionDeclaration(ctx.functionDeclaration()));
+        }
+
+        @Nonnull
+        @Override
+        public PendingStatement visitOverloadedFunctionStatement(
+                @Nonnull final FrlIrParser.OverloadedFunctionStatementContext ctx) {
+            return PendingStatement.built(overloadedFunction(ctx.overloadedFunctionDeclaration()));
+        }
+
+        @Nonnull
+        @Override
+        public PendingStatement visitVariantDefinitionStatement(
+                @Nonnull final FrlIrParser.VariantDefinitionStatementContext ctx) {
+            return PendingStatement.built(variantDefinition(ctx.variantDefinition()));
+        }
+
+        @Nonnull
+        @Override
+        public PendingStatement visitVariantDeclarationStatement(
+                @Nonnull final FrlIrParser.VariantDeclarationStatementContext ctx) {
+            return PendingStatement.built(variantDeclaration(ctx.variantDeclaration()));
+        }
+
+        @Nonnull
+        @Override
+        public PendingStatement visitTypeDeclarationStatement(
+                @Nonnull final FrlIrParser.TypeDeclarationStatementContext ctx) {
+            return PendingStatement.built(typeDeclaration(ctx.typeDeclaration()));
+        }
+
+        @Nonnull
+        @Override
+        public PendingStatement visitTypeAliasStatement(@Nonnull final FrlIrParser.TypeAliasStatementContext ctx) {
+            return PendingStatement.built(typeAlias(ctx.typeAlias()));
+        }
+
+        @Nonnull
+        @Override
+        public PendingStatement visitPackageStatement(@Nonnull final FrlIrParser.PackageStatementContext ctx) {
+            return PendingStatement.built(packageStatement(ctx));
+        }
+
+        @Nonnull
+        @Override
+        public PendingStatement visitModuleStatement(@Nonnull final FrlIrParser.ModuleStatementContext ctx) {
+            return PendingStatement.built(module(ctx.moduleDeclaration()));
+        }
+
+        @Nonnull
+        @Override
+        public PendingStatement visitImportStatement(@Nonnull final FrlIrParser.ImportStatementContext ctx) {
+            return PendingStatement.built(importStatement(ctx.importDeclaration()));
+        }
+
+        /**
+         * Infers an assignment. The variable is declared after its expression is inferred, so the expression cannot
+         * refer to it, and the type of the variable is the type of the expression.
+         */
+        @Nonnull
+        @Override
+        public PendingStatement visitAssignmentStatement(@Nonnull final FrlIrParser.AssignmentStatementContext ctx) {
+            final FrlIrParser.AssignmentContext assignment = ctx.assignment();
+            final Inferred value = infer(assignment.expression(),
+                    assignment.type() == null ? null : TypeInference.known(type(assignment.type())),
+                    "the expression of an assignment must be of the type stated for the variable");
+            final String name = name(assignment.identifier());
+            scope.declareVariable(name, value.type());
+            return new PendingStatement(() -> new IAssignmentFragment(name, value.builder().get()), null);
+        }
+
+        /**
+         * Infers a yield. The element type of the stream of the enclosing stream block is the context of the value, so
+         * that, as for an argument, a literal or a closure takes its type from it.
+         */
+        @Nonnull
+        @Override
+        public PendingStatement visitYieldStatement(@Nonnull final FrlIrParser.YieldStatementContext ctx) {
+            final TypeInference.Term elementType = scope.yieldElementType();
+            if (elementType == null) {
+                throw new IllegalArgumentException(YIELD_OUTSIDE_STREAM);
+            }
+            final Inferred value = infer(ctx.yieldValue().expression(), elementType,
+                    "a yielded value must be of the element type of its stream");
+            return new PendingStatement(() -> new IYieldFragment(value.builder().get()), null);
+        }
+
+        /**
+         * Infers a yield break, which can be where a yield can be. Its reason, if it has one, is a {@code stopReason},
+         * which is the context of the reason.
+         */
+        @Nonnull
+        @Override
+        public PendingStatement visitYieldBreakStatement(@Nonnull final FrlIrParser.YieldBreakStatementContext ctx) {
+            if (scope.yieldElementType() == null) {
+                throw new IllegalArgumentException(YIELD_OUTSIDE_STREAM);
+            }
+            final FrlIrParser.ExpressionContext reason = ctx.yieldBreak().expression();
+            if (reason == null) {
+                return PendingStatement.built(new IYieldBreakFragment(null));
+            }
+            final Inferred inferredReason = infer(reason, TypeInference.known(IConsumeFragment.STOP_REASON_TYPE),
+                    "the reason of a yield break must be a stopReason");
+            return new PendingStatement(() -> new IYieldBreakFragment(inferredReason.builder().get()), null);
+        }
+
+        /**
+         * Infers a return, which leaves the function or the closure whose body it is in, see
+         * {@code Scope.returnTarget()}. The result type of that function or closure is the context of the value. A
+         * return without a value requires the result type to be {@code void}. In a closure whose result type is not
+         * known yet, this makes it {@code void}, and a return with a value makes it the type of the value.
+         */
+        @Nonnull
+        @Override
+        public PendingStatement visitReturnStatement(@Nonnull final FrlIrParser.ReturnStatementContext ctx) {
+            final Scope.ReturnTarget target = scope.returnTarget();
+            if (target == null) {
+                throw new IllegalArgumentException(RETURN_OUTSIDE_BODY);
+            }
+            final FrlIrParser.ExpressionContext value = ctx.returnValue().expression();
+            if (value == null) {
+                inference().unify(target.resultType(), TypeInference.known(voidType()),
+                        "a return needs a value unless the result type of its function or closure is void");
+                return PendingStatement.built(new IReturnFragment(null));
+            }
+            Preconditions.checkArgument(!TypeInference.isResolved(target.resultType())
+                            || !TypeInference.resolve(target.resultType()).isVoid(),
+                    "a return has no value if the result type of its function or closure is void");
+            target.addValueReturn();
+            final Inferred inferredValue = infer(value, target.resultType(),
+                    "the value of a return must be of the result type of its function or closure");
+            return new PendingStatement(() -> new IReturnFragment(inferredValue.builder().get()), null);
+        }
+
+        /**
+         * Infers a continue, which ends the value case of the innermost consume around it, and which gives the state of
+         * that consume for the next element, see {@code Scope.continueState()}. The type of the state is the context
+         * of the value.
+         */
+        @Nonnull
+        @Override
+        public PendingStatement visitContinueStatement(@Nonnull final FrlIrParser.ContinueStatementContext ctx) {
+            final TypeInference.Term state = scope.continueState();
+            if (state == null) {
+                throw new IllegalArgumentException(CONTINUE_PLACE);
+            }
+            final Inferred value = infer(ctx.continueValue().expression(), state, CONTINUE_VALUE);
+            return new PendingStatement(() -> new IContinueFragment(value.builder().get()), null);
+        }
+
+        @Nonnull
+        @Override
+        public PendingStatement visitIfStatement(@Nonnull final FrlIrParser.IfStatementContext ctx) {
+            final Supplier<IControlFlowFragment> conditional = conditional(ctx.conditional());
+            return new PendingStatement(conditional::get, null);
+        }
+
+        /**
+         * Infers an if or an if let, also one that follows an {@code else}, which becomes the only statement of the
+         * else block. The condition of an if is a boolean, which is its context. The condition of an else if joins
+         * the inference of the if, as the condition of the if does; the two conditions share no inference variables,
+         * so their types are those that each would have on its own.
+         *
+         * <p>The value of an if let has a type of its own, see {@link #hasOwnType}, and that type must be nullable. A
+         * literal, {@code null}, an enum value, a closure, a stream block, and a constructor take their type from their
+         * context, so they would be nullable there, and they would never be null, or always: {@code if let x = 5} is an
+         * error, as in Swift. The variable has the type of the value without the nullability, and it is declared in a
+         * scope of the then block, as the variable of a for loop is. As for a for loop, an if let with an inference of its own
+         * solves it before it infers the then block, so that the variable has a {@code Known} term.</p>
+         */
+        @Nonnull
+        private Supplier<IControlFlowFragment> conditional(@Nonnull final FrlIrParser.ConditionalContext ctx) {
+            if (ctx.binding == null) {
+                final Inferred condition = infer(ctx.conditionExpression(),
+                        TypeInference.known(new IPrimitiveType(IPrimitiveType.Kind.BOOLEAN, false)),
+                        "the condition of an if must be a boolean");
+                final Supplier<IBlockFragment> thenBlock = block(ctx.thenBlock);
+                final Supplier<IBlockFragment> elseBlock = elseBlock(ctx);
+                return () -> new IIfFragment(condition.builder().get(), thenBlock.get(),
+                        elseBlock == null ? null : elseBlock.get());
+            }
+            Preconditions.checkArgument(hasOwnType(ctx.conditionExpression()), IF_LET_VALUE);
+            final TypeInference inference = inference();
+            final Inferred value = infer(ctx.conditionExpression(), null, IF_LET_VALUE);
+            final TypeInference.Term valueType = inference.unknown();
+            inference.unify(value.type(), TypeInference.nullable(valueType), IF_LET_VALUE);
+            final TypeInference.Term variableType;
+            if (hasOwnInference) {
+                inference.solve();
+                variableType = TypeInference.known(TypeInference.resolve(valueType));
+            } else {
+                variableType = valueType;
+            }
+            final String variable = name(ctx.binding);
+            final Supplier<IBlockFragment> thenBlock = inScope(blockScope(), () -> {
+                scope.declareVariable(variable, variableType);
+                return block(ctx.thenBlock);
+            });
+            final Supplier<IBlockFragment> elseBlock = elseBlock(ctx);
+            return () -> new IIfLetFragment(variable, value.builder().get(), thenBlock.get(),
+                    elseBlock == null ? null : elseBlock.get());
+        }
+
+        /**
+         * Infers the else block of an if or an if let: the block after {@code else}, or the else if, which becomes the
+         * only statement of the else block.
+         *
+         * @return the else block, or {@code null} if there is none
+         */
+        @Nullable
+        private Supplier<IBlockFragment> elseBlock(@Nonnull final FrlIrParser.ConditionalContext ctx) {
+            if (ctx.elseIf != null) {
+                final Supplier<IControlFlowFragment> elseIf =
+                        inScope(scope.enterBlock(), () -> conditional(ctx.elseIf));
+                return () -> new ICheckedBlockFragment(ImmutableList.of(elseIf.get()));
+            }
+            return ctx.elseBlock == null ? null : block(ctx.elseBlock);
+        }
+
+        /**
+         * Infers a for loop. The sequence is an array, and the element type of the array is the type of the loop
+         * variable. The visitor declares the variable after it infers the sequence, so the sequence cannot refer to
+         * it. The variable is in a scope of the loop, and the body is in a scope nested in it, as for the parameters
+         * of a closure.
+         *
+         * <p>If the loop has its own inference, the statements of the body get their own inferences too. Then the
+         * visitor calls {@code solve()} for the loop before it infers the body, and the variable gets a {@code Known}
+         * term. Example: with {@code numbers<T>(x: T) -> [T]}, the loop {@code for x in numbers(1) { h(x) }} in a
+         * function body makes {@code x} an int, so {@code h(y: bigint)} fails. In a closure, the body uses the
+         * inference of the loop, and {@code h(x)} makes {@code x} a bigint.</p>
+         */
+        @Nonnull
+        @Override
+        public PendingStatement visitForStatement(@Nonnull final FrlIrParser.ForStatementContext ctx) {
+            final FrlIrParser.ForLoopContext loop = ctx.forLoop();
+            final TypeInference inference = inference();
+            final TypeInference.Term elementType = inference.unknown();
+            final Inferred sequence = infer(loop.conditionExpression(), inference.array(elementType),
+                    "a for loop must iterate over an array that is not nullable");
+            final TypeInference.Term variableType;
+            if (hasOwnInference) {
+                inference.solve();
+                variableType = TypeInference.known(TypeInference.resolve(elementType));
+            } else {
+                variableType = elementType;
+            }
+            final String variable = name(loop.identifier());
+            final Supplier<IBlockFragment> body = inScope(scope.enterForLoop(!hasOwnInference), () -> {
+                scope.declareVariable(variable, variableType);
+                return block(loop.block());
+            });
+            return new PendingStatement(() -> new IForFragment(variable, sequence.builder().get(), body.get()), null);
+        }
+
+        /**
+         * Infers a switch. Its value has no context. The builder looks up the names of the cases among the values of
+         * the enum type of the value, once the value is typed, and the switch itself checks that its cases name every
+         * value of the enum type or that it has a default case. The statements of the cases are typed as those of the
+         * blocks of an if, see {@link #block(FrlIrParser.BlockContext)}.
+         */
+        @Nonnull
+        @Override
+        public PendingStatement visitSwitchStatement(@Nonnull final FrlIrParser.SwitchStatementContext ctx) {
+            final FrlIrParser.EnumSwitchContext enumSwitch = ctx.enumSwitch();
+            final String mismatch = "the value of a switch must be an enum value";
+            final Inferred value = infer(enumSwitch.conditionExpression(), null, mismatch);
+            final ImmutableList.Builder<List<String>> names = ImmutableList.builder();
+            final ImmutableList.Builder<Supplier<IBlockFragment>> bodies = ImmutableList.builder();
+            for (final FrlIrParser.SwitchCaseContext switchCase : enumSwitch.switchCase()) {
+                names.add(switchCase.nameAfterDot()
+                        .stream()
+                        .map(FrlIrFragmentVisitor::name)
+                        .collect(ImmutableList.toImmutableList()));
+                bodies.add(block(switchCase.statements()));
+            }
+            final Supplier<IBlockFragment> defaultBody =
+                    enumSwitch.defaultCase() == null ? null : block(enumSwitch.defaultCase().statements());
+            final List<List<String>> caseNames = names.build();
+            final List<Supplier<IBlockFragment>> caseBodies = bodies.build();
+            return new PendingStatement(() -> {
+                final IExpressionFragment builtValue = value.builder().get();
+                if (!(builtValue.type() instanceof IEnumType enumType)) {
+                    throw new IllegalArgumentException(mismatch);
+                }
+                final ImmutableList.Builder<ISwitchFragment.Case> cases = ImmutableList.builder();
+                for (int i = 0; i < caseNames.size(); i++) {
+                    cases.add(new ISwitchFragment.Case(caseNames.get(i)
+                            .stream()
+                            .map(name -> enumValue(enumType, name))
+                            .collect(ImmutableList.toImmutableList()), caseBodies.get(i).get()));
+                }
+                return new ISwitchFragment(builtValue, cases.build(), defaultBody == null ? null : defaultBody.get());
+            }, null);
+        }
+
+        /**
+         * Infers a consume, which can be where a yield can be, since its stopped case stops or ends the stream block
+         * that it is in. The consumed expression is a stream, whose element type is the type of the binding of the
+         * value case; the binding of the stopped case is a {@code stopReason}. The consume itself checks that the
+         * stopped case ends with a yield break on every path once it is built.
+         *
+         * <p>The initial value of a state has the type stated for the state as its context, or none, as the
+         * expression of an assignment. Its type is then the type of the state, which every case sees, and which is
+         * the context of the value of a continue in the value case, see {@code Scope.enterConsumeCase}. The consume
+         * itself checks that the value case of a consume with a state ends with a continue or a yield break on every
+         * path.</p>
+         */
+        @Nonnull
+        @Override
+        public PendingStatement visitConsumeStatement(@Nonnull final FrlIrParser.ConsumeStatementContext ctx) {
+            if (scope.yieldElementType() == null) {
+                throw new IllegalArgumentException(CONSUME_OUTSIDE_STREAM);
+            }
+            final FrlIrParser.ConsumeLoopContext loop = ctx.consumeLoop();
+            final TypeInference inference = inference();
+            final TypeInference.Term elementType = inference.unknown();
+            final Inferred stream = infer(loop.conditionExpression(), inference.stream(elementType),
+                    "a consume must consume a stream");
+            final FrlIrParser.ConsumeStateContext stateContext = loop.consumeState();
+            final String stateName = stateContext == null ? null : name(stateContext.identifier());
+            final Inferred initialValue = stateContext == null
+                    ? null
+                    : infer(stateContext.conditionExpression(),
+                            stateContext.type() == null ? null : TypeInference.known(type(stateContext.type())),
+                            CONSUME_STATE);
+            final TypeInference.Term stateType = initialValue == null ? null : initialValue.type();
+            Supplier<IConsumeFragment.Case> valueCase = null;
+            Supplier<IConsumeFragment.Case> endCase = null;
+            Supplier<IConsumeFragment.Case> stoppedCase = null;
+            for (final FrlIrParser.ConsumeCaseContext consumeCase : loop.consumeCase()) {
+                switch (name(consumeCase.kind)) {
+                    case "value" -> {
+                        Preconditions.checkArgument(valueCase == null && consumeCase.binding != null, CONSUME_CASES);
+                        valueCase = consumeCase(consumeCase, elementType, stateName, stateType, stateType);
+                    }
+                    case "end" -> {
+                        Preconditions.checkArgument(endCase == null && consumeCase.binding == null, CONSUME_CASES);
+                        endCase = consumeCase(consumeCase, null, stateName, stateType, null);
+                    }
+                    case "stopped" -> {
+                        Preconditions.checkArgument(stoppedCase == null && consumeCase.binding != null, CONSUME_CASES);
+                        stoppedCase = consumeCase(consumeCase, TypeInference.known(IConsumeFragment.STOP_REASON_TYPE),
+                                stateName, stateType, null);
+                    }
+                    default -> throw new IllegalArgumentException(CONSUME_CASES);
+                }
+            }
+            Preconditions.checkArgument(valueCase != null && stoppedCase != null, CONSUME_CASES);
+            final Supplier<IConsumeFragment.Case> value = valueCase;
+            final Supplier<IConsumeFragment.Case> end = endCase;
+            final Supplier<IConsumeFragment.Case> stopped = stoppedCase;
+            final boolean isGuarded = loop.GUARDED() != null;
+            return new PendingStatement(() -> new IConsumeFragment(stream.builder().get(),
+                    initialValue == null
+                            ? null
+                            : new IConsumeFragment.State(Objects.requireNonNull(stateName),
+                                    initialValue.builder().get()),
+                    value.get(), end == null ? null : end.get(), stopped.get(), isGuarded), null);
+        }
+
+        /**
+         * Infers a case of a consume. The state of the consume, if it has one, and the binding of the case, if it has
+         * one, are declared in a scope of the case, which the statements of the case are nested in.
+         *
+         * @param bindingType the type of the binding, or {@code null} if the case binds nothing
+         * @param stateName the name of the state of the consume, or {@code null} if it has none
+         * @param stateType the type of the state of the consume, or {@code null} if it has none
+         * @param continueState the type of the state that a continue in the case gives: the type of the state for the
+         *        value case of a consume with a state, and {@code null} for the other cases, which cannot continue
+         */
+        @Nonnull
+        private Supplier<IConsumeFragment.Case> consumeCase(@Nonnull final FrlIrParser.ConsumeCaseContext ctx,
+                                                            @Nullable final TypeInference.Term bindingType,
+                                                            @Nullable final String stateName,
+                                                            @Nullable final TypeInference.Term stateType,
+                                                            @Nullable final TypeInference.Term continueState) {
+            final String binding = ctx.binding == null ? null : name(ctx.binding);
+            final PendingStatements statements = inScope(scope.enterConsumeCase(continueState), () -> {
+                if (stateName != null) {
+                    scope.declareVariable(stateName, Objects.requireNonNull(stateType));
+                }
+                if (binding != null) {
+                    scope.declareVariable(binding, Objects.requireNonNull(bindingType));
+                }
+                return inScope(scope.enterBlock(), () -> statements(ctx.statements(), null));
+            });
+            return () -> new IConsumeFragment.Case(binding, new ICheckedBlockFragment(statements.builder().get()));
+        }
+
+        /**
+         * Infers the statements of a block of an if or a for. The block has a scope of its own, which inherits the
+         * element type of yields of the current scope, since the block runs as part of the block that the statement is
+         * in. The statements of the block join the inference of the statement, unless the statement has an inference
+         * of its own; they are then typed one by one, in a scope without an inference.
+         */
+        @Nonnull
+        private Supplier<IBlockFragment> block(@Nonnull final FrlIrParser.BlockContext ctx) {
+            return block(ctx.statements());
+        }
+
+        /**
+         * Infers statements that form a block of a statement of control flow, such as the statements of a case of a
+         * switch, see {@link #block(FrlIrParser.BlockContext)}.
+         */
+        @Nonnull
+        private Supplier<IBlockFragment> block(@Nonnull final FrlIrParser.StatementsContext ctx) {
+            final PendingStatements statements = inScope(blockScope(), () -> statements(ctx, null));
+            return () -> new ICheckedBlockFragment(statements.builder().get());
+        }
+
+        /**
+         * Returns the scope of a block of the statement, or of the scope that declares the variable of a for loop
+         * around its body, see {@link #block}.
+         */
+        @Nonnull
+        private Scope blockScope() {
+            return hasOwnInference ? scope.enterBlockWithoutInference() : scope.enterBlock();
+        }
+
+        @Nonnull
+        @Override
+        public PendingStatement visitExpressionStatement(@Nonnull final FrlIrParser.ExpressionStatementContext ctx) {
+            final Inferred value = infer(ctx.expression(), expectedValue,
+                    "the value of a body must be of the result type of its function or closure");
+            return new PendingStatement(() -> value.builder().get(), value.type());
+        }
+    }
+
+    /**
+     * Infers an expression, with one method for each alternative of the {@code expression}, the
+     * {@code conditionExpression}, the {@code primaryExpression}, and the {@code literal} rules. The result is an
+     * {@link Inferred}: the term of the expression, and a builder for its fragment. If the context requires a type, the
+     * visitor unifies the term with it, see {@link #fit}. An operation is a call of the function of its symbolic
+     * operator, and its operands are the arguments of that call, see {@link #operation}.
+     *
+     * <p>Example: the literal {@code 42} gets a new variable {@code vL} whose constraint permits only numeric types. In
+     * {@code f(42)} with {@code f(x: bigint)}, the expected type of {@code 42} stands for {@code bigint}. So
+     * {@code fit} gives {@code vL := bigint}, and after {@code solve()} the builder makes the literal {@code 42L}.</p>
+     */
+    private final class ExpressionInferenceVisitor extends FrlIrParserBaseVisitor<Inferred> {
+        /**
+         * The type that the context of the expression requires, if any. Examples: the type of a parameter, the type
+         * stated for a variable, and the result type of a body.
+         */
+        @Nullable
+        private final TypeInference.Term expected;
+        /**
+         * The message of the exception if the expression cannot have the expected type.
+         */
+        @Nonnull
+        private final String mismatch;
+
+        private ExpressionInferenceVisitor(@Nullable final TypeInference.Term expected,
+                                           @Nonnull final String mismatch) {
+            this.expected = expected;
+            this.mismatch = mismatch;
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitPostfixExpression(@Nonnull final FrlIrParser.PostfixExpressionContext ctx) {
+            return infer(ctx.primaryExpression(), ctx.postfix(), expected, mismatch);
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitPrefixExpression(@Nonnull final FrlIrParser.PrefixExpressionContext ctx) {
+            return prefixOperation(ctx.prefixOperator(), ctx.expression());
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitMultiplicativeExpression(@Nonnull final FrlIrParser.MultiplicativeExpressionContext ctx) {
+            final FrlIrParser.MultiplicativeOperatorContext operator = ctx.multiplicativeOperator();
+            return binaryOperation(operator.symbol, operator.typeArguments(), ctx.expression(0), ctx.expression(1));
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitAdditiveExpression(@Nonnull final FrlIrParser.AdditiveExpressionContext ctx) {
+            final FrlIrParser.AdditiveOperatorContext operator = ctx.additiveOperator();
+            return binaryOperation(operator.symbol, operator.typeArguments(), ctx.expression(0), ctx.expression(1));
+        }
+
+        /**
+         * Infers a comparison. ANTLR applies the comparisons from left to right, as it applies the other binary
+         * operators, so {@code a < b < c} is a comparison whose left operand is a comparison. The comparisons do not
+         * chain, so the visitor rejects that. A comparison in parentheses is a primary expression, so
+         * {@code (a < b) == c} is a valid comparison.
+         */
+        @Nonnull
+        @Override
+        public Inferred visitComparisonExpression(@Nonnull final FrlIrParser.ComparisonExpressionContext ctx) {
+            Preconditions.checkArgument(!(ctx.expression(0) instanceof FrlIrParser.ComparisonExpressionContext),
+                    COMPARISON_CHAIN);
+            final FrlIrParser.ComparisonOperatorContext operator = ctx.comparisonOperator();
+            return binaryOperation(operator.symbol, operator.typeArguments(), ctx.expression(0), ctx.expression(1));
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitConditionPostfixExpression(
+                @Nonnull final FrlIrParser.ConditionPostfixExpressionContext ctx) {
+            return infer(ctx.primaryExpression(), ctx.conditionPostfix(), expected, mismatch);
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitConditionPrefixExpression(
+                @Nonnull final FrlIrParser.ConditionPrefixExpressionContext ctx) {
+            return prefixOperation(ctx.prefixOperator(), ctx.conditionExpression());
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitConditionMultiplicativeExpression(
+                @Nonnull final FrlIrParser.ConditionMultiplicativeExpressionContext ctx) {
+            final FrlIrParser.MultiplicativeOperatorContext operator = ctx.multiplicativeOperator();
+            return binaryOperation(operator.symbol, operator.typeArguments(), ctx.conditionExpression(0),
+                    ctx.conditionExpression(1));
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitConditionAdditiveExpression(
+                @Nonnull final FrlIrParser.ConditionAdditiveExpressionContext ctx) {
+            final FrlIrParser.AdditiveOperatorContext operator = ctx.additiveOperator();
+            return binaryOperation(operator.symbol, operator.typeArguments(), ctx.conditionExpression(0),
+                    ctx.conditionExpression(1));
+        }
+
+        /**
+         * Infers a comparison in front of a block, which does not chain either, see
+         * {@link #visitComparisonExpression}.
+         */
+        @Nonnull
+        @Override
+        public Inferred visitConditionComparisonExpression(
+                @Nonnull final FrlIrParser.ConditionComparisonExpressionContext ctx) {
+            Preconditions.checkArgument(
+                    !(ctx.conditionExpression(0) instanceof FrlIrParser.ConditionComparisonExpressionContext),
+                    COMPARISON_CHAIN);
+            final FrlIrParser.ComparisonOperatorContext operator = ctx.comparisonOperator();
+            return binaryOperation(operator.symbol, operator.typeArguments(), ctx.conditionExpression(0),
+                    ctx.conditionExpression(1));
+        }
+
+        /**
+         * Infers a prefix operation, {@code -x} or {@code !b}: a call of the function of the symbolic operator, with
+         * the operand as its argument.
+         */
+        @Nonnull
+        private Inferred prefixOperation(@Nonnull final FrlIrParser.PrefixOperatorContext operator,
+                                         @Nonnull final ParseTree operand) {
+            return operation(prefixSymbolicOperator(operator), ImmutableList.of(operand), expected, mismatch);
+        }
+
+        /**
+         * Infers a binary operation, such as {@code a + b}: a call of the function of the symbolic operator, with the
+         * two operands as its arguments, in order.
+         */
+        @Nonnull
+        private Inferred binaryOperation(@Nonnull final Token symbol,
+                                         @Nullable final FrlIrParser.TypeArgumentsContext typeArguments,
+                                         @Nonnull final ParseTree left, @Nonnull final ParseTree right) {
+            return operation(new SymbolicOperatorUse(binarySymbolicOperator(symbol), typeArguments),
+                    ImmutableList.of(left, right), expected, mismatch);
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitLiteralExpression(@Nonnull final FrlIrParser.LiteralExpressionContext ctx) {
+            return fit(visit(ctx.literal()));
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitIntegerLiteral(@Nonnull final FrlIrParser.IntegerLiteralContext ctx) {
+            final String text = (ctx.MINUS() == null ? "" : "-") + ctx.INTEGER_LITERAL().getText();
+            return literal(TypeInference.LiteralKind.INTEGER, type -> numericValue(text, type));
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitFloatingLiteral(@Nonnull final FrlIrParser.FloatingLiteralContext ctx) {
+            final String text = (ctx.MINUS() == null ? "" : "-") + ctx.FLOATING_LITERAL().getText();
+            return literal(TypeInference.LiteralKind.FLOATING, type -> numericValue(text, type));
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitStringLiteral(@Nonnull final FrlIrParser.StringLiteralContext ctx) {
+            final String value = stringValue(ctx.STRING_LITERAL().getText());
+            return literal(TypeInference.LiteralKind.STRING, type -> value);
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitTrueLiteral(@Nonnull final FrlIrParser.TrueLiteralContext ctx) {
+            return literal(TypeInference.LiteralKind.BOOLEAN, type -> Boolean.TRUE);
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitFalseLiteral(@Nonnull final FrlIrParser.FalseLiteralContext ctx) {
+            return literal(TypeInference.LiteralKind.BOOLEAN, type -> Boolean.FALSE);
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitNullLiteral(@Nonnull final FrlIrParser.NullLiteralContext ctx) {
+            return literal(TypeInference.LiteralKind.NULL, type -> null);
+        }
+
+        /**
+         * Infers the type of a name. For a function, the method makes a reference with a new variable for each type
+         * parameter, see {@code TypeInference.instantiate}; type arguments after the name fix these variables. For an
+         * overloaded function, the reference refers to the variant that the inference chooses. For a variable, the
+         * method uses the term of the binding of the variable in the scope. The owner of the binding decides how:
+         * <ul>
+         *     <li>If the binding has no owner, or if the owner is the current inference, the reference uses the term
+         *     itself. Later equations of the statement can then still bind the variables in the term.</li>
+         *     <li>If the owner is another inference, the term must be resolved, and the reference uses a copy of its
+         *     type. So the current inference cannot bind a variable of another inference.</li>
+         * </ul>
+         * Example: in a function body, {@code let a = 42} and {@code let b = a} have different inferences. So
+         * {@code b} gets a copy of the type of {@code a}, which is {@code int}. A function nested in a closure can use
+         * a variable of the closure only if the type of the variable is known already.
+         */
+        @Nonnull
+        @Override
+        public Inferred visitNameExpression(@Nonnull final FrlIrParser.NameExpressionContext ctx) {
+            final TypeInference inference = inference();
+            final String name = name(ctx.identifier());
+            final Scope.Binding binding = scope.lookupValue(name)
+                    .orElseThrow(() -> new IllegalArgumentException(
+                            scope.lookupModule(name).isPresent() ? MODULE_NOT_VALUE : "unknown name"));
+            if (binding instanceof Scope.VariableBinding variable) {
+                Preconditions.checkArgument(ctx.typeArguments() == null, TYPE_ARGUMENTS);
+                final TypeInference.Term type;
+                if (variable.owner() == null || variable.owner() == inference) {
+                    type = variable.type();
+                } else {
+                    Preconditions.checkArgument(TypeInference.isResolved(variable.type()),
+                            "a function can use a variable of an enclosing closure or stream block only once its type "
+                                    + "is known");
+                    type = TypeInference.known(TypeInference.resolve(variable.type()));
+                }
+                return fit(new Inferred(type, () -> new IVariableReferenceFragment(name, TypeInference.resolve(type))));
+            }
+            return fit(reference((Scope.CalleeBinding)binding, optionalTypeArguments(ctx.typeArguments())));
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitClosureExpression(@Nonnull final FrlIrParser.ClosureExpressionContext ctx) {
+            return inferClosure(ctx.closure());
+        }
+
+        /**
+         * Infers a parenthesized expression as the expression in the parentheses. The parentheses only group, so the
+         * context of the parentheses is the context of that expression, and a name in them keeps the labels of its
+         * function: {@code (f)(x: 1)} needs the label of {@code f}.
+         */
+        @Nonnull
+        @Override
+        public Inferred visitParenthesizedExpression(@Nonnull final FrlIrParser.ParenthesizedExpressionContext ctx) {
+            return infer(ctx.expression(), expected, mismatch);
+        }
+
+        /**
+         * Infers the type of a record constructor: the short form, {@code (id: 1, name: "a")}, or the long form,
+         * {@code #record(id: 1, name: "a")}. Both forms give the same fragment. Only the long form can have no fields
+         * or one field without a name, and only the long form takes type arguments, which state the fields:
+         * {@code #record<id(1): bigint>(id: 5)}.
+         * <ul>
+         *     <li>Without type arguments, each field gets a new variable for its type, and the label of the field, if
+         *     it has one, as its name.</li>
+         *     <li>With type arguments, each field has the type, the name, and the number that they state. The labels
+         *     follow the rule of a call: a value has the name of its field as its label, and no label if the field has
+         *     none.</li>
+         * </ul>
+         * The type of the constructor is the term of a record constructor over these fields, which can still become
+         * nullable, see {@code TypeInference.recordConstructor}. The method unifies this type with the expected type
+         * before it infers the values. So the context gives each value its type, as the type of a parameter does to an
+         * argument, and the context decides whether the record is nullable.
+         *
+         * <p>Example: in {@code let k: record<bigint, string?> = (10, null)}, the fields get {@code vA} and {@code vB},
+         * and the constructor gets {@code vK}, which stands for {@code record<vA, vB>}, nullable or not. The expected
+         * type gives {@code vK := record<bigint, string?>}, so {@code vA := bigint} and {@code vB := string?}. Then
+         * {@code 10} becomes a bigint, and {@code null} a nullable string.</p>
+         */
+        @Nonnull
+        @Override
+        public Inferred visitRecordExpression(@Nonnull final FrlIrParser.RecordExpressionContext ctx) {
+            final TypeInference inference = inference();
+            final FrlIrParser.RecordConstructorContext record = ctx.recordConstructor();
+            final List<Optional<String>> labels;
+            final List<FrlIrParser.ExpressionContext> values;
+            if (record.label != null) {
+                // the short form of a record of one field, which has a label
+                labels = ImmutableList.of(fieldName(record.label));
+                values = ImmutableList.of(record.expression());
+            } else {
+                // the short form of two fields or more, or the long form of any number of fields
+                labels = record.recordConstructorField()
+                        .stream()
+                        .map(field -> fieldName(field.label))
+                        .collect(ImmutableList.toImmutableList());
+                values = record.recordConstructorField()
+                        .stream()
+                        .map(FrlIrParser.RecordConstructorFieldContext::expression)
+                        .collect(ImmutableList.toImmutableList());
+            }
+            final List<String> presentLabels =
+                    labels.stream().flatMap(Optional::stream).collect(ImmutableList.toImmutableList());
+            Preconditions.checkArgument(presentLabels.stream().distinct().count() == presentLabels.size(),
+                    "the fields of a record must have distinct names");
+            final IRecordType stated = record.recordTypeArguments() == null
+                    ? null
+                    : recordType(record.recordTypeArguments());
+            final ImmutableList<TypeInference.Term> fieldTypes;
+            final TypeInference.Term type;
+            if (stated == null) {
+                fieldTypes = values.stream()
+                        .map(value -> inference.unknown())
+                        .collect(ImmutableList.toImmutableList());
+                type = inference.recordConstructor(fieldTypes, labels);
+            } else {
+                // the type arguments are the fields, and a value has the label of its field, as an argument has the
+                // label of its parameter
+                Preconditions.checkArgument(stated.fields().size() == values.size(), RECORD_CONSTRUCTOR_VALUES);
+                for (int i = 0; i < values.size(); i++) {
+                    Preconditions.checkArgument(labels.get(i).equals(stated.fields().get(i).name()),
+                            RECORD_CONSTRUCTOR_LABELS);
+                }
+                fieldTypes = stated.fields()
+                        .stream()
+                        .map(field -> TypeInference.known(field.type()))
+                        .collect(ImmutableList.toImmutableList());
+                type = inference.recordConstructor(stated);
+            }
+            if (expected != null) {
+                inference.unify(type, expected, mismatch);
+            }
+            // with type arguments, a value that does not fit is wrong with respect to them, not to the context
+            final String valueMismatch = stated == null ? mismatch : RECORD_CONSTRUCTOR_VALUE_MISMATCH;
+            final ImmutableList.Builder<Inferred> inferredValues = ImmutableList.builder();
+            for (int i = 0; i < values.size(); i++) {
+                inferredValues.add(infer(values.get(i), fieldTypes.get(i), valueMismatch));
+            }
+            final ImmutableList<Inferred> builtValues = inferredValues.build();
+            return new Inferred(type, () -> {
+                final ImmutableList.Builder<IRecordConstructorFragment.Field> fields = ImmutableList.builder();
+                for (int i = 0; i < builtValues.size(); i++) {
+                    fields.add(new IRecordConstructorFragment.Field(builtValues.get(i).builder().get(), labels.get(i),
+                            stated == null ? Optional.empty() : stated.fields().get(i).number()));
+                }
+                return new IRecordConstructorFragment(TypeInference.resolve(type).isNullable(), fields.build());
+            });
+        }
+
+        /**
+         * Infers the type of an array constructor, {@code [1, 2]}. The elements have one type, a new variable, which is
+         * the element type of the array. As for a record constructor, the context comes first: it gives the elements
+         * their type, and it can make the array nullable, see {@code TypeInference.arrayConstructor}. Without a
+         * context, the elements agree on a type, and the empty array, {@code []}, has no element type, so it needs a
+         * context.
+         */
+        @Nonnull
+        @Override
+        public Inferred visitArrayExpression(@Nonnull final FrlIrParser.ArrayExpressionContext ctx) {
+            final TypeInference inference = inference();
+            final TypeInference.Term elementType = inference.unknown();
+            final TypeInference.Term type = inference.arrayConstructor(elementType);
+            if (expected != null) {
+                inference.unify(type, expected, mismatch);
+            }
+            final ImmutableList.Builder<Inferred> inferredElements = ImmutableList.builder();
+            for (final FrlIrParser.ExpressionContext element : ctx.arrayConstructor().expression()) {
+                inferredElements.add(infer(element, elementType, ARRAY_ELEMENT_MISMATCH));
+            }
+            final ImmutableList<Inferred> builtElements = inferredElements.build();
+            // the structure of the variable of an array constructor makes its type an array type
+            return new Inferred(type, () -> new IArrayConstructorFragment((IArrayType)TypeInference.resolve(type),
+                    builtElements.stream()
+                            .map(element -> element.builder().get())
+                            .collect(ImmutableList.toImmutableList())));
+        }
+
+        /**
+         * Infers the type of a meta constructor, {@code #meta<int>()}: the meta type of its type argument. As for a
+         * generic function, the type argument is optional, and without it the type comes from the context, as in
+         * {@code let m: meta<int> = #meta()}. The type argument can be a type parameter of an enclosing function,
+         * since the runtime specializes a function before it runs it.
+         */
+        @Nonnull
+        @Override
+        public Inferred visitMetaExpression(@Nonnull final FrlIrParser.MetaExpressionContext ctx) {
+            final FrlIrParser.MetaConstructorContext meta = ctx.metaConstructor();
+            final TypeInference.Term typeArgument;
+            if (meta.typeArguments() == null) {
+                typeArgument = inference().unknown();
+            } else {
+                final List<IType> typeArguments = typeArguments(meta.typeArguments());
+                Preconditions.checkArgument(typeArguments.size() == 1, "#meta takes one type argument");
+                typeArgument = TypeInference.known(typeArguments.get(0));
+            }
+            return fit(new Inferred(inference().meta(typeArgument),
+                    () -> new IMetaConstructorFragment(TypeInference.resolve(typeArgument))));
+        }
+
+        /**
+         * Infers the type of a nullable conversion, {@code #nullable(x)}: the type of {@code x} made nullable. The
+         * context gives the value its type without the nullability, so in {@code let y: int? = #nullable(5)}, the
+         * literal is an {@code int}, and a context of a type that is not nullable fails. The fragment checks that the
+         * type of the value is not nullable already and that it can be nullable.
+         */
+        @Nonnull
+        @Override
+        public Inferred visitNullableExpression(@Nonnull final FrlIrParser.NullableExpressionContext ctx) {
+            final TypeInference inference = inference();
+            final TypeInference.Term valueType = inference.unknown();
+            final TypeInference.Term type = TypeInference.nullable(valueType);
+            if (expected != null) {
+                inference.unify(type, expected, mismatch);
+            }
+            final Inferred value = infer(ctx.nullableConstructor().expression(), valueType, NULLABLE_VALUE);
+            return new Inferred(type, () -> new INullableFragment(value.builder().get()));
+        }
+
+        /**
+         * Infers the type of an enum value, {@code .RED}: the enum type that the context requires. Enum types have no
+         * names, so the value alone does not tell its type. The type must be known at this point, as the type of a
+         * record must be known at a field access, and a nullable context makes the value nullable.
+         *
+         * <p>Example: in {@code pair(a: c, b: .RED)} with {@code pair<T>(a: T, b: T)}, the argument {@code c} gives
+         * {@code vT} its enum type before the visitor reaches {@code .RED}, so {@code .RED} has a known context. In
+         * {@code pair(a: .RED, b: c)}, {@code vT} is still open at {@code .RED}, and the method fails.</p>
+         */
+        @Nonnull
+        @Override
+        public Inferred visitEnumLiteral(@Nonnull final FrlIrParser.EnumLiteralContext ctx) {
+            Preconditions.checkArgument(expected != null && TypeInference.isResolved(expected),
+                    "the enum type of an enum value must be known where the value is written");
+            if (!(TypeInference.resolve(expected) instanceof IEnumType enumType)) {
+                throw new IllegalArgumentException("an enum value needs an enum type as its context");
+            }
+            final String name = name(ctx.nameAfterDot());
+            final IEnumType.Value value = enumValue(enumType, name);
+            return new Inferred(TypeInference.known(enumType), () -> new ILiteralFragment(value, enumType));
+        }
+
+        /**
+         * Infers the type of a stream block, {@code stream { … }}, a stream of a new inference variable. The stream
+         * type is unified with the expected type before the block is inferred, so that the context determines the
+         * element type and every yield has it as the context of its value; without a context, the yielded values
+         * determine it. The scope of the block inherits the inference of the statement that the stream block is in, so
+         * the statements of the block join it, as those of a closure do. The block has no value, so a single expression
+         * in it has no context, and its scope has no target of returns, since a yield break ends a stream block.
+         */
+        @Nonnull
+        @Override
+        public Inferred visitStreamExpression(@Nonnull final FrlIrParser.StreamExpressionContext ctx) {
+            final TypeInference inference = inference();
+            final TypeInference.Term elementType = inference.unknown();
+            final TypeInference.Term type = inference.stream(elementType);
+            if (expected != null) {
+                inference.unify(type, expected, mismatch);
+            }
+            final PendingStatements block = inScope(scope.enterStream(elementType),
+                    () -> statements(ctx.streamBlock().block().statements(), null));
+            return new Inferred(type, () -> new IStreamBlockFragment(TypeInference.resolve(elementType),
+                    new ICheckedBlockFragment(block.builder().get())));
+        }
+
+        /**
+         * Infers the type of a closure, also of a trailing closure. A parameter or a result without a stated type gets
+         * a new variable. The method unifies the function type of the closure with the expected type before it
+         * infers the body. So the context fixes the types that the closure leaves out, and the body sees them. The
+         * closure then needs no {@link #fit}. The scope of the closure uses the inference of the statement that the
+         * closure is in, so the statements of the body use it too. The scope has no element type of yields, because a
+         * closure cannot yield, and a return in the body leaves the closure. If neither the closure nor the context
+         * states the result type, the result type is the type of the single expression of the body, or the type of the
+         * values of its returns, or {@code void} if the body has neither.
+         *
+         * <p>Example: the closure {@code { x in h(x) }} with the expected type {@code (vT) -> vU} gets the term
+         * {@code (vX) -> vC}. The method unifies the two, which gives {@code vX := vT} and {@code vC := vU}. Then the
+         * body {@code h(x)} with {@code h(y: bigint) -> string} gives {@code vT := bigint} and
+         * {@code vU := string}.</p>
+         */
+        @Nonnull
+        private Inferred inferClosure(@Nonnull final FrlIrParser.ClosureContext closure) {
+            final TypeInference inference = inference();
+            return inScope(scope.enterClosure(), () -> {
+                final FrlIrParser.ClosureSignatureContext signature = closure.closureSignature();
+                final ImmutableList<ClosureParameter> parameters = signature == null
+                        ? ImmutableList.of()
+                        : new ClosureParameterInferenceVisitor().visit(signature.closureParameterClause());
+                final IType statedResultType = signature == null || signature.type() == null
+                        ? null
+                        : type(signature.type());
+                final TypeInference.Term resultType = statedResultType == null
+                        ? inference.unknown()
+                        : TypeInference.known(statedResultType);
+                final TypeInference.Term type = inference.function(parameters.stream()
+                        .map(ClosureParameter::type)
+                        .collect(ImmutableList.toImmutableList()), resultType);
+                if (expected != null) {
+                    inference.unify(type, expected, mismatch);
+                }
+                parameters.forEach(parameter -> scope.declareVariable(parameter.name(), parameter.type()));
+                final boolean discardsValue = statedResultType != null && statedResultType.isVoid();
+                final Scope.ReturnTarget target = new Scope.ReturnTarget(resultType);
+                final PendingStatements body = inScope(scope.enterBody(target),
+                        () -> statements(closure.statements(), discardsValue ? null : resultType));
+                if (statedResultType == null && body.valueType() == null && !target.returnsValue()) {
+                    // a body that is not a single expression and returns no value returns void, as in Swift
+                    inference.unify(resultType, TypeInference.known(voidType()),
+                            "a body of a closure that is not a single expression gives its value with a return");
+                }
+                return new Inferred(type, () -> new IClosureFragment(parameters.stream()
+                        .map(parameter -> new IClosureFragment.Parameter(parameter.name(),
+                                TypeInference.resolve(parameter.type())))
+                        .collect(ImmutableList.toImmutableList()), TypeInference.resolve(resultType),
+                        new ICheckedBlockFragment(body.builder().get())));
+            });
+        }
+
+        /**
+         * Requires the type of an expression to be the expected type, if there is one.
+         */
+        @Nonnull
+        private Inferred fit(@Nonnull final Inferred inferred) {
+            if (expected != null) {
+                inference().unify(inferred.type(), expected, mismatch);
+            }
+            return inferred;
+        }
+    }
+
+    /**
+     * Infers a postfix of an expression, with one method for each alternative of the {@code postfix} and the
+     * {@code conditionPostfix} rules. A postfix is one of three things:
+     * <ul>
+     *     <li>a call of the expression before it;</li>
+     *     <li>a dot call of a function with the expression before it as the first argument;</li>
+     *     <li>a field access of the record before it, by name or by ordinal.</li>
+     * </ul>
+     * A trailing closure is the last argument of a call, except in the expression in front of a block. Each call goes
+     * through {@link FrlIrFragmentVisitor#inferCall}, so each argument has the type of its parameter as its expected
+     * type.
+     *
+     * <p>Example: in {@code xs.map { x in x }} with {@code map<T, U>(xs: [T], f: (T) -> U) -> [U]} and
+     * {@code xs: [int]}, the dot call unifies the type of {@code xs} with the first parameter, which gives
+     * {@code vT := int}. The closure then has an expected type that stands for {@code (int) -> vU}. So its parameter
+     * {@code x} is an int, and its body gives {@code vU := int}.</p>
+     */
+    private final class PostfixInferenceVisitor extends FrlIrParserBaseVisitor<Inferred> {
+        /**
+         * The expression that the postfix applies to.
+         */
+        @Nonnull
+        private final Inferred before;
+        /**
+         * The type that the context of the postfix requires, if any.
+         */
+        @Nullable
+        private final TypeInference.Term expected;
+        /**
+         * The message of the exception if the postfix cannot have the expected type.
+         */
+        @Nonnull
+        private final String mismatch;
+
+        private PostfixInferenceVisitor(@Nonnull final Inferred before, @Nullable final TypeInference.Term expected,
+                                        @Nonnull final String mismatch) {
+            this.before = before;
+            this.expected = expected;
+            this.mismatch = mismatch;
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitCallPostfix(@Nonnull final FrlIrParser.CallPostfixContext ctx) {
+            return call(callArguments(ctx.callArguments()));
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitSubscriptPostfix(@Nonnull final FrlIrParser.SubscriptPostfixContext ctx) {
+            return subscript(ctx.expression());
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitDotCallPostfix(@Nonnull final FrlIrParser.DotCallPostfixContext ctx) {
+            return dotCall(ctx.nameAfterDot(), ctx.typeArguments(), callArguments(ctx.callArguments()));
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitFieldPostfix(@Nonnull final FrlIrParser.FieldPostfixContext ctx) {
+            return fieldByName(ctx.nameAfterDot());
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitOrdinalPostfix(@Nonnull final FrlIrParser.OrdinalPostfixContext ctx) {
+            return fieldAccess(before, ordinal(ctx.INTEGER_LITERAL().getText()), expected);
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitOrdinalPairPostfix(@Nonnull final FrlIrParser.OrdinalPairPostfixContext ctx) {
+            return fieldsByOrdinals(ctx.FLOATING_LITERAL().getText());
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitNullableFieldPostfix(@Nonnull final FrlIrParser.NullableFieldPostfixContext ctx) {
+            return nullableFieldByName(ctx.nameAfterDot());
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitNullableOrdinalPostfix(@Nonnull final FrlIrParser.NullableOrdinalPostfixContext ctx) {
+            return nullableFieldAccess(ordinal(ctx.INTEGER_LITERAL().getText()));
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitNullableOrdinalPairPostfix(
+                @Nonnull final FrlIrParser.NullableOrdinalPairPostfixContext ctx) {
+            throw new IllegalArgumentException(NULLABLE_ORDINAL_PAIR);
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitConditionCallPostfix(@Nonnull final FrlIrParser.ConditionCallPostfixContext ctx) {
+            return call(callArguments(ctx.arguments()));
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitConditionSubscriptPostfix(
+                @Nonnull final FrlIrParser.ConditionSubscriptPostfixContext ctx) {
+            return subscript(ctx.expression());
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitConditionDotCallPostfix(@Nonnull final FrlIrParser.ConditionDotCallPostfixContext ctx) {
+            return dotCall(ctx.nameAfterDot(), ctx.typeArguments(), callArguments(ctx.arguments()));
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitConditionFieldPostfix(@Nonnull final FrlIrParser.ConditionFieldPostfixContext ctx) {
+            return fieldByName(ctx.nameAfterDot());
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitConditionOrdinalPostfix(@Nonnull final FrlIrParser.ConditionOrdinalPostfixContext ctx) {
+            return fieldAccess(before, ordinal(ctx.INTEGER_LITERAL().getText()), expected);
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitConditionOrdinalPairPostfix(
+                @Nonnull final FrlIrParser.ConditionOrdinalPairPostfixContext ctx) {
+            return fieldsByOrdinals(ctx.FLOATING_LITERAL().getText());
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitConditionNullableFieldPostfix(
+                @Nonnull final FrlIrParser.ConditionNullableFieldPostfixContext ctx) {
+            return nullableFieldByName(ctx.nameAfterDot());
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitConditionNullableOrdinalPostfix(
+                @Nonnull final FrlIrParser.ConditionNullableOrdinalPostfixContext ctx) {
+            return nullableFieldAccess(ordinal(ctx.INTEGER_LITERAL().getText()));
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitConditionNullableOrdinalPairPostfix(
+                @Nonnull final FrlIrParser.ConditionNullableOrdinalPairPostfixContext ctx) {
+            throw new IllegalArgumentException(NULLABLE_ORDINAL_PAIR);
+        }
+
+        /**
+         * Infers a field access by name, {@code x.name}. The name gives the ordinal of the field in the record type of
+         * {@code x}, and the fragment holds only that ordinal.
+         */
+        @Nonnull
+        private Inferred fieldByName(@Nonnull final FrlIrParser.NameAfterDotContext name) {
+            return fieldAccess(before, inference().fieldOrdinal(before.type(), name(name)), expected);
+        }
+
+        /**
+         * Infers two field accesses by ordinal that the lexer reads as one floating-point literal: {@code x.0.1} is
+         * the field at ordinal 1 of the field at ordinal 0. Only a literal of two whole numbers with a point between
+         * them is such a pair; a literal with an exponent is not.
+         */
+        @Nonnull
+        private Inferred fieldsByOrdinals(@Nonnull final String text) {
+            Preconditions.checkArgument(ORDINAL_PAIR.matcher(text).matches(), TypeInference.NO_SUCH_FIELD);
+            final int point = text.indexOf('.');
+            final Inferred first = fieldAccess(before, ordinal(text.substring(0, point)), null);
+            return fieldAccess(first, ordinal(text.substring(point + 1)), expected);
+        }
+
+        /**
+         * Infers an access to the field at an ordinal of a record. The type of the access is the term of the type of
+         * the field, which the record type of the record gives, see {@code TypeInference.fieldType}. If the context
+         * requires a type, the access must have it.
+         *
+         * @param record the record whose field the access reads
+         * @param ordinal the position of the field in the record type
+         * @param expectedType the type that the context of the access requires, or {@code null} if it requires none
+         */
+        @Nonnull
+        private Inferred fieldAccess(@Nonnull final Inferred record, final int ordinal,
+                                     @Nullable final TypeInference.Term expectedType) {
+            final TypeInference.Term type = inference().fieldType(record.type(), ordinal);
+            if (expectedType != null) {
+                inference().unify(type, expectedType, mismatch);
+            }
+            return new Inferred(type, () -> new IFieldAccessFragment(record.builder().get(), ordinal));
+        }
+
+        /**
+         * Infers a subscript, {@code xs[i]}: the element of the array before the postfix at the position that the index
+         * gives. The array is an array that is not nullable, whose element type is the type of the subscript, so an
+         * array whose type is not known yet becomes an array, as the array of a for loop does. The index is an
+         * {@code int}, which is its context, so a literal index is an int. If the context of the subscript requires a
+         * type, the element type must be it, which gives the elements of an array constructor their type, as in
+         * {@code let x: bigint = [1, 2][0]}.
+         */
+        @Nonnull
+        private Inferred subscript(@Nonnull final FrlIrParser.ExpressionContext index) {
+            final TypeInference.Term elementType = inference().unknown();
+            inference().unify(before.type(), inference().array(elementType), SUBSCRIPT_ARRAY);
+            final Inferred inferredIndex = infer(index,
+                    TypeInference.known(new IPrimitiveType(IPrimitiveType.Kind.INT, false)), SUBSCRIPT_INDEX);
+            if (expected != null) {
+                inference().unify(elementType, expected, mismatch);
+            }
+            return new Inferred(elementType,
+                    () -> new ISubscriptFragment(before.builder().get(), inferredIndex.builder().get()));
+        }
+
+        /**
+         * Infers a nullable field access by name, {@code x?.name}, which reads the field of the name of the nullable
+         * record {@code x}, see {@link #nullableFieldAccess}.
+         */
+        @Nonnull
+        private Inferred nullableFieldByName(@Nonnull final FrlIrParser.NameAfterDotContext name) {
+            return nullableFieldAccess(inference().nullableFieldOrdinal(before.type(), name(name)));
+        }
+
+        /**
+         * Infers a nullable field access, {@code x?.0}: the field at an ordinal of the nullable record before the
+         * postfix, or null if the record is null. The type of the access is the term of the type of the field made
+         * nullable, see {@code TypeInference.nullableFieldType}. If the context requires a type, the access must have
+         * it.
+         */
+        @Nonnull
+        private Inferred nullableFieldAccess(final int ordinal) {
+            final TypeInference.Term type = inference().nullableFieldType(before.type(), ordinal);
+            if (expected != null) {
+                inference().unify(type, expected, mismatch);
+            }
+            return new Inferred(type, () -> new INullableFieldAccessFragment(before.builder().get(), ordinal));
+        }
+
+        /**
+         * Infers a call of the expression before the postfix. If that expression names a declared function, also an
+         * overloaded one, the arguments have the labels of its parameters. Otherwise, the callee is a function value,
+         * and the arguments have no labels.
+         */
+        @Nonnull
+        private Inferred call(@Nonnull final List<CallArgument> arguments) {
+            checkLabels(before.parameters(), arguments);
+            return inferCall(before, arguments, expected, mismatch);
+        }
+
+        /**
+         * Infers a dot call, {@code x.f(1)}, which calls the function {@code f} with {@code x} as its first argument. The
+         * name is looked up among the functions only, so that a variable of the name does not hide the function.
+         * {@code x} is inferred before the function is known, so its type gets no context from the function's first
+         * parameter until it is unified with that parameter. The first argument has no label, also if the first
+         * parameter has a label. The other arguments have the labels of the other parameters.
+         *
+         * @param typeArguments the type arguments after the name of the function, or {@code null} if there are none
+         * @param arguments the arguments after the first one, in order
+         */
+        @Nonnull
+        private Inferred dotCall(@Nonnull final FrlIrParser.NameAfterDotContext function,
+                                 @Nullable final FrlIrParser.TypeArgumentsContext typeArguments,
+                                 @Nonnull final List<CallArgument> arguments) {
+            final Scope.CalleeBinding binding = scope.lookupFunction(name(function))
+                    .orElseThrow(() -> new IllegalArgumentException("unknown function"));
+            final Inferred callee = reference(binding, optionalTypeArguments(typeArguments));
+            // a reference to a declared function has the parameters of the function
+            final List<IFunctionDefinitionFragment.Parameter> parameters = Objects.requireNonNull(callee.parameters());
+            checkLabels(parameters.isEmpty() ? parameters : parameters.subList(1, parameters.size()), arguments);
+            // the receiver is inferred already, without a context, so its type is its own
+            final CallArgument receiver = new CallArgument(null, false, true, parameterType -> {
+                inference().unify(before.type(), parameterType, ARGUMENT_MISMATCH);
+                return before;
+            });
+            return inferCall(callee, ImmutableList.<CallArgument>builder()
+                    .add(receiver)
+                    .addAll(arguments)
+                    .build(), expected, mismatch);
+        }
+    }
+
+    /**
+     * Infers the postfix that names the function of a module in a qualified name, see {@link #memberName}, with one
+     * method for each alternative of the {@code postfix} and the {@code conditionPostfix} rules that can name it. The
+     * postfix is a call of the function, {@code scan.foo(x)}, or a reference to it, {@code scan.foo}. Unlike a dot
+     * call, the call has no receiver: its arguments are those in the parentheses and a trailing closure, and they have
+     * the labels of the parameters of the function. The reference refers to the function, so a reference to a function
+     * of another module, or to a function of the program of the same name, is another reference.
+     */
+    private final class MemberInferenceVisitor extends FrlIrParserBaseVisitor<Inferred> {
+        /**
+         * The module whose function the postfix names.
+         */
+        @Nonnull
+        private final Scope.ModuleBinding module;
+        /**
+         * The type that the context of the postfix requires, if any.
+         */
+        @Nullable
+        private final TypeInference.Term expected;
+        /**
+         * The message of the exception if the postfix cannot have the expected type.
+         */
+        @Nonnull
+        private final String mismatch;
+
+        private MemberInferenceVisitor(@Nonnull final Scope.ModuleBinding module,
+                                       @Nullable final TypeInference.Term expected, @Nonnull final String mismatch) {
+            this.module = module;
+            this.expected = expected;
+            this.mismatch = mismatch;
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitFieldPostfix(@Nonnull final FrlIrParser.FieldPostfixContext ctx) {
+            return memberReference(ctx.nameAfterDot());
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitDotCallPostfix(@Nonnull final FrlIrParser.DotCallPostfixContext ctx) {
+            return memberCall(ctx.nameAfterDot(), ctx.typeArguments(), callArguments(ctx.callArguments()));
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitConditionFieldPostfix(@Nonnull final FrlIrParser.ConditionFieldPostfixContext ctx) {
+            return memberReference(ctx.nameAfterDot());
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitConditionDotCallPostfix(@Nonnull final FrlIrParser.ConditionDotCallPostfixContext ctx) {
+            return memberCall(ctx.nameAfterDot(), ctx.typeArguments(), callArguments(ctx.arguments()));
+        }
+
+        /**
+         * Infers a reference to a function of the module. If the context requires a type, the reference must have
+         * it, as a reference by a simple name must.
+         */
+        @Nonnull
+        private Inferred memberReference(@Nonnull final FrlIrParser.NameAfterDotContext name) {
+            final Inferred reference = reference(member(name), null);
+            if (expected != null) {
+                inference().unify(reference.type(), expected, mismatch);
+            }
+            return reference;
+        }
+
+        /**
+         * Infers a call of a function of the module, as a call of a function by a simple name.
+         *
+         * @param typeArguments the type arguments after the name of the function, or {@code null} if there are none
+         * @param arguments the arguments, in order
+         */
+        @Nonnull
+        private Inferred memberCall(@Nonnull final FrlIrParser.NameAfterDotContext name,
+                                    @Nullable final FrlIrParser.TypeArgumentsContext typeArguments,
+                                    @Nonnull final List<CallArgument> arguments) {
+            final Inferred callee = reference(member(name), optionalTypeArguments(typeArguments));
+            checkLabels(callee.parameters(), arguments);
+            return inferCall(callee, arguments, expected, mismatch);
+        }
+
+        @Nonnull
+        private Scope.CalleeBinding member(@Nonnull final FrlIrParser.NameAfterDotContext name) {
+            return module.memberFunction(name(name)).orElseThrow(() -> new IllegalArgumentException(NO_SUCH_MEMBER));
+        }
+    }
+
+    /**
+     * Returns the parameters of a closure, with one method for each alternative of the {@code closureParameterClause}
+     * rule. A parameter with a stated type gets a {@code Known} term. A parameter without a stated type gets a new
+     * variable, which the context of the closure or its body fixes later. Example: in {@code { (x, y: int) in x }},
+     * {@code x} gets a new variable {@code vX}, and {@code y} gets the term {@code known(int)}.
+     */
+    private final class ClosureParameterInferenceVisitor
+            extends FrlIrParserBaseVisitor<ImmutableList<ClosureParameter>> {
+        @Nonnull
+        @Override
+        public ImmutableList<ClosureParameter> visitParenthesizedClosureParameters(
+                @Nonnull final FrlIrParser.ParenthesizedClosureParametersContext ctx) {
+            final TypeInference inference = inference();
+            return ctx.closureParameter()
+                    .stream()
+                    .map(parameter -> new ClosureParameter(name(parameter.identifier()), parameter.type() == null
+                            ? inference.unknown()
+                            : TypeInference.known(type(parameter.type()))))
+                    .collect(ImmutableList.toImmutableList());
+        }
+
+        @Nonnull
+        @Override
+        public ImmutableList<ClosureParameter> visitBareClosureParameters(
+                @Nonnull final FrlIrParser.BareClosureParametersContext ctx) {
+            final TypeInference inference = inference();
+            return ctx.identifier()
+                    .stream()
+                    .map(identifier -> new ClosureParameter(name(identifier), inference.unknown()))
+                    .collect(ImmutableList.toImmutableList());
+        }
+    }
+
+    /**
+     * An expression during inference: the term of its type, and a builder for its fragment. The builder calls
+     * {@code resolve} on its terms, so call it only after {@code solve()} ran for the inference of the statement.
+     * Example: the literal {@code 42} gives the term {@code vL}, and a builder that makes an {@code ILiteralFragment}
+     * with the type that {@code vL} resolves to.
+     *
+     * @param type the term of the type of the expression
+     * @param builder builds the expression; call it only after the inference is solved
+     * @param parameters the parameters of the declared function that the expression names, also of an overloaded
+     *        one, or {@code null} if the expression does not name one. A call of the expression checks its arguments
+     *        against the labels of these parameters.
+     * @param writesTypeArguments whether the expression names a function with type arguments, as {@code id<int>}
+     *        does. A call of such an expression fixes the types of its parameters before its arguments, so an
+     *        argument can stand for a nullable parameter by substitution, see {@code TypeInference.substitute}.
+     */
+    private record Inferred(@Nonnull TypeInference.Term type, @Nonnull Supplier<IExpressionFragment> builder,
+                            @Nullable List<IFunctionDefinitionFragment.Parameter> parameters,
+                            boolean writesTypeArguments) {
+        /**
+         * Creates an expression that does not name a declared function.
+         *
+         * @param type the term of the type of the expression
+         * @param builder builds the expression; call it only after the inference is solved
+         */
+        private Inferred(@Nonnull final TypeInference.Term type, @Nonnull final Supplier<IExpressionFragment> builder) {
+            this(type, builder, null, false);
+        }
+
+        /**
+         * Creates an expression that names a declared function, without type arguments.
+         *
+         * @param type the term of the type of the expression
+         * @param builder builds the expression; call it only after the inference is solved
+         * @param parameters the parameters of the function
+         */
+        private Inferred(@Nonnull final TypeInference.Term type, @Nonnull final Supplier<IExpressionFragment> builder,
+                         @Nullable final List<IFunctionDefinitionFragment.Parameter> parameters) {
+            this(type, builder, parameters, false);
+        }
+
+        /**
+         * Returns this expression as one that writes the type arguments of the function it names.
+         */
+        @Nonnull
+        private Inferred withWrittenTypeArguments() {
+            return new Inferred(type, builder, parameters, true);
+        }
+    }
+
+    /**
+     * A symbolic operator in an expression, with the type arguments that it gives to its function.
+     *
+     * @param operator the symbolic operator
+     * @param typeArguments the type arguments after the operator, as in {@code a +<int, int> b}, or {@code null} if
+     *        it has none
+     */
+    private record SymbolicOperatorUse(@Nonnull SymbolicOperator operator,
+                                       @Nullable FrlIrParser.TypeArgumentsContext typeArguments) {
+    }
+
+    /**
+     * An argument of a call during inference: the label that the call writes before the argument, and the function
+     * that infers the argument for the type of its parameter.
+     *
+     * @param label the label before the argument, or {@code null} if the call writes none
+     * @param isTrailingClosure whether the argument is a trailing closure, which has no label
+     * @param hasOwnType whether the argument has a type of its own, which does not come from its context, see
+     *        {@link FrlIrFragmentVisitor#hasOwnType(ParseTree)}
+     * @param inference infers the argument, given the term of the type of its parameter
+     */
+    private record CallArgument(@Nullable String label, boolean isTrailingClosure, boolean hasOwnType,
+                                @Nonnull Function<TypeInference.Term, Inferred> inference) {
+    }
+
+    /**
+     * The function of a module that a qualified name in an expression names, see {@link #memberName}.
+     *
+     * @param module the module
+     * @param postfix the index of the postfix that names the function among the postfixes of the expression
+     */
+    private record MemberName(@Nonnull Scope.ModuleBinding module, int postfix) {
+    }
+
+    /**
+     * A statement during inference: a builder for its fragment, and the term of its value. Only an expression
+     * statement has a value. If the statement is the only one of a body, its value is the value of the body.
+     *
+     * @param builder builds the statement; call it only after the inference is solved
+     * @param valueType the term of the value of the statement if the statement is an expression, and {@code null}
+     *        otherwise
+     */
+    private record PendingStatement(@Nonnull Supplier<IStatementFragment> builder,
+                                    @Nullable TypeInference.Term valueType) {
+        /**
+         * Returns a statement that is built already. Such a statement has no terms and no value: a definition, a
+         * declaration, a type alias, a yield break without a reason, or a return without a value.
+         */
+        @Nonnull
+        static PendingStatement built(@Nonnull final IStatementFragment statement) {
+            return new PendingStatement(() -> statement, null);
+        }
+    }
+
+    /**
+     * Statements during inference: one builder for all of them, and the term of their value. As in Swift, the value is
+     * the value of the only statement if there is exactly one and it is an expression. Example: the body of
+     * {@code { x in h(x) }} has the value term of {@code h(x)}, the result type of the call.
+     *
+     * @param builder builds the statements; call it only after the inference is solved
+     * @param valueType the term of the value of the statements, the value of the only one if it is an expression, and
+     *        {@code null} if they have no value
+     */
+    private record PendingStatements(@Nonnull Supplier<ImmutableList<IStatementFragment>> builder,
+                                     @Nullable TypeInference.Term valueType) {
+    }
+
+    /**
+     * The signature of a function, read in the scope of the function.
+     *
+     * @param name the name of the function
+     * @param typeParameters the type parameters of the function, in order
+     * @param parameters the parameters of the function, in order
+     * @param resultType the result type of the function, {@code void} if it states none
+     * @param module the module that the function is a member of, or {@code null} if it is none
+     */
+    private record Signature(@Nonnull String name, @Nonnull ImmutableList<IGenericType> typeParameters,
+                             @Nonnull ImmutableList<IFunctionDefinitionFragment.Parameter> parameters,
+                             @Nonnull IType resultType, @Nullable IModuleFragment module) {
+    }
+
+    /**
+     * A parameter of a closure during inference.
+     *
+     * @param name the name of the parameter
+     * @param type the term of the type of the parameter: a {@code Known} term if the closure states the type, and a
+     *        new variable otherwise
+     */
+    private record ClosureParameter(@Nonnull String name, @Nonnull TypeInference.Term type) {
+    }
+}

@@ -1,0 +1,184 @@
+//
+// Streams.frlir
+//
+// This source file is part of the FoundationDB open source project
+//
+// Copyright 2015-2026 Apple Inc. and the FoundationDB project authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+
+// The Java side of the module is the class com.apple.foundationdb.record.runtime.frlir.Streams.
+@java("com.apple.foundationdb.record.runtime.frlir")
+package com.apple.foundationdb.record.runtime.frlir
+
+// The functions on streams of the runtime. Each one returns a stream block that consumes the stream it gets, so a
+// stop of that stream stops the stream block as well.
+module Streams {
+    // consume s { case ... } pulls the elements of the stream s in a loop:
+    // - case .value(x) runs for every element x, and then the loop pulls the next element;
+    // - case .end runs once s has no more elements, and then the loop is left; without a .end case, the loop is left;
+    // - case .stopped(reason) runs if s stops before its end, at a time, scan, or byte limit for instance. Every
+    //   consume has one, and it ends with a yield break on every path, because the reason has to be communicated
+    //   outward: with yield break reason, the stream block around the consume stops as well. A stop is not the end: s
+    //   can be resumed from its continuation, which the continuation of the stream block includes. A resume continues
+    //   after the yield break, and the loop then pulls the next element of s.
+    // yield break without a reason ends a stream block for good, as reaching the end of its block does.
+    //
+    // A continuation of a place in case .value(x) holds x. A resume finishes the case with that x, and then the loop
+    // pulls the element after it. guarded consume s { ... } first reads the element at its old place again and compares
+    // it with x. If the element changed, or if it is gone, the rest of the case gives no results: its yields give
+    // nothing, and its consumes see the end of their streams at once. The rest of the case still runs, so that the
+    // state for the next element follows from x. See flatmap.
+
+    func explode<T>(_ a: [T]) -> stream<T> {
+        stream {
+            for t in a {
+                yield t
+            }
+        }
+    }
+
+    // withComputed gives a value that was computed from an element of a stream the other parts of the element, as
+    // QueryResult.withComputed does for the results of RecordQueryMapPlan. At run time, an element of a stream is a
+    // QueryResult. For a record that was read from the store, it also holds the queried record and the primary key, and
+    // some plans need them: a fetch needs the index entry, and a distinct by primary key needs the primary key. For the
+    // type checker, withComputed gives computed, of its type. At run time, its value is the QueryResult of the element
+    // with computed as the datum, whatever the type of computed is. So the value belongs in a yield and nowhere else.
+    extern func withComputed<T, R>(_ element: T, _ computed: R) -> R
+
+    // map gives the result of each element, as RecordQueryMapPlan does. Each result keeps the other parts of its
+    // element, see withComputed.
+    func map<T, R>(upstream: stream<T>, result: (T) -> R) -> stream<R> {
+        stream {
+            consume upstream {
+                case .value(next):
+                    yield next.withComputed(result(next))
+                case .stopped(reason):
+                    yield break reason
+            }
+        }
+    }
+
+    // filter keeps the elements for which the predicate is true, as RecordQueryFilterPlan keeps the records that meet
+    // its filter.
+    func filter<T>(upstream: stream<T>, predicate: (T) -> boolean) -> stream<T> {
+        stream {
+            consume upstream {
+                case .value(next):
+                    let isKept = predicate(next)
+                    if (isKept) {
+                        yield next
+                    }
+                case .stopped(reason):
+                    yield break reason
+            }
+        }
+    }
+
+    // flatmap gives the elements of the inner stream of each outer element, as RecordQueryFlatMapPlan does with
+    // flatMapPipelined. The outer consume is guarded. A continuation in the inner stream of an outer element holds that
+    // outer element. A resume reads the outer element at its old place again. If it changed, or if it is gone, the
+    // flatmap drops the rest of its inner elements, and continues with the outer element after its old place. Without
+    // the guard, the rest of the inner elements would come from the inner stream of the old copy.
+    // FlatMapPipelinedCursor drops them too if it has a check function. RecordQueryFlatMapPlan gives it none, so it
+    // continues the old inner stream with the first outer element that it reads.
+    func flatmap<T1, R>(outer: stream<T1>, innerProducer: (T1) -> stream<R>) -> stream<R> {
+        stream {
+            guarded consume outer {
+                case .value(nextOuter):
+                    let inner = innerProducer(nextOuter)
+                    consume inner {
+                        case .value(nextInner):
+                            yield nextInner
+                        // no .end case: at the end of inner, the loop is left, and the outer loop pulls the next outer
+                        // element
+                        case .stopped(reason):
+                            // a stop of inner stops the flatmap, so that a resume continues in inner rather than with
+                            // the next outer element
+                            yield break reason
+                    }
+                case .stopped(reason):
+                    yield break reason
+            }
+        }
+    }
+
+    // Whether two grouping keys are the keys of the same group, as StreamGrouping decides it with equals: field by
+    // field, and null equals null, as for GROUP BY.
+    extern func sameGroup<K>(_ a: K, _ b: K) -> boolean
+
+    // The streaming aggregation of RecordQueryStreamingAggregationPlan, which AggregateCursor and StreamGrouping run.
+    // The order of the upstream starts with the key, so the elements of a group follow each other, and an element of
+    // another key ends the group: a planner uses aggregate only for such an upstream, as
+    // ImplementStreamingAggregationRule does. The closures are the parts of the plan:
+    // - key gives the grouping key of an element, the groupingKeyValue. Without GROUP BY, it is the empty record,
+    //   #record(), so all elements are one group;
+    // - partial gives the partial aggregates of an element, evalToPartial, with the partial functions of
+    //   Aggregates.frlir;
+    // - combine gives the partial aggregates of two parts of a group, with their merge functions;
+    // - result gives the element of a group, from its key and its partial aggregates, with their final functions and
+    //   the completeResultValue of the plan.
+    // A group always has an element, so a new group starts with the partial aggregates of its first element. An empty
+    // upstream gives no element, as AggregateCursor does, and onEmpty below gives a default for it.
+    //
+    // The state of the loop is the group in progress, and null before the first element. A continuation of the stream
+    // includes the group when the upstream stops, as an AggregateCursorContinuation includes the
+    // PartialAggregationResult. After a group, the continuation is at the place after the yield, and it holds the
+    // first element of the next group. So a resume starts the next group with that element, and then reads the element
+    // after it. AggregateCursor reads the first element of the next group again instead. The consume is not guarded,
+    // because no result follows the yield in the case: the rest of the case only computes the next state.
+    func aggregate<T, K, P, R>(upstream: stream<T>, key: (T) -> K, partial: (T) -> P, combine: (P, P) -> P,
+                               result: (K, P) -> R) -> stream<R> {
+        stream {
+            consume upstream with group: record<key: K, state: P>? = null {
+                case .value(next):
+                    let nextKey = key(next)
+                    if let current = group {
+                        if sameGroup(current.key, nextKey) {
+                            continue (key: current.key, state: combine(current.state, partial(next)))
+                        }
+                        yield result(current.key, current.state)
+                    }
+                    continue (key: nextKey, state: partial(next))
+                case .end:
+                    if let current = group {
+                        yield result(current.key, current.state)
+                    }
+                case .stopped(reason):
+                    yield break reason
+            }
+        }
+    }
+
+    // The elements of the upstream or, if it has none, the one element that value gives: the
+    // RecordQueryDefaultOnEmptyPlan, which RecordCursor.orElse runs. As there, the elements are nullable, so that the
+    // value can be null, as for ON EMPTY NULL, whose NullValue has the type of the elements made nullable. The state of
+    // the loop says whether the upstream had no element so far. The elements of the upstream are not nullable, since T
+    // occurs as T?.
+    func onEmpty<T>(upstream: stream<T>, value: () -> T?) -> stream<T?> {
+        stream {
+            consume upstream with isEmpty = true {
+                case .value(next):
+                    yield #nullable(next)
+                    continue false
+                case .end:
+                    if isEmpty {
+                        yield value()
+                    }
+                case .stopped(reason):
+                    yield break reason
+            }
+        }
+    }
+}

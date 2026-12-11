@@ -1,0 +1,38 @@
+//
+// Scan.frlir
+//
+// This source file is part of the FoundationDB open source project
+//
+// Copyright 2015-2026 Apple Inc. and the FoundationDB project authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+
+@java("com.apple.foundationdb.record.runtime.frlir")
+package com.apple.foundationdb.record.runtime.frlir
+
+import com.apple.foundationdb.record.runtime.frlir.Comparisons
+
+// The scans of the runtime: what a scan of the records of a record store needs to run. It follows
+// RecordQueryScanPlan.executePlan: when the scan runs, it turns its comparisons into a range of primary keys,
+// ScanComparisons.toTupleRange, and calls store.scanRecords(range, continuation,
+// executeProperties.asScanProperties(reverse)). It leaves out what only the planner uses: the common primary key, the
+// record types that the planner expects, the match candidate, whether the scan is strictly sorted, and the plan hash.
+// The runtime provides the record store, the continuation, and the limits of the ExecuteProperties, and a limit stops
+// the stream (see consume in Streams.frlir).
+module Scan {
+    // The records of the store whose primary keys meet the comparisons, in the order of the primary keys or in the
+    // reverse order: the scan of RecordQueryScanPlan. Each record becomes a value of the type that the token stands
+    // for, the flowed type of the plan, as QueryResult.fromQueriedRecord does.
+    extern func scan<T>(comparisons: Comparisons.comparisons, reverse: boolean, shape: meta<T>) -> stream<T>
+}
