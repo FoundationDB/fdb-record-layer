@@ -104,14 +104,14 @@ subquery-from:
 -   query: EXPLAIN SELECT * FROM V2
     ref: subquery-tests.yamsql:125
     explain: 'COVERING(T4_i ([10],> -> [i: KEY:[0], id: KEY:[2]]) | MAP (_.id AS id)'
-    task_count: 654
-    task_total_time_ms: 156
-    transform_count: 146
-    transform_time_ms: 100
-    transform_yield_count: 48
-    insert_time_ms: 5
-    insert_new_count: 65
-    insert_reused_count: 6
+    task_count: 483
+    task_total_time_ms: 136
+    transform_count: 118
+    transform_time_ms: 96
+    transform_yield_count: 38
+    insert_time_ms: 4
+    insert_new_count: 53
+    insert_reused_count: 4
 exists-subquery:
 -   query: EXPLAIN SELECT p.id, EXISTS (SELECT c.id FROM T6 c WHERE c.i1 = p.id) AS
         e FROM T5 p
@@ -443,13 +443,13 @@ exists-subquery:
     explain: ISCAN(T4_i <,>) | FLATMAP q0 -> { SCAN([IS T1, [GREATER_THAN 1]]) | FILTER
         _.T2 EQUALS q0.id | MAP (_.id AS id) | DEFAULT NULL | FILTER _ NOT_NULL AS
         q1 RETURN (q0.i AS i) }
-    task_count: 604
-    task_total_time_ms: 59
-    transform_count: 169
-    transform_time_ms: 21
-    transform_yield_count: 48
-    insert_time_ms: 1
-    insert_new_count: 59
+    task_count: 505
+    task_total_time_ms: 26
+    transform_count: 149
+    transform_time_ms: 12
+    transform_yield_count: 44
+    insert_time_ms: 0
+    insert_new_count: 55
     insert_reused_count: 1
 -   query: EXPLAIN SELECT * FROM F1()
     ref: subquery-tests.yamsql:296
@@ -485,13 +485,13 @@ exists-subquery:
     explain: ISCAN(T4_i <,>) | FLATMAP q0 -> { SCAN([IS T1, [GREATER_THAN 1]]) | FILTER
         _.T2 EQUALS q0.id | MAP (_.id AS id) | DEFAULT NULL | FILTER NOT _ NOT_NULL
         AS q1 RETURN (q0.i AS i) }
-    task_count: 604
-    task_total_time_ms: 41
-    transform_count: 170
-    transform_time_ms: 16
-    transform_yield_count: 48
-    insert_time_ms: 1
-    insert_new_count: 59
+    task_count: 505
+    task_total_time_ms: 38
+    transform_count: 150
+    transform_time_ms: 15
+    transform_yield_count: 44
+    insert_time_ms: 0
+    insert_new_count: 55
     insert_reused_count: 1
 -   query: EXPLAIN SELECT * FROM F2(150)
     ref: subquery-tests.yamsql:314
@@ -511,13 +511,13 @@ exists-subquery:
     explain: 'SCAN([IS T5]) | FLATMAP q0 -> { COVERING(T6_i1 [EQUALS q0.id] -> [i1:
         KEY:[0], id: KEY:[2]]) | MAP (_.id AS id) | DEFAULT NULL AS q1 RETURN (q0.id
         AS id, exists(q1) AS e) }'
-    task_count: 612
-    task_total_time_ms: 36
-    transform_count: 164
-    transform_time_ms: 12
-    transform_yield_count: 48
+    task_count: 543
+    task_total_time_ms: 30
+    transform_count: 148
+    transform_time_ms: 10
+    transform_yield_count: 46
     insert_time_ms: 1
-    insert_new_count: 61
+    insert_new_count: 59
     insert_reused_count: 3
 -   query: EXPLAIN SELECT * FROM TF2()
     setup:

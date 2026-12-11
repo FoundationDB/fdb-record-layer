@@ -1,0 +1,74 @@
+#
+# view-order-pushdown.yamsql
+#
+# This source file is part of the FoundationDB open source project
+#
+# Copyright 2021-2026 Apple Inc. and the FoundationDB project authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+options:
+    supported_version: !current_version
+---
+# ORDER BY over a view must plan like the same query written inline as a derived table, in either direction. The view
+# body must not introduce an ordering request of its own that hides the outer one: before the fix, every DESC query
+# below failed with UNABLE_TO_PLAN (0AF02), because the stored view was compiled as a top-level query.
+schema_template:
+    create table t(id bigint, g bigint, v bigint, primary key(id))
+    create table s(id bigint, k bigint, x bigint, primary key(id))
+    create index t_v as select v from t order by v
+    create view v_plain as select * from t
+    create view v_vv as select * from v_plain
+    create view v_corr_agg as select t.*, r.* from t, (select min(s.x) as mx from s where s.k = t.id) as r
+    create view v_join as select t.*, s.x from t, s where s.k = t.id
+---
+setup:
+  steps:
+    - query: insert into t values (1, 1, 30), (2, 1, 10), (3, 1, 20)
+    - query: insert into s values (1, 1, 100), (2, 1, 150), (3, 2, 200)
+---
+test_block:
+  name: view-order-pushdown
+  preset: single_repetition_ordered
+  tests:
+    -
+      - query: select * from v_plain order by v
+      - explain: "ISCAN(T_V <,>)"
+      - result: [{id: 2, g: 1, v: 10}, {id: 3, g: 1, v: 20}, {id: 1, g: 1, v: 30}]
+    -
+      - query: select * from v_plain order by v desc
+      - explain: "ISCAN(T_V <,> REVERSE)"
+      - result: [{id: 1, g: 1, v: 30}, {id: 3, g: 1, v: 20}, {id: 2, g: 1, v: 10}]
+    -
+      - query: select * from v_plain order by id desc
+      - result: [{id: 3, g: 1, v: 20}, {id: 2, g: 1, v: 10}, {id: 1, g: 1, v: 30}]
+    -
+      - query: select * from v_vv order by v desc
+      - explain: "ISCAN(T_V <,> REVERSE)"
+      - result: [{id: 1, g: 1, v: 30}, {id: 3, g: 1, v: 20}, {id: 2, g: 1, v: 10}]
+    -
+      - query: select * from v_corr_agg order by v desc
+      - explain: "ISCAN(T_V <,> REVERSE) | FLATMAP q0 -> { SCAN([IS S]) | FILTER _.K EQUALS q0.ID | MAP (_ AS _0) | AGG (min_l(_._0.X) AS _0) GROUP BY () | ON EMPTY NULL AS q0 RETURN (q0.ID AS ID, q0.G AS G, q0.V AS V, q0._0._0 AS MX) }"
+      - result: [{id: 1, g: 1, v: 30, mx: 100}, {id: 3, g: 1, v: 20, mx: !null _}, {id: 2, g: 1, v: 10, mx: 200}]
+    -
+      - query: select * from v_join order by v desc
+      - explain: "ISCAN(T_V <,> REVERSE) | FLATMAP q0 -> { SCAN([IS S]) | FILTER _.K EQUALS q0.ID AS q1 RETURN (q0.ID AS ID, q0.G AS G, q0.V AS V, q1.X AS X) }"
+      - result: [{id: 1, g: 1, v: 30, x: 100}, {id: 1, g: 1, v: 30, x: 150}, {id: 2, g: 1, v: 10, x: 200}]
+    -
+      - query: select a.v, b.x from v_plain as a, s as b where a.id = b.k order by a.v desc
+      - explain: "ISCAN(T_V <,> REVERSE) | FLATMAP q0 -> { SCAN([IS S]) | FILTER q0.ID EQUALS _.K AS q1 RETURN (q0.V AS V, q1.X AS X) }"
+      - result: [{v: 30, x: 100}, {v: 30, x: 150}, {v: 10, x: 200}]
+    -
+      - query: select v, count(*) as c from v_plain group by v order by v desc
+      - explain: "ISCAN(T_V <,> REVERSE) | MAP (_ AS _0) | AGG (count_star(*) AS _0) GROUP BY (_._0.V AS _0) | MAP (_._0._0 AS V, _._1._0 AS C)"
+      - result: [{v: 30, c: 1}, {v: 20, c: 1}, {v: 10, c: 1}]
