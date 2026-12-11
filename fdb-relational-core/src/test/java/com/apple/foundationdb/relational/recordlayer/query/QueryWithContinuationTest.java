@@ -27,6 +27,8 @@ import com.apple.foundationdb.relational.api.RelationalConnection;
 import com.apple.foundationdb.relational.api.RelationalPreparedStatement;
 import com.apple.foundationdb.relational.api.RelationalResultSet;
 import com.apple.foundationdb.relational.api.RelationalStatement;
+import com.apple.foundationdb.relational.api.exceptions.ErrorCode;
+import com.apple.foundationdb.relational.api.metrics.MetricCollector;
 import com.apple.foundationdb.relational.api.metrics.RelationalMetric;
 import com.apple.foundationdb.relational.continuation.ContinuationProto;
 import com.apple.foundationdb.relational.recordlayer.ContinuationImpl;
@@ -34,6 +36,7 @@ import com.apple.foundationdb.relational.recordlayer.EmbeddedRelationalConnectio
 import com.apple.foundationdb.relational.recordlayer.EmbeddedRelationalExtension;
 import com.apple.foundationdb.relational.recordlayer.Utils;
 import com.apple.foundationdb.relational.utils.Ddl;
+import com.apple.foundationdb.relational.utils.RelationalAssertions;
 import com.apple.foundationdb.relational.utils.ResultSetAssert;
 
 import org.assertj.core.api.Assertions;
@@ -41,6 +44,7 @@ import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
+import javax.annotation.Nonnull;
 import java.net.URI;
 import java.sql.SQLException;
 import java.util.Map;
@@ -277,74 +281,120 @@ public class QueryWithContinuationTest {
     }
 
     @Test
-    void standardStatementWithDifferentPlanHashModes() throws Exception {
+    void executeContinuationAcrossPlanHashModesAccepted() throws Exception {
         try (var ddl = Ddl.builder().database(URI.create("/TEST/QT")).relationalExtension(relationalExtension).schemaTemplate(schemaTemplate).build()) {
             executeInsert(ddl);
-            Continuation continuation;
             try (RelationalConnection connection = ddl.setSchemaAndGetConnection()) {
-                // legacy version 0
-                connection.setOption(Options.Name.CURRENT_PLAN_HASH_MODE, PlanHashable.PlanHashMode.VL0.name());
+                // VC0 produces the first page.
+                connection.setOption(Options.Name.CURRENT_PLAN_HASH_MODE, PlanHashable.PlanHashMode.VC0.name());
+                Continuation continuation;
                 try (RelationalStatement statement = connection.createStatement()) {
                     statement.setMaxRows(2);
-                    try (final RelationalResultSet resultSet = statement.executeQuery("SELECT * FROM RestaurantComplexRecord")) {
+                    try (RelationalResultSet resultSet = statement.executeQuery("SELECT * FROM RestaurantComplexRecord")) {
                         ResultSetAssert.assertThat(resultSet)
                                 .hasNextRow().hasColumn("REST_NO", 10L)
                                 .hasNextRow().hasColumn("REST_NO", 11L)
                                 .hasNoNextRow();
                         continuation = resultSet.getContinuation();
                         assertContinuation(continuation, false, false);
-
-                        final var embeddedRelationalConnection = (EmbeddedRelationalConnection) connection;
-                        final var metricCollector = Objects.requireNonNull(embeddedRelationalConnection.getMetricCollector());
+                        final var metricCollector = metricCollector(connection);
                         Assertions.assertThat(metricCollector.hasCounter(RelationalMetric.RelationalCount.CONTINUATION_ACCEPTED)).isFalse();
                         Assertions.assertThat(metricCollector.hasCounter(RelationalMetric.RelationalCount.CONTINUATION_DOWN_LEVEL)).isFalse();
                     }
                 }
 
-                connection.setOption(Options.Name.VALID_PLAN_HASH_MODES,
-                        PlanHashable.PlanHashMode.VL0.name() + "," + PlanHashable.PlanHashMode.VC0.name());
+                // VC1 resumes the VC0 continuation (down-level) and produces a VC1 continuation.
+                connection.setOption(Options.Name.CURRENT_PLAN_HASH_MODE, PlanHashable.PlanHashMode.VC1.name());
+                continuation = executeContinuationAndAssert(connection, continuation, 2, true, 12L, 13L);
+                Assertions.assertThat(planSerializationMode(continuation)).isEqualTo(PlanHashable.PlanHashMode.VC1.name());
+
+                // VC0 resumes the VC1 continuation (down-level), as an engine rolled back from VC1 to VC0 would.
                 connection.setOption(Options.Name.CURRENT_PLAN_HASH_MODE, PlanHashable.PlanHashMode.VC0.name());
+                continuation = executeContinuationAndAssert(connection, continuation, 2, true, 14L);
+                assertContinuation(continuation, false, true);
+            }
+        }
+    }
+
+    @Test
+    void executeContinuationInSamePlanHashModeNotDownLevel() throws Exception {
+        try (var ddl = Ddl.builder().database(URI.create("/TEST/QT")).relationalExtension(relationalExtension).schemaTemplate(schemaTemplate).build()) {
+            executeInsert(ddl);
+            try (RelationalConnection connection = ddl.setSchemaAndGetConnection()) {
+                connection.setOption(Options.Name.CURRENT_PLAN_HASH_MODE, PlanHashable.PlanHashMode.VC1.name());
+                Continuation continuation;
                 try (RelationalStatement statement = connection.createStatement()) {
-                    String continuationString = java.util.Base64.getEncoder().encodeToString(continuation.serialize());
                     statement.setMaxRows(2);
-                    try (final RelationalResultSet resultSet = statement.executeQuery("EXECUTE CONTINUATION B64'" + continuationString + "'")) {
+                    try (RelationalResultSet resultSet = statement.executeQuery("SELECT * FROM RestaurantComplexRecord")) {
                         ResultSetAssert.assertThat(resultSet)
-                                .hasNextRow().hasColumn("REST_NO", 12L)
-                                .hasNextRow().hasColumn("REST_NO", 13L)
+                                .hasNextRow().hasColumn("REST_NO", 10L)
+                                .hasNextRow().hasColumn("REST_NO", 11L)
                                 .hasNoNextRow();
                         continuation = resultSet.getContinuation();
-                        assertContinuation(continuation, false, false);
-
-                        final var embeddedRelationalConnection = (EmbeddedRelationalConnection) connection;
-                        final var metricCollector = Objects.requireNonNull(embeddedRelationalConnection.getMetricCollector());
-                        Assertions.assertThat(metricCollector.hasCounter(RelationalMetric.RelationalCount.CONTINUATION_ACCEPTED)).isTrue();
-                        Assertions.assertThat(metricCollector.getCountsForCounter(RelationalMetric.RelationalCount.CONTINUATION_ACCEPTED)).isEqualTo(1L);
-                        Assertions.assertThat(metricCollector.hasCounter(RelationalMetric.RelationalCount.CONTINUATION_DOWN_LEVEL)).isTrue();
-                        Assertions.assertThat(metricCollector.getCountsForCounter(RelationalMetric.RelationalCount.CONTINUATION_DOWN_LEVEL)).isEqualTo(1L);
                     }
                 }
+                Assertions.assertThat(planSerializationMode(continuation)).isEqualTo(PlanHashable.PlanHashMode.VC1.name());
+                executeContinuationAndAssert(connection, continuation, 2, false, 12L, 13L);
+            }
+        }
+    }
 
-                connection.setOption(Options.Name.VALID_PLAN_HASH_MODES, PlanHashable.PlanHashMode.VC0.name());
-                connection.setOption(Options.Name.CURRENT_PLAN_HASH_MODE, PlanHashable.PlanHashMode.VC0.name());
+    @Test
+    void currentPlanHashModeNotValidRejected() throws Exception {
+        try (var ddl = Ddl.builder().database(URI.create("/TEST/QT")).relationalExtension(relationalExtension).schemaTemplate(schemaTemplate).build()) {
+            executeInsert(ddl);
+            try (RelationalConnection connection = ddl.setSchemaAndGetConnection()) {
+                // VL0 is a legacy plan hash kind, so no engine accepts continuations in it.
+                connection.setOption(Options.Name.CURRENT_PLAN_HASH_MODE, PlanHashable.PlanHashMode.VL0.name());
                 try (RelationalStatement statement = connection.createStatement()) {
-                    String continuationString = java.util.Base64.getEncoder().encodeToString(continuation.serialize());
-                    statement.setMaxRows(2);
-                    try (final RelationalResultSet resultSet = statement.executeQuery("EXECUTE CONTINUATION B64'" + continuationString + "'")) {
-                        ResultSetAssert.assertThat(resultSet)
-                                .hasNextRow().hasColumn("REST_NO", 14L)
-                                .hasNoNextRow();
-                        continuation = resultSet.getContinuation();
-                        assertContinuation(continuation, false, true);
-
-                        final var embeddedRelationalConnection = (EmbeddedRelationalConnection) connection;
-                        final var metricCollector = Objects.requireNonNull(embeddedRelationalConnection.getMetricCollector());
-                        Assertions.assertThat(metricCollector.hasCounter(RelationalMetric.RelationalCount.CONTINUATION_ACCEPTED)).isTrue();
-                        Assertions.assertThat(metricCollector.getCountsForCounter(RelationalMetric.RelationalCount.CONTINUATION_ACCEPTED)).isEqualTo(1L);
-                        // No down-level in this execution (continuation was created with VC0, executed with VC0)
-                    }
+                    RelationalAssertions.assertThrowsSqlException(() -> statement.executeQuery("SELECT * FROM RestaurantComplexRecord"))
+                            .hasErrorCode(ErrorCode.INVALID_PARAMETER);
                 }
             }
         }
+    }
+
+    @Test
+    void validPlanHashModesContainsCurrentPlanHashMode() {
+        Assertions.assertThat(OptionsUtils.getValidPlanHashModes()).contains(PlanHashable.CURRENT_FOR_CONTINUATION);
+    }
+
+    @Nonnull
+    private Continuation executeContinuationAndAssert(@Nonnull RelationalConnection connection,
+                                                      @Nonnull Continuation continuation,
+                                                      int maxRows,
+                                                      boolean expectDownLevel,
+                                                      long... expectedRestNos) throws Exception {
+        try (RelationalStatement statement = connection.createStatement()) {
+            final String continuationString = java.util.Base64.getEncoder().encodeToString(continuation.serialize());
+            statement.setMaxRows(maxRows);
+            try (RelationalResultSet resultSet = statement.executeQuery("EXECUTE CONTINUATION B64'" + continuationString + "'")) {
+                var resultSetAssert = ResultSetAssert.assertThat(resultSet);
+                for (long restNo : expectedRestNos) {
+                    resultSetAssert = resultSetAssert.hasNextRow().hasColumn("REST_NO", restNo);
+                }
+                resultSetAssert.hasNoNextRow();
+                final Continuation nextContinuation = resultSet.getContinuation();
+                final var metricCollector = metricCollector(connection);
+                Assertions.assertThat(metricCollector.getCountsForCounter(RelationalMetric.RelationalCount.CONTINUATION_ACCEPTED)).isEqualTo(1L);
+                if (expectDownLevel) {
+                    Assertions.assertThat(metricCollector.getCountsForCounter(RelationalMetric.RelationalCount.CONTINUATION_DOWN_LEVEL)).isEqualTo(1L);
+                } else {
+                    Assertions.assertThat(metricCollector.hasCounter(RelationalMetric.RelationalCount.CONTINUATION_DOWN_LEVEL)).isFalse();
+                }
+                return nextContinuation;
+            }
+        }
+    }
+
+    @Nonnull
+    private static MetricCollector metricCollector(@Nonnull RelationalConnection connection) {
+        return Objects.requireNonNull(((EmbeddedRelationalConnection) connection).getMetricCollector());
+    }
+
+    @Nonnull
+    private static String planSerializationMode(@Nonnull Continuation continuation) throws Exception {
+        return ContinuationProto.parseFrom(continuation.serialize()).getCompiledStatement().getPlanSerializationMode();
     }
 
     @Test

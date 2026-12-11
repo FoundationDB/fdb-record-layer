@@ -614,7 +614,7 @@ public class TypeConversion {
     }
 
     @VisibleForTesting
-    @SuppressWarnings("unchecked")
+    @SuppressWarnings({"unchecked", "deprecation"}) // VALID_PLAN_HASH_MODES still travels for older servers
     static com.apple.foundationdb.relational.jdbc.grpc.v1.Options.Builder toProtobuf(@Nonnull Options options) throws SQLException {
         final var builder = com.apple.foundationdb.relational.jdbc.grpc.v1.Options.newBuilder();
         for (Map.Entry<Options.Name, ?> entry : options.entries()) {
@@ -779,6 +779,7 @@ public class TypeConversion {
         return builder;
     }
 
+    @SuppressWarnings("deprecation") // VALID_PLAN_HASH_MODES still travels for older clients
     public static Options fromProtobuf(com.apple.foundationdb.relational.jdbc.grpc.v1.Options protoOptions) throws SQLException {
         final Options.Builder builder = Options.builder();
         if (protoOptions.hasMaxRows()) {

@@ -31,30 +31,50 @@ import com.google.common.collect.ImmutableSet;
 
 import javax.annotation.Nonnull;
 import java.time.Instant;
-import java.util.Arrays;
 import java.util.Set;
 
 @API(API.Status.INTERNAL)
 public final class OptionsUtils {
 
     @Nonnull
+    private static final Set<PlanHashable.PlanHashMode> SUPPORTED_PLAN_HASH_MODES =
+            ImmutableSet.of(PlanHashable.PlanHashMode.VC0, PlanHashable.PlanHashMode.VC1);
+
+    /**
+     * Returns the plan hash mode in which continuations are produced. This is
+     * {@link PlanHashable#CURRENT_FOR_CONTINUATION} unless {@link Options.Name#CURRENT_PLAN_HASH_MODE} selects
+     * another mode, which must be one of {@link #getValidPlanHashModes()}.
+     *
+     * @param options the options to read {@link Options.Name#CURRENT_PLAN_HASH_MODE} from
+     * @return the plan hash mode to produce continuations in
+     */
+    @Nonnull
     public static PlanHashable.PlanHashMode getCurrentPlanHashMode(@Nonnull final Options options) {
         final String planHashModeAsString = options.getOption(Options.Name.CURRENT_PLAN_HASH_MODE);
-        return planHashModeAsString == null ?
-                PlanHashable.CURRENT_FOR_CONTINUATION :
-                PlanHashable.PlanHashMode.valueOf(planHashModeAsString);
+        if (planHashModeAsString == null) {
+            return PlanHashable.CURRENT_FOR_CONTINUATION;
+        }
+        final PlanHashable.PlanHashMode planHashMode = PlanHashable.PlanHashMode.valueOf(planHashModeAsString);
+        // An engine that produced continuations in a mode it does not accept would reject its own continuations.
+        if (!SUPPORTED_PLAN_HASH_MODES.contains(planHashMode)) {
+            throw new RelationalException("Current plan hash mode is not a valid plan hash mode", ErrorCode.INVALID_PARAMETER)
+                    .addContext("currentPlanHashMode", planHashMode)
+                    .addContext("validPlanHashModes", SUPPORTED_PLAN_HASH_MODES)
+                    .toUncheckedWrappedException();
+        }
+        return planHashMode;
     }
 
+    /**
+     * Returns the plan hash modes this engine accepts in a continuation. The set always contains
+     * {@link PlanHashable#CURRENT_FOR_CONTINUATION}. It is fixed by the engine: the deprecated option
+     * {@link Options.Name#VALID_PLAN_HASH_MODES} is ignored.
+     *
+     * @return the plan hash modes accepted in a continuation
+     */
     @Nonnull
-    public static Set<PlanHashable.PlanHashMode> getValidPlanHashModes(@Nonnull final Options options) {
-        final String planHashModesAsString = options.getOption(Options.Name.VALID_PLAN_HASH_MODES);
-        if (planHashModesAsString == null) {
-            return ImmutableSet.of(PlanHashable.CURRENT_FOR_CONTINUATION);
-        }
-
-        return Arrays.stream(planHashModesAsString.split(","))
-                .map(planHashModeAsString -> PlanHashable.PlanHashMode.valueOf(planHashModeAsString.trim()))
-                .collect(ImmutableSet.toImmutableSet());
+    public static Set<PlanHashable.PlanHashMode> getValidPlanHashModes() {
+        return SUPPORTED_PLAN_HASH_MODES;
     }
 
     @Nonnull

@@ -37,8 +37,11 @@ public enum YamlTestConfigFilters {
     DO_NOT_USE_JDBC {
         @Override
         boolean filter(final YamlTestConfig config) {
-            return !(config instanceof JDBCInProcessConfig) &&
-                    !(config instanceof ConfigWithOptions && ((ConfigWithOptions)config).getUnderlying() instanceof JDBCInProcessConfig);
+            YamlTestConfig unwrapped = config;
+            while (unwrapped instanceof ConfigWithOptions) {
+                unwrapped = ((ConfigWithOptions)unwrapped).getUnderlying();
+            }
+            return !(unwrapped instanceof JDBCInProcessConfig);
         }
     },
     /**
