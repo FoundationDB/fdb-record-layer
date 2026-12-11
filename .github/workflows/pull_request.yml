@@ -165,6 +165,14 @@ jobs:
             -x :yaml-tests:isolatedTests
           gradle_args: -PreleaseBuild=false -PpublishBuild=false
           report_name: other-test-reports
+      # buildSrc's tests (and its checkstyle/PMD/SpotBugs) are not run by anything above: since Gradle 8,
+      # buildSrc is only compiled, so it has to be exercised explicitly. A change under buildSrc/ is not a path
+      # the plan recognises, so it runs everything, including this job. Its JaCoCo data lands in buildSrc/.out,
+      # which the upload below picks up with the rest.
+      - name: Run buildSrc checks
+        uses: ./actions/run-gradle
+        with:
+          gradle_command: -p buildSrc check
       - name: Publish Coverage Data
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

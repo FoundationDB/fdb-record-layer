@@ -1,0 +1,58 @@
+com.apple.foundationdb.relational.yamltests.YamlExecutionContext$YamlExecutionError: ‼️ Error executing query command at wrong-plan.yamsql:32 against connection for versions [!current_version]
+	at YAML_FILE.query [SELECT id FROM t1 with parameters ()] (wrong-plan.yamsql:32)
+	at YAML_FILE.test_block [mode: PARALLELIZED, repetition: 5, seed: -4722440678872345759, check_cache: true, connection_lifecycle: TEST, statement_type: BOTH] (wrong-plan.yamsql:29)
+Caused by: com.apple.foundationdb.relational.api.exceptions.ContextualSQLException: com.apple.foundationdb.relational.yamltests.YamlExecutionContext$YamlExecutionError: ‼️Check result failed in config at wrong-plan.yamsql:33 against connection for versions [!current_version]
+	at com.apple.foundationdb.relational.api.exceptions.RelationalException.toSqlException(RelationalException.java:74)
+	at com.apple.foundationdb.relational.yamltests.command.QueryCommand.runWithDebugger(QueryCommand.java:338)
+	at com.apple.foundationdb.relational.yamltests.command.QueryCommand.executeInternal(QueryCommand.java:260)
+	at com.apple.foundationdb.relational.yamltests.command.QueryCommand.execute(QueryCommand.java:190)
+	at com.apple.foundationdb.relational.yamltests.block.TestBlock.lambda$createTestExecutable$7(TestBlock.java:534)
+	at com.apple.foundationdb.relational.yamltests.block.ConnectedBlock.connectToDatabaseAndExecute(ConnectedBlock.java:81)
+	at java.base/java.lang.Iterable.forEach(Iterable.java:75)
+	at com.apple.foundationdb.relational.yamltests.block.TestBlock.executeInNonParallelizedMode(TestBlock.java:475)
+	at com.apple.foundationdb.relational.yamltests.block.TestBlock.lambda$executeInParallelizedMode$4(TestBlock.java:489)
+	at java.base/java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:572)
+	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:317)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1144)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:642)
+	at java.base/java.lang.Thread.run(Thread.java:1583)
+Caused by: com.apple.foundationdb.relational.api.exceptions.RelationalException: com.apple.foundationdb.relational.yamltests.YamlExecutionContext$YamlExecutionError: ‼️Check result failed in config at wrong-plan.yamsql:33 against connection for versions [!current_version]
+	at com.apple.foundationdb.relational.recordlayer.util.ExceptionUtil.toRelationalException(ExceptionUtil.java:56)
+	... 13 more
+Caused by: com.apple.foundationdb.relational.yamltests.YamlExecutionContext$YamlExecutionError: ‼️Check result failed in config at wrong-plan.yamsql:33 against connection for versions [!current_version]
+	at YAML_FILE.config [explain: THIS IS NOT THE CORRECT PLAN] (wrong-plan.yamsql:33)
+Caused by: org.opentest4j.AssertionFailedError: ‼️ plan mismatch at wrong-plan.yamsql:33:
+⏤⏤⏤⏤⏤⏤⏤⏤⏤⏤⏤⏤⏤⏤⏤
+[32mTHIS [0mIS [32mNOT THE CORRECT PLAN[0m
+[31mSCAN([[0mIS [31mT1])[0m
+⏤⏤⏤⏤⏤⏤⏤⏤⏤⏤⏤⏤⏤⏤⏤
+↪ expected plan :
+THIS IS NOT THE CORRECT PLAN
+⏤⏤⏤⏤⏤⏤⏤⏤⏤⏤⏤⏤⏤⏤⏤
+↩ actual plan:
+SCAN([IS T1])
+	at org.junit.jupiter.api.Assertions.fail(Assertions.java:142)
+	at com.apple.foundationdb.relational.yamltests.command.QueryCommand.reportTestFailure(QueryCommand.java:319)
+	at com.apple.foundationdb.relational.yamltests.command.QueryCommand.reportTestFailure(QueryCommand.java:313)
+	at com.apple.foundationdb.relational.yamltests.command.queryconfigs.CheckExplainConfig.checkExplain(CheckExplainConfig.java:160)
+	at com.apple.foundationdb.relational.yamltests.command.queryconfigs.CheckExplainConfig.checkResultInternal(CheckExplainConfig.java:97)
+	at com.apple.foundationdb.relational.yamltests.command.QueryConfig.checkResult(QueryConfig.java:160)
+	at com.apple.foundationdb.relational.yamltests.command.QueryExecutor.lambda$executeQuery$1(QueryExecutor.java:202)
+	at com.apple.foundationdb.relational.yamltests.command.QueryExecutor.executeWithSetup(QueryExecutor.java:229)
+	at com.apple.foundationdb.relational.yamltests.command.QueryExecutor.executeQuery(QueryExecutor.java:197)
+	at com.apple.foundationdb.relational.yamltests.command.QueryExecutor.execute(QueryExecutor.java:126)
+	at com.apple.foundationdb.relational.yamltests.command.QueryExecutor.execute(QueryExecutor.java:106)
+	at com.apple.foundationdb.relational.yamltests.command.QueryCommand.lambda$executeInternal$13(QueryCommand.java:261)
+	at com.apple.foundationdb.relational.yamltests.command.QueryCommand.runWithDebugger(QueryCommand.java:336)
+	at com.apple.foundationdb.relational.yamltests.command.QueryCommand.executeInternal(QueryCommand.java:260)
+	at com.apple.foundationdb.relational.yamltests.command.QueryCommand.execute(QueryCommand.java:190)
+	at com.apple.foundationdb.relational.yamltests.block.TestBlock.lambda$createTestExecutable$7(TestBlock.java:534)
+	at com.apple.foundationdb.relational.yamltests.block.ConnectedBlock.connectToDatabaseAndExecute(ConnectedBlock.java:81)
+	at java.base/java.lang.Iterable.forEach(Iterable.java:75)
+	at com.apple.foundationdb.relational.yamltests.block.TestBlock.executeInNonParallelizedMode(TestBlock.java:475)
+	at com.apple.foundationdb.relational.yamltests.block.TestBlock.lambda$executeInParallelizedMode$4(TestBlock.java:489)
+	at java.base/java.util.concurrent.Executors$RunnableAdapter.call(Executors.java:572)
+	at java.base/java.util.concurrent.FutureTask.run(FutureTask.java:317)
+	at java.base/java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1144)
+	at java.base/java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:642)
+	at java.base/java.lang.Thread.run(Thread.java:1583)
