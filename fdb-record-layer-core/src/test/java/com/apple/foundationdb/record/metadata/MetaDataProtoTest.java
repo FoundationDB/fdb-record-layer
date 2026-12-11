@@ -61,6 +61,7 @@ import org.junit.jupiter.params.provider.ArgumentsSource;
 import org.junit.jupiter.params.support.ParameterDeclarations;
 
 import javax.annotation.Nonnull;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
@@ -421,5 +422,49 @@ public class MetaDataProtoTest {
             assertEquals(expectedParameter1, LiteralKeyExpression.fromProtoValue(actualParameter1));
             assertEquals(expectedParameter2, LiteralKeyExpression.fromProtoValue(actualParameter2));
         }
+    }
+
+    @Test
+    void protoRoundTripResolvesSyntheticConstituentsInAnyOrder() {
+        final RecordMetaDataBuilder metaDataBuilder = CompositeSyntheticRecordTypesHelper.newMetaDataBuilder();
+        CompositeSyntheticRecordTypesHelper.addAll(metaDataBuilder);
+        final RecordMetaData metaData = metaDataBuilder.build();
+        final RecordMetaDataProto.MetaData metaDataProto = metaData.toProto();
+
+        // Each list holds a type whose constituent is in the other list, so neither list can be loaded first. Reversing
+        // the lists also puts constituents after the types that use them.
+        final RecordMetaDataProto.MetaData.Builder reversed = metaDataProto.toBuilder()
+                .clearJoinedRecordTypes()
+                .clearUnnestedRecordTypes();
+        final List<RecordMetaDataProto.JoinedRecordType> joined = new ArrayList<>(metaDataProto.getJoinedRecordTypesList());
+        Collections.reverse(joined);
+        final List<RecordMetaDataProto.UnnestedRecordType> unnested = new ArrayList<>(metaDataProto.getUnnestedRecordTypesList());
+        Collections.reverse(unnested);
+        reversed.addAllJoinedRecordTypes(joined).addAllUnnestedRecordTypes(unnested);
+
+        for (RecordMetaDataProto.MetaData proto : List.of(metaDataProto, reversed.build())) {
+            final RecordMetaData deserialized = RecordMetaData.newBuilder()
+                    .addDependencies(new Descriptors.FileDescriptor[] {
+                            RecordMetaDataProto.getDescriptor(),
+                            RecordMetaDataOptionsProto.getDescriptor()
+                    })
+                    .setRecords(proto)
+                    .build();
+            assertEquals(metaData.getSyntheticRecordTypes().keySet(), deserialized.getSyntheticRecordTypes().keySet());
+            for (SyntheticRecordType<?> syntheticRecordType : metaData.getSyntheticRecordTypes().values()) {
+                final SyntheticRecordType<?> deserializedType = deserialized.getSyntheticRecordType(syntheticRecordType.getName());
+                assertEquals(syntheticRecordType.getRecordTypeKey(), deserializedType.getRecordTypeKey());
+                assertEquals(syntheticRecordType.getPrimaryKey(), deserializedType.getPrimaryKey());
+                assertEquals(constituentTypeNames(syntheticRecordType), constituentTypeNames(deserializedType));
+            }
+            assertEquals(metaDataProto, deserialized.toProto());
+        }
+    }
+
+    @Nonnull
+    private static List<String> constituentTypeNames(@Nonnull SyntheticRecordType<?> syntheticRecordType) {
+        return syntheticRecordType.getConstituents().stream()
+                .map(constituent -> constituent.getName() + ":" + constituent.getRecordType().getName())
+                .collect(Collectors.toList());
     }
 }

@@ -23,10 +23,12 @@ package com.apple.foundationdb.record.metadata;
 import com.apple.foundationdb.annotation.API;
 import com.apple.foundationdb.record.RecordMetaData;
 import com.apple.foundationdb.record.RecordMetaDataProvider;
+import com.apple.foundationdb.record.logging.LogMessageKeys;
 import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
 import com.google.protobuf.Descriptors;
 
 import javax.annotation.Nonnull;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -64,6 +66,27 @@ public class MetaDataValidator implements RecordMetaDataProvider {
         }
         metaData.getRecordTypes().values().forEach(this::validateRecordType);
         validateCurrentAndFormerIndexes();
+        metaData.getSyntheticRecordTypes().values().forEach(this::validateSyntheticRecordType);
+    }
+
+    /**
+     * Validate a synthetic record type. Most of a synthetic record type is validated when it is built, so this only
+     * validates synthetic record types that have other synthetic record types as constituents.
+     *
+     * @param syntheticRecordType the synthetic record type to validate
+     */
+    protected void validateSyntheticRecordType(@Nonnull SyntheticRecordType<?> syntheticRecordType) {
+        if (!syntheticRecordType.hasSyntheticConstituent()) {
+            return;
+        }
+        final List<Index> indexes = new ArrayList<>(syntheticRecordType.getIndexes());
+        indexes.addAll(syntheticRecordType.getMultiTypeIndexes());
+        if (!indexes.isEmpty()) {
+            // Index maintenance does not propagate changes through more than one level of synthetic record types yet.
+            throw new MetaDataException("indexes on synthetic record types with synthetic constituents are not supported",
+                    LogMessageKeys.RECORD_TYPE, syntheticRecordType.getName(),
+                    LogMessageKeys.INDEX_NAME, indexes.get(0).getName());
+        }
     }
 
     protected void validateUnionDescriptor(Descriptors.Descriptor unionDescriptor) {

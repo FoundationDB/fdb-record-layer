@@ -43,6 +43,8 @@ import com.apple.foundationdb.record.metadata.expressions.LiteralKeyExpression;
 import com.apple.foundationdb.record.provider.foundationdb.IndexMaintainerFactoryRegistryImpl;
 import com.apple.foundationdb.record.provider.foundationdb.IndexMaintainerRegistry;
 import com.apple.foundationdb.record.provider.foundationdb.MetaDataProtoEditor;
+import com.apple.foundationdb.record.query.combinatorics.PartiallyOrderedSet;
+import com.apple.foundationdb.record.query.combinatorics.TopologicalSort;
 import com.apple.foundationdb.record.query.plan.cascades.UserDefinedFunction;
 import com.google.common.base.Verify;
 import com.google.common.collect.ImmutableList;
@@ -59,6 +61,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -172,13 +175,27 @@ public class RecordMetaDataBuilder implements RecordMetaDataProvider {
 
     @SuppressWarnings("deprecation")
     private void loadProtoExceptRecords(@Nonnull RecordMetaDataProto.MetaData metaDataProto) {
+        // Register every synthetic record type before resolving any constituents, as a constituent can be of
+        // another synthetic record type, regardless of the order in which the types were serialized.
+        final Map<JoinedRecordTypeBuilder, RecordMetaDataProto.JoinedRecordType> joinedTypes = new LinkedHashMap<>();
         for (RecordMetaDataProto.JoinedRecordType joinedProto : metaDataProto.getJoinedRecordTypesList()) {
-            JoinedRecordTypeBuilder typeBuilder = new JoinedRecordTypeBuilder(joinedProto, this);
+            JoinedRecordTypeBuilder typeBuilder = new JoinedRecordTypeBuilder(joinedProto.getName(),
+                    LiteralKeyExpression.fromProtoValue(joinedProto.getRecordTypeKey()), this);
             syntheticRecordTypes.put(typeBuilder.getName(), typeBuilder);
+            joinedTypes.put(typeBuilder, joinedProto);
         }
+        final Map<UnnestedRecordTypeBuilder, RecordMetaDataProto.UnnestedRecordType> unnestedTypes = new LinkedHashMap<>();
         for (RecordMetaDataProto.UnnestedRecordType unnestedProto : metaDataProto.getUnnestedRecordTypesList()) {
-            UnnestedRecordTypeBuilder typeBuilder = new UnnestedRecordTypeBuilder(unnestedProto, this);
+            UnnestedRecordTypeBuilder typeBuilder = new UnnestedRecordTypeBuilder(unnestedProto.getName(),
+                    LiteralKeyExpression.fromProtoValue(unnestedProto.getRecordTypeKey()), this);
             syntheticRecordTypes.put(typeBuilder.getName(), typeBuilder);
+            unnestedTypes.put(typeBuilder, unnestedProto);
+        }
+        for (Map.Entry<JoinedRecordTypeBuilder, RecordMetaDataProto.JoinedRecordType> entry : joinedTypes.entrySet()) {
+            entry.getKey().loadConstituentsFromProto(entry.getValue());
+        }
+        for (Map.Entry<UnnestedRecordTypeBuilder, RecordMetaDataProto.UnnestedRecordType> entry : unnestedTypes.entrySet()) {
+            entry.getKey().loadConstituentsFromProto(entry.getValue());
         }
 
         for (RecordMetaDataProto.Index indexProto : metaDataProto.getIndexesList()) {
@@ -1462,6 +1479,44 @@ public class RecordMetaDataBuilder implements RecordMetaDataProvider {
         return this;
     }
 
+    /**
+     * Get the names of the synthetic record types partially ordered so that each one depends on the synthetic record
+     * types of its constituents.
+     *
+     * <p>A cycle of more than one type is not detected here, but when the types are built in dependency order.</p>
+     *
+     * @return the synthetic record type names in dependency order
+     * @throws MetaDataException if a synthetic constituent is not a synthetic record type of this meta-data or if
+     * a synthetic record type is its own constituent
+     */
+    @Nonnull
+    private static PartiallyOrderedSet<String> syntheticRecordTypeDependencies(
+            @Nonnull Map<String, SyntheticRecordTypeBuilder<?>> syntheticRecordTypes) {
+        final PartiallyOrderedSet.Builder<String> dependencies = PartiallyOrderedSet.builder();
+        for (Map.Entry<String, SyntheticRecordTypeBuilder<?>> entry : syntheticRecordTypes.entrySet()) {
+            final String name = entry.getKey();
+            dependencies.add(name);
+            for (SyntheticRecordTypeBuilder.Constituent constituent : entry.getValue().getConstituents()) {
+                if (constituent.isSynthetic()) {
+                    final String constituentTypeName = constituent.getRecordType().getName();
+                    if (syntheticRecordTypes.get(constituentTypeName) != constituent.getRecordType()) {
+                        throw new MetaDataException("synthetic constituent type is not part of the meta-data",
+                                LogMessageKeys.RECORD_TYPE, name,
+                                LogMessageKeys.CONSTITUENT, constituent.getName());
+                    }
+                    // Cycle of length 1
+                    if (constituentTypeName.equals(name)) {
+                        throw new MetaDataException("synthetic record types form a cycle through their constituents",
+                                LogMessageKeys.RECORD_TYPE, name,
+                                LogMessageKeys.CONSTITUENT, constituent.getName());
+                    }
+                    dependencies.addDependency(name, constituentTypeName);
+                }
+            }
+        }
+        return dependencies.build();
+    }
+
     @Nonnull
     @Override
     public RecordMetaData getRecordMetaData() {
@@ -1492,8 +1547,9 @@ public class RecordMetaDataBuilder implements RecordMetaDataProvider {
         Map<String, RecordType> builtRecordTypes = Maps.newHashMapWithExpectedSize(recordTypes.size());
         Map<String, SyntheticRecordType<?>> builtSyntheticRecordTypes = Maps.newHashMapWithExpectedSize(syntheticRecordTypes.size());
         Map<Object, SyntheticRecordType<?>> recordTypeKeyToSyntheticRecordTypeMap = Maps.newHashMapWithExpectedSize(syntheticRecordTypes.size());
+        final PartiallyOrderedSet<String> syntheticRecordTypeDependencies = syntheticRecordTypeDependencies(syntheticRecordTypes);
         RecordMetaData metaData = new RecordMetaData(recordsDescriptor, getUnionDescriptor(), unionFields,
-                builtRecordTypes, builtSyntheticRecordTypes, recordTypeKeyToSyntheticRecordTypeMap,
+                builtRecordTypes, builtSyntheticRecordTypes, recordTypeKeyToSyntheticRecordTypeMap, syntheticRecordTypeDependencies,
                 indexes, universalIndexes, formerIndexes, userDefinedFunctionMap, viewMap, storedQueries,
                 splitLongRecords, storeRecordVersions, version, subspaceKeyCounter, usesSubspaceKeyCounter, recordCountKey, localFileDescriptor != null);
         for (RecordTypeBuilder recordTypeBuilder : recordTypes.values()) {
@@ -1523,9 +1579,13 @@ public class RecordMetaDataBuilder implements RecordMetaDataProvider {
             } catch (Descriptors.DescriptorValidationException ex) {
                 throw new MetaDataException("Could not build synthesized file descriptor", ex);
             }
-            for (SyntheticRecordTypeBuilder<?> recordTypeBuilder : syntheticRecordTypes.values()) {
-                final SyntheticRecordType<?> syntheticType = recordTypeBuilder.build(metaData, fileDescriptor);
-                builtSyntheticRecordTypes.put(recordTypeBuilder.getName(), syntheticType);
+            // A synthetic record type is built after those of its synthetic constituents, which it refers to.
+            final List<String> dependencyOrder = TopologicalSort.anyTopologicalOrderPermutation(syntheticRecordTypeDependencies)
+                    .orElseThrow(() -> new MetaDataException("synthetic record types form a cycle through their constituents"));
+            for (String syntheticRecordTypeName : dependencyOrder) {
+                final SyntheticRecordTypeBuilder<?> syntheticRecordTypeBuilder = syntheticRecordTypes.get(syntheticRecordTypeName);
+                final SyntheticRecordType<?> syntheticType = syntheticRecordTypeBuilder.build(metaData, fileDescriptor);
+                builtSyntheticRecordTypes.put(syntheticRecordTypeBuilder.getName(), syntheticType);
                 recordTypeKeyToSyntheticRecordTypeMap.put(syntheticType.getRecordTypeKey(), syntheticType);
             }
         }

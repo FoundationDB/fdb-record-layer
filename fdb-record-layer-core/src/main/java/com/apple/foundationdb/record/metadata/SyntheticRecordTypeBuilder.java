@@ -32,7 +32,6 @@ import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.util.stream.Collectors;
 
 /**
  * A builder for {@link SyntheticRecordType}.
@@ -45,22 +44,26 @@ public abstract class SyntheticRecordTypeBuilder<C extends SyntheticRecordTypeBu
     private final RecordMetaDataBuilder metaDataBuilder;
     @Nonnull
     private final List<C> constituents = new ArrayList<>();
+    @Nullable
+    private KeyExpression primaryKey;
 
     /**
-     * A constituent type within a joined record type.
+     * A constituent type within a synthetic record type.
      *
      * <p>A constituent is a record type with an associated correlation name. The correlation name must be unique.
      * The same record type can appear more than once with different correlation names (for implementing self-joins).
+     * The record type is usually a stored record type, but it can also be another synthetic record type, in
+     * which case each synthetic record of this type contains a synthetic record of the constituent type.</p>
      */
     public static class Constituent {
         @Nonnull
         private final String name;
         @Nonnull
-        private final RecordTypeBuilder recordType;
+        private final RecordTypeIndexesBuilder recordTypeBuilder;
 
-        protected Constituent(@Nonnull String name, @Nonnull RecordTypeBuilder recordType) {
+        protected Constituent(@Nonnull String name, @Nonnull RecordTypeIndexesBuilder recordTypeBuilder) {
             this.name = name;
-            this.recordType = recordType;
+            this.recordTypeBuilder = recordTypeBuilder;
         }
 
         @Nonnull
@@ -68,9 +71,25 @@ public abstract class SyntheticRecordTypeBuilder<C extends SyntheticRecordTypeBu
             return name;
         }
 
+        /**
+         * Whether the record type of this constituent is itself a synthetic record type.
+         *
+         * @return {@code true} if this constituent's type is synthetic
+         */
+        public boolean isSynthetic() {
+            return this.recordTypeBuilder instanceof SyntheticRecordTypeBuilder<?>;
+        }
+
+        /**
+         * Get the record type of this constituent, which is either a stored record type or another synthetic
+         * record type.
+         *
+         * @return the record type of this constituent
+         * @see #isSynthetic()
+         */
         @Nonnull
-        public RecordTypeBuilder getRecordType() {
-            return recordType;
+        public RecordTypeIndexesBuilder getRecordType() {
+            return this.recordTypeBuilder;
         }
     }
 
@@ -97,7 +116,12 @@ public abstract class SyntheticRecordTypeBuilder<C extends SyntheticRecordTypeBu
     }
 
     @Nonnull
-    protected abstract C newConstituent(@Nonnull String name, @Nonnull RecordTypeBuilder recordType);
+    protected RecordMetaDataBuilder getMetaDataBuilder() {
+        return metaDataBuilder;
+    }
+
+    @Nonnull
+    protected abstract C newConstituent(@Nonnull String name, @Nonnull RecordTypeIndexesBuilder recordType);
 
     /**
      * Add a new constituent.
@@ -106,8 +130,10 @@ public abstract class SyntheticRecordTypeBuilder<C extends SyntheticRecordTypeBu
      * @return the newly added constituent
      */
     @Nonnull
-    protected C addConstituent(@Nonnull C constituent) {
+    protected final C addConstituent(@Nonnull C constituent) {
         constituents.add(constituent);
+        // The primary key is built from the constituents, so it has to be built again.
+        primaryKey = null;
         return constituent;
     }
 
@@ -119,7 +145,7 @@ public abstract class SyntheticRecordTypeBuilder<C extends SyntheticRecordTypeBu
      * @return the newly added constituent
      */
     @Nonnull
-    public C addConstituent(@Nonnull String name, @Nonnull RecordTypeBuilder recordType) {
+    public C addConstituent(@Nonnull String name, @Nonnull RecordTypeIndexesBuilder recordType) {
         return addConstituent(newConstituent(name, recordType));
     }
 
@@ -132,7 +158,7 @@ public abstract class SyntheticRecordTypeBuilder<C extends SyntheticRecordTypeBu
      */
     @Nonnull
     public C addConstituent(@Nonnull String name, @Nonnull String recordType) {
-        return addConstituent(name, metaDataBuilder.getRecordType(recordType));
+        return addConstituent(name, metaDataBuilder.getIndexableRecordType(recordType));
     }
 
     /**
@@ -171,24 +197,41 @@ public abstract class SyntheticRecordTypeBuilder<C extends SyntheticRecordTypeBu
     protected void addConstituentFields(@Nonnull DescriptorProtos.DescriptorProto.Builder descriptorProto, @Nonnull Set<Descriptors.FileDescriptor> sources) {
         int fieldNumber = 0;
         for (Constituent constituent : constituents) {
+            final String typeName;
+            if (constituent.isSynthetic()) {
+                typeName = "." + constituent.getRecordType().getName();
+            } else {
+                final Descriptors.Descriptor descriptor = ((RecordTypeBuilder)constituent.getRecordType()).getDescriptor();
+                typeName = "." + descriptor.getFullName();
+                sources.add(descriptor.getFile());
+            }
             descriptorProto.addFieldBuilder()
                     .setName(constituent.getName())
                     .setNumber(++fieldNumber)
                     .setType(DescriptorProtos.FieldDescriptorProto.Type.TYPE_MESSAGE)
-                    .setTypeName("." + constituent.getRecordType().getDescriptor().getFullName());
-            sources.add(constituent.getRecordType().getDescriptor().getFile());
+                    .setTypeName(typeName);
         }
     }
 
+    /**
+     * Get the primary key of this synthetic record type, which is built from the primary keys of its constituents.
+     *
+     * @return the primary key of this synthetic record type
+     */
     @Nonnull
-    protected KeyExpression buildPrimaryKey() {
-        // The 0th component is the synthetic record type's key, since multiple synthetic records might involve the same children.
-        // The nth component is the nth constituent record's primary key, with no flattening.
-        return Key.Expressions.concat(
-                Key.Expressions.recordType(),
-                Key.Expressions.list(constituents.stream()
-                        .map(c -> Key.Expressions.field(c.getName()).nest(c.getRecordType().getPrimaryKey()))
-                        .collect(Collectors.toList())));
+    @Override
+    public final KeyExpression getPrimaryKey() {
+        if (primaryKey == null) {
+            primaryKey = buildPrimaryKey();
+        }
+        return primaryKey;
     }
 
+    /**
+     * Build the primary key of this synthetic record type from the primary keys of its constituents.
+     *
+     * @return the primary key of this synthetic record type
+     */
+    @Nonnull
+    protected abstract KeyExpression buildPrimaryKey();
 }

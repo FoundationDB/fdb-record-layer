@@ -42,6 +42,8 @@ import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.List;
 
+import static com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper.OUTER_OTHER_ENTRY;
+import static com.apple.foundationdb.record.metadata.Key.Expressions.field;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -334,5 +336,23 @@ public class MetaDataValidatorTest {
         assertInvalid("Record type MySimpleRecord has since version of " + (metaData.getVersion() + 1) +
                       " which is greater than the meta-data version " + metaData.getVersion(),
                 metaData);
+    }
+
+    @Test
+    void joinIntoSyntheticConstituentWithoutIndex() {
+        final RecordMetaDataBuilder metaDataBuilder = CompositeSyntheticRecordTypesHelper.newMetaDataBuilder();
+        CompositeSyntheticRecordTypesHelper.addOuterEntry(metaDataBuilder);
+        CompositeSyntheticRecordTypesHelper.addEntryOther(metaDataBuilder);
+        // Validation does not plan the joins, so the join from OtherRecord, which looks up OuterEntry records by
+        // entry.int_value, does not need an index on OuterEntry.
+        validate(metaDataBuilder);
+    }
+
+    @Test
+    void indexOnComposedSyntheticType() {
+        final RecordMetaDataBuilder metaDataBuilder = CompositeSyntheticRecordTypesHelper.newMetaDataBuilder();
+        CompositeSyntheticRecordTypesHelper.addAll(metaDataBuilder);
+        metaDataBuilder.addIndex(OUTER_OTHER_ENTRY, new Index("OuterOtherEntry$key", field("entry").nest("key")));
+        assertInvalid("indexes on synthetic record types with synthetic constituents are not supported", metaDataBuilder);
     }
 }
