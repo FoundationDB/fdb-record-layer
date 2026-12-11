@@ -777,9 +777,12 @@ public class FDBRecordContext extends FDBTransactionContext implements AutoClose
      */
     @API(API.Status.INTERNAL)
     public synchronized List<CommitCheckAsync> getCommitChecks(@Nonnull Predicate<CommitCheckAsync> filter) {
-        return commitChecks.values().stream()
-                .filter(filter)
-                .collect(Collectors.toList());
+        // Commit checks are added while holding the monitor of the map, and not the one of the context, so hold that too.
+        synchronized (commitChecks) {
+            return commitChecks.values().stream()
+                    .filter(filter)
+                    .collect(Collectors.toList());
+        }
     }
 
     /**
