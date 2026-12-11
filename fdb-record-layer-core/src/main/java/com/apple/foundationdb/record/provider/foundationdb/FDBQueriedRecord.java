@@ -480,7 +480,7 @@ public abstract class FDBQueriedRecord<M extends Message> implements FDBRecord<M
         @Nonnull
         private final IndexEntry indexEntry;
         @Nonnull
-        private final FDBSyntheticRecord parentRecord;
+        private final FDBSyntheticRecord syntheticRecord;
         @Nonnull
         private final String constituentName;
 
@@ -490,7 +490,7 @@ public abstract class FDBQueriedRecord<M extends Message> implements FDBRecord<M
                            @Nonnull final String constituentName) {
             this.index = index;
             this.indexEntry = indexEntry;
-            this.parentRecord = syntheticRecord;
+            this.syntheticRecord = syntheticRecord;
             this.constituentName = constituentName;
         }
 
@@ -545,13 +545,13 @@ public abstract class FDBQueriedRecord<M extends Message> implements FDBRecord<M
         @Override
         @SuppressWarnings("unchecked")
         public FDBStoredRecord<M> getStoredRecord() {
-            return (FDBStoredRecord<M>) Objects.requireNonNull(parentRecord.getConstituent(constituentName));
+            return (FDBStoredRecord<M>)Objects.requireNonNull(syntheticRecord.getConstituent(constituentName));
         }
 
         @Nonnull
         @Override
         public FDBSyntheticRecord getSyntheticRecord() {
-            return parentRecord;
+            return syntheticRecord;
         }
 
         @Nullable
