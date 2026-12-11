@@ -17,6 +17,15 @@ Always apply the `using-gradle` skill for Gradle task syntax and build commands.
 - For mixed-mode yaml-tests locally: `./gradlew :yaml-tests:mixedModeTest`.
 - For JUnit tests in a module: `./gradlew :<module>:test --tests '<fully.qualified.ClassName>'`.
 
+## Running tests that need FDB
+
+FDB is configured per-worktree in `fdb-environment.yaml` at the repo root (cluster files and `libraryPath`).
+Tests use that configuration, not whatever is on your `PATH`.
+
+- Do **not** conclude that FDB is unavailable because `fdbcli` is not on `PATH` (or is not executable).
+- Read `fdb-environment.yaml` if you need to know which cluster is in use, and then just run the tests.
+- A genuine FDB problem shows up as a test failure (see below), not as a missing binary.
+
 ## Diagnosing failures
 
 1. Read the full test output — look for the stack trace and the assertion message.
