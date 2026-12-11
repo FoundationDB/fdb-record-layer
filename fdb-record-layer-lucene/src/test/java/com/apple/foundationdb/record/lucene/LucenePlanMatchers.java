@@ -46,6 +46,10 @@ public class LucenePlanMatchers {
         return new GroupBoundsMatcher(boundsMatcher);
     }
 
+    public static Matcher<IndexScanParameters> includeScoreValue(@Nonnull Matcher<Boolean> includeScoreValueMatcher) {
+        return new IncludeScoreValueMatcher(includeScoreValueMatcher);
+    }
+
     /**
      * Match {@link IndexScanParameters}.
      */
@@ -90,6 +94,30 @@ public class LucenePlanMatchers {
         public void describeTo(Description description) {
             description.appendText("query=(");
             queryMatcher.describeTo(description);
+            description.appendText(")");
+        }
+    }
+
+    /**
+     * Match whether the Lucene scan includes the score of the hits.
+     */
+    public static class IncludeScoreValueMatcher extends TypeSafeMatcher<IndexScanParameters> {
+        @Nonnull
+        private final Matcher<Boolean> includeScoreValueMatcher;
+
+        public IncludeScoreValueMatcher(@Nonnull Matcher<Boolean> includeScoreValueMatcher) {
+            this.includeScoreValueMatcher = includeScoreValueMatcher;
+        }
+
+        @Override
+        public boolean matchesSafely(@Nonnull IndexScanParameters scan) {
+            return scan instanceof LuceneScanQueryParameters && includeScoreValueMatcher.matches(((LuceneScanQueryParameters)scan).isIncludeScoreValue());
+        }
+
+        @Override
+        public void describeTo(Description description) {
+            description.appendText("includeScoreValue=(");
+            includeScoreValueMatcher.describeTo(description);
             description.appendText(")");
         }
     }
