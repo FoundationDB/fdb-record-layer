@@ -24,8 +24,8 @@ import com.apple.foundationdb.annotation.API;
 import com.apple.foundationdb.record.ExecuteProperties;
 import com.apple.foundationdb.record.PlanHashable;
 import com.apple.foundationdb.record.RecordCursor;
+import com.apple.foundationdb.record.provider.foundationdb.FDBIndexableRecord;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStore;
-import com.apple.foundationdb.record.provider.foundationdb.FDBStoredRecord;
 import com.apple.foundationdb.record.provider.foundationdb.FDBSyntheticRecord;
 import com.google.protobuf.Message;
 
@@ -44,7 +44,9 @@ import java.util.Set;
 @API(API.Status.INTERNAL)
 public interface SyntheticRecordFromStoredRecordPlan extends PlanHashable  {
     /**
-     * Get the possible record types for the stored record to which this plan can be applied.
+     * Get the possible record types for the record to which this plan can be applied. These are usually stored record
+     * types, but a plan that generates records of a synthetic record type from records of one of its synthetic
+     * constituent types applies to records of that synthetic type.
      *
      * <p>If given a record whose type is not in this set, the plan may return an empty cursor or throw an exception.
      *
@@ -65,7 +67,7 @@ public interface SyntheticRecordFromStoredRecordPlan extends PlanHashable  {
      * Execute this plan.
      *
      * @param store record store against which to execute
-     * @param record the stored record from which to derive synthetic records, such as by join queries
+     * @param record the record from which to derive synthetic records, such as by join queries
      * @param continuation continuation from a previous execution of this same plan
      * @param executeProperties limits on execution
      * @param <M> type of raw record
@@ -73,7 +75,7 @@ public interface SyntheticRecordFromStoredRecordPlan extends PlanHashable  {
      */
     @Nonnull
     <M extends Message> RecordCursor<FDBSyntheticRecord> execute(@Nonnull FDBRecordStore store,
-                                                                 @Nonnull FDBStoredRecord<M> record,
+                                                                 @Nonnull FDBIndexableRecord<M> record,
                                                                  @Nullable byte[] continuation,
                                                                  @Nonnull ExecuteProperties executeProperties);
 
@@ -81,13 +83,13 @@ public interface SyntheticRecordFromStoredRecordPlan extends PlanHashable  {
      * Execute this plan.
      *
      * @param store record store against which to execute
-     * @param record the stored record from which to derive synthetic records, such as by join queries
+     * @param record the record from which to derive synthetic records, such as by join queries
      * @param <M> type of raw record
      * @return a cursor of synthetic records
      */
     @Nonnull
     default <M extends Message> RecordCursor<FDBSyntheticRecord> execute(@Nonnull FDBRecordStore store,
-                                                                         @Nonnull FDBStoredRecord<M> record) {
+                                                                         @Nonnull FDBIndexableRecord<M> record) {
         return execute(store, record, null, ExecuteProperties.SERIAL_EXECUTE);
     }
 
