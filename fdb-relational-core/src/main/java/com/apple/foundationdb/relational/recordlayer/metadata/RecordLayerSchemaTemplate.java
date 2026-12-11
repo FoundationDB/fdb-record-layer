@@ -670,7 +670,7 @@ public final class RecordLayerSchemaTemplate implements SchemaTemplate {
         @Nonnull
         public Builder addIndex(@Nonnull final RecordLayerIndex index) {
             final var tableName = index.getTableName();
-            final var table = tables.get(tableName);
+            final var table = tables.remove(tableName);
             if (table != null) {
                 tables.put(tableName, RecordLayerTable.Builder.from(table).addIndex(index).build());
                 return this;
