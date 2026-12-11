@@ -21,10 +21,13 @@
 package com.apple.foundationdb.record.provider.foundationdb;
 
 import com.apple.foundationdb.record.IndexEntry;
+import com.apple.foundationdb.record.IndexScanType;
 import com.apple.foundationdb.record.RecordCoreException;
 import com.apple.foundationdb.record.RecordMetaData;
 import com.apple.foundationdb.record.RecordMetaDataBuilder;
+import com.apple.foundationdb.record.ScanProperties;
 import com.apple.foundationdb.record.TestRecordsNestedMapProto;
+import com.apple.foundationdb.record.TupleRange;
 import com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypes;
 import com.apple.foundationdb.record.metadata.Index;
 import com.apple.foundationdb.record.metadata.JoinedRecordType;
@@ -33,7 +36,9 @@ import com.apple.foundationdb.record.metadata.RecordType;
 import com.apple.foundationdb.record.metadata.SyntheticRecordType;
 import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
 import com.apple.foundationdb.record.provider.foundationdb.query.FDBRecordStoreQueryTestBase;
+import com.apple.foundationdb.record.query.expressions.Query;
 import com.apple.foundationdb.record.query.plan.synthetic.SyntheticRecordFromStoredRecordPlan;
+import com.apple.foundationdb.record.query.plan.synthetic.SyntheticRecordMaintenancePlan;
 import com.apple.foundationdb.record.query.plan.synthetic.SyntheticRecordPlanner;
 import com.apple.foundationdb.tuple.Tuple;
 import com.apple.test.Tags;
@@ -42,12 +47,14 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -397,5 +404,178 @@ class CompositeSyntheticRecordTypeTest extends FDBRecordStoreQueryTestBase {
                 .containsExactly(metaData.getRecordType("OtherRecord"));
         assertThat(SyntheticRecordPlanner.storedRecordTypesForIndex(metaData, index, List.of(metaData.getSyntheticRecordType(OUTER_OTHER_ENTRY))))
                 .containsExactly(metaData.getRecordType("OuterRecord"));
+    }
+
+    @Nonnull
+    private static RecordMetaData compositeMetaDataWithIndexes() {
+        final RecordMetaDataBuilder metaDataBuilder = CompositeSyntheticRecordTypes.newMetaDataBuilder();
+        CompositeSyntheticRecordTypes.addAll(metaDataBuilder);
+        CompositeSyntheticRecordTypes.addComposedTypeIndexes(metaDataBuilder);
+        return metaDataBuilder.build();
+    }
+
+    /**
+     * Check that every index on a synthetic record type holds exactly the entries of the records of that type that the
+     * stored records generate.
+     */
+    private void assertSyntheticIndexesMatchRecords() {
+        final SyntheticRecordPlanner planner = new SyntheticRecordPlanner(recordStore);
+        for (SyntheticRecordType<?> syntheticRecordType : recordStore.getRecordMetaData().getSyntheticRecordTypes().values()) {
+            if (syntheticRecordType.getIndexes().isEmpty()) {
+                continue;
+            }
+            final List<FDBSyntheticRecord> records = recordStore.getContext().asyncToSync(FDBStoreTimer.Waits.WAIT_EXECUTE_QUERY,
+                    planner.scanForType(syntheticRecordType).execute(recordStore).asList());
+            for (Index index : syntheticRecordType.getIndexes()) {
+                final List<Tuple> expected = new ArrayList<>();
+                for (FDBSyntheticRecord record : records) {
+                    for (Key.Evaluated key : index.getRootExpression().evaluate(record)) {
+                        expected.add(key.toTuple().addAll(record.getPrimaryKey()));
+                    }
+                }
+                final List<Tuple> actual = recordStore.getContext().asyncToSync(FDBStoreTimer.Waits.WAIT_EXECUTE_QUERY,
+                        recordStore.scanIndex(index, IndexScanType.BY_VALUE, TupleRange.ALL, null, ScanProperties.FORWARD_SCAN)
+                                .map(IndexEntry::getKey)
+                                .asList());
+                assertThat(actual).as(index.getName()).containsExactlyInAnyOrderElementsOf(expected);
+            }
+        }
+    }
+
+    @Test
+    void maintainIndexesOnComposedTypes() {
+        try (FDBRecordContext context = openContext()) {
+            createOrOpenRecordStore(context, compositeMetaDataWithIndexes());
+            recordStore.saveRecord(outerRecord(1L, 10L, 100L, 200L));
+            recordStore.saveRecord(otherRecord(10L));
+            recordStore.saveRecord(otherRecord(100L));
+            assertSyntheticIndexesMatchRecords();
+            recordStore.saveRecord(outerRecord(2L, 100L, 10L, 100L));
+            recordStore.saveRecord(otherRecord(200L));
+            assertSyntheticIndexesMatchRecords();
+            assertThat(scanIndexKeys(CompositeSyntheticRecordTypes.ENTRY_OTHER_INDEX)).hasSize(4);
+            assertThat(scanIndexKeys(CompositeSyntheticRecordTypes.OUTER_OTHER_ENTRY_INDEX)).hasSize(4);
+            commit(context);
+        }
+        try (FDBRecordContext context = openContext()) {
+            createOrOpenRecordStore(context, compositeMetaDataWithIndexes());
+            // Change a join key and an indexed field of an inner record, and drop an entry.
+            recordStore.saveRecord(outerRecord(1L, 100L, 10L));
+            assertSyntheticIndexesMatchRecords();
+            // Change an indexed field of a stored constituent joined to synthetic constituents.
+            recordStore.saveRecord(otherRecord(100L).toBuilder().setOtherValue("changed").build());
+            assertSyntheticIndexesMatchRecords();
+            recordStore.deleteRecord(Tuple.from(10L));
+            assertSyntheticIndexesMatchRecords();
+            recordStore.deleteRecord(Tuple.from(2L));
+            assertSyntheticIndexesMatchRecords();
+            commit(context);
+        }
+        try (FDBRecordContext context = openContext()) {
+            createOrOpenRecordStore(context, compositeMetaDataWithIndexes());
+            assertSyntheticIndexesMatchRecords();
+            assertThat(scanIndexKeys(CompositeSyntheticRecordTypes.ENTRY_OTHER_INDEX)).isEmpty();
+            assertThat(scanIndexKeys(CompositeSyntheticRecordTypes.OUTER_OTHER_ENTRY_INDEX))
+                    .containsExactly(Tuple.from("v1_0", "changed").addAll(outerOtherEntryKey(1L, 100L, 0)));
+            commit(context);
+        }
+    }
+
+    @Nonnull
+    private List<Tuple> scanIndexKeys(@Nonnull String indexName) {
+        return recordStore.getContext().asyncToSync(FDBStoreTimer.Waits.WAIT_EXECUTE_QUERY,
+                recordStore.scanIndex(recordStore.getRecordMetaData().getIndex(indexName), IndexScanType.BY_VALUE,
+                        TupleRange.ALL, null, ScanProperties.FORWARD_SCAN).map(IndexEntry::getKey).asList());
+    }
+
+    @ParameterizedTest
+    @ValueSource(longs = {1L, 7L, 42L, 1066L})
+    void maintainIndexesOnComposedTypesUnderRandomChanges(long seed) {
+        final Random random = new Random(seed);
+        for (int batch = 0; batch < 4; batch++) {
+            try (FDBRecordContext context = openContext()) {
+                createOrOpenRecordStore(context, compositeMetaDataWithIndexes());
+                for (int i = 0; i < 15; i++) {
+                    // OuterRecords have ids 1 to 5 and OtherRecords 101 to 105, so that a save never replaces a record
+                    // of the other type.
+                    final long outerId = 1L + random.nextInt(5);
+                    final long otherId = 101L + random.nextInt(5);
+                    switch (random.nextInt(4)) {
+                        case 0:
+                            final long[] entryIntValues = new long[random.nextInt(4)];
+                            for (int j = 0; j < entryIntValues.length; j++) {
+                                entryIntValues[j] = 101L + random.nextInt(5);
+                            }
+                            recordStore.saveRecord(outerRecord(outerId, 101L + random.nextInt(5), entryIntValues));
+                            break;
+                        case 1:
+                            recordStore.saveRecord(otherRecord(otherId).toBuilder().setOtherValue("o" + random.nextInt(3)).build());
+                            break;
+                        case 2:
+                            recordStore.deleteRecord(Tuple.from(outerId));
+                            break;
+                        default:
+                            recordStore.deleteRecord(Tuple.from(otherId));
+                            break;
+                    }
+                }
+                assertSyntheticIndexesMatchRecords();
+                commit(context);
+            }
+        }
+    }
+
+    @Test
+    void maintenancePlanGeneratesThroughUnindexedTypes() {
+        try (FDBRecordContext context = openContext()) {
+            createOrOpenRecordStore(context, compositeMetaDataWithIndexes());
+            final SyntheticRecordPlanner planner = new SyntheticRecordPlanner(recordStore);
+            final RecordMetaData metaData = recordStore.getRecordMetaData();
+
+            // OuterOther has no index, but OuterOtherEntry, which is generated from it, does.
+            assertThat(steps(planner.forRecordMaintenance(metaData.getRecordType("OtherRecord"))))
+                    .containsExactlyInAnyOrder(ENTRY_OTHER + "*[OtherRecord]", OUTER_OTHER + "[OtherRecord]",
+                            OUTER_OTHER_ENTRY + "*[" + OUTER_OTHER + "]");
+            final List<String> outerSteps = steps(planner.forRecordMaintenance(metaData.getRecordType("OuterRecord")));
+            assertThat(outerSteps).containsExactlyInAnyOrder(OUTER_ENTRY + "*[OuterRecord]", ENTRY_OTHER + "*[" + OUTER_ENTRY + "]",
+                    OUTER_OTHER + "[OuterRecord]", OUTER_OTHER_ENTRY + "*[" + OUTER_OTHER + "]");
+            // Each type comes after the types it is generated from.
+            assertThat(outerSteps.indexOf(ENTRY_OTHER + "*[" + OUTER_ENTRY + "]")).isGreaterThan(outerSteps.indexOf(OUTER_ENTRY + "*[OuterRecord]"));
+            assertThat(outerSteps.indexOf(OUTER_OTHER_ENTRY + "*[" + OUTER_OTHER + "]")).isGreaterThan(outerSteps.indexOf(OUTER_OTHER + "[OuterRecord]"));
+
+            // With the index on OuterOtherEntry disabled, nothing needs OuterOther records either.
+            context.asyncToSync(FDBStoreTimer.Waits.WAIT_INDEX_OPERATION,
+                    recordStore.markIndexDisabled(CompositeSyntheticRecordTypes.OUTER_OTHER_ENTRY_INDEX));
+            assertThat(steps(new SyntheticRecordPlanner(recordStore).forRecordMaintenance(metaData.getRecordType("OtherRecord"))))
+                    .containsExactly(ENTRY_OTHER + "*[OtherRecord]");
+            commit(context);
+        }
+    }
+
+    @Nonnull
+    private static List<String> steps(@Nullable SyntheticRecordMaintenancePlan plan) {
+        assertThat(plan).isNotNull();
+        return plan.getSteps().stream()
+                .map(step -> step.getRecordType().getName() + (step.isMaintained() ? "*" : "")
+                        + step.getSources().stream().map(SyntheticRecordMaintenancePlan.Source::getSourceRecordType).collect(Collectors.toList()))
+                .collect(Collectors.toList());
+    }
+
+    @Test
+    void deleteRecordsWhereWithIndexOnComposedTypeFails() {
+        final RecordMetaDataBuilder metaDataBuilder = CompositeSyntheticRecordTypes.newMetaDataBuilder();
+        CompositeSyntheticRecordTypes.addOuterOtherWithoutIndex(metaDataBuilder);
+        CompositeSyntheticRecordTypes.addOuterOtherEntry(metaDataBuilder);
+        metaDataBuilder.addIndex(OUTER_OTHER_ENTRY, new Index("OuterOtherEntry$key", Key.Expressions.field("entry").nest("key")));
+        final RecordMetaData metaData = metaDataBuilder.build();
+        try (FDBRecordContext context = openContext()) {
+            createOrOpenRecordStore(context, metaData);
+            recordStore.saveRecord(outerRecord(1L, 10L, 100L));
+            recordStore.saveRecord(otherRecord(10L));
+            assertThatThrownBy(() -> recordStore.deleteRecordsWhere(Query.field("rec_id").equalsValue(1L)))
+                    .isInstanceOf(Query.InvalidExpressionException.class)
+                    .hasMessageContaining("OuterOtherEntry$key");
+            commit(context);
+        }
     }
 }
