@@ -38,6 +38,7 @@ import com.apple.foundationdb.record.query.plan.cascades.AliasMap;
 import com.apple.foundationdb.record.query.plan.cascades.ConstrainedBoolean;
 import com.apple.foundationdb.record.query.plan.cascades.BuiltInFunction;
 import com.apple.foundationdb.record.query.plan.cascades.Column;
+import com.apple.foundationdb.record.query.plan.cascades.NullableArrayTypeUtils;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
 import com.apple.foundationdb.record.query.plan.cascades.typing.TypeRepository;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Typed;
@@ -178,7 +179,7 @@ public class RecordConstructorValue extends AbstractValue implements AggregateVa
         }
 
         if (fieldType instanceof Type.Array) {
-            final var objects = (List<?>)field;
+            final var objects = (List<?>)NullableArrayTypeUtils.unwrapIfArray(field, fieldType);
             final var elementType = Verify.verifyNotNull(((Type.Array)fieldType).getElementType());
             if (elementType.isPrimitive()) {
                 final var elementTypeCode = elementType.getTypeCode();
@@ -189,7 +190,7 @@ public class RecordConstructorValue extends AbstractValue implements AggregateVa
                     }
                     return resultBuilder.build();
                 } else {
-                    return field;
+                    return objects;
                 }
             }
             final var resultBuilder = ImmutableList.builder();
