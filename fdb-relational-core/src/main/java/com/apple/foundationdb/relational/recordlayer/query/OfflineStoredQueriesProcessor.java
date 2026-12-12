@@ -64,8 +64,8 @@ import java.util.function.Consumer;
  *       {@code storedQueries}. Catalog-read failures are logged at {@code ERROR} level and an
  *       empty list is returned, so the caller never sees a checked exception from this method.</li>
  *   <li>{@link #planStoredQueriesForSchemaTemplates(RelationalPlanCache, MetricRegistry, List)} &mdash;
- *       offline (no FDB transaction). For each template, plans every stored query and inserts the
- *       resulting plans into the cache. Each {@link StoredQuery}'s {@code CREATE [OR REPLACE]?
+ *       offline (no FDB transaction). For each template, plans every stored query and adds the
+ *       resulting plans to the stored-query plans of the cache. Each {@link StoredQuery}'s {@code CREATE [OR REPLACE]?
  *       TEMPORARY FUNCTION ...} declarations are compiled first via {@link MetadataTempFuncFactory}
  *       so the running schema template carries those routines when the SELECT body is planned.
  *       Each per-template and per-query failure is logged at {@code ERROR} level, and is also
@@ -112,17 +112,15 @@ public final class OfflineStoredQueriesProcessor {
     }
 
     /**
-     * Plans the stored queries for each given schema template and inserts the resulting plans
-     * into {@code cache}. This is an offline operation and does not require an FDB transaction.
+     * Plans the stored queries for each given schema template and adds the resulting plans
+     * to the stored-query plans of {@code cache}. This is an offline operation and does not require an FDB transaction.
      *
      * <p>Stored queries are planned with the planner's default options &mdash; this includes the
      * default case-sensitivity setting ({@link Options.Name#CASE_SENSITIVE_IDENTIFIERS}) and every
-     * other planner-tunable &mdash; plus {@link Options.Name#PLAN_CACHE_WRITE_ONLY}, so each plan is
-     * stored without a cache lookup.
+     * other planner-tunable. The plan cache itself is neither read nor written.
      *
-     * <p>There is no record store, so stored queries are planned as if every index were readable. A store with an index
-     * that is disabled or still being built plans with fewer indexes, gets a different cache key, and does not find the
-     * warmed plan.
+     * <p>There is no record store, so stored queries are planned as if every index were readable. At lookup, a plan
+     * fits a record store if every index it uses is readable there.
      *
      * <p>Failures are never propagated &mdash; a bad query must not abort startup. Each failure is
      * logged at {@code ERROR} level, and is also surfaced as a metric: per-query failures bump
@@ -153,8 +151,9 @@ public final class OfflineStoredQueriesProcessor {
     }
 
     /**
-     * Plans the stored queries of one schema template and puts the plans into the cache. Takes the cache, the schema
-     * template, the record metadata, a metric collector and the planner options. Needs no FDB transaction.
+     * Plans the stored queries of one schema template and adds the plans to the stored-query plans of the cache. Takes
+     * the cache, the schema template, the record metadata, a metric collector and the planner options. Needs no FDB
+     * transaction.
      *
      * <p>The record metadata and the options must be the ones queries get at runtime. The record metadata can have
      * indexes that the template's tables do not describe, and the options are part of the cache key. A stored query
@@ -261,7 +260,7 @@ public final class OfflineStoredQueriesProcessor {
             // No declared parameters, so one plan to build. Parameters without cases cannot occur: CREATE requires
             // them together.
             if (planOneCase(cache, metricCollector, template, recordMetaData, options, storedQuery,
-                    PreparedParams.empty(), counts)) {
+                    Map.of(), PreparedParams.empty(), counts)) {
                 counts.plansWarmed++;
                 counts.queriesProcessed++;
             } else {
@@ -290,8 +289,8 @@ public final class OfflineStoredQueriesProcessor {
                 allCasesPlanned = false;
                 continue;
             }
-            if (planOneCase(cache, metricCollector, template, recordMetaData, options, storedQuery, preparedParams,
-                    counts)) {
+            if (planOneCase(cache, metricCollector, template, recordMetaData, options, storedQuery, preparedCase,
+                    preparedParams, counts)) {
                 counts.plansWarmed++;
             } else {
                 counts.plansFailed++;
@@ -326,6 +325,7 @@ public final class OfflineStoredQueriesProcessor {
                                        @Nonnull final RecordMetaData recordMetaData,
                                        @Nonnull final Options options,
                                        @Nonnull final StoredQuery storedQuery,
+                                       @Nonnull final Map<String, StoredQuery.ParameterState> preparedCase,
                                        @Nonnull final PreparedParams preparedParams,
                                        @Nonnull final Counts counts) {
         final var templateKey = templateKey(template);
@@ -349,7 +349,6 @@ public final class OfflineStoredQueriesProcessor {
         }
         try {
             final var sql = storedQuery.getQuery();
-            final var warmUpOptions = options.withOption(Options.Name.PLAN_CACHE_WRITE_ONLY, true);
             PlanGenerator.create(
                             Optional.of(cache),
                             currentTemplate,
@@ -357,14 +356,15 @@ public final class OfflineStoredQueriesProcessor {
                             // No store: every index counts as readable.
                             new RecordStoreState(null, null),
                             metricCollector,
-                            warmUpOptions,
+                            options,
                             preparedParams)
+                    .forStoredQuery(storedQuery.getName(), preparedCase)
                     .getPlan(sql, Map.of(
                             "schemaTemplate", templateKey,
                             "storedQueryName", storedQuery.getName(),
                             "storedQuerySql", sql));
             return true;
-        } catch (java.sql.SQLException | RelationalException | RuntimeException e) {
+        } catch (RelationalException | RuntimeException e) {
             // error already logged inside getPlan's finally
             return false;
         }

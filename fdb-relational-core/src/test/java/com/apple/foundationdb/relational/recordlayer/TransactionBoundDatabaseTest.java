@@ -162,10 +162,10 @@ public class TransactionBoundDatabaseTest {
     }
 
     /**
-     * A stored query warmed through the driver is a cache hit for the same query on a connection.
+     * A stored query warmed through the driver is found by the same query on a connection, without the plan cache.
      */
     @Test
-    void planStoredQueriesWarmsPlanThatConnectionHitsfuf() throws RelationalException, SQLException {
+    void planStoredQueriesWarmsPlanThatConnectionFinds() throws RelationalException, SQLException {
         final var embeddedConnection = connRule.getUnderlyingEmbeddedConnection();
         final String query = "SELECT * FROM RESTAURANT WHERE REST_NO > 10";
         final var schemaTemplate = (RecordLayerSchemaTemplate) getSchemaTemplate(embeddedConnection);
@@ -177,7 +177,7 @@ public class TransactionBoundDatabaseTest {
         new EmbeddedRelationalDriver(engine).planStoredQueries(warmUpTemplate,
                 getStore(embeddedConnection).getRecordMetaData(), NoOpMetricCollector.INSTANCE, Options.NONE);
 
-        Assertions.assertThat(engine.getPlanCache().getStats().getAllSecondaryKeys(schemaTemplate.getName())).hasSize(1);
+        Assertions.assertThat(engine.getPlanCache().getStoredQueryPlans().getPlans(schemaTemplate.getName())).hasSize(1);
 
         final FDBStoreTimer timer;
         try (FDBRecordContext context = createNewContext(embeddedConnection)) {
@@ -194,7 +194,9 @@ public class TransactionBoundDatabaseTest {
             }
         }
         Assertions.assertThat(timer.getCount(RelationalMetric.RelationalCount.PLAN_CACHE_SECONDARY_MISS)).isZero();
-        Assertions.assertThat(timer.getCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_HIT)).isEqualTo(1);
+        Assertions.assertThat(timer.getCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_HIT)).isZero();
+        Assertions.assertThat(timer.getCount(RelationalMetric.RelationalCount.STORED_QUERY_PLANS_HIT)).isEqualTo(1);
+        Assertions.assertThat(engine.getPlanCache().getStats().getAllSecondaryKeys(schemaTemplate.getName())).isEmpty();
     }
 
     @Test

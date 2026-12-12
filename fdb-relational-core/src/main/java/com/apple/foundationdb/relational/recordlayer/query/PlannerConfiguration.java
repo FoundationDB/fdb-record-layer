@@ -129,6 +129,20 @@ public final class PlannerConfiguration {
                 considerSyntheticRecordTypeIndexes);
     }
 
+    /**
+     * Returns this configuration with every index readable.
+     *
+     * @return {@code this} if every index is already readable, otherwise a copy with no readable index set
+     */
+    @Nonnull
+    public PlannerConfiguration withAllIndexesReadable() {
+        if (readableIndexes.isEmpty()) {
+            return this;
+        }
+        return new PlannerConfiguration(Optional.empty(), indexFetchMethod, disabledPlannerRewriteRules, disabledAllPlannerRules, planRightDeep, vectorIndexEnginePreference,
+                considerSyntheticRecordTypeIndexes);
+    }
+
     @Override
     public boolean equals(Object other) {
         if (this == other) {

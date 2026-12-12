@@ -190,6 +190,15 @@ public class StoredQueriesTest {
         return total;
     }
 
+    private long countStoredPlans(RelationalConnection connection, String templateName) throws SQLException {
+        final var embeddedConnection = connection.unwrap(EmbeddedRelationalConnection.class);
+        final RelationalPlanCache cache = embeddedConnection.getRecordLayerDatabase().getPlanCache();
+        if (cache == null) {
+            return 0;
+        }
+        return cache.getStoredQueryPlans().getPlans(templateName).size();
+    }
+
     @Test
     void storedQueriesInTemplate() throws Exception {
         try (var ddl = Ddl.builder()
@@ -227,9 +236,9 @@ public class StoredQueriesTest {
             final var engineDriver = relationalExtension.getDriver(
                     com.apple.foundationdb.record.provider.foundationdb.FormatVersion.getDefaultFormatVersion());
 
-            // Connect via the fresh driver and verify the fresh engine's cache has the plans
+            // Connect via the fresh driver and verify the fresh engine has the stored plans
             Assertions.assertEquals(Long.valueOf(2), new ConnectionUtils(engineDriver).getFromCatalog(
-                    conn -> countCachedPlans(conn, templateName)));
+                    conn -> countStoredPlans(conn, templateName)));
         }
     }
 
@@ -260,15 +269,15 @@ public class StoredQueriesTest {
             final var connectionUtils = new ConnectionUtils(engineDriver);
 
             // OfflineStoredQueriesProcessor ran during fresh-engine construction and
-            // warmed both stored queries. Warming stores without a lookup, so it bumps
-            // WRITE_ONLY_STORE and neither TERTIARY counter.
-            Assertions.assertEquals(2, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_WRITE_ONLY_STORE));
+            // warmed both stored queries into the stored-query plans, not the plan cache.
+            Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_WRITE_ONLY_STORE));
+            Assertions.assertEquals(2, eventCounterCount(RelationalMetric.RelationalCount.STORED_QUERY_PLANS_ADDED));
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_MISS));
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_HIT));
-            // Connect via the fresh driver and verify the fresh engine's cache has 2 plans
-            Assertions.assertEquals(Long.valueOf(2), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
+            Assertions.assertEquals(Long.valueOf(2), connectionUtils.getFromCatalog(c -> countStoredPlans(c, templateName)));
+            Assertions.assertEquals(Long.valueOf(0), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
 
-            // select statement should hit the cache, no new entries
+            // select statement should find its stored-query plan; the plan cache is not used
             connectionUtils.runAgainstConnection(dbUri, schemaName, c -> {
                 try (var stmt = c.createStatement(); RelationalResultSet rs = stmt.executeQuery("select * from t1 where col1 = 10")) {
                     Assertions.assertTrue(rs.next());
@@ -276,13 +285,12 @@ public class StoredQueriesTest {
                     Assertions.assertFalse(rs.next());
                 }
             });
-            // query hit the cache: hit counter +1, miss counter unchanged.
-            Assertions.assertEquals(1, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_HIT));
+            Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_HIT));
+            Assertions.assertEquals(1, eventCounterCount(RelationalMetric.RelationalCount.STORED_QUERY_PLANS_HIT));
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_MISS));
-            // 2 plans in the cache
-            Assertions.assertEquals(Long.valueOf(2), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
+            Assertions.assertEquals(Long.valueOf(0), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
 
-            // select statement should hit another cache, no new entries
+            // the other stored query too
             connectionUtils.runAgainstConnection(dbUri, schemaName, c -> {
                 try (var stmt = c.createStatement(); RelationalResultSet rs = stmt.executeQuery("select * from t1 where id = 1")) {
                     Assertions.assertTrue(rs.next());
@@ -290,13 +298,12 @@ public class StoredQueriesTest {
                     Assertions.assertFalse(rs.next());
                 }
             });
-            // query hit the cache too: hit counter +1, miss counter still unchanged.
-            Assertions.assertEquals(2, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_HIT));
+            Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_HIT));
+            Assertions.assertEquals(2, eventCounterCount(RelationalMetric.RelationalCount.STORED_QUERY_PLANS_HIT));
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_MISS));
-            // 2 plans in the cache
-            Assertions.assertEquals(Long.valueOf(2), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
+            Assertions.assertEquals(Long.valueOf(0), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
 
-            // non-stored query, new record in the cache
+            // non-stored query, new record in the plan cache
             connectionUtils.runAgainstConnection(dbUri, schemaName, c -> {
                 try (var stmt = c.createStatement(); RelationalResultSet rs = stmt.executeQuery("select * from t1 where col2 = 1")) {
                     Assertions.assertTrue(rs.next());
@@ -304,11 +311,10 @@ public class StoredQueriesTest {
                     Assertions.assertFalse(rs.next());
                 }
             });
-            // new (3) plan in the cache
-            Assertions.assertEquals(Long.valueOf(3), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
-            // SELECT col2 is NOT pre-warmed: this is the only real lookup miss, so the miss counter
-            // goes to 1 while hit stays put. Warming itself never touched these two counters.
-            Assertions.assertEquals(2, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_HIT));
+            Assertions.assertEquals(Long.valueOf(1), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
+            Assertions.assertEquals(Long.valueOf(2), connectionUtils.getFromCatalog(c -> countStoredPlans(c, templateName)));
+            Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_HIT));
+            Assertions.assertEquals(2, eventCounterCount(RelationalMetric.RelationalCount.STORED_QUERY_PLANS_HIT));
             Assertions.assertEquals(1, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_MISS));
         }
     }
@@ -339,10 +345,10 @@ public class StoredQueriesTest {
                     com.apple.foundationdb.record.provider.foundationdb.FormatVersion.getDefaultFormatVersion());
             final var connectionUtils = new ConnectionUtils(engineDriver);
 
-            // Connect via the fresh driver and verify the fresh engine's cache has the plans
-            Assertions.assertEquals(Long.valueOf(2), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
+            // Connect via the fresh driver and verify the fresh engine has the stored plans
+            Assertions.assertEquals(Long.valueOf(2), connectionUtils.getFromCatalog(c -> countStoredPlans(c, templateName)));
 
-            // select with different literal than stored — canonical SQL matches, cache hit
+            // select with different literal than stored — canonical SQL matches, stored-query plan, plan cache empty
             connectionUtils.runAgainstConnection(dbUri, schemaName, c -> {
                 try (var stmt = c.createStatement(); RelationalResultSet rs = stmt.executeQuery("select * from t1 where col1 = 20")) {
                     Assertions.assertTrue(rs.next());
@@ -350,9 +356,9 @@ public class StoredQueriesTest {
                     Assertions.assertFalse(rs.next());
                 }
             });
-            Assertions.assertEquals(Long.valueOf(2), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
+            Assertions.assertEquals(Long.valueOf(0), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
 
-            // select with different literal than stored — canonical SQL matches, cache hit
+            // select with different literal than stored — canonical SQL matches, stored-query plan, plan cache empty
             connectionUtils.runAgainstConnection(dbUri, schemaName, c -> {
                 try (var stmt = c.createStatement(); RelationalResultSet rs = stmt.executeQuery("select * from t1 where id = 2")) {
                     Assertions.assertTrue(rs.next());
@@ -360,7 +366,7 @@ public class StoredQueriesTest {
                     Assertions.assertFalse(rs.next());
                 }
             });
-            Assertions.assertEquals(Long.valueOf(2), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
+            Assertions.assertEquals(Long.valueOf(0), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
         }
     }
 
@@ -390,10 +396,10 @@ public class StoredQueriesTest {
                     com.apple.foundationdb.record.provider.foundationdb.FormatVersion.getDefaultFormatVersion());
             final var connectionUtils = new ConnectionUtils(engineDriver);
 
-            // Connect via the fresh driver and verify the fresh engine's cache has the plans
-            Assertions.assertEquals(Long.valueOf(2), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
+            // Connect via the fresh driver and verify the fresh engine has the stored plans
+            Assertions.assertEquals(Long.valueOf(2), connectionUtils.getFromCatalog(c -> countStoredPlans(c, templateName)));
 
-            // JDBC PreparedStatement on col1 with bound parameter — canonical SQL matches stored BY_COL1, cache hit
+            // JDBC PreparedStatement on col1 with bound parameter — canonical SQL matches stored BY_COL1, stored-query plan
             connectionUtils.runAgainstConnection(dbUri, schemaName, c -> {
                 try (var ps = c.prepareStatement("select * from t1 where col1 = ?")) {
                     ps.setInt(1, 20);
@@ -404,9 +410,9 @@ public class StoredQueriesTest {
                     }
                 }
             });
-            Assertions.assertEquals(Long.valueOf(2), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
+            Assertions.assertEquals(Long.valueOf(0), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
 
-            // JDBC PreparedStatement on id with bound parameter — canonical SQL matches stored BY_ID, cache hit
+            // JDBC PreparedStatement on id with bound parameter — canonical SQL matches stored BY_ID, stored-query plan
             connectionUtils.runAgainstConnection(dbUri, schemaName, c -> {
                 try (var ps = c.prepareStatement("select * from t1 where id = ?")) {
                     ps.setInt(1, 2);
@@ -417,7 +423,7 @@ public class StoredQueriesTest {
                     }
                 }
             });
-            Assertions.assertEquals(Long.valueOf(2), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
+            Assertions.assertEquals(Long.valueOf(0), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
         }
     }
 
@@ -473,14 +479,14 @@ public class StoredQueriesTest {
             // was stored. Asserted on the warm-up's own counters, which say this directly.
             Assertions.assertEquals(1, eventCounterCount(RelationalMetric.RelationalCount.OFFLINE_STORED_QUERIES_QUERIES_PROCESSED));
             Assertions.assertEquals(1, eventCounterCount(RelationalMetric.RelationalCount.OFFLINE_STORED_QUERIES_QUERIES_FAILED));
-            // One store, for the query that planned. Warming stores without a lookup, so neither
-            // TERTIARY counter moves.
-            Assertions.assertEquals(1, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_WRITE_ONLY_STORE));
+            // Warm-up does not use the plan cache, so none of its counters move.
+            Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_WRITE_ONLY_STORE));
+            Assertions.assertEquals(1, eventCounterCount(RelationalMetric.RelationalCount.STORED_QUERY_PLANS_ADDED));
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_MISS));
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_HIT));
 
             // but only one query has valid column and was planned
-            Assertions.assertEquals(Long.valueOf(1), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
+            Assertions.assertEquals(Long.valueOf(1), connectionUtils.getFromCatalog(c -> countStoredPlans(c, templateName)));
         }
     }
 
@@ -525,12 +531,11 @@ public class StoredQueriesTest {
                     com.apple.foundationdb.record.provider.foundationdb.FormatVersion.getDefaultFormatVersion());
             final var connectionUtils = new ConnectionUtils(engineDriver);
 
-            // The stored query SELECT (which calls the temp function) is planned and cached.
-            Assertions.assertEquals(Long.valueOf(1), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
-            // exactly one store — for the stored query SELECT (DDL planning of the temp function
-            // itself goes through CACHE_BYPASS). Warming stores without a lookup, so neither
-            // TERTIARY counter moves.
-            Assertions.assertEquals(1, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_WRITE_ONLY_STORE));
+            // The stored query SELECT (which calls the temp function) is planned and stored.
+            Assertions.assertEquals(Long.valueOf(1), connectionUtils.getFromCatalog(c -> countStoredPlans(c, templateName)));
+            // Warm-up does not use the plan cache, so none of its counters move.
+            Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_WRITE_ONLY_STORE));
+            Assertions.assertEquals(1, eventCounterCount(RelationalMetric.RelationalCount.STORED_QUERY_PLANS_ADDED));
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_MISS));
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_HIT));
         }
@@ -559,14 +564,15 @@ public class StoredQueriesTest {
                     com.apple.foundationdb.record.provider.foundationdb.FormatVersion.getDefaultFormatVersion());
             final var connectionUtils = new ConnectionUtils(engineDriver);
 
-            // pre-warmed: 1 stored query (SELECT * FROM sq1(10)) stored without a lookup.
-            Assertions.assertEquals(1, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_WRITE_ONLY_STORE));
+            // pre-warmed: 1 stored query (SELECT * FROM sq1(10)) in the stored-query plans.
+            Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_WRITE_ONLY_STORE));
+            Assertions.assertEquals(1, eventCounterCount(RelationalMetric.RelationalCount.STORED_QUERY_PLANS_ADDED));
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_MISS));
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_HIT));
-            Assertions.assertEquals(Long.valueOf(1), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
+            Assertions.assertEquals(Long.valueOf(1), connectionUtils.getFromCatalog(c -> countStoredPlans(c, templateName)));
 
             // The runtime user installs the same temp function in their session, then runs the
-            // canonical SELECT. The cache lookup should hit the pre-warmed plan.
+            // canonical SELECT. It should find the pre-warmed plan.
             connectionUtils.runAgainstConnection(dbUri, schemaName, c -> {
                 c.setAutoCommit(false);
                 try (var stmt = c.createStatement()) {
@@ -586,10 +592,11 @@ public class StoredQueriesTest {
                 c.rollback();
             });
 
-            // SELECT hit the pre-warmed cache: hit +1, miss still zero, cache size unchanged.
-            Assertions.assertEquals(1, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_HIT));
+            // SELECT found the pre-warmed plan: the plan cache stays empty.
+            Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_HIT));
+            Assertions.assertEquals(1, eventCounterCount(RelationalMetric.RelationalCount.STORED_QUERY_PLANS_HIT));
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_MISS));
-            Assertions.assertEquals(Long.valueOf(1), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
+            Assertions.assertEquals(Long.valueOf(0), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
         }
     }
 
@@ -607,8 +614,9 @@ public class StoredQueriesTest {
             final var connectionUtils = new ConnectionUtils(engineDriver);
 
             // sq2 references sq1; both must install correctly for the SELECT to plan.
-            Assertions.assertEquals(Long.valueOf(1), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
-            Assertions.assertEquals(1, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_WRITE_ONLY_STORE));
+            Assertions.assertEquals(Long.valueOf(1), connectionUtils.getFromCatalog(c -> countStoredPlans(c, templateName)));
+            Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_WRITE_ONLY_STORE));
+            Assertions.assertEquals(1, eventCounterCount(RelationalMetric.RelationalCount.STORED_QUERY_PLANS_ADDED));
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_MISS));
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_HIT));
         }
@@ -628,7 +636,7 @@ public class StoredQueriesTest {
             final var connectionUtils = new ConnectionUtils(engineDriver);
 
             // The stored query whose temp function fails to compile is skipped; the good one still plans.
-            Assertions.assertEquals(Long.valueOf(1), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
+            Assertions.assertEquals(Long.valueOf(1), connectionUtils.getFromCatalog(c -> countStoredPlans(c, templateName)));
         }
     }
 
@@ -667,7 +675,7 @@ public class StoredQueriesTest {
             final var connectionUtils = new ConnectionUtils(engineDriver);
 
             Assertions.assertEquals(Long.valueOf(1),
-                    connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
+                    connectionUtils.getFromCatalog(c -> countStoredPlans(c, templateName)));
 
             connectionUtils.runAgainstConnection(dbUri, schemaName, c -> {
                 try (var stmt = c.createStatement()) {
@@ -684,7 +692,8 @@ public class StoredQueriesTest {
                 }
             });
 
-            Assertions.assertEquals(1, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_HIT));
+            Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_HIT));
+            Assertions.assertEquals(1, eventCounterCount(RelationalMetric.RelationalCount.STORED_QUERY_PLANS_HIT));
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_MISS));
         }
     }
@@ -704,7 +713,7 @@ public class StoredQueriesTest {
                     com.apple.foundationdb.record.provider.foundationdb.FormatVersion.getDefaultFormatVersion());
 
             Assertions.assertEquals(Long.valueOf(2), new ConnectionUtils(engineDriver).getFromCatalog(
-                    conn -> countCachedPlans(conn, templateName)));
+                    conn -> countStoredPlans(conn, templateName)));
             // Counts plans, not queries: one stored query, two cases, two plans.
             Assertions.assertEquals(2, eventCounterCount(RelationalMetric.RelationalCount.OFFLINE_STORED_QUERIES_PLANS_WARMED));
             Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.OFFLINE_STORED_QUERIES_PLANS_FAILED));
@@ -713,7 +722,7 @@ public class StoredQueriesTest {
     }
 
     /**
-     * Both warmed plans are reachable from a client. An unchanged cached-plan count is the proof of a hit: a miss would
+     * Both warmed plans are reachable from a client. An empty plan cache is the proof of a hit: a miss would
      * plan afresh and insert. The failure mode here is a silent miss, correct rows either way.
      */
     @Test
@@ -736,7 +745,7 @@ public class StoredQueriesTest {
             final var engineDriver = relationalExtension.getDriver(
                     com.apple.foundationdb.record.provider.foundationdb.FormatVersion.getDefaultFormatVersion());
             final var connectionUtils = new ConnectionUtils(engineDriver);
-            Assertions.assertEquals(Long.valueOf(2), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
+            Assertions.assertEquals(Long.valueOf(2), connectionUtils.getFromCatalog(c -> countStoredPlans(c, templateName)));
 
             // A non-null binding must match the plan warmed value-free with a non-nullable type.
             connectionUtils.runAgainstConnection(dbUri, schemaName, c -> {
@@ -749,7 +758,7 @@ public class StoredQueriesTest {
                     }
                 }
             });
-            Assertions.assertEquals(Long.valueOf(2), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
+            Assertions.assertEquals(Long.valueOf(0), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
 
             // A null binding must match the plan built with the null already bound: no row satisfies `col1 = NULL`.
             connectionUtils.runAgainstConnection(dbUri, schemaName, c -> {
@@ -760,7 +769,7 @@ public class StoredQueriesTest {
                     }
                 }
             });
-            Assertions.assertEquals(Long.valueOf(2), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
+            Assertions.assertEquals(Long.valueOf(0), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
         }
     }
 
@@ -787,7 +796,7 @@ public class StoredQueriesTest {
             final var engineDriver = relationalExtension.getDriver(
                     com.apple.foundationdb.record.provider.foundationdb.FormatVersion.getDefaultFormatVersion());
             final var connectionUtils = new ConnectionUtils(engineDriver);
-            Assertions.assertEquals(Long.valueOf(2), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
+            Assertions.assertEquals(Long.valueOf(2), connectionUtils.getFromCatalog(c -> countStoredPlans(c, templateName)));
 
             for (final boolean bound : new boolean[]{true, false}) {
                 final long expectedId = bound ? 1L : 2L;
@@ -801,7 +810,7 @@ public class StoredQueriesTest {
                         }
                     }
                 });
-                Assertions.assertEquals(Long.valueOf(2), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
+                Assertions.assertEquals(Long.valueOf(0), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
             }
         }
     }
@@ -831,16 +840,18 @@ public class StoredQueriesTest {
             final var engineDriver = relationalExtension.getDriver(
                     com.apple.foundationdb.record.provider.foundationdb.FormatVersion.getDefaultFormatVersion());
             final var connectionUtils = new ConnectionUtils(engineDriver);
-            Assertions.assertEquals(4, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_WRITE_ONLY_STORE));
-            Assertions.assertEquals(Long.valueOf(4), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
+            Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_WRITE_ONLY_STORE));
+            Assertions.assertEquals(4, eventCounterCount(RelationalMetric.RelationalCount.STORED_QUERY_PLANS_ADDED));
+            Assertions.assertEquals(Long.valueOf(4), connectionUtils.getFromCatalog(c -> countStoredPlans(c, templateName)));
 
             final boolean[][] cases = {{true, true}, {false, true}, {true, false}, {false, false}};
             for (int i = 0; i < cases.length; i++) {
                 final long expectedId = i + 1;
                 runPerFunctionQuery(connectionUtils, dbUri, schemaName, cases[i][0], cases[i][1], expectedId);
-                Assertions.assertEquals(i + 1, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_HIT));
+                Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_HIT));
+                Assertions.assertEquals(i + 1, eventCounterCount(RelationalMetric.RelationalCount.STORED_QUERY_PLANS_HIT));
                 Assertions.assertEquals(0, eventCounterCount(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_MISS));
-                Assertions.assertEquals(Long.valueOf(4), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
+                Assertions.assertEquals(Long.valueOf(0), connectionUtils.getFromCatalog(c -> countCachedPlans(c, templateName)));
             }
         }
     }
@@ -890,7 +901,7 @@ public class StoredQueriesTest {
                     com.apple.foundationdb.record.provider.foundationdb.FormatVersion.getDefaultFormatVersion());
 
             Assertions.assertEquals(Long.valueOf(1), new ConnectionUtils(engineDriver).getFromCatalog(
-                    conn -> countCachedPlans(conn, templateName)));
+                    conn -> countStoredPlans(conn, templateName)));
             // Plan counters are per case, query counters per query — and here the two cases belong to different queries.
             Assertions.assertEquals(1, eventCounterCount(RelationalMetric.RelationalCount.OFFLINE_STORED_QUERIES_PLANS_FAILED));
             Assertions.assertEquals(1, eventCounterCount(RelationalMetric.RelationalCount.OFFLINE_STORED_QUERIES_PLANS_WARMED));
