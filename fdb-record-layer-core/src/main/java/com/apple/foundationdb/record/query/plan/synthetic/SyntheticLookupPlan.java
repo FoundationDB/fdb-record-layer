@@ -47,45 +47,16 @@ import java.util.Objects;
  * result has no duplicates as long as the seed lookup has none.</p>
  */
 @API(API.Status.INTERNAL)
-class SyntheticLookupPlan implements ConstituentLookupPlan {
+record SyntheticLookupPlan(@Nonnull ConstituentLookupPlan seed, @Nonnull SyntheticRecordFromStoredRecordPlan plan,
+                           @Nullable QueryComponent filter) implements ConstituentLookupPlan {
     private static final ObjectPlanHash BASE_HASH = new ObjectPlanHash("Synthetic-Lookup-Plan");
-
-    @Nonnull
-    private final ConstituentLookupPlan seed;
-    @Nonnull
-    private final SyntheticRecordFromStoredRecordPlan plan;
-    @Nullable
-    private final QueryComponent filter;
-
-    SyntheticLookupPlan(@Nonnull ConstituentLookupPlan seed,
-                        @Nonnull SyntheticRecordFromStoredRecordPlan plan,
-                        @Nullable QueryComponent filter) {
-        this.seed = seed;
-        this.plan = plan;
-        this.filter = filter;
-    }
-
-    @Nonnull
-    public ConstituentLookupPlan getSeed() {
-        return seed;
-    }
-
-    @Nonnull
-    public SyntheticRecordFromStoredRecordPlan getPlan() {
-        return plan;
-    }
-
-    @Nullable
-    public QueryComponent getFilter() {
-        return filter;
-    }
 
     @Nonnull
     @Override
     public RecordCursor<FDBIndexableRecord<Message>> execute(@Nonnull FDBRecordStore store,
-                                                            @Nonnull EvaluationContext context,
-                                                            @Nullable byte[] continuation,
-                                                            @Nonnull ExecuteProperties executeProperties) {
+                                                             @Nonnull EvaluationContext context,
+                                                             @Nullable byte[] continuation,
+                                                             @Nonnull ExecuteProperties executeProperties) {
         return SyntheticRecordCursors.generateFromEach(store,
                         (seedContinuation, properties) -> seed.execute(store, context, seedContinuation, properties),
                         (seedRecord, generatedContinuation, properties) -> plan.execute(store, seedRecord, generatedContinuation, properties),
@@ -94,6 +65,7 @@ class SyntheticLookupPlan implements ConstituentLookupPlan {
                 .map(syntheticRecord -> (FDBIndexableRecord<Message>)syntheticRecord);
     }
 
+    @Nonnull
     @Override
     public String toString() {
         return "(" + seed + " => " + plan + (filter == null ? "" : " | " + filter) + ")";
@@ -109,11 +81,6 @@ class SyntheticLookupPlan implements ConstituentLookupPlan {
         }
         final SyntheticLookupPlan that = (SyntheticLookupPlan)o;
         return seed.equals(that.seed) && plan.equals(that.plan) && Objects.equals(filter, that.filter);
-    }
-
-    @Override
-    public int hashCode() {
-        return Objects.hash(seed, plan, filter);
     }
 
     @Override

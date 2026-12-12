@@ -38,28 +38,18 @@ import javax.annotation.Nullable;
  * the query, so a join of stored record types plans and hashes the same as when it held the queries directly.
  */
 @API(API.Status.INTERNAL)
-class QueryLookupPlan implements ConstituentLookupPlan {
-    @Nonnull
-    private final RecordQueryPlan query;
-
-    QueryLookupPlan(@Nonnull RecordQueryPlan query) {
-        this.query = query;
-    }
-
-    @Nonnull
-    public RecordQueryPlan getQuery() {
-        return query;
-    }
+record QueryLookupPlan(@Nonnull RecordQueryPlan query) implements ConstituentLookupPlan {
 
     @Nonnull
     @Override
     public RecordCursor<FDBIndexableRecord<Message>> execute(@Nonnull FDBRecordStore store,
-                                                            @Nonnull EvaluationContext context,
-                                                            @Nullable byte[] continuation,
-                                                            @Nonnull ExecuteProperties executeProperties) {
+                                                             @Nonnull EvaluationContext context,
+                                                             @Nullable byte[] continuation,
+                                                             @Nonnull ExecuteProperties executeProperties) {
         return query.execute(store, context, continuation, executeProperties).map(FDBQueriedRecord::getStoredRecord);
     }
 
+    @Nonnull
     @Override
     public String toString() {
         return query.toString();
@@ -74,11 +64,6 @@ class QueryLookupPlan implements ConstituentLookupPlan {
             return false;
         }
         return query.equals(((QueryLookupPlan)o).query);
-    }
-
-    @Override
-    public int hashCode() {
-        return query.hashCode();
     }
 
     @Override
