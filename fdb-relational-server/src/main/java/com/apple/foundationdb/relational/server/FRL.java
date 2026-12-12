@@ -132,6 +132,7 @@ public class FRL implements AutoCloseable {
                             .setSecondarySize(options.getOption(Options.Name.PLAN_CACHE_SECONDARY_MAX_ENTRIES))
                             .setTertiaryTtl(options.getOption(Options.Name.PLAN_CACHE_TERTIARY_TIME_TO_LIVE_MILLIS))
                             .setTertiarySize(options.getOption(Options.Name.PLAN_CACHE_TERTIARY_MAX_ENTRIES))
+                            .setIndexAvailability(Boolean.TRUE.equals(options.getOption(Options.Name.PLAN_CACHE_INDEX_AVAILABILITY)))
                             .build()));
 
             if (registerDriver) {
