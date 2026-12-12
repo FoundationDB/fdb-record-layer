@@ -240,11 +240,11 @@ class SyntheticRecordPlannerCompositeTest extends AbstractSyntheticRecordPlanner
             final JoinedRecordPlan plan = (JoinedRecordPlan)planner.forJoinConstituent(entryOther, entryOther.getConstituents().get(1));
             assertThat(plan.getLookups()).hasSize(1);
             final SyntheticLookupPlan lookup = (SyntheticLookupPlan)plan.getLookups().get(0);
-            assertThat(lookup.getPlan()).isInstanceOf(UnnestStoredRecordPlan.class);
-            assertThat(lookup.getFilter()).isNotNull();
-            final QueryLookupPlan seedLookup = (QueryLookupPlan)lookup.getSeed();
-            assertThat(seedLookup.getQuery().getUsedIndexes()).isEmpty();
-            assertThat(seedLookup.getQuery()).hasToString(seedLookup.toString());
+            assertThat(lookup.plan()).isInstanceOf(UnnestStoredRecordPlan.class);
+            assertThat(lookup.filter()).isNotNull();
+            final QueryLookupPlan seedLookup = (QueryLookupPlan)lookup.seed();
+            assertThat(seedLookup.query().getUsedIndexes()).isEmpty();
+            assertThat(seedLookup.query()).hasToString(seedLookup.toString());
         });
     }
 
@@ -254,8 +254,8 @@ class SyntheticRecordPlannerCompositeTest extends AbstractSyntheticRecordPlanner
             final JoinedRecordType entryOther = (JoinedRecordType)recordStore.getRecordMetaData().getSyntheticRecordType(ENTRY_OTHER);
             final JoinedRecordPlan plan = (JoinedRecordPlan)new SyntheticRecordPlanner(recordStore)
                     .forJoinConstituent(entryOther, entryOther.getConstituents().get(1));
-            final QueryLookupPlan seedLookup = (QueryLookupPlan)((SyntheticLookupPlan)plan.getLookups().get(0)).getSeed();
-            assertThat(seedLookup.getQuery().getUsedIndexes()).containsExactly(OUTER_ENTRY_INT_VALUE_STORED_INDEX);
+            final QueryLookupPlan seedLookup = (QueryLookupPlan)((SyntheticLookupPlan)plan.getLookups().get(0)).seed();
+            assertThat(seedLookup.query().getUsedIndexes()).containsExactly(OUTER_ENTRY_INT_VALUE_STORED_INDEX);
         });
     }
 
@@ -267,11 +267,11 @@ class SyntheticRecordPlannerCompositeTest extends AbstractSyntheticRecordPlanner
             // records with that other_value, joined to OuterRecord.
             final SyntheticLookupPlan lookup = (SyntheticLookupPlan)assertLookupMatchesScan(recordStore, OUTER_OTHER_ENTRY,
                     field("oo").nest(field("other").nest("other_value")), "other10");
-            assertThat(lookup.getPlan()).isInstanceOf(UnnestStoredRecordPlan.class);
-            final SyntheticLookupPlan parentLookup = (SyntheticLookupPlan)lookup.getSeed();
-            assertThat(parentLookup.getPlan()).isInstanceOf(JoinedRecordPlan.class);
-            assertThat(((JoinedRecordPlan)parentLookup.getPlan()).getJoinedTypes().get(0).constituent.getName()).isEqualTo("other");
-            assertThat(parentLookup.getSeed()).isInstanceOf(QueryLookupPlan.class);
+            assertThat(lookup.plan()).isInstanceOf(UnnestStoredRecordPlan.class);
+            final SyntheticLookupPlan parentLookup = (SyntheticLookupPlan)lookup.seed();
+            assertThat(parentLookup.plan()).isInstanceOf(JoinedRecordPlan.class);
+            assertThat(((JoinedRecordPlan)parentLookup.plan()).getJoinedTypes().get(0).constituent.getName()).isEqualTo("other");
+            assertThat(parentLookup.seed()).isInstanceOf(QueryLookupPlan.class);
         });
     }
 
@@ -282,9 +282,9 @@ class SyntheticRecordPlannerCompositeTest extends AbstractSyntheticRecordPlanner
             // A condition on the nested entry is pushed down to the OuterRecord constituent of the OuterOther parent.
             final SyntheticLookupPlan lookup = (SyntheticLookupPlan)assertLookupMatchesScan(recordStore, OUTER_OTHER_ENTRY,
                     field("entry").nest("int_value"), 100L);
-            final SyntheticLookupPlan parentLookup = (SyntheticLookupPlan)lookup.getSeed();
-            assertThat(((JoinedRecordPlan)parentLookup.getPlan()).getJoinedTypes().get(0).constituent.getName()).isEqualTo("outer");
-            assertThat(parentLookup.getSeed()).isInstanceOf(QueryLookupPlan.class);
+            final SyntheticLookupPlan parentLookup = (SyntheticLookupPlan)lookup.seed();
+            assertThat(((JoinedRecordPlan)parentLookup.plan()).getJoinedTypes().get(0).constituent.getName()).isEqualTo("outer");
+            assertThat(parentLookup.seed()).isInstanceOf(QueryLookupPlan.class);
         });
     }
 
@@ -295,11 +295,11 @@ class SyntheticRecordPlannerCompositeTest extends AbstractSyntheticRecordPlanner
             // A condition on the stored constituent starts the lookup there.
             final SyntheticLookupPlan byOther = (SyntheticLookupPlan)assertLookupMatchesScan(recordStore, ENTRY_OTHER,
                     field("other").nest("other_value"), "other100");
-            assertThat(byOther.getSeed()).isInstanceOf(QueryLookupPlan.class);
+            assertThat(byOther.seed()).isInstanceOf(QueryLookupPlan.class);
             // A condition on the synthetic constituent starts the lookup from its stored records.
             final SyntheticLookupPlan byEntry = (SyntheticLookupPlan)assertLookupMatchesScan(recordStore, ENTRY_OTHER,
                     field("oe").nest(field("entry").nest("key")), "k100");
-            assertThat(byEntry.getSeed()).isInstanceOf(SyntheticLookupPlan.class);
+            assertThat(byEntry.seed()).isInstanceOf(SyntheticLookupPlan.class);
         });
     }
 
@@ -314,8 +314,8 @@ class SyntheticRecordPlannerCompositeTest extends AbstractSyntheticRecordPlanner
                             field("oe").nest(field("entry").nest("int_value")),
                             field("other").nest("other_value")),
                     List.of("k100", 100L, "other100"));
-            assertThat(lookup.getSeed()).isInstanceOf(QueryLookupPlan.class);
-            assertThat(lookup.getPlan().getStoredRecordTypes()).containsExactly("OtherRecord");
+            assertThat(lookup.seed()).isInstanceOf(QueryLookupPlan.class);
+            assertThat(lookup.plan().getStoredRecordTypes()).containsExactly("OtherRecord");
         });
     }
 
@@ -329,7 +329,7 @@ class SyntheticRecordPlannerCompositeTest extends AbstractSyntheticRecordPlanner
                             field("other").nest("rec_id"),
                             field("other").nest("other_value")),
                     List.of(2L, 100L, "other100"));
-            assertThat(lookup.getPlan().getStoredRecordTypes()).containsExactly("OtherRecord");
+            assertThat(lookup.plan().getStoredRecordTypes()).containsExactly("OtherRecord");
         });
     }
 
@@ -339,18 +339,18 @@ class SyntheticRecordPlannerCompositeTest extends AbstractSyntheticRecordPlanner
             final JoinedRecordType entryOther = (JoinedRecordType)metaData.getSyntheticRecordType(ENTRY_OTHER);
             final SyntheticLookupPlan lookup = (SyntheticLookupPlan)((JoinedRecordPlan)planner
                     .forJoinConstituent(entryOther, entryOther.getConstituents().get(1))).getLookups().get(0);
-            final QueryLookupPlan seedLookup = (QueryLookupPlan)lookup.getSeed();
+            final QueryLookupPlan seedLookup = (QueryLookupPlan)lookup.seed();
 
-            final QueryLookupPlan sameSeed = new QueryLookupPlan(seedLookup.getQuery());
+            final QueryLookupPlan sameSeed = new QueryLookupPlan(seedLookup.query());
             assertThat(sameSeed).isNotSameAs(seedLookup).isEqualTo(seedLookup).hasSameHashCodeAs(seedLookup).isNotEqualTo(null);
-            final SyntheticLookupPlan same = new SyntheticLookupPlan(sameSeed, lookup.getPlan(), lookup.getFilter());
+            final SyntheticLookupPlan same = new SyntheticLookupPlan(sameSeed, lookup.plan(), lookup.filter());
             assertThat(same).isEqualTo(lookup).hasSameHashCodeAs(lookup).hasToString(lookup.toString());
-            final SyntheticLookupPlan unfiltered = new SyntheticLookupPlan(seedLookup, lookup.getPlan(), null);
+            final SyntheticLookupPlan unfiltered = new SyntheticLookupPlan(seedLookup, lookup.plan(), null);
             assertThat(unfiltered).isNotEqualTo(lookup).isNotEqualTo(seedLookup).isNotEqualTo(null);
             assertThat(lookup.toString()).contains(seedLookup.toString()).contains(" => ").contains(" | ");
             for (PlanHashable.PlanHashMode mode : PlanHashable.PlanHashMode.values()) {
                 // A stored lookup hashes as its query, so joins of stored types keep their plan hashes.
-                assertThat(seedLookup.planHash(mode)).as(mode.name()).isEqualTo(seedLookup.getQuery().planHash(mode));
+                assertThat(seedLookup.planHash(mode)).as(mode.name()).isEqualTo(seedLookup.query().planHash(mode));
                 assertThat(same.planHash(mode)).as(mode.name()).isEqualTo(lookup.planHash(mode));
                 assertThat(unfiltered.planHash(mode)).as(mode.name()).isNotEqualTo(lookup.planHash(mode));
             }
@@ -363,7 +363,7 @@ class SyntheticRecordPlannerCompositeTest extends AbstractSyntheticRecordPlanner
             final JoinedRecordPlan plan = (JoinedRecordPlan)planner.forType(metaData.getSyntheticRecordType(OUTER_OTHER));
             for (ConstituentLookupPlan lookup : plan.getLookups()) {
                 assertThat(lookup).isInstanceOf(QueryLookupPlan.class);
-                assertThat(lookup).hasToString(((QueryLookupPlan)lookup).getQuery().toString());
+                assertThat(lookup).hasToString(((QueryLookupPlan)lookup).query().toString());
             }
         });
     }

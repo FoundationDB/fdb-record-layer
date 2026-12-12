@@ -110,7 +110,7 @@ public class SyntheticPlanMatchers {
             for (int i = 0; i < lookups.size(); i++) {
                 // Lookups of stored constituents are queries, which the matchers match.
                 if (!(lookups.get(i) instanceof QueryLookupPlan) ||
-                        !planMatchers.get(i).matches(((QueryLookupPlan)lookups.get(i)).getQuery())) {
+                        !planMatchers.get(i).matches(((QueryLookupPlan)lookups.get(i)).query())) {
                     return false;
                 }
             }
