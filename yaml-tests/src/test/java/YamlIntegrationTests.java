@@ -136,6 +136,11 @@ public class YamlIntegrationTests {
     }
 
     @TestTemplate
+    void stringOrder(YamlTest.Runner runner) throws Exception {
+        runner.runYamsql("string-order.yamsql");
+    }
+
+    @TestTemplate
     public void caseSensitivityTest(YamlTest.Runner runner) throws Exception {
         runner.runYamsql("case-sensitivity.yamsql");
     }

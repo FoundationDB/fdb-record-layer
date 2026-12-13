@@ -52,10 +52,21 @@ public class KeyComparisonsTest {
         int length = (int)(Math.abs(r.nextGaussian() * 10));
         StringBuilder sb = new StringBuilder();
         for (int j = 0; j < length; j++) {
-            if (r.nextBoolean()) {
-                sb.append((char)('a' + r.nextInt(26)));
-            } else {
-                sb.append((char)('A' + r.nextInt(26)));
+            switch (r.nextInt(4)) {
+                case 0:
+                    sb.append((char)('a' + r.nextInt(26)));
+                    break;
+                case 1:
+                    sb.append((char)('A' + r.nextInt(26)));
+                    break;
+                case 2:
+                    // U+E000–U+FFFF, which sorts above surrogates by UTF-16 code unit but below them by code point
+                    sb.append((char)(0xE000 + r.nextInt(0x2000)));
+                    break;
+                default:
+                    // U+10000–U+10FFFF, a surrogate pair in UTF-16
+                    sb.appendCodePoint(0x10000 + r.nextInt(0x100000));
+                    break;
             }
         }
         return sb.toString();
@@ -176,6 +187,14 @@ public class KeyComparisonsTest {
         List<Descriptors.EnumValueDescriptor> enumValues = new ArrayList<>(TestRecordsEnumProto.MyShapeRecord.Color.getDescriptor().getValues());
         enumValues.add(null);
         testFieldComparator(enumValues, Descriptors.EnumValueDescriptor::getNumber);
+    }
+
+    @Test
+    public void stringsInCodePointOrder() {
+        // U+E000 private use, U+FF5A fullwidth z and U+FFFD sort below U+1F600 and U+20000 by code point, but not by
+        // UTF-16 code unit, where the latter two are surrogate pairs starting in U+D800–U+DBFF.
+        testFieldComparator(Arrays.asList("a", Character.toString(0xE000), Character.toString(0xFF5A), Character.toString(0xFFFD),
+                Character.toString(0x1F600), Character.toString(0x20000), null));
     }
 
     private static void testKeyComparator(@Nonnull List<Key.Evaluated> keys) {

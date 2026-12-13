@@ -195,10 +195,71 @@ public class Comparisons {
         }
     }
 
+    /**
+     * Compare two strings by Unicode code point. This is the order of their UTF-8 and tuple encodings, and so the order
+     * in which an index returns them.
+     *
+     * <p>{@link String#compareTo(String)} compares UTF-16 code units instead, which differs when the first differing
+     * code units are a surrogate (U+D800–U+DFFF, part of a code point above U+FFFF) and a code unit in U+E000–U+FFFF:
+     * the surrogate is smaller as a code unit but its code point is larger. An unpaired surrogate, which the tuple
+     * layer cannot encode, is ordered like a surrogate pair.</p>
+     *
+     * @param s1 the first string
+     * @param s2 the second string
+     * @return a negative integer, zero, or a positive integer as {@code s1} is less than, equal to, or greater than
+     * {@code s2}
+     */
+    public static int compareStrings(@Nonnull String s1, @Nonnull String s2) {
+        final int length = Math.min(s1.length(), s2.length());
+        for (int i = 0; i < length; i++) {
+            final char c1 = s1.charAt(i);
+            final char c2 = s2.charAt(i);
+            if (c1 != c2) {
+                if (c1 >= Character.MIN_SURROGATE && c2 >= Character.MIN_SURROGATE) {
+                    return Integer.compare(codePointOrderOfHighCodeUnit(c1), codePointOrderOfHighCodeUnit(c2));
+                }
+                return Integer.compare(c1, c2);
+            }
+        }
+        return Integer.compare(s1.length(), s2.length());
+    }
+
+    // For a code unit >= U+D800: moves the surrogates above U+E000–U+FFFF, keeping the order within each range.
+    private static int codePointOrderOfHighCodeUnit(char c) {
+        return Character.isSurrogate(c) ? c + 0x2000 : c - 0x800;
+    }
+
+    // A string that compares by code point, consistent with the order of its tuple encoding.
+    private static class CodePointString implements Comparable<CodePointString> {
+        @Nonnull
+        private final String value;
+
+        private CodePointString(@Nonnull String value) {
+            this.value = value;
+        }
+
+        @Override
+        public int compareTo(@Nonnull CodePointString that) {
+            return compareStrings(this.value, that.value);
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof CodePointString && value.equals(((CodePointString)o).value);
+        }
+
+        @Override
+        public int hashCode() {
+            return value.hashCode();
+        }
+    }
+
     @SuppressWarnings("rawtypes")
     private static Comparable toComparable(@Nullable Object obj) {
         if (obj == null) {
             return null;
+        } else if (obj instanceof String) {
+            return new CodePointString((String)obj);
         } else if (obj instanceof ByteString) {
             return new UnsignedBytes(((ByteString) obj).toByteArray());
         } else if (obj instanceof byte[]) {
