@@ -87,7 +87,7 @@ public class ArraySortValue extends AbstractValue implements ValueWithChild {
     @Nonnull
     @Override
     public List<? extends Value> computeChildren() {
-        return ImmutableList.of(childValue);
+        return List.of(childValue);
     }
 
     @Nonnull
@@ -244,66 +244,66 @@ public class ArraySortValue extends AbstractValue implements ValueWithChild {
     @AutoService(BuiltInFunction.class)
     public static class ArraySortFn extends BuiltInFunction<Value> {
         public ArraySortFn() {
-            super("ARRAY_SORT", ImmutableList.of(Type.any()), Type.any(),
-                    (builtInFunction, arguments) -> encapsulate(arguments.getArgumentsList()));
+            super("ARRAY_SORT", List.of(Type.any()), Type.any(),
+                    (builtInFunction, arguments) -> fromArguments(arguments.getArgumentsList()));
         }
+    }
 
-        @Nonnull
-        private static Value encapsulate(@Nonnull final List<Value> arguments) {
-            final Value array = arguments.get(0);
-            final Type type = array.getResultType();
-            checkArgument(type.isArray(), "unsupported argument type for ARRAY_SORT, expected an ARRAY",
+    @Nonnull
+    private static Value fromArguments(@Nonnull final List<Value> arguments) {
+        final Value array = arguments.get(0);
+        final Type type = array.getResultType();
+        checkArgument(type.isArray(), "unsupported argument type for ARRAY_SORT, expected an ARRAY",
+                LogMessageKeys.ACTUAL_TYPE, type);
+        final Type elementType = Objects.requireNonNull(((Type.Array)type).getElementType());
+        if (arguments.size() == 1) {
+            checkArgument(isOrderable(elementType), "ARRAY_SORT() without ORDER BY requires an array of a primitive type",
                     LogMessageKeys.ACTUAL_TYPE, type);
-            final Type elementType = Objects.requireNonNull(((Type.Array)type).getElementType());
-            if (arguments.size() == 1) {
-                checkArgument(isOrderable(elementType), "ARRAY_SORT() without ORDER BY requires an array of a primitive type",
-                        LogMessageKeys.ACTUAL_TYPE, type);
-                return new ArraySortValue(array, ImmutableList.of());
-            }
-            checkArgument(elementType.isRecord(), "ARRAY_SORT() with ORDER BY requires an array of structs",
-                    LogMessageKeys.ACTUAL_TYPE, type);
-            final ImmutableList.Builder<SortKey> sortKeys = ImmutableList.builder();
-            for (int i = 1; i < arguments.size(); i += 2) {
-                final List<?> fieldNames = (List<?>)((LiteralValue<?>)arguments.get(i)).getLiteralValue();
-                final String direction = (String)((LiteralValue<?>)arguments.get(i + 1)).getLiteralValue();
-                sortKeys.add(new SortKey(resolveFieldPath(elementType, Objects.requireNonNull(fieldNames)),
-                        Direction.valueOf(direction)));
-            }
-            return new ArraySortValue(array, sortKeys.build());
+            return new ArraySortValue(array, List.of());
         }
-
-        @Nonnull
-        private static FieldValue.FieldPath resolveFieldPath(@Nonnull final Type elementType,
-                                                             @Nonnull final List<?> fieldNames) {
-            final FieldValue.FieldPath fieldPath;
-            try {
-                fieldPath = FieldValue.resolveFieldPath(elementType, fieldNames.stream()
-                        .map(fieldName -> new FieldValue.Accessor((String)fieldName, -1))
-                        .collect(ImmutableList.toImmutableList()));
-            } catch (final SemanticException e) {
-                throw new SemanticException(SemanticException.ErrorCode.FUNCTION_UNDEFINED_FOR_GIVEN_ARGUMENT_TYPES,
-                        "ARRAY_SORT() sort key is not a field of the array elements", e)
-                        .addLogInfo(LogMessageKeys.FIELD_NAME, fieldNames);
-            }
-            checkArgument(isOrderable(fieldPath.getLastFieldType()), "ARRAY_SORT() sort key is not of a primitive type",
-                    LogMessageKeys.FIELD_NAME, fieldNames);
-            return fieldPath;
+        checkArgument(elementType.isRecord(), "ARRAY_SORT() with ORDER BY requires an array of structs",
+                LogMessageKeys.ACTUAL_TYPE, type);
+        final ImmutableList.Builder<SortKey> sortKeys = ImmutableList.builder();
+        for (int i = 1; i < arguments.size(); i += 2) {
+            final List<?> fieldNames = (List<?>)((LiteralValue<?>)arguments.get(i)).getLiteralValue();
+            final String direction = (String)((LiteralValue<?>)arguments.get(i + 1)).getLiteralValue();
+            sortKeys.add(new SortKey(resolveFieldPath(elementType, Objects.requireNonNull(fieldNames)),
+                    Direction.valueOf(direction)));
         }
+        return new ArraySortValue(array, sortKeys.build());
+    }
 
-        /**
-         * Returns whether values of the given type can be sorted, which is the case for the primitive types other than
-         * vectors.
-         */
-        private static boolean isOrderable(@Nonnull final Type type) {
-            return type.isPrimitive() && !type.isVector();
+    @Nonnull
+    private static FieldValue.FieldPath resolveFieldPath(@Nonnull final Type elementType,
+                                                         @Nonnull final List<?> fieldNames) {
+        final FieldValue.FieldPath fieldPath;
+        try {
+            fieldPath = FieldValue.resolveFieldPath(elementType, fieldNames.stream()
+                    .map(fieldName -> new FieldValue.Accessor((String)fieldName, -1))
+                    .collect(ImmutableList.toImmutableList()));
+        } catch (final SemanticException e) {
+            throw new SemanticException(SemanticException.ErrorCode.FUNCTION_UNDEFINED_FOR_GIVEN_ARGUMENT_TYPES,
+                    "ARRAY_SORT() sort key is not a field of the array elements", e)
+                    .addLogInfo(LogMessageKeys.FIELD_NAME, fieldNames);
         }
+        checkArgument(isOrderable(fieldPath.getLastFieldType()), "ARRAY_SORT() sort key is not of a primitive type",
+                LogMessageKeys.FIELD_NAME, fieldNames);
+        return fieldPath;
+    }
 
-        private static void checkArgument(final boolean condition, @Nonnull final String message,
-                                          @Nonnull final Object... logInfo) {
-            if (!condition) {
-                throw SemanticException.newException(
-                        SemanticException.ErrorCode.FUNCTION_UNDEFINED_FOR_GIVEN_ARGUMENT_TYPES, message).addLogInfo(logInfo);
-            }
+    /**
+     * Returns whether values of the given type can be sorted, which is the case for the primitive types other than
+     * vectors.
+     */
+    private static boolean isOrderable(@Nonnull final Type type) {
+        return type.isPrimitive() && !type.isVector();
+    }
+
+    private static void checkArgument(final boolean condition, @Nonnull final String message,
+                                      @Nonnull final LogMessageKeys key, @Nullable final Object value) {
+        if (!condition) {
+            throw SemanticException.newException(
+                    SemanticException.ErrorCode.FUNCTION_UNDEFINED_FOR_GIVEN_ARGUMENT_TYPES, message).addLogInfo(key, value);
         }
     }
 

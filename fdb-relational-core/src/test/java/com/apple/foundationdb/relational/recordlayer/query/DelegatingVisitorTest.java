@@ -1059,6 +1059,22 @@ public class DelegatingVisitorTest {
     }
 
     @Test
+    void visitArraySortFunctionCallTest() {
+        testSimple("ARRAY_SORT(x ORDER BY y DESC)",
+                RelationalParser::specificFunction,
+                (visitor, ctx) -> visitor.visitArraySortFunctionCall((RelationalParser.ArraySortFunctionCallContext)ctx),
+                called -> new BaseVisitor(new MutablePlanGenerationContext(PreparedParams.empty(), PlanHashable.PlanHashMode.VC0, "", "", 42, evaluationConstants),
+                        generateMetadata(), NoOpQueryFactory.INSTANCE, NoOpMetadataOperationsFactory.INSTANCE, URI.create("/FDB/FRL1"), false) {
+                    @Nonnull
+                    @Override
+                    public Expression visitArraySortFunctionCall(@Nonnull RelationalParser.ArraySortFunctionCallContext ctx) {
+                        called.set(true);
+                        return Expression.ofUnnamed(LiteralValue.ofScalar(42));
+                    }
+                });
+    }
+
+    @Test
     void visitDatetimeValueFunctionTest() {
         testSimple("CURRENT_TIMESTAMP",
                 RelationalParser::datetimeValueFunction,
