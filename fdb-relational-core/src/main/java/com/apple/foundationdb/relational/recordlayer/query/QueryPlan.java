@@ -268,7 +268,7 @@ public abstract class QueryPlan extends Plan<RelationalResultSet> implements Typ
                         throw ExceptionUtil.toRelationalException(ipbe);
                     }
                     if (queryExecutionContext.isForExplain()) {
-                        return executeExplain(parsedContinuation, executionContext);
+                        return executeExplain(parsedContinuation);
                     } else {
                         return executePhysicalPlan(recordLayerSchema, typedEvaluationContext, executionContext, parsedContinuation);
                     }
@@ -295,8 +295,7 @@ public abstract class QueryPlan extends Plan<RelationalResultSet> implements Typ
         }
 
         @Nonnull
-        protected Optional<RecordQueryPlan> getSerializedPlanFromContinuation(@Nonnull ContinuationImpl parsedContinuation,
-                                                                              @Nonnull ExecutionContext executionContext) throws RelationalException {
+        protected Optional<RecordQueryPlan> getSerializedPlanFromContinuation(@Nonnull ContinuationImpl parsedContinuation) throws RelationalException {
             final var compiledStatement = parsedContinuation.getCompiledStatement();
             if (compiledStatement == null || !compiledStatement.hasPlan() || !compiledStatement.hasPlanSerializationMode()) {
                 return Optional.empty();
@@ -318,8 +317,7 @@ public abstract class QueryPlan extends Plan<RelationalResultSet> implements Typ
         }
 
         @Nonnull
-        private RelationalResultSet executeExplain(@Nonnull ContinuationImpl parsedContinuation,
-                                                   ExecutionContext executionContext) throws RelationalException {
+        private RelationalResultSet executeExplain(@Nonnull ContinuationImpl parsedContinuation) throws RelationalException {
             final var continuationStructType = DataType.StructType.from(
                     "PLAN_CONTINUATION", List.of(
                             DataType.StructType.Field.from("EXECUTION_STATE", DataType.Primitives.BYTES.type(), 0),
@@ -361,7 +359,7 @@ public abstract class QueryPlan extends Plan<RelationalResultSet> implements Typ
                             parsedContinuation.getVersion(),
                             parsedContinuation.getCompiledStatement() == null ? null : parsedContinuation.getCompiledStatement().getPlanSerializationMode(),
                             parsedContinuation.getPlanHash(),
-                            getSerializedPlanFromContinuation(parsedContinuation, executionContext).map(RecordQueryPlan::getComplexity).orElse(null)
+                            getSerializedPlanFromContinuation(parsedContinuation).map(RecordQueryPlan::getComplexity).orElse(null)
                     ), RelationalStructMetaData.of(continuationStructType));
 
             final Struct plannerMetrics;
@@ -588,8 +586,7 @@ public abstract class QueryPlan extends Plan<RelationalResultSet> implements Typ
 
         @Override
         @Nonnull
-        protected Optional<RecordQueryPlan> getSerializedPlanFromContinuation(@Nonnull ContinuationImpl parsedContinuation,
-                                                                              @Nonnull ExecutionContext executionContext) throws RelationalException {
+        protected Optional<RecordQueryPlan> getSerializedPlanFromContinuation(@Nonnull ContinuationImpl parsedContinuation) throws RelationalException {
             Assert.that(
                     Objects.requireNonNull(parsedContinuation.getPlanHash()).equals(serializedPlanHashSupplier.get()),
                     ErrorCode.INTERNAL_ERROR,

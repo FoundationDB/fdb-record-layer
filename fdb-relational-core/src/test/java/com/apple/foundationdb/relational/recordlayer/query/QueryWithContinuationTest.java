@@ -21,6 +21,8 @@
 package com.apple.foundationdb.relational.recordlayer.query;
 
 import com.apple.foundationdb.record.PlanHashable;
+import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStoreBase;
+import com.apple.foundationdb.record.query.plan.plans.RecordQueryPlan;
 import com.apple.foundationdb.relational.api.Continuation;
 import com.apple.foundationdb.relational.api.Options;
 import com.apple.foundationdb.relational.api.RelationalConnection;
@@ -31,6 +33,7 @@ import com.apple.foundationdb.relational.api.exceptions.ErrorCode;
 import com.apple.foundationdb.relational.api.metrics.MetricCollector;
 import com.apple.foundationdb.relational.api.metrics.RelationalMetric;
 import com.apple.foundationdb.relational.continuation.ContinuationProto;
+import com.apple.foundationdb.relational.recordlayer.AbstractDatabase;
 import com.apple.foundationdb.relational.recordlayer.ContinuationImpl;
 import com.apple.foundationdb.relational.recordlayer.EmbeddedRelationalConnection;
 import com.apple.foundationdb.relational.recordlayer.EmbeddedRelationalExtension;
@@ -49,6 +52,7 @@ import java.net.URI;
 import java.sql.SQLException;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 
 public class QueryWithContinuationTest {
 
@@ -355,6 +359,42 @@ public class QueryWithContinuationTest {
     }
 
     @Test
+    void getSerializedPlanFromContinuationReadsOnlyValidPlanHashModes() throws Exception {
+        try (var ddl = Ddl.builder().database(URI.create("/TEST/QT")).relationalExtension(relationalExtension).schemaTemplate(schemaTemplate).build()) {
+            executeInsert(ddl);
+            try (RelationalConnection connection = ddl.setSchemaAndGetConnection()) {
+                final String query = "SELECT * FROM RestaurantComplexRecord";
+                final ContinuationImpl vc0Continuation = firstPageContinuation(connection, query, PlanHashable.PlanHashMode.VC0);
+                final ContinuationImpl vc1Continuation = firstPageContinuation(connection, query, PlanHashable.PlanHashMode.VC1);
+                final QueryPlan.PhysicalQueryPlan plan = physicalPlan(connection, query);
+
+                for (final var modeAndContinuation : Map.of(
+                        PlanHashable.PlanHashMode.VC0, vc0Continuation,
+                        PlanHashable.PlanHashMode.VC1, vc1Continuation).entrySet()) {
+                    final Optional<RecordQueryPlan> serializedPlan = plan.getSerializedPlanFromContinuation(modeAndContinuation.getValue());
+                    Assertions.assertThat(serializedPlan).isPresent();
+                    Assertions.assertThat(serializedPlan.get().planHash(modeAndContinuation.getKey()))
+                            .isEqualTo(modeAndContinuation.getValue().getPlanHash());
+                }
+
+                // A plan serialized in a mode the engine does not accept is not read.
+                final ContinuationProto vc0Proto = ContinuationProto.parseFrom(vc0Continuation.serialize());
+                final ContinuationProto vl0Proto = vc0Proto.toBuilder()
+                        .setCompiledStatement(vc0Proto.getCompiledStatement().toBuilder()
+                                .setPlanSerializationMode(PlanHashable.PlanHashMode.VL0.name()))
+                        .build();
+                Assertions.assertThat(plan.getSerializedPlanFromContinuation(ContinuationImpl.parseContinuation(vl0Proto.toByteArray())))
+                        .isEmpty();
+
+                // Nor is a continuation without a compiled statement.
+                final ContinuationProto noStatementProto = vc0Proto.toBuilder().clearCompiledStatement().build();
+                Assertions.assertThat(plan.getSerializedPlanFromContinuation(ContinuationImpl.parseContinuation(noStatementProto.toByteArray())))
+                        .isEmpty();
+            }
+        }
+    }
+
+    @Test
     void validPlanHashModesContainsCurrentPlanHashMode() {
         Assertions.assertThat(OptionsUtils.getValidPlanHashModes()).contains(PlanHashable.CURRENT_FOR_CONTINUATION);
     }
@@ -384,6 +424,42 @@ public class QueryWithContinuationTest {
                 }
                 return nextContinuation;
             }
+        }
+    }
+
+    @Nonnull
+    private static ContinuationImpl firstPageContinuation(@Nonnull RelationalConnection connection,
+                                                          @Nonnull String query,
+                                                          @Nonnull PlanHashable.PlanHashMode planHashMode) throws Exception {
+        connection.setOption(Options.Name.CURRENT_PLAN_HASH_MODE, planHashMode.name());
+        try (RelationalStatement statement = connection.createStatement()) {
+            statement.setMaxRows(2);
+            try (RelationalResultSet resultSet = statement.executeQuery(query)) {
+                ResultSetAssert.assertThat(resultSet).hasNextRow().hasNextRow().hasNoNextRow();
+                return ContinuationImpl.parseContinuation(resultSet.getContinuation().serialize());
+            }
+        }
+    }
+
+    @Nonnull
+    private static QueryPlan.PhysicalQueryPlan physicalPlan(@Nonnull RelationalConnection connection,
+                                                            @Nonnull String query) throws Exception {
+        final EmbeddedRelationalConnection embeddedConnection = (EmbeddedRelationalConnection) connection;
+        embeddedConnection.setAutoCommit(false);
+        embeddedConnection.createNewTransaction();
+        try {
+            final AbstractDatabase database = embeddedConnection.getRecordLayerDatabase();
+            final FDBRecordStoreBase<?> store = database.loadSchema(connection.getSchema()).loadStore().unwrap(FDBRecordStoreBase.class);
+            final PlanContext planContext = PlanContext.Builder.create()
+                    .fromDatabase(database)
+                    .fromRecordStore(store, connection.getOptions())
+                    .withSchemaTemplate(embeddedConnection.getSchemaTemplate())
+                    .withMetricsCollector(embeddedConnection.getMetricCollector())
+                    .build();
+            return (QueryPlan.PhysicalQueryPlan) PlanGenerator.create(Optional.empty(), planContext, store, Options.NONE).getPlan(query);
+        } finally {
+            embeddedConnection.rollback();
+            embeddedConnection.setAutoCommit(true);
         }
     }
 
