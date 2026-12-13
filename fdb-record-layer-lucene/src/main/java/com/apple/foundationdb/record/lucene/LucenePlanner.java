@@ -36,6 +36,7 @@ import com.apple.foundationdb.record.query.QueryToKeyMatcher;
 import com.apple.foundationdb.record.query.expressions.AndComponent;
 import com.apple.foundationdb.record.query.expressions.AndOrComponent;
 import com.apple.foundationdb.record.query.expressions.BaseField;
+import com.apple.foundationdb.record.query.expressions.ComponentWithChildren;
 import com.apple.foundationdb.record.query.expressions.ComponentWithSingleChild;
 import com.apple.foundationdb.record.query.expressions.FieldWithComparison;
 import com.apple.foundationdb.record.query.expressions.NestedField;
@@ -143,8 +144,9 @@ public class LucenePlanner extends RecordQueryPlanner {
             }
             getStoredFields(state);
             LuceneScanQueryParameters.LuceneQueryHighlightParameters highlightParameters = getHighlightParameters(queryComponent);
+            final boolean includeScoreValue = getIncludeScoreValue(queryComponent);
             scanParameters = new LuceneScanQueryParameters(groupingComparisons, query,
-                    state.sort, state.storedFields, state.storedFieldTypes, highlightParameters);
+                    state.sort, state.storedFields, state.storedFieldTypes, highlightParameters, includeScoreValue);
         }
 
         // Wrap in plan.
@@ -175,6 +177,21 @@ public class LucenePlanner extends RecordQueryPlanner {
             }
         }
         return null;
+    }
+
+    private static boolean getIncludeScoreValue(@Nonnull QueryComponent queryComponent) {
+        if (queryComponent instanceof LuceneQueryComponent luceneQueryComponent) {
+            return luceneQueryComponent.isIncludeScoreValue();
+        } else if (queryComponent instanceof ComponentWithSingleChild componentWithSingleChild) {
+            return getIncludeScoreValue(componentWithSingleChild.getChild());
+        } else if (queryComponent instanceof ComponentWithChildren componentWithChildren) {
+            for (QueryComponent child : componentWithChildren.getChildren()) {
+                if (getIncludeScoreValue(child)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     static class LucenePlanState {

@@ -45,7 +45,7 @@ jobs:
         uses: ./actions/gradle-test
         with:
           gradle_command: jar test isolatedTests codeCoverageReport
-          gradle_args: -PreleaseBuild=false -PpublishBuild=false -DallTest.timeoutMinutes=330
+          gradle_args: -PreleaseBuild=false -PpublishBuild=false -DallTest.timeoutMinutes=330 --continue
       - name: Upload coverage to teamscale
         uses: ./actions/teamscale-upload
         with:
@@ -81,6 +81,8 @@ jobs:
     continue-on-error: true
     needs: get-mixed-mode-versions
     strategy:
+      # A failure with one version should not cancel the others
+      fail-fast: false
       matrix:
         version: ${{ fromJSON(needs.get-mixed-mode-versions.outputs.versions) }}
     permissions:
@@ -152,6 +154,8 @@ jobs:
   nightly_test:
     if: github.repository == 'FoundationDB/fdb-record-layer'
     strategy:
+      # A failure in one subproject should not cancel the others
+      fail-fast: false
       matrix:
         subproject: [fdb-extensions, fdb-record-layer-core, fdb-record-layer-lucene, yaml-tests]
     runs-on: ubuntu-latest
@@ -170,9 +174,10 @@ jobs:
         uses: ./actions/gradle-test
         with:
           gradle_command: :${{ matrix.subproject }}:jar :${{ matrix.subproject }}:test :${{ matrix.subproject }}:isolatedTests
-          gradle_args: "-PreleaseBuild=false -PpublishBuild=false -PspotbugsEnableHtmlReport -Ptests.includeRandom -Ptests.iterations=2 -Ptests.nightly -DallTest.timeoutMinutes=330"
+          gradle_args: "-PreleaseBuild=false -PpublishBuild=false -PspotbugsEnableHtmlReport -Ptests.includeRandom -Ptests.iterations=2 -Ptests.nightly -DallTest.timeoutMinutes=330 --continue"
           report_name: nightly-${{ matrix.subproject }}-test-reports
       - name: Publish Coverage Data
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nightly-${{ matrix.subproject }}-coverage-data
@@ -211,9 +216,10 @@ jobs:
             -x :fdb-record-layer-core:isolatedTests
             -x :fdb-record-layer-lucene:isolatedTests
             -x :yaml-tests:isolatedTests
-          gradle_args: "-PreleaseBuild=false -PpublishBuild=false -PspotbugsEnableHtmlReport -Ptests.includeRandom -Ptests.iterations=2 -Ptests.nightly -DallTest.timeoutMinutes=330"
+          gradle_args: "-PreleaseBuild=false -PpublishBuild=false -PspotbugsEnableHtmlReport -Ptests.includeRandom -Ptests.iterations=2 -Ptests.nightly -DallTest.timeoutMinutes=330 --continue"
           report_name: nightly-other-test-reports
       - name: Publish Coverage Data
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: nightly-other-coverage-data
@@ -224,7 +230,8 @@ jobs:
           retention-days: 1
 
   nightly_coverage:
-    if: github.repository == 'FoundationDB/fdb-record-layer'
+    # Still merge and upload coverage when some of the test jobs failed
+    if: ${{ !cancelled() && github.repository == 'FoundationDB/fdb-record-layer' }}
     needs: [nightly_test, nightly_other_tests]
     runs-on: ubuntu-latest
     permissions:
@@ -314,7 +321,7 @@ jobs:
         uses: ./actions/gradle-test
         with:
           gradle_command: :${{ matrix.subproject }}:jar :${{ matrix.subproject }}:test :${{ matrix.subproject }}:isolatedTests
-          gradle_args: "-PreleaseBuild=false -PpublishBuild=false -PspotbugsEnableHtmlReport -Ptests.includeRandom -Ptests.iterations=2 -Ptests.nightly -DallTest.timeoutMinutes=330"
+          gradle_args: "-PreleaseBuild=false -PpublishBuild=false -PspotbugsEnableHtmlReport -Ptests.includeRandom -Ptests.iterations=2 -Ptests.nightly -DallTest.timeoutMinutes=330 --continue"
           report_name: nightly-fdb-${{ matrix.fdb_version }}-${{ matrix.subproject }}-test-reports
 
   nightly_fdb_versions_other_tests:
@@ -355,5 +362,5 @@ jobs:
             -x :fdb-record-layer-core:isolatedTests
             -x :fdb-record-layer-lucene:isolatedTests
             -x :yaml-tests:isolatedTests
-          gradle_args: "-PreleaseBuild=false -PpublishBuild=false -PspotbugsEnableHtmlReport -Ptests.includeRandom -Ptests.iterations=2 -Ptests.nightly -DallTest.timeoutMinutes=330"
+          gradle_args: "-PreleaseBuild=false -PpublishBuild=false -PspotbugsEnableHtmlReport -Ptests.includeRandom -Ptests.iterations=2 -Ptests.nightly -DallTest.timeoutMinutes=330 --continue"
           report_name: nightly-fdb-${{ matrix.fdb_version }}-other-test-reports
