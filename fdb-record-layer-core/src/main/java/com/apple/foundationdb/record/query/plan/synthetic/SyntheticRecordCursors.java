@@ -35,22 +35,11 @@ import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Predicate;
 
-/**
- * Helpers for the plans that generate synthetic records from each of a cursor of seed values: the records generated
- * by a constituent's plan ({@link SyntheticRecordChainPlan}), the sub-plans to run on one record
- * ({@link SyntheticRecordConcatPlan}), the stored records of a scan ({@link SyntheticRecordScanPlan}), or the records
- * found by a lookup ({@link SyntheticLookupPlan}).
- */
 @API(API.Status.INTERNAL)
 final class SyntheticRecordCursors {
     private SyntheticRecordCursors() {
     }
 
-    /**
-     * A function that generates the synthetic records for one seed value.
-     *
-     * @param <T> the type of the seed values
-     */
     @FunctionalInterface
     interface Generator<T> {
         @Nonnull
@@ -59,9 +48,8 @@ final class SyntheticRecordCursors {
     }
 
     /**
-     * Generate synthetic records from each seed value, in the order of the seeds, pipelining the generation for
-     * several seeds at once. The seeds and the generation run without the skip and limit of the execute properties,
-     * which are applied to the records that pass the given filter.
+     * Generate synthetic records from each seed value, in the order of the seeds. The seeds and the generation run
+     * without the skip and limit of the execute properties, which are applied to the records that pass the given filter.
      *
      * @param store the record store to execute in
      * @param seeds a function from a continuation and execute properties to the cursor of seed values

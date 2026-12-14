@@ -36,15 +36,8 @@ import javax.annotation.Nullable;
 import java.util.Objects;
 
 /**
- * Look up the records of a synthetic constituent type by generating them from the records they are made of. A seed
- * lookup finds the records of one constituent of the synthetic type, a plan generates the synthetic records from each
- * of those, and a filter keeps the ones that satisfy the join conditions. The seed lookup can itself be one of these,
- * so the lookup reaches down to stored records.
- *
- * <p>The seed lookup only uses the join conditions that can be expressed on the seed constituent, and a condition
- * through a repeated field only requires that some element matches. The filter checks every join condition on each
- * generated record, so the result is exact. Each synthetic record is generated from exactly one seed record, so the
- * result has no duplicates as long as the seed lookup has none.</p>
+ * Look up the records of a synthetic constituent type. A seed lookup finds the records of one constituent, a plan
+ * generates the synthetic records from each of those, and a filter keeps the ones that satisfy the join conditions.
  */
 @API(API.Status.INTERNAL)
 record SyntheticLookupPlan(@Nonnull ConstituentLookupPlan seed, @Nonnull SyntheticRecordFromStoredRecordPlan plan,

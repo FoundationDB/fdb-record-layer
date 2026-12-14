@@ -34,8 +34,7 @@ import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 
 /**
- * Look up the records of a stored constituent type with a query. The plan hash, equality and string form are those of
- * the query, so a join of stored record types plans and hashes the same as when it held the queries directly.
+ * Look up the records of a stored constituent type with a query.
  */
 @API(API.Status.INTERNAL)
 record QueryLookupPlan(@Nonnull RecordQueryPlan query) implements ConstituentLookupPlan {
