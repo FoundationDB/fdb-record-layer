@@ -115,6 +115,11 @@ class DocumentationQueriesTests {
     }
 
     @TestTemplate
+    void spatialDocumentationQueriesTests(YamlTest.Runner runner) throws Exception {
+        runner.runYamsql(PREFIX + "/spatial-documentation-queries.yamsql");
+    }
+
+    @TestTemplate
     void vectorDocumentationQueriesTests(YamlTest.Runner runner) throws Exception {
         runner.runYamsql(PREFIX + "/vector-documentation-queries.yamsql");
     }

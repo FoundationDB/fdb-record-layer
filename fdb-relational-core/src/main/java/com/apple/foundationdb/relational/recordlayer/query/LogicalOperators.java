@@ -116,6 +116,23 @@ public class LogicalOperators implements Iterable<LogicalOperator> {
                 .collect(ImmutableList.toImmutableList()));
     }
 
+    /**
+     * Returns these operators with {@code target} replaced by {@code substitute}. The operators are compared by
+     * identity.
+     *
+     * @param target the operator to replace
+     * @param substitute the operator to put in its place
+     * @return the operators, with {@code target} replaced
+     */
+    @Nonnull
+    public LogicalOperators substitute(@Nonnull LogicalOperator target, @Nonnull LogicalOperator substitute) {
+        final ImmutableList.Builder<LogicalOperator> substituted = ImmutableList.builder();
+        for (final LogicalOperator operator : underlying) {
+            substituted.add(operator == target ? substitute : operator);
+        }
+        return LogicalOperators.of(substituted.build());
+    }
+
     @Nonnull
     public LogicalOperators concat(@Nonnull LogicalOperator logicalOperator) {
         return concat(LogicalOperators.ofSingle(logicalOperator));

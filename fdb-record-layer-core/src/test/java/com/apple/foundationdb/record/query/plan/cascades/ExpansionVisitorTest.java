@@ -22,21 +22,63 @@ package com.apple.foundationdb.record.query.plan.cascades;
 
 import com.apple.foundationdb.record.metadata.Index;
 import com.apple.foundationdb.record.metadata.IndexTypes;
+import com.apple.foundationdb.record.query.plan.cascades.debug.Debugger;
+import com.apple.foundationdb.record.query.plan.cascades.debug.DebuggerWithSymbolTables;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import javax.annotation.Nonnull;
 import java.util.Collections;
+import java.util.Optional;
 
+import static com.apple.foundationdb.record.metadata.Key.Expressions.concat;
 import static com.apple.foundationdb.record.metadata.Key.Expressions.field;
 
 /**
- * Tests for {@link ExpansionVisitor} default methods and
- * {@link WindowedIndexExpansionVisitor} unsupported expand overload.
+ * Cross-cutting behavioral checks over the concrete {@link ExpansionVisitor} implementations.
  */
 class ExpansionVisitorTest {
+
+    @BeforeEach
+    void setUpDebugger() {
+        // The visitors register debug counters during expansion; unset debugger means NPE, so seed a real one.
+        Debugger.setDebugger(DebuggerWithSymbolTables.withSanityChecks());
+        Debugger.setup();
+    }
+
+    @Nonnull
+    private static Type.Record threeLongFieldsRecord() {
+        return Type.Record.fromFields(ImmutableList.of(
+                Type.Record.Field.of(Type.primitiveType(Type.TypeCode.LONG, false), Optional.of("prefix")),
+                Type.Record.Field.of(Type.primitiveType(Type.TypeCode.LONG, false), Optional.of("d0")),
+                Type.Record.Field.of(Type.primitiveType(Type.TypeCode.LONG, false), Optional.of("d1"))));
+    }
+
+    @Nonnull
+    private static Type.Record twoLongDimensionRecord() {
+        return Type.Record.fromFields(ImmutableList.of(
+                Type.Record.Field.of(Type.primitiveType(Type.TypeCode.LONG, false), Optional.of("d0")),
+                Type.Record.Field.of(Type.primitiveType(Type.TypeCode.LONG, false), Optional.of("d1"))));
+    }
+
+    @Nonnull
+    private static Type.Record geospatialCoordinatesRecord() {
+        return Type.Record.fromFields(ImmutableList.of(
+                Type.Record.Field.of(Type.primitiveType(Type.TypeCode.DOUBLE, false), Optional.of("lat")),
+                Type.Record.Field.of(Type.primitiveType(Type.TypeCode.DOUBLE, false), Optional.of("lon"))));
+    }
+
+    @Nonnull
+    private static Type.Record geospatialGroupedRecord() {
+        return Type.Record.fromFields(ImmutableList.of(
+                Type.Record.Field.of(Type.primitiveType(Type.TypeCode.LONG, false), Optional.of("country")),
+                Type.Record.Field.of(Type.primitiveType(Type.TypeCode.DOUBLE, false), Optional.of("lat")),
+                Type.Record.Field.of(Type.primitiveType(Type.TypeCode.DOUBLE, false), Optional.of("lon"))));
+    }
 
     @Test
     void testDefaultExpandWithBaseQuantifierSupplierThrowsUnsupportedOperation() {
@@ -61,5 +103,76 @@ class ExpansionVisitorTest {
                         null,
                         false),
                 "WindowedIndexExpansionVisitor.expand(Set, Set, ...) should throw UnsupportedOperationException");
+    }
+
+    @Test
+    void testGeospatialRTreeIndexExpansionVisitorRejectsNonGeospatialIndex() {
+        final Index index = new Index("test_value_index", field("value"), IndexTypes.VALUE);
+        Assertions.assertThrows(IllegalArgumentException.class,
+                () -> new GeospatialRTreeIndexExpansionVisitor(index, Collections.emptyList()),
+                "GeospatialRTreeIndexExpansionVisitor should reject non-GEOSPATIAL_RTREE index types");
+    }
+
+    @Test
+    void testGeospatialRTreeIndexExpansionVisitorAcceptsGeospatialIndex() {
+        final Index index = new Index("test_geo_index",
+                concat(field("lat"), field("lon")),
+                IndexTypes.GEOSPATIAL_RTREE);
+        Assertions.assertDoesNotThrow(
+                () -> new GeospatialRTreeIndexExpansionVisitor(index, Collections.emptyList()),
+                "GeospatialRTreeIndexExpansionVisitor should accept GEOSPATIAL_RTREE index types");
+    }
+
+    @Test
+    void testGeospatialRTreeIndexExpansionVisitorProducesCandidateWithoutPrefix() {
+        final Index index = new Index("test_geo_no_prefix",
+                concat(field("lat"), field("lon")),
+                IndexTypes.GEOSPATIAL_RTREE);
+        final GeospatialRTreeIndexExpansionVisitor visitor =
+                new GeospatialRTreeIndexExpansionVisitor(index, Collections.emptyList());
+
+        final MatchCandidate candidate = visitor.expand(ImmutableSet.of("TestRecord"),
+                ImmutableSet.of("TestRecord"),
+                geospatialCoordinatesRecord(),
+                new IndexAccessHint("test_geo_no_prefix"),
+                null,
+                false);
+
+        Assertions.assertTrue(candidate instanceof GeospatialRTreeScanMatchCandidate,
+                "visitor.expand should return a GeospatialRTreeScanMatchCandidate");
+        final GeospatialRTreeScanMatchCandidate geo = (GeospatialRTreeScanMatchCandidate)candidate;
+        Assertions.assertEquals(0, geo.getPrefixSize());
+        // The single coordinates placeholder is the only sargable alias.
+        Assertions.assertEquals(1, geo.getSargableAliases().size());
+        // Hilbert-curve traversal is not an external sort; a prefixless index has no ordering aliases.
+        Assertions.assertTrue(geo.getOrderingAliases().isEmpty());
+    }
+
+    @Test
+    void testGeospatialRTreeIndexExpansionVisitorProducesCandidateWithGrouping() {
+        // Grouped geospatial index: field("country") is the grouping prefix, the coordinates concat is the grouped
+        // value. GroupingKeyExpression.of(groupedValue, groupByFirst) builds wholeKey = concat(groupByFirst, groupedValue).
+        final Index index = new Index("test_geo_grouped",
+                concat(field("lat"), field("lon")).groupBy(field("country")),
+                IndexTypes.GEOSPATIAL_RTREE);
+        final GeospatialRTreeIndexExpansionVisitor visitor =
+                new GeospatialRTreeIndexExpansionVisitor(index, Collections.emptyList());
+
+        final MatchCandidate candidate = visitor.expand(ImmutableSet.of("TestRecord"),
+                ImmutableSet.of("TestRecord"),
+                geospatialGroupedRecord(),
+                new IndexAccessHint("test_geo_grouped"),
+                null,
+                false);
+
+        Assertions.assertTrue(candidate instanceof GeospatialRTreeScanMatchCandidate,
+                "visitor.expand should return a GeospatialRTreeScanMatchCandidate");
+        final GeospatialRTreeScanMatchCandidate geo = (GeospatialRTreeScanMatchCandidate)candidate;
+        Assertions.assertEquals(1, geo.getPrefixSize());
+        // One grouping placeholder plus the trailing coordinates placeholder.
+        Assertions.assertEquals(2, geo.getSargableAliases().size());
+        // The grouping placeholder feeds the ordering; the coordinates placeholder does not.
+        Assertions.assertEquals(1, geo.getOrderingAliases().size());
+        Assertions.assertEquals(geo.getSargableAliases().get(0), geo.getOrderingAliases().get(0));
     }
 }

@@ -134,6 +134,26 @@ class GeospatialRTreeScanBoundsTest {
     }
 
     @Test
+    void withinDistanceZeroRadiusAtAntimeridianMatchesCenterStoredAsPlus180() {
+        // Center +180 normalizes to -180, but pruning must still keep a point stored at +180.
+        final GeospatialRTreeScanBounds bounds =
+                GeospatialRTreeScanBounds.withinDistance(TupleRange.ALL, 10.0, 180.0, 0.0, SCALE);
+        final RTree.Point center = point(10.0, 180.0);
+        assertThat(bounds.containsPosition(center)).isTrue();
+        assertThat(bounds.overlapsMbrApproximately(rectangle(10.0, 180.0, 10.0, 180.0))).isTrue();
+    }
+
+    @Test
+    void overlapsMbrApproximatelyToleratesNullBounds() {
+        // A record without a location leaves a null MBR bound; pruning must not throw.
+        final GeospatialRTreeScanBounds bounds =
+                GeospatialRTreeScanBounds.withinDistance(TupleRange.ALL, 0.0, 0.0, 100_000.0, SCALE);
+        final RTree.Rectangle nullLow = new RTree.Rectangle(Tuple.from(null, null,
+                encodeCoordinate(0.0, SCALE), encodeCoordinate(0.0, SCALE)));
+        assertThat(bounds.overlapsMbrApproximately(nullLow)).isTrue();
+    }
+
+    @Test
     void withinDistanceRejectsOutOfRangeLatitude() {
         assertThatThrownBy(() -> GeospatialRTreeScanBounds.withinDistance(TupleRange.ALL, 91.0, 0.0, 1000.0, SCALE))
                 .isInstanceOf(RecordCoreArgumentException.class);

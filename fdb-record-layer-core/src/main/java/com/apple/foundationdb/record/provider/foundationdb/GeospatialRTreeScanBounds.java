@@ -29,6 +29,7 @@ import com.apple.foundationdb.record.logging.LogMessageKeys;
 import com.google.common.collect.ImmutableList;
 
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 import java.util.List;
 
 /**
@@ -62,6 +63,8 @@ public class GeospatialRTreeScanBounds implements IndexScanBounds {
     private final double centerLongitude;
     private final double radiusMeters;
     private final long scale;
+    private final long centerLatitudeFixed;
+    private final long centerLongitudeFixed;
     @Nonnull
     private final List<FixedRectangle> rectangles;
 
@@ -81,6 +84,8 @@ public class GeospatialRTreeScanBounds implements IndexScanBounds {
         this.centerLongitude = normalizeLongitude(centerLongitude);
         this.radiusMeters = Math.max(0.0, radiusMeters);
         this.scale = scale;
+        this.centerLatitudeFixed = encodeCoordinate(this.centerLatitude, scale);
+        this.centerLongitudeFixed = encodeCoordinate(this.centerLongitude, scale);
         this.rectangles = computeRectangles(this.centerLatitude, this.centerLongitude, this.radiusMeters, scale);
     }
 
@@ -151,10 +156,10 @@ public class GeospatialRTreeScanBounds implements IndexScanBounds {
      * @return {@code true} if the R-tree should descend into this node
      */
     public boolean overlapsMbrApproximately(@Nonnull final RTree.Rectangle mbr) {
-        final long mbrLowLat = ((Number)mbr.getLow(0)).longValue();
-        final long mbrHighLat = ((Number)mbr.getHigh(0)).longValue();
-        final long mbrLowLon = ((Number)mbr.getLow(1)).longValue();
-        final long mbrHighLon = ((Number)mbr.getHigh(1)).longValue();
+        final long mbrLowLat = boundOrDefault(mbr.getLow(0), Long.MIN_VALUE);
+        final long mbrHighLat = boundOrDefault(mbr.getHigh(0), Long.MAX_VALUE);
+        final long mbrLowLon = boundOrDefault(mbr.getLow(1), Long.MIN_VALUE);
+        final long mbrHighLon = boundOrDefault(mbr.getHigh(1), Long.MAX_VALUE);
         for (final FixedRectangle rectangle : rectangles) {
             if (rectangle.overlaps(mbrLowLat, mbrHighLat, mbrLowLon, mbrHighLon)) {
                 return true;
@@ -175,9 +180,22 @@ public class GeospatialRTreeScanBounds implements IndexScanBounds {
         if (latitudeObject == null || longitudeObject == null) {
             return false;
         }
-        final double latitude = decodeCoordinate(((Number)latitudeObject).longValue(), scale);
-        final double longitude = decodeCoordinate(((Number)longitudeObject).longValue(), scale);
+        final long latitudeFixed = ((Number)latitudeObject).longValue();
+        final long longitudeFixed = ((Number)longitudeObject).longValue();
+        if (radiusMeters == 0.0) {
+            // Only the center's cell matches; the stored point is quantized, so compare cells and not raw degrees.
+            // Longitudes -180 and +180 name the same meridian.
+            return latitudeFixed == centerLatitudeFixed &&
+                    Math.floorMod(longitudeFixed - centerLongitudeFixed, encodeCoordinate(FULL_CIRCLE_DEGREES, scale)) == 0;
+        }
+        final double latitude = decodeCoordinate(latitudeFixed, scale);
+        final double longitude = decodeCoordinate(longitudeFixed, scale);
         return haversineMeters(centerLatitude, centerLongitude, latitude, longitude) <= radiusMeters;
+    }
+
+    // A null MBR bound comes from a point without a location; treat it as unbounded so pruning only over-approximates.
+    private static long boundOrDefault(@Nullable final Object bound, final long defaultValue) {
+        return bound == null ? defaultValue : ((Number)bound).longValue();
     }
 
     /**
@@ -265,6 +283,13 @@ public class GeospatialRTreeScanBounds implements IndexScanBounds {
                     MIN_LONGITUDE, eastLongitude - FULL_CIRCLE_DEGREES, scale));
         } else {
             builder.add(new FixedRectangle(lowLatitude, highLatitude, westLongitude, eastLongitude, scale));
+            // Points at -180 and +180 share a meridian, so an edge exactly on the seam also covers the other side.
+            if (westLongitude == MIN_LONGITUDE) {
+                builder.add(new FixedRectangle(lowLatitude, highLatitude, MAX_LONGITUDE, MAX_LONGITUDE, scale));
+            }
+            if (eastLongitude == MAX_LONGITUDE) {
+                builder.add(new FixedRectangle(lowLatitude, highLatitude, MIN_LONGITUDE, MIN_LONGITUDE, scale));
+            }
         }
         return builder.build();
     }

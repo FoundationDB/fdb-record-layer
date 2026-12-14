@@ -191,8 +191,21 @@ public class Traversal {
         }
     }
 
+    /**
+     * Prunes the given references from this traversal if nothing ranges over them anymore. This also prunes the
+     * references that nothing ranges over anymore as a result. A given reference that has been pruned already as part
+     * of pruning another given reference is skipped.
+     *
+     * @param childrenReferences the references to prune if they are not referenced anymore
+     */
     public void pruneUnreferencedRefs(@Nonnull final Collection<? extends Reference> childrenReferences) {
         for (final var childReference : childrenReferences) {
+            // Skip a reference that has been pruned already. Pruning a reference also prunes the references of its
+            // descendants that nothing else refers to, and these may be among the given references as well (for
+            // example, if another quantifier of the same expression ranges over them).
+            if (!network.nodes().contains(childReference)) {
+                continue;
+            }
             if (network.outDegree(childReference) == 0) {
                 for (final var memberExpression : childReference.getAllMemberExpressions()) {
                     removeExpression(childReference, memberExpression);

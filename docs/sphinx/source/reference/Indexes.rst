@@ -223,15 +223,14 @@ As a (less terse) alternative, the same index can also be written with an explic
 
 Both forms produce the same underlying key expression, ``field("reviews", FAN_OUT).nest(field("rating"))``. For each row of ``restaurant``, the index emits one entry per element of ``reviews``, keyed on the ``rating`` of the element. The general translation rule is described under :ref:`Implementation details <implementation_details>` below.
 
-Partitioning for vector indexes
-###############################
+Partitioning for vector and spatial indexes
+###########################################
 
-Vector indexes support an optional ``PARTITION BY`` clause that allows organizing vectors by category or tenant.
-This clause is **only applicable to vector indexes** created with the ``VECTOR INDEX`` syntax and is not supported
-for regular value indexes.
+Vector and spatial indexes support an optional ``PARTITION BY`` clause that splits the index into one structure per
+distinct value of the partition columns. This clause is **only applicable to vector indexes** (``VECTOR INDEX``) and
+**spatial indexes** (``SPATIAL INDEX``). It is not supported for regular value indexes.
 
-Partitioning helps improve query performance for vector similarity searches by limiting the search space to relevant
-partitions:
+Partitioning helps improve query performance by limiting the search space to relevant partitions:
 
 .. code-block:: sql
 
@@ -239,10 +238,10 @@ partitions:
         PARTITION BY(category)
 
 In this example, vectors are partitioned by product category, so similarity searches can be scoped to specific
-categories for better performance.
+categories for better performance. A spatial index is partitioned the same way; see :ref:`spatial_index_syntax`.
 
-**Important:** The ``PARTITION BY`` clause cannot be used with regular (non-vector) indexes created using either
-the INDEX AS SELECT or INDEX ON syntax.
+**Important:** The ``PARTITION BY`` clause cannot be used with regular (non-vector, non-spatial) indexes created using
+either the INDEX AS SELECT or INDEX ON syntax.
 
 .. _index_rules:
 

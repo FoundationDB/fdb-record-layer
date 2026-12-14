@@ -199,10 +199,19 @@ def coverageInputTasks = {
     return t
 }
 
+// buildSrc is a separate build, not a subproject, so none of the above sees it. Its paths follow
+// the same layout as a subproject's (`.out/jacoco/test.exec`, `.out/libs/<name>.jar`), which
+// is what lets the CI upload globs pick them up. See buildSrc/build.gradle. (The jar is named after the
+// root project in buildSrc/settings.gradle, and has no version suffix because the version is the literal
+// `unspecified`, which Gradle leaves out of the file name.)
+def buildLogicDir = file('buildSrc')
+def buildLogicExecFile = new File(buildLogicDir, '.out/jacoco/test.exec')
+def buildLogicJar = new File(buildLogicDir, '.out/libs/test-report.jar')
+
 def coverageJars = {
     coverageSubprojects.collect { sp ->
         sp.layout.buildDirectory.file("libs/${sp.name}-${sp.version}.jar").get().asFile
-    }
+    } + [buildLogicJar]
 }
 
 def stagedClassesDir = { layout.buildDirectory.dir('coverage-classes').get().asFile }
@@ -225,7 +234,7 @@ tasks.register('codeCoverageReport', JacocoReport) {
     def data = coverageSubprojects.collectMany { sp ->
         sp.tasks.withType(Test).collect { testTask -> testTask.jacoco.destinationFile }
     }
-    executionData data
+    executionData data + [buildLogicExecFile]
 
     // Not much consistency in naming these.
     def exclusions = [
@@ -271,7 +280,7 @@ tasks.register('codeCoverageReport', JacocoReport) {
         def buildPath = sp.layout.buildDirectory.get().asFile.toPath()
         sp.sourceSets.main.java.srcDirs.findAll { !it.toPath().startsWith(buildPath) }
     }
-    sourceDirectories.setFrom(files(sourceDirs))
+    sourceDirectories.setFrom(files(sourceDirs + [new File(buildLogicDir, 'src/main/java')]))
 
     reports {
         xml.required = true
@@ -293,7 +302,7 @@ tasks.register('createEmptyCoverageData') {
     def execFiles = coverageSubprojects.collectMany { sp -> sp.tasks.withType(Test) }.collect { testTask ->
         def dest = testTask.jacoco.destinationFile
         (dest instanceof Provider) ? dest.get().asFile : dest as File
-    }
+    } + [buildLogicExecFile]
     doLast {
         execFiles.each { execFile ->
             if (!execFile.exists()) {

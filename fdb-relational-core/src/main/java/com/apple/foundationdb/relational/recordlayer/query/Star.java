@@ -21,6 +21,7 @@
 package com.apple.foundationdb.relational.recordlayer.query;
 
 import com.apple.foundationdb.annotation.API;
+import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
 import com.apple.foundationdb.record.query.plan.cascades.values.ConstantObjectValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.LiteralValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.QuantifiedObjectValue;
@@ -35,6 +36,7 @@ import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Iterables;
 
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
@@ -134,7 +136,8 @@ public final class Star extends Expression {
                                       @Nonnull String typeName,
                                       @Nonnull Expressions expansion) {
         final var starType = createStarType(typeName, expansion);
-        return new Star(qualifier, starType, ensureValueConsistentWithExpansion(quantifier, expansion), expansion);
+        final Value underlying = resolveUnderlyingValue(quantifier, expansion);
+        return new Star(qualifier, starType, underlying, expansion);
     }
 
     @Nonnull
@@ -144,22 +147,8 @@ public final class Star extends Expression {
                                        @Nonnull Expressions expansion) {
         final var underlyingStarType = quantifiers.size() == 1 ? quantifiers.get(0) : RecordConstructorValue.ofUnnamed(quantifiers);
         final var starType = createStarType(typeName, expansion);
-        return new Star(qualifier, starType, ensureValueConsistentWithExpansion(underlyingStarType, expansion), expansion);
-    }
-
-    @Nonnull
-    private static Value ensureValueConsistentWithExpansion(@Nonnull Value possibleValue, @Nonnull Expressions expansion) {
-        // Try expanding the expansion and creating a record constructor value. If it has the same type as a proposed
-        // pre-existing value, use that instead. This allows us to avoid inserting unnecessary RCVs if there's already
-        // a value of the correct type, but it also allows us to modify the underlying type coming from a quantifier
-        // (e.g., to remove pseudo-columns)
-        final RecordConstructorValue rcv = RecordConstructorValue.ofColumns(expansion.underlyingAsColumns());
-        if (rcv.getResultType().equals(possibleValue.getResultType())) {
-            return possibleValue;
-        }
-        // The expansion may be every field of a value other than the proposed one, such as the element of an explode,
-        // whose quantifier flows the element together with its ordinal. Use that value rather than the RCV.
-        return Values.collapseSimpleSelectMaybe(rcv).orElse(rcv);
+        final Value underlying = resolveUnderlyingValue(underlyingStarType, expansion);
+        return new Star(qualifier, starType, underlying, expansion);
     }
 
     @Nonnull
@@ -167,16 +156,57 @@ public final class Star extends Expression {
                                                  @Nonnull String typeName,
                                                  @Nonnull Expressions expansion) {
         final DataType.StructType starType = createStarType(typeName, expansion);
-
-        // If the expansion spells out a value field by field, use the value in place of a record constructor over the
-        // individual fields. This way, the name of its record type is preserved. The collapse takes place only if the
-        // value has the same type as the record constructor (including its nullability), so the fields of the star
-        // are the same either way.
-        final RecordConstructorValue rcv = RecordConstructorValue.ofColumns(expansion.underlyingAsColumns());
-        final Optional<Value> collapsed = Values.collapseSimpleSelectMaybe(rcv);
-        final Value underlying = collapsed.orElse(rcv);
-
+        final Value underlying = resolveUnderlyingValue(null, expansion);
         return new Star(qualifier, starType, underlying, expansion);
+    }
+
+    /**
+     * Determines the value that a star over the given expansion flows. Where possible, this is an existing value
+     * rather than a new record constructor over the expansion.
+     *
+     * @param existingValue a value that the star should flow as is if it has the appropriate type (of a record
+     *        constructor over the expansion), or {@code null} if no such value is at hand
+     * @param expansion the expansion of the star
+     * @return the value that the star flows
+     */
+    @Nonnull
+    private static Value resolveUnderlyingValue(@Nullable Value existingValue, @Nonnull Expressions expansion) {
+        final RecordConstructorValue rcv = RecordConstructorValue.ofColumns(expansion.underlyingAsColumns());
+        final Type rcvType = rcv.getResultType();
+
+        // Use the existing value if it has the type of a record constructor over the expansion. This way we avoid an
+        // unnecessary record constructor if there already is a value of the correct type. It also allows us to modify
+        // the underlying type coming from a quantifier (e.g., to remove pseudo-columns).
+        if (existingValue != null && rcvType.equals(existingValue.getResultType())) {
+            return existingValue;
+        }
+
+        // See if the expansion spells out a record field by field. If there isn’t one, the only thing we can flow is
+        // the RCV over the expansion.
+        final Value commonRecord = Values.findCommonRecord(rcv);
+        if (commonRecord == null) {
+            return rcv;
+        }
+
+        // Use the common record if it has the correct type. Using the record preserves the name of its record type.
+        // An example here is the element of an explode, whose quantifier flows the element together with its ordinal.
+        final Type commonRecordType = commonRecord.getResultType();
+        if (rcvType.equals(commonRecordType)) {
+            return commonRecord;
+        }
+
+        // Name the record constructor after the common record if that is a nullable record that differs from the record
+        // constructor only in nullability. For example, this could be the null-supplying side of an outer join.
+        // A nullable record is not the same as a record constructor over its fields, as the latter is never NULL,
+        // so the record constructor cannot replace it. But we can at least preserve the name of the record type.
+        if (commonRecordType instanceof Type.Record recordType
+                && recordType.isNullable()
+                && recordType.getName() != null
+                && rcvType.equals(recordType.withNullability(false))) {
+            return RecordConstructorValue.ofColumnsAndName(expansion.underlyingAsColumns(), recordType.getName());
+        }
+
+        return rcv;
     }
 
     @Nonnull

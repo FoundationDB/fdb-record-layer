@@ -20,6 +20,8 @@
 
 package com.apple.foundationdb.record.metadata;
 
+import com.apple.foundationdb.record.EvaluationContext;
+import com.apple.foundationdb.record.IndexEntry;
 import com.apple.foundationdb.record.RecordMetaData;
 import com.apple.foundationdb.record.RecordMetaDataBuilder;
 import com.apple.foundationdb.record.TestRecords4WrapperProto;
@@ -28,6 +30,10 @@ import com.apple.foundationdb.record.TestRecordsNestedChainProto;
 import com.apple.foundationdb.record.TestRecordsNestedMapProto;
 import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
 import com.apple.foundationdb.record.metadata.expressions.KeyExpression.FanType;
+import com.apple.foundationdb.record.provider.foundationdb.FDBQueriedRecord;
+import com.apple.foundationdb.record.provider.foundationdb.FDBRecordVersion;
+import com.apple.foundationdb.record.provider.foundationdb.FDBStoredRecord;
+import com.apple.foundationdb.record.provider.foundationdb.FDBSyntheticRecord;
 import com.apple.foundationdb.record.query.expressions.Comparisons;
 import com.apple.foundationdb.record.query.plan.cascades.AccessHint;
 import com.apple.foundationdb.record.query.plan.cascades.Column;
@@ -40,18 +46,27 @@ import com.apple.foundationdb.record.query.plan.cascades.expressions.RelationalE
 import com.apple.foundationdb.record.query.plan.cascades.expressions.SelectExpression;
 import com.apple.foundationdb.record.query.plan.cascades.expressions.TableFunctionExpression;
 import com.apple.foundationdb.record.query.plan.cascades.predicates.ValuePredicate;
+import com.apple.foundationdb.record.query.plan.cascades.typing.PseudoField;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
+import com.apple.foundationdb.record.query.plan.cascades.typing.TypeRepository;
 import com.apple.foundationdb.record.query.plan.cascades.values.ExplodeValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.FieldValue;
+import com.apple.foundationdb.record.query.plan.cascades.values.RecordConstructorValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.StreamingValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.Value;
+import com.apple.foundationdb.record.query.plan.plans.QueryResult;
+import com.apple.foundationdb.tuple.Tuple;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Iterables;
+import com.google.protobuf.ByteString;
 import com.google.protobuf.Descriptors;
+import com.google.protobuf.Message;
 import org.junit.jupiter.api.Test;
 
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
@@ -63,13 +78,15 @@ import static org.hamcrest.Matchers.empty;
 import static org.hamcrest.Matchers.instanceOf;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Tests of {@link UnnestedRecordType#expand(AccessHint)}, of {@link JoinedRecordType#expand(AccessHint)}, and of the
- * planner types the expansion is built from. All of this is metadata-to-graph work, so none of these tests needs a
- * record store.
+ * Tests of {@link UnnestedRecordType#expand(AccessHint)}, of {@link JoinedRecordType#expand(AccessHint)}, of the
+ * planner types the expansion is built from, and of the {@linkplain QueryResult query results} built for the records
+ * the expansion assembles. None of these tests needs a record store.
  */
 class SyntheticRecordTypeExpansionTest {
     @Nonnull
@@ -393,6 +410,165 @@ class SyntheticRecordTypeExpansionTest {
         final UnsupportedOperationException exception =
                 assertThrows(UnsupportedOperationException.class, () -> type.expand(ACCESS_HINT));
         assertEquals("cannot expand an outer-joined constituent of a JoinedRecordType", exception.getMessage());
+    }
+
+    @Test
+    void queryResultFillsInTheVersionOfTheParentOfAnUnnestedRecord() {
+        final FDBRecordVersion version = FDBRecordVersion.firstInDBVersion(42L);
+        final Message result = unnestedQueryResult(version);
+
+        // `parent` is a stored type, hence has pseudo fields.
+        assertEquals(versionBytes(version), versionField(nested(result, PARENT)));
+        assertNull(result.getDescriptorForType().findFieldByName(PseudoField.ROW_VERSION.getFieldName()));
+
+        // An element of an array is not a stored record, so its nested record has no pseudo fields.
+        assertNull(nested(result, "entry_one").getDescriptorForType()
+                .findFieldByName(PseudoField.ROW_VERSION.getFieldName()));
+
+        // The other fields are copied over as they are.
+        assertEquals(1066L, fieldValue(nested(result, PARENT), "rec_id"));
+        assertEquals("k", fieldValue(nested(result, "entry_one"), "key"));
+    }
+
+    @Test
+    void queryResultLeavesTheVersionOfAParentWithoutOneUnset() {
+        final Message result = unnestedQueryResult(null);
+
+        assertNull(versionField(nested(result, PARENT)));
+    }
+
+    @Test
+    void queryResultFillsInTheVersionOfEveryConstituentOfAJoinedRecord() {
+        final FDBRecordVersion outerVersion = FDBRecordVersion.firstInDBVersion(42L);
+        final FDBRecordVersion otherVersion = outerVersion.next();
+        final Message result = joinedQueryResult("outer", outerVersion, otherVersion);
+
+        // Every constituent of a joined record is a stored record, and each one gets its own version.
+        assertEquals(versionBytes(outerVersion), versionField(nested(result, "outer")));
+        assertEquals(versionBytes(otherVersion), versionField(nested(result, "other")));
+    }
+
+    @Test
+    void queryResultFillsInTheVersionOfOnlyTheConstituentsOfAJoinedRecordWithOne() {
+        final FDBRecordVersion otherVersion = FDBRecordVersion.firstInDBVersion(42L);
+        final Message result = joinedQueryResult("outer", null, otherVersion);
+
+        assertNull(versionField(nested(result, "outer")));
+        assertEquals(versionBytes(otherVersion), versionField(nested(result, "other")));
+    }
+
+    @Test
+    void queryResultFillsInTheVersionOfAConstituentWhoseNameIsEscaped() {
+        final FDBRecordVersion outerVersion = FDBRecordVersion.firstInDBVersion(42L);
+        final FDBRecordVersion otherVersion = outerVersion.next();
+        final Message result = joinedQueryResult("my__outer", outerVersion, otherVersion);
+
+        // The synthetic record names its constituent `my__outer`, which is also the name of its field in the type of the
+        // result. The field of the result's message has the escaped name `my__0outer`.
+        assertEquals(versionBytes(outerVersion), versionField(nested(result, "my__0outer")));
+        assertEquals(versionBytes(otherVersion), versionField(nested(result, "other")));
+    }
+
+    /**
+     * The query result for an unnested record of an {@code OuterRecord} with a single entry, the element of both
+     * nested constituents.
+     */
+    @Nonnull
+    private static Message unnestedQueryResult(@Nullable final FDBRecordVersion parentVersion) {
+        final RecordMetaData metaData = mapMetaData(addTwoMapsType().andThen(versionedStore()));
+        final UnnestedRecordType type = unnestedType(metaData, TWO_UNNESTED_MAPS);
+        final TestRecordsNestedMapProto.MapRecord.Entry entry = TestRecordsNestedMapProto.MapRecord.Entry.newBuilder()
+                .setKey("k")
+                .setValue("v")
+                .build();
+        final FDBStoredRecord<Message> parentRecord = storedRecord(metaData.getRecordType(OUTER),
+                TestRecordsNestedMapProto.OuterRecord.newBuilder()
+                        .setRecId(1066L)
+                        .setMap(TestRecordsNestedMapProto.MapRecord.newBuilder().addEntry(entry))
+                        .build(),
+                Tuple.from(1066L), parentVersion);
+        final FDBStoredRecord<Message> entryRecord = storedRecord(type.getConstituents().get(1).getRecordType(),
+                entry, Tuple.from(0L), null);
+        return queryResult(FDBSyntheticRecord.of(type,
+                Map.of(PARENT, parentRecord, "entry_one", entryRecord, "entry_two", entryRecord)));
+    }
+
+    @Nonnull
+    private static Message joinedQueryResult(@Nonnull final String outerName,
+                                             @Nullable final FDBRecordVersion outerVersion,
+                                             @Nullable final FDBRecordVersion otherVersion) {
+        final RecordMetaData metaData = mapMetaData(versionedStore().andThen(metaDataBuilder -> {
+            final JoinedRecordTypeBuilder typeBuilder = metaDataBuilder.addJoinedRecordType(JOINED);
+            typeBuilder.addConstituent(outerName, OUTER);
+            typeBuilder.addConstituent("other", "OtherRecord");
+            typeBuilder.addJoin(outerName, field("other_id"), "other", field("other_id"));
+        }));
+        final FDBStoredRecord<Message> outerRecord = storedRecord(metaData.getRecordType(OUTER),
+                TestRecordsNestedMapProto.OuterRecord.newBuilder().setRecId(1066L).setOtherId(7L).build(),
+                Tuple.from(1066L), outerVersion);
+        final FDBStoredRecord<Message> otherRecord = storedRecord(metaData.getRecordType("OtherRecord"),
+                TestRecordsNestedMapProto.OtherRecord.newBuilder().setRecId(1415L).setOtherId(7L).build(),
+                Tuple.from(1415L), otherVersion);
+        return queryResult(FDBSyntheticRecord.of(joinedType(metaData),
+                Map.of(outerName, outerRecord, "other", otherRecord)));
+    }
+
+    @Nonnull
+    private static Consumer<RecordMetaDataBuilder> versionedStore() {
+        return metaDataBuilder -> metaDataBuilder.setStoreRecordVersions(true);
+    }
+
+    @Nonnull
+    private static FDBStoredRecord<Message> storedRecord(@Nonnull final RecordType recordType,
+                                                         @Nonnull final Message record,
+                                                         @Nonnull final Tuple primaryKey,
+                                                         @Nullable final FDBRecordVersion version) {
+        return FDBStoredRecord.<Message>newBuilder()
+                .setRecordType(recordType)
+                .setRecord(record)
+                .setPrimaryKey(primaryKey)
+                .setVersion(version)
+                .build();
+    }
+
+    /**
+     * The query result for a synthetic record fetched by a scan of an index on its type. The planner types the scan
+     * with the record its type's expansion assembles, so this does too. The index only labels where the record came
+     * from, so it does not have to be one of the meta-data's indexes.
+     */
+    @Nonnull
+    private static Message queryResult(@Nonnull final FDBSyntheticRecord syntheticRecord) {
+        final Type.Record resultType = RecordConstructorValue.ofColumns(
+                syntheticRecord.getRecordType().expand(ACCESS_HINT).getResultColumns()).getResultType();
+        final Index index = new Index("synthetic_index", field("unused"));
+        final FDBQueriedRecord<Message> queriedRecord = FDBQueriedRecord.synthetic(index,
+                new IndexEntry(index, syntheticRecord.getPrimaryKey(), Tuple.from()), syntheticRecord);
+        final EvaluationContext context = EvaluationContext.forTypeRepository(
+                TypeRepository.newBuilder().addTypeIfNeeded(resultType).build());
+        return QueryResult.fromQueriedRecord(resultType, context, queriedRecord).getMessage();
+    }
+
+    @Nonnull
+    private static Message nested(@Nonnull final Message message, @Nonnull final String fieldName) {
+        return (Message)fieldValue(message, fieldName);
+    }
+
+    @Nonnull
+    private static Object fieldValue(@Nonnull final Message message, @Nonnull final String fieldName) {
+        return message.getField(message.getDescriptorForType().findFieldByName(fieldName));
+    }
+
+    @Nullable
+    private static Object versionField(@Nonnull final Message message) {
+        final Descriptors.FieldDescriptor versionField =
+                message.getDescriptorForType().findFieldByName(PseudoField.ROW_VERSION.getFieldName());
+        assertNotNull(versionField);
+        return message.hasField(versionField) ? message.getField(versionField) : null;
+    }
+
+    @Nonnull
+    private static ByteString versionBytes(@Nonnull final FDBRecordVersion version) {
+        return ByteString.copyFrom(version.toBytes(false));
     }
 
     @Nonnull

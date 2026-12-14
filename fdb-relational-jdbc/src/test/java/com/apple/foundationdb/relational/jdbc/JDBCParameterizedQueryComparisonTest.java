@@ -22,6 +22,7 @@ package com.apple.foundationdb.relational.jdbc;
 
 import com.apple.foundationdb.relational.api.RelationalArray;
 import com.apple.foundationdb.relational.api.RelationalConnection;
+import com.apple.foundationdb.relational.api.RelationalPreparedStatement;
 import com.apple.foundationdb.relational.api.RelationalResultSet;
 import com.apple.foundationdb.relational.api.RelationalStatement;
 import com.apple.foundationdb.relational.api.RelationalStruct;
@@ -49,6 +50,7 @@ import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -468,6 +470,141 @@ public class JDBCParameterizedQueryComparisonTest {
         }
     }
 
+    @Nonnull
+    static Stream<Arguments> namedParameterTestCases() {
+        return ParameterizedTestUtils.cartesianProduct(
+                RandomizedTestUtils.randomSeeds(),
+                Arrays.stream(TypeTestCase.values()),
+                ParameterizedTestUtils.booleans("typedSetter", "setObject"),
+                ParameterizedTestUtils.booleans("insertJdbc", "insertEmbedded"),
+                ParameterizedTestUtils.booleans("readJdbc", "readEmbedded"));
+    }
+
+    /**
+     * Like {@link #testParameterizedInsertAndSelect}, but binds named parameters ({@code ?name}) instead of unnamed
+     * ones ({@code ?}), both to insert the value and to read it back.
+     */
+    @ParameterizedTest
+    @MethodSource("namedParameterTestCases")
+    void testNamedParameterInsertAndSelect(long seed, @Nonnull TypeTestCase testCase, boolean useTypedSetter,
+                                           boolean insertWithJdbc, boolean readWithJdbc) throws Exception {
+        if (insertWithJdbc || readWithJdbc) {
+            // JDBC does not support createStruct (always returns null), so inserting with jdbc is not supported.
+            // See: https://github.com/FoundationDB/fdb-record-layer/issues/4064
+            Assumptions.assumeFalse(testCase == TypeTestCase.STRUCT);
+        }
+
+        final Random random = new Random(seed);
+        createSchema(testCase.columnDdl, testCase.extraTypeDdl);
+
+        final Object insertedValue;
+        try (Connection insertConn = getConnection(insertWithJdbc)) {
+            insertedValue = testCase.createValue(insertConn, random);
+            Assertions.assertNotNull(insertedValue);
+            insertWithNamedParameters(insertConn, useTypedSetter
+                    ? statement -> setTypedNamed(testCase, statement, "val", insertedValue)
+                    : statement -> statement.setObject("val", insertedValue));
+        }
+
+        try (Connection readConn = getConnection(readWithJdbc)) {
+            readWithNamedParametersAndAssert(readConn, insertedValue, resultSet -> testCase.getTyped(resultSet, 1),
+                    testCase::assertEquals);
+        }
+    }
+
+    /**
+     * Like {@link #testArrayOfTypeInsertAndSelect}, but binds named parameters ({@code ?name}) instead of unnamed
+     * ones ({@code ?}), both to insert the array and to read it back.
+     */
+    @ParameterizedTest
+    @MethodSource("namedParameterTestCases")
+    void testArrayOfTypeNamedParameterInsertAndSelect(long seed, @Nonnull TypeTestCase testCase, boolean useTypedSetter,
+                                                      boolean insertWithJdbc, boolean readWithJdbc) throws Exception {
+        Assumptions.assumeFalse(testCase == TypeTestCase.STRUCT,
+                "createArrayOf does not support STRUCT in either implementation");
+
+        final Random random = new Random(seed);
+        createSchema(testCase.columnDdl + " array", testCase.extraTypeDdl);
+
+        final Array insertedArray;
+        try (Connection insertConn = getConnection(insertWithJdbc)) {
+            final Object[] arrayValue = new Object[random.nextInt(20) + 1];
+            for (int i = 0; i < arrayValue.length; i++) {
+                arrayValue[i] = testCase.createValue(insertConn, random);
+            }
+            insertedArray = insertConn.createArrayOf(testCase.arrayTypeName, arrayValue);
+            insertWithNamedParameters(insertConn, useTypedSetter
+                    ? statement -> statement.setArray("val", insertedArray)
+                    : statement -> statement.setObject("val", insertedArray));
+        }
+
+        try (Connection readConn = getConnection(readWithJdbc)) {
+            readWithNamedParametersAndAssert(readConn, insertedArray, resultSet -> resultSet.getArray(1),
+                    this::assertArrayEquals);
+        }
+    }
+
+    @Nonnull
+    static Stream<Arguments> namedParameterDriverCases() {
+        return ParameterizedTestUtils.cartesianProduct(
+                ParameterizedTestUtils.booleans("insertJdbc", "insertEmbedded"),
+                ParameterizedTestUtils.booleans("readJdbc", "readEmbedded"));
+    }
+
+    /**
+     * Binds a UUID to a named parameter with {@code setUUID}, as UUID is not one of the {@link TypeTestCase}s.
+     */
+    @ParameterizedTest
+    @MethodSource("namedParameterDriverCases")
+    void testUuidNamedParameterInsertAndSelect(boolean insertWithJdbc, boolean readWithJdbc) throws Exception {
+        createSchema("uuid", "");
+        final UUID insertedValue = UUID.fromString("a1b2c3d4-e5f6-4789-90ab-cdef01234567");
+        try (Connection insertConn = getConnection(insertWithJdbc)) {
+            insertWithNamedParameters(insertConn, statement -> statement.setUUID("val", insertedValue));
+        }
+        try (Connection readConn = getConnection(readWithJdbc)) {
+            readWithNamedParametersAndAssert(readConn, insertedValue,
+                    resultSet -> resultSet.unwrap(RelationalResultSet.class).getUUID(1),
+                    (message, expected, actual) -> Assertions.assertEquals(expected, actual, message));
+        }
+    }
+
+    /**
+     * Binds a null to a named parameter with {@code setNull}, as the {@link TypeTestCase}s only bind non-null values.
+     */
+    @ParameterizedTest
+    @MethodSource("namedParameterDriverCases")
+    void testNullNamedParameterInsertAndSelect(boolean insertWithJdbc, boolean readWithJdbc) throws Exception {
+        createSchema("bigint", "");
+        try (Connection insertConn = getConnection(insertWithJdbc)) {
+            insertWithNamedParameters(insertConn, statement -> statement.setNull("val", Types.BIGINT));
+        }
+        try (Connection readConn = getConnection(readWithJdbc);
+                RelationalPreparedStatement statement = readConn.unwrap(RelationalConnection.class).prepareStatement(
+                        "SELECT val FROM test_table WHERE pk = ?pk")) {
+            statement.setLong("pk", PRIMARY_KEY);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                Assertions.assertTrue(resultSet.next(), "Expected row");
+                Assertions.assertNull(resultSet.getObject(1), "read value should be null");
+            }
+        }
+    }
+
+    private static void setTypedNamed(@Nonnull TypeTestCase testCase, @Nonnull RelationalPreparedStatement statement,
+                                      @Nonnull String parameterName, @Nonnull Object value) throws SQLException {
+        switch (testCase) {
+            case BIGINT -> statement.setLong(parameterName, (Long)value);
+            case INTEGER -> statement.setInt(parameterName, (Integer)value);
+            case DOUBLE -> statement.setDouble(parameterName, (Double)value);
+            case FLOAT -> statement.setFloat(parameterName, (Float)value);
+            case STRING -> statement.setString(parameterName, (String)value);
+            case BOOLEAN -> statement.setBoolean(parameterName, (Boolean)value);
+            case BYTES -> statement.setBytes(parameterName, (byte[])value);
+            case STRUCT -> statement.setObject(parameterName, value);
+            default -> throw new IllegalArgumentException("unexpected type test case " + testCase);
+        }
+    }
+
     private void assertArrayEquals(@Nonnull String message, @Nonnull Object expected, @Nonnull Object actual) {
         try {
             List<Object> expectedElements = TypeTestCase.extractArrayElements(expected);
@@ -525,6 +662,11 @@ public class JDBCParameterizedQueryComparisonTest {
     }
 
     @FunctionalInterface
+    interface NamedParameterBinder {
+        void bind(@Nonnull RelationalPreparedStatement statement) throws SQLException;
+    }
+
+    @FunctionalInterface
     interface ValueReader {
         @Nonnull
         Object read(@Nonnull ResultSet resultSet) throws SQLException;
@@ -542,6 +684,28 @@ public class JDBCParameterizedQueryComparisonTest {
             statement.setLong(1, PRIMARY_KEY);
             setter.set(statement, value);
             statement.executeUpdate();
+        }
+    }
+
+    private void insertWithNamedParameters(@Nonnull Connection conn, @Nonnull NamedParameterBinder valueBinder) throws SQLException {
+        try (RelationalPreparedStatement statement = conn.unwrap(RelationalConnection.class).prepareStatement(
+                "INSERT INTO test_table (pk, val) VALUES (?pk, ?val)")) {
+            statement.setLong("pk", PRIMARY_KEY);
+            valueBinder.bind(statement);
+            Assertions.assertEquals(1, statement.executeUpdate(), "insert should insert exactly one row");
+        }
+    }
+
+    private void readWithNamedParametersAndAssert(@Nonnull Connection conn, @Nonnull Object expectedValue,
+                                                  @Nonnull ValueReader reader, @Nonnull EqualityAssertion assertion) throws SQLException {
+        try (RelationalPreparedStatement statement = conn.unwrap(RelationalConnection.class).prepareStatement(
+                "SELECT val FROM test_table WHERE pk = ?pk")) {
+            statement.setLong("pk", PRIMARY_KEY);
+            try (ResultSet resultSet = statement.executeQuery()) {
+                Assertions.assertTrue(resultSet.next(), "Expected row");
+                Object readValue = reader.read(resultSet);
+                assertion.assertEquals("read value should match expected", expectedValue, readValue);
+            }
         }
     }
 

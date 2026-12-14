@@ -265,7 +265,7 @@ public class QueryResult implements ProtoSerializable {
 
         final TypeRepository typeRepository = evaluationContext.getTypeRepository();
         final Message datum;
-        if (!typeRepository.containsType(resultType) || !(resultType instanceof Type.Record)) {
+        if (!typeRepository.containsType(resultType) || !(resultType instanceof final Type.Record recordType)) {
             // Type not in repository. Just return underlying queriedRecord
             datum = queriedRecord.getRecord();
         } else {
@@ -273,11 +273,8 @@ public class QueryResult implements ProtoSerializable {
             final Message.Builder builder = Objects.requireNonNull(typeRepository.newMessageBuilder(resultType));
             MessageHelpers.deepCopyMessage(builder, queriedRecord.getRecord());
 
-            // Extract any pseudo-fields
-            Type.Record recordType = (Type.Record) resultType;
-            for (PseudoField pseudoField : PseudoField.values()) {
-                pseudoField.fillInIfApplicable(recordType, queriedRecord, builder);
-            }
+            // Fill all pseudo-fields, if applicable
+            PseudoField.fillAllPseudoFieldValues(recordType, queriedRecord, builder);
 
             datum = builder.build();
         }

@@ -135,7 +135,7 @@ The relevant properties are:
 
    * It runs tests that are annotated with `@SuperSlow`, under a raised timeout of 20 minutes.
    * It runs additional test parameters that are passed to the `TestConfigurationUtils.onlyNightly()` utility method, which are normally filtered out.
-   * It sets Gradle’s `ignoreFailures` flag, so that a failing test will not fail the build. Rather than aborting at the first failure, every test task will run to completion across all submodules, and any failures are recorded in the test reports. The rationale is that these tests are more likely to be flaky, so we want to run them all and inspect the reports rather than stop early.
+   * A failing test fails the build. To run every test task across all submodules rather than aborting at the first failure, pass Gradle’s `--continue` flag, as the nightly workflow does. Failures are recorded in the test reports, and the build still fails at the end.
 * **`tests.includeRandom`**, which includes tests tagged with `@Tag(Tags.Random)`. It also sets the system locale to a randomly chosen one, which should help catch any code that inadvertently depends on the default locale being _en-US_.
 * **`tests.iterations=2`**, which sets how many random seeds to generate for tests that use `RandomizedTestUtils`. It defaults to 0, and has no effect unless `tests.includeRandom` is also set.
 

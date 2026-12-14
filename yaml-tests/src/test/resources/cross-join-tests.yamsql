@@ -372,13 +372,13 @@ test_block:
       # applied after the outer join, so it also drops the NULL-padded rows of the projects without Sales staff.
       - query: SELECT emp.fname, project.name FROM emp CROSS JOIN dept
           RIGHT JOIN project ON project.emp_id = emp.id WHERE emp.dept_id = dept.id AND dept.name = 'Sales'
-      - explain: "SCAN([IS PROJECT]) | FLATMAP q0 -> { SCAN([IS EMP, EQUALS q0.EMP_ID]) | FLATMAP q1 -> { ISCAN(DEPTNAME <,>) AS q2 RETURN (q1.ID AS _0, q1.FNAME AS FNAME, q1.LNAME AS LNAME, q1.DEPT_ID AS DEPT_ID, q2.ID AS _4, q2.NAME AS NAME) } | FILTER _.DEPT_ID EQUALS _._4 AND _.NAME EQUALS promote(@c37 AS STRING) AS q3 RETURN (q3.FNAME AS FNAME, q0.NAME AS NAME) }"
+      - explain: "SCAN([IS PROJECT]) | FLATMAP q0 -> { SCAN([IS EMP, EQUALS q0.EMP_ID]) | FLATMAP q1 -> { ISCAN(DEPTNAME <,>) AS q2 RETURN (q1 AS _0, q2 AS _1) } | FILTER _._0.DEPT_ID EQUALS _._1.ID AND _._1.NAME EQUALS promote(@c37 AS STRING) AS q3 RETURN (q3._0.FNAME AS FNAME, q0.NAME AS NAME) }"
       - unorderedResult: [{ 'Charlotte', 'Feedback' }]
     -
       # 3.2 Not Equivalent: INNER JOIN ... ON ... RIGHT JOIN ... ON. The ON predicate is applied before the outer join,
       # so every project is preserved
       - query: SELECT emp.fname, project.name FROM emp JOIN dept ON emp.dept_id = dept.id AND dept.name = 'Sales'
           RIGHT JOIN project ON project.emp_id = emp.id
-      - explain: "SCAN([IS PROJECT]) | FLATMAP q0 -> { SCAN([IS EMP, EQUALS q0.EMP_ID]) | FLATMAP q1 -> { SCAN([IS DEPT, EQUALS q1.DEPT_ID]) | FILTER _.NAME EQUALS promote(@c25 AS STRING) AS q2 RETURN (q1.ID AS _0, q1.FNAME AS FNAME, q1.LNAME AS LNAME, q1.DEPT_ID AS DEPT_ID, q2.ID AS _4, q2.NAME AS NAME) } | ON EMPTY NULL AS q3 RETURN (q3.FNAME AS FNAME, q0.NAME AS NAME) }"
+      - explain: "SCAN([IS PROJECT]) | FLATMAP q0 -> { SCAN([IS EMP, EQUALS q0.EMP_ID]) | FLATMAP q1 -> { SCAN([IS DEPT, EQUALS q1.DEPT_ID]) | FILTER _.NAME EQUALS promote(@c25 AS STRING) AS q2 RETURN (q1 AS _0, q2 AS _1) } | ON EMPTY NULL AS q3 RETURN (q3._0.FNAME AS FNAME, q0.NAME AS NAME) }"
       - unorderedResult: [{ !null _, 'OLAP' }, { !null _, 'SEO' }, { 'Charlotte', 'Feedback' }]
 ...
