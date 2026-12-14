@@ -137,10 +137,10 @@ class SyntheticRecordPlannerCompositeTest extends AbstractSyntheticRecordPlanner
                                                                  @Nonnull List<KeyExpression> expressions, @Nonnull List<Object> values) {
         final RecordMetaData metaData = recordStore.getRecordMetaData();
         final SyntheticRecordType<?> recordType = metaData.getSyntheticRecordType(recordTypeName);
-        final List<JoinedRecordPlanner.BoundConditions> conditions = new ArrayList<>();
+        final List<JoinedRecordPlanner.BoundCondition> conditions = new ArrayList<>();
         EvaluationContext bindings = EvaluationContext.empty();
         for (int i = 0; i < expressions.size(); i++) {
-            conditions.add(new JoinedRecordPlanner.BoundConditions(expressions.get(i),
+            conditions.add(new JoinedRecordPlanner.BoundCondition(expressions.get(i),
                     new Comparisons.ParameterComparison(Comparisons.Type.EQUALS, "v" + i)));
             bindings = bindings.withBinding("v" + i, values.get(i));
         }
