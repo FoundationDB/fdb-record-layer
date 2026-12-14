@@ -146,7 +146,7 @@ public class SyntheticRecordPlanner {
         verifyMetaDataMatch(joinedRecordType);
         final List<JoinedRecordType.JoinConstituent> seedConstituents = getSeedJoinConstituents(joinedRecordType);
         if (seedConstituents.size() == 1 && !Iterables.getOnlyElement(seedConstituents).isOuterJoined()) {
-            return forSeedConstituent(joinedRecordType, Iterables.getOnlyElement(seedConstituents));
+            return forSeedJoinConstituent(joinedRecordType, Iterables.getOnlyElement(seedConstituents));
         } else {
             Multimap<String, SyntheticRecordFromStoredRecordPlan> byType = ArrayListMultimap.create();
             for (JoinedRecordType.JoinConstituent joinConstituent : seedConstituents) {
@@ -202,8 +202,8 @@ public class SyntheticRecordPlanner {
      * given constituent is itself on a SyntheticRecordType, generate its plan and chain it with the parent's plan.
      */
     @Nonnull
-    private SyntheticRecordFromStoredRecordPlan forSeedConstituent(@Nonnull JoinedRecordType joinedRecordType,
-                                                                   @Nonnull JoinedRecordType.JoinConstituent joinConstituent) {
+    private SyntheticRecordFromStoredRecordPlan forSeedJoinConstituent(@Nonnull JoinedRecordType joinedRecordType,
+                                                                       @Nonnull JoinedRecordType.JoinConstituent joinConstituent) {
         final SyntheticRecordFromStoredRecordPlan plan = forJoinConstituent(joinedRecordType, joinConstituent);
         final RecordType constituentType = joinConstituent.getRecordType();
         if (constituentType.isSynthetic()) {
@@ -432,7 +432,7 @@ public class SyntheticRecordPlanner {
 
     private void addToByType(@Nonnull Multimap<String, SyntheticRecordFromStoredRecordPlan> byType,
                              @Nonnull JoinedRecordType joinedRecordType, @Nonnull JoinedRecordType.JoinConstituent joinConstituent) {
-        final SyntheticRecordFromStoredRecordPlan plan = forSeedConstituent(joinedRecordType, joinConstituent);
+        final SyntheticRecordFromStoredRecordPlan plan = forSeedJoinConstituent(joinedRecordType, joinConstituent);
         for (String storedRecordType : plan.getStoredRecordTypes()) {
             byType.put(storedRecordType, plan);
         }
