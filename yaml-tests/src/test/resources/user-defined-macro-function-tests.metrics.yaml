@@ -187,7 +187,7 @@ user-defined-scalar-function-tests:
     insert_reused_count: 2
 user-defined-scalar-function-with-expressions-tests:
 -   query: EXPLAIN select add_udf(0, 1l) from range(1, 2)
-    ref: user-defined-macro-function-tests.yamsql:267
+    ref: user-defined-macro-function-tests.yamsql:266
     explain: TF range(promote(@c10 AS LONG), promote(@c12 AS LONG), STEP 1l) | MAP
         (promote(@c3 AS LONG) + @c5 AS _0)
     task_count: 114
@@ -199,7 +199,7 @@ user-defined-scalar-function-with-expressions-tests:
     insert_new_count: 9
     insert_reused_count: 0
 -   query: EXPLAIN select add_udf(5l, 10l) from range(1, 2)
-    ref: user-defined-macro-function-tests.yamsql:271
+    ref: user-defined-macro-function-tests.yamsql:270
     explain: TF range(promote(@c10 AS LONG), promote(@c12 AS LONG), STEP 1l) | MAP
         (@c3 + @c5 AS _0)
     task_count: 114
@@ -211,7 +211,7 @@ user-defined-scalar-function-with-expressions-tests:
     insert_new_count: 9
     insert_reused_count: 0
 -   query: EXPLAIN select st1_constructor(r.u.x) from nested
-    ref: user-defined-macro-function-tests.yamsql:275
+    ref: user-defined-macro-function-tests.yamsql:274
     explain: SCAN([IS NESTED]) | MAP (promote((_.R.U.X AS A, 0l AS _1) AS LONG AS
         Y, LONG AS Z) AS _0)
     task_count: 144
@@ -223,7 +223,7 @@ user-defined-scalar-function-with-expressions-tests:
     insert_new_count: 12
     insert_reused_count: 2
 -   query: EXPLAIN select st1_constructor_alt(r.u.x) from nested
-    ref: user-defined-macro-function-tests.yamsql:284
+    ref: user-defined-macro-function-tests.yamsql:283
     explain: SCAN([IS NESTED]) | MAP (promote((_.R.U.X AS A, 5l AS _1) AS LONG AS
         Y, LONG AS Z) AS _0)
     task_count: 144
@@ -235,7 +235,7 @@ user-defined-scalar-function-with-expressions-tests:
     insert_new_count: 12
     insert_reused_count: 2
 -   query: EXPLAIN select z(r) from nested
-    ref: user-defined-macro-function-tests.yamsql:293
+    ref: user-defined-macro-function-tests.yamsql:292
     explain: SCAN([IS NESTED]) | MAP (_.R.V.Z AS _0)
     task_count: 144
     task_total_time_ms: 4
@@ -246,7 +246,7 @@ user-defined-scalar-function-with-expressions-tests:
     insert_new_count: 12
     insert_reused_count: 2
 -   query: EXPLAIN select z_alt(r) from nested
-    ref: user-defined-macro-function-tests.yamsql:297
+    ref: user-defined-macro-function-tests.yamsql:296
     explain: SCAN([IS NESTED]) | MAP (_.R.V.Z AS _0)
     task_count: 144
     task_total_time_ms: 6
@@ -257,10 +257,10 @@ user-defined-scalar-function-with-expressions-tests:
     insert_new_count: 12
     insert_reused_count: 2
 -   query: EXPLAIN select st1_array((1l, 2l)) from range(1, 2)
-    ref: user-defined-macro-function-tests.yamsql:301
+    ref: user-defined-macro-function-tests.yamsql:300
     explain: TF range(promote(@c12 AS LONG), promote(@c14 AS LONG), STEP 1l) | MAP
-        (array(promote(promote((@c4 AS _0, @c6 AS _1) AS LONG AS Y, LONG AS Z) AS
-        LONG AS Y, LONG AS Z)) AS _0)
+        (promote(array(promote(promote((@c4 AS _0, @c6 AS _1) AS LONG AS Y, LONG AS
+        Z) AS LONG AS Y, LONG AS Z)) AS ARRAY(LONG AS Y, LONG AS Z)) AS _0)
     task_count: 114
     task_total_time_ms: 1
     transform_count: 27
@@ -270,9 +270,9 @@ user-defined-scalar-function-with-expressions-tests:
     insert_new_count: 9
     insert_reused_count: 0
 -   query: EXPLAIN select st1_array_alt(r.v) from nested
-    ref: user-defined-macro-function-tests.yamsql:305
-    explain: SCAN([IS NESTED]) | MAP (array(promote(_.R.V AS LONG AS Y, LONG AS Z))
-        AS _0)
+    ref: user-defined-macro-function-tests.yamsql:304
+    explain: SCAN([IS NESTED]) | MAP (promote(array(promote(_.R.V AS LONG AS Y, LONG
+        AS Z)) AS ARRAY(LONG AS Y, LONG AS Z)) AS _0)
     task_count: 144
     task_total_time_ms: 4
     transform_count: 40
@@ -282,7 +282,7 @@ user-defined-scalar-function-with-expressions-tests:
     insert_new_count: 12
     insert_reused_count: 2
 -   query: EXPLAIN select st1_array_without_return_type(r.v) from nested
-    ref: user-defined-macro-function-tests.yamsql:314
+    ref: user-defined-macro-function-tests.yamsql:313
     explain: SCAN([IS NESTED]) | MAP (array(promote(_.R.V AS LONG AS Y, LONG AS Z))
         AS _0)
     task_count: 144
@@ -294,10 +294,11 @@ user-defined-scalar-function-with-expressions-tests:
     insert_new_count: 12
     insert_reused_count: 2
 -   query: EXPLAIN select st1_array_first(st1_array((1l, 2l))) from range(1, 2)
-    ref: user-defined-macro-function-tests.yamsql:323
+    ref: user-defined-macro-function-tests.yamsql:322
     explain: TF range(promote(@c15 AS LONG), promote(@c17 AS LONG), STEP 1l) | MAP
-        (array(promote(promote((@c6 AS _0, @c8 AS _1) AS LONG AS Y, LONG AS Z) AS
-        LONG AS Y, LONG AS Z))[promote(1 AS INT)] AS _0)
+        (promote(array(promote(promote((@c6 AS _0, @c8 AS _1) AS LONG AS Y, LONG AS
+        Z) AS LONG AS Y, LONG AS Z)) AS ARRAY(LONG AS Y, LONG AS Z))[promote(1 AS
+        INT)] AS _0)
     task_count: 114
     task_total_time_ms: 1
     transform_count: 27
@@ -310,7 +311,7 @@ user-defined-scalar-function-with-expressions-tests:
     setup:
     - create temporary function temp_constructor(IN x bigint) on commit drop function
         return (x, 5L)
-    ref: user-defined-macro-function-tests.yamsql:338
+    ref: user-defined-macro-function-tests.yamsql:337
     explain: SCAN([IS NESTED, EQUALS promote(@c14 AS LONG)]) | MAP ((_.R.U.W AS X,
         5l AS _1) AS _0)
     task_count: 204
@@ -322,7 +323,7 @@ user-defined-scalar-function-with-expressions-tests:
     insert_new_count: 17
     insert_reused_count: 1
 -   query: EXPLAIN select st1_constructor_with_defaults(4) from range(1, 2)
-    ref: user-defined-macro-function-tests.yamsql:342
+    ref: user-defined-macro-function-tests.yamsql:341
     explain: TF range(promote(@c8 AS LONG), promote(@c10 AS LONG), STEP 1l) | MAP
         (promote((promote(@c3 AS LONG) AS Y, promote(2l AS LONG) AS Z) AS LONG AS
         Y, LONG AS Z) AS _0)
@@ -335,7 +336,7 @@ user-defined-scalar-function-with-expressions-tests:
     insert_new_count: 9
     insert_reused_count: 0
 -   query: EXPLAIN select st1_constructor_with_defaults((3*2)) from range(1, 2)
-    ref: user-defined-macro-function-tests.yamsql:346
+    ref: user-defined-macro-function-tests.yamsql:345
     explain: TF range(promote(@c12 AS LONG), promote(@c14 AS LONG), STEP 1l) | MAP
         (promote((promote(@c4 * @c14 AS LONG) AS Y, promote(2l AS LONG) AS Z) AS LONG
         AS Y, LONG AS Z) AS _0)
@@ -348,7 +349,7 @@ user-defined-scalar-function-with-expressions-tests:
     insert_new_count: 9
     insert_reused_count: 0
 -   query: EXPLAIN select st1_constructor_with_defaults(4, 5) from range(1, 2)
-    ref: user-defined-macro-function-tests.yamsql:350
+    ref: user-defined-macro-function-tests.yamsql:349
     explain: TF range(promote(@c10 AS LONG), promote(@c12 AS LONG), STEP 1l) | MAP
         (promote((promote(@c3 AS LONG) AS Y, promote(@c5 AS LONG) AS Z) AS LONG AS
         Y, LONG AS Z) AS _0)
@@ -361,7 +362,7 @@ user-defined-scalar-function-with-expressions-tests:
     insert_new_count: 9
     insert_reused_count: 0
 -   query: EXPLAIN select st1_constructor_with_defaults(y => 4) from range(1, 2)
-    ref: user-defined-macro-function-tests.yamsql:354
+    ref: user-defined-macro-function-tests.yamsql:353
     explain: TF range(promote(@c10 AS LONG), promote(@c12 AS LONG), STEP 1l) | MAP
         (promote((promote(@c5 AS LONG) AS Y, promote(2l AS LONG) AS Z) AS LONG AS
         Y, LONG AS Z) AS _0)
@@ -374,23 +375,11 @@ user-defined-scalar-function-with-expressions-tests:
     insert_new_count: 9
     insert_reused_count: 0
 -   query: EXPLAIN select st1_constructor(5l) from range(1, 2)
-    ref: user-defined-macro-function-tests.yamsql:358
+    ref: user-defined-macro-function-tests.yamsql:357
     explain: TF range(promote(@c8 AS LONG), promote(@c10 AS LONG), STEP 1l) | MAP
-        (promote((@c3 AS A, 0l AS _1) AS LONG AS Y, LONG AS Z) AS _0)
+        (promote((@c3 AS Y, 0l AS Z) AS LONG AS Y, LONG AS Z) AS _0)
     task_count: 114
     task_total_time_ms: 2
-    transform_count: 27
-    transform_time_ms: 0
-    transform_yield_count: 6
-    insert_time_ms: 0
-    insert_new_count: 9
-    insert_reused_count: 0
--   query: EXPLAIN select st1_constructor_alt_2(5l, 0l) from range(1, 2)
-    ref: user-defined-macro-function-tests.yamsql:363
-    explain: TF range(promote(@c10 AS LONG), promote(@c12 AS LONG), STEP 1l) | MAP
-        (promote((@c3 AS Y, @c5 AS Z) AS LONG AS Y, LONG AS Z) AS _0)
-    task_count: 114
-    task_total_time_ms: 1
     transform_count: 27
     transform_time_ms: 0
     transform_yield_count: 6
@@ -401,7 +390,7 @@ user-defined-scalar-function-with-expressions-tests:
     setup:
     - create temporary function red_color() returns color on commit drop function
         return 'red'
-    ref: user-defined-macro-function-tests.yamsql:393
+    ref: user-defined-macro-function-tests.yamsql:387
     explain: TF range(promote(@c7 AS LONG), promote(@c9 AS LONG), STEP 1l) | MAP (promote('red'
         AS ENUM<red(0), green(1), blue(2)>) AS _0)
     task_count: 114
@@ -413,7 +402,7 @@ user-defined-scalar-function-with-expressions-tests:
     insert_new_count: 9
     insert_reused_count: 0
 -   query: EXPLAIN select id from nested where r.v.z = z(((5l, 11l), (10l, 100l)))
-    ref: user-defined-macro-function-tests.yamsql:408
+    ref: user-defined-macro-function-tests.yamsql:402
     explain: SCAN([IS NESTED]) | FILTER _.R.V.Z EQUALS promote(((@c15 AS _0, @c17
         AS _1) AS _0, (@c21 AS _0, @c23 AS _1) AS _1) AS LONG AS W, LONG AS X AS U,
         LONG AS Y, LONG AS Z AS V).V.Z | MAP (_.ID AS ID)

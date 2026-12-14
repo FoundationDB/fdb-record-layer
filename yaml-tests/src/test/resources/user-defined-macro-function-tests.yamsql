@@ -297,11 +297,12 @@ test_block:
       - unorderedResult: [{100}, {100}, {100}, {100}, {140}, {140}]
     -
       - query: select st1_array((1l, 2l)) from range(1, 2)
-      - explain: "TF range(promote(@c12 AS LONG), promote(@c14 AS LONG), STEP 1l) | MAP (array(promote(promote((@c4 AS _0, @c6 AS _1) AS LONG AS Y, LONG AS Z) AS LONG AS Y, LONG AS Z)) AS _0)"
+      - explain: "TF range(promote(@c12 AS LONG), promote(@c14 AS LONG), STEP 1l) | MAP (promote(array(promote(promote((@c4 AS _0, @c6 AS _1) AS LONG AS Y, LONG AS Z) AS LONG AS Y, LONG AS Z)) AS ARRAY(LONG AS Y, LONG AS Z)) AS _0)"
       - unorderedResult: [{ [ {!l 1, !l 2} ]} ]
     -
       - query: select st1_array_alt(r.v) from nested
-      - explain: "SCAN([IS NESTED]) | MAP (array(promote(_.R.V AS LONG AS Y, LONG AS Z)) AS _0)"
+      - supported_version: !current_version
+      - explain: "SCAN([IS NESTED]) | MAP (promote(array(promote(_.R.V AS LONG AS Y, LONG AS Z)) AS ARRAY(LONG AS Y, LONG AS Z)) AS _0)"
       - unorderedResult: [{ [ {y: !l 10, z: !l 100} ]},
                           { [ {y: !l 10, z: !l 100} ]},
                           { [ {y: !l 10, z: !l 100} ]},
@@ -319,7 +320,7 @@ test_block:
                           { [ {y: !l 10, z: !l 140} ]}]
     -
       - query: select st1_array_first(st1_array((1l, 2l))) from range(1, 2)
-      - explain: "TF range(promote(@c15 AS LONG), promote(@c17 AS LONG), STEP 1l) | MAP (array(promote(promote((@c6 AS _0, @c8 AS _1) AS LONG AS Y, LONG AS Z) AS LONG AS Y, LONG AS Z))[promote(1 AS INT)] AS _0)"
+      - explain: "TF range(promote(@c15 AS LONG), promote(@c17 AS LONG), STEP 1l) | MAP (promote(array(promote(promote((@c6 AS _0, @c8 AS _1) AS LONG AS Y, LONG AS Z) AS LONG AS Y, LONG AS Z)) AS ARRAY(LONG AS Y, LONG AS Z))[promote(1 AS INT)] AS _0)"
       - unorderedResult: [{ {y: !l 1, z: !l 2} }]
     -
       - query: select temp_z(r) from nested
@@ -338,23 +339,24 @@ test_block:
       - unorderedResult: [{ {x: 5, !pos 2: 5} }]
     -
       - query: select st1_constructor_with_defaults(4) from range(1, 2)
-      - explain: "TF range(promote(@c8 AS LONG), promote(@c10 AS LONG), STEP 1l) | MAP ((promote(@c3 AS LONG) AS Y, promote(2l AS LONG) AS Z) AS _0)"
+      - explain: "TF range(promote(@c8 AS LONG), promote(@c10 AS LONG), STEP 1l) | MAP (promote((promote(@c3 AS LONG) AS Y, promote(2l AS LONG) AS Z) AS LONG AS Y, LONG AS Z) AS _0)"
       - unorderedResult: [{ {y: 4, z: 2} }]
     -
       - query: select st1_constructor_with_defaults((3*2)) from range(1, 2)
-      - explain: "TF range(promote(@c12 AS LONG), promote(@c14 AS LONG), STEP 1l) | MAP ((promote(@c4 * @c14 AS LONG) AS Y, promote(2l AS LONG) AS Z) AS _0)"
+      - explain: "TF range(promote(@c12 AS LONG), promote(@c14 AS LONG), STEP 1l) | MAP (promote((promote(@c4 * @c14 AS LONG) AS Y, promote(2l AS LONG) AS Z) AS LONG AS Y, LONG AS Z) AS _0)"
       - unorderedResult: [{ {y: 6, z: 2} }]
     -
       - query: select st1_constructor_with_defaults(4, 5) from range(1, 2)
-      - explain: "TF range(promote(@c10 AS LONG), promote(@c12 AS LONG), STEP 1l) | MAP ((promote(@c3 AS LONG) AS Y, promote(@c5 AS LONG) AS Z) AS _0)"
+      - explain: "TF range(promote(@c10 AS LONG), promote(@c12 AS LONG), STEP 1l) | MAP (promote((promote(@c3 AS LONG) AS Y, promote(@c5 AS LONG) AS Z) AS LONG AS Y, LONG AS Z) AS _0)"
       - unorderedResult: [{ {y: 4, z: 5} }]
     -
       - query: select st1_constructor_with_defaults(y => 4) from range(1, 2)
-      - explain: "TF range(promote(@c10 AS LONG), promote(@c12 AS LONG), STEP 1l) | MAP ((promote(@c5 AS LONG) AS Y, promote(2l AS LONG) AS Z) AS _0)"
+      - explain: "TF range(promote(@c10 AS LONG), promote(@c12 AS LONG), STEP 1l) | MAP (promote((promote(@c5 AS LONG) AS Y, promote(2l AS LONG) AS Z) AS LONG AS Y, LONG AS Z) AS _0)"
       - unorderedResult: [{ {y: 4, z: 2} }]
     -
       - query: select st1_constructor(5l) from range(1, 2)
-      - explain: "TF range(promote(@c8 AS LONG), promote(@c10 AS LONG), STEP 1l) | MAP (promote((@c3 AS A, 0l AS _1) AS LONG AS Y, LONG AS Z) AS _0)"
+      - supported_version: !current_version
+      - explain: "TF range(promote(@c8 AS LONG), promote(@c10 AS LONG), STEP 1l) | MAP (promote((@c3 AS Y, 0l AS Z) AS LONG AS Y, LONG AS Z) AS _0)"
       - resultMetadata: [{_0: [ST1, {Y: BIGINT}, {Z: BIGINT}]}]
       - unorderedResult: [{ { Y: !l 5, Z: !l 0 } }]
     -
