@@ -28,6 +28,7 @@ import com.apple.foundationdb.record.RecordCursor;
 import com.apple.foundationdb.record.provider.foundationdb.FDBIndexableRecord;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStore;
 import com.apple.foundationdb.record.provider.foundationdb.FDBSyntheticRecord;
+import com.google.common.annotations.VisibleForTesting;
 import com.google.protobuf.Message;
 
 import javax.annotation.Nonnull;
@@ -66,6 +67,7 @@ class SyntheticRecordChainPlan implements SyntheticRecordFromStoredRecordPlan {
      * @return the outer plan
      */
     @Nonnull
+    @VisibleForTesting
     public SyntheticRecordFromStoredRecordPlan getOuterPlan() {
         return outerPlan;
     }
@@ -76,6 +78,7 @@ class SyntheticRecordChainPlan implements SyntheticRecordFromStoredRecordPlan {
      * @return the inner plan
      */
     @Nonnull
+    @VisibleForTesting
     public SyntheticRecordFromStoredRecordPlan getInnerPlan() {
         return innerPlan;
     }

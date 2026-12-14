@@ -33,11 +33,7 @@ import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 
 /**
- * A plan that looks up the records of one constituent of a {@link com.apple.foundationdb.record.metadata.JoinedRecordType}
- * that match the join conditions bound in an {@link EvaluationContext}. The records of a stored constituent type are
- * queried directly ({@link QueryLookupPlan}). Those of a synthetic constituent type are generated from the stored
- * records they are made of ({@link SyntheticLookupPlan}), so that a lookup only ever reads stored records and indexes
- * on stored record types.
+ * A plan that looks up the records of one constituent of a {@link com.apple.foundationdb.record.metadata.JoinedRecordType}.
  */
 @API(API.Status.INTERNAL)
 interface ConstituentLookupPlan extends PlanHashable {
