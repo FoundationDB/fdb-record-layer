@@ -81,10 +81,10 @@ class SyntheticLookupPlanner {
      * @return a plan that looks up the records of the type that satisfy the conditions
      */
     @Nonnull
-    ConstituentLookupPlan plan(@Nonnull RecordType recordType, @Nonnull List<JoinedRecordPlanner.BoundConditions> boundConditions) {
+    ConstituentLookupPlan plan(@Nonnull RecordType recordType, @Nonnull List<JoinedRecordPlanner.BoundCondition> boundConditions) {
         if (recordType instanceof JoinedRecordType joinedRecordType) {
-            final Map<String, List<JoinedRecordPlanner.BoundConditions>> boundConditionsByConstituent = boundConditionsByConstituent(boundConditions);
-            final JoinedRecordType.JoinConstituent seedConstituent = seedConstituent(joinedRecordType, boundConditionsByConstituent);
+            final Map<String, List<JoinedRecordPlanner.BoundCondition>> boundConditionsByConstituent = boundConditionsByConstituent(boundConditions);
+            final JoinedRecordType.JoinConstituent seedConstituent = getSeedJoinConstituent(joinedRecordType, boundConditionsByConstituent);
             return new SyntheticLookupPlan(
                     plan(seedConstituent.getRecordType(), boundConditionsByConstituent.getOrDefault(seedConstituent.getName(), Collections.emptyList())),
                     new JoinedRecordPlanner(joinedRecordType, queryPlanner).plan(seedConstituent),
@@ -108,10 +108,10 @@ class SyntheticLookupPlanner {
 
     @Nonnull
     private ConstituentLookupPlan planUnnested(@Nonnull UnnestedRecordType unnestedRecordType,
-                                               @Nonnull List<JoinedRecordPlanner.BoundConditions> conditions) {
+                                               @Nonnull List<JoinedRecordPlanner.BoundCondition> conditions) {
         final UnnestedRecordType.NestedConstituent parent = unnestedRecordType.getParentConstituent();
-        final List<JoinedRecordPlanner.BoundConditions> parentConditions = new ArrayList<>();
-        for (JoinedRecordPlanner.BoundConditions condition : conditions) {
+        final List<JoinedRecordPlanner.BoundCondition> parentConditions = new ArrayList<>();
+        for (JoinedRecordPlanner.BoundCondition condition : conditions) {
             final NestingKeyExpression constituentField = constituentField(condition.expression());
             if (constituentField == null) {
                 continue;
@@ -122,7 +122,7 @@ class SyntheticLookupPlanner {
             }
             final KeyExpression onParent = onParent(constituent, constituentField.getChild());
             if (onParent != null) {
-                parentConditions.add(new JoinedRecordPlanner.BoundConditions(onParent, condition.comparison()));
+                parentConditions.add(new JoinedRecordPlanner.BoundCondition(onParent, condition.comparison()));
             }
         }
         return new SyntheticLookupPlan(plan(parent.getRecordType(), parentConditions),
@@ -131,13 +131,13 @@ class SyntheticLookupPlanner {
     }
 
     @Nonnull
-    private static Map<String, List<JoinedRecordPlanner.BoundConditions>> boundConditionsByConstituent(@Nonnull List<JoinedRecordPlanner.BoundConditions> boundConditions) {
-        final Map<String, List<JoinedRecordPlanner.BoundConditions>> conditionsByConstituent = new LinkedHashMap<>();
-        for (JoinedRecordPlanner.BoundConditions boundCondition : boundConditions) {
+    private static Map<String, List<JoinedRecordPlanner.BoundCondition>> boundConditionsByConstituent(@Nonnull List<JoinedRecordPlanner.BoundCondition> boundConditions) {
+        final Map<String, List<JoinedRecordPlanner.BoundCondition>> conditionsByConstituent = new LinkedHashMap<>();
+        for (JoinedRecordPlanner.BoundCondition boundCondition : boundConditions) {
             final NestingKeyExpression constituentField = constituentField(boundCondition.expression());
             if (constituentField != null) {
                 conditionsByConstituent.computeIfAbsent(constituentField.getParent().getFieldName(), name -> new ArrayList<>())
-                        .add(new JoinedRecordPlanner.BoundConditions(constituentField.getChild(), boundCondition.comparison()));
+                        .add(new JoinedRecordPlanner.BoundCondition(constituentField.getChild(), boundCondition.comparison()));
             }
         }
         return conditionsByConstituent;
@@ -152,8 +152,8 @@ class SyntheticLookupPlanner {
      * misses no record, because a record that lacks that constituent cannot satisfy its conditions.
      */
     @Nonnull
-    private static JoinedRecordType.JoinConstituent seedConstituent(@Nonnull JoinedRecordType joinedRecordType,
-                                                                    @Nonnull Map<String, List<JoinedRecordPlanner.BoundConditions>> conditionsByConstituent) {
+    private static JoinedRecordType.JoinConstituent getSeedJoinConstituent(@Nonnull JoinedRecordType joinedRecordType,
+                                                                           @Nonnull Map<String, List<JoinedRecordPlanner.BoundCondition>> conditionsByConstituent) {
         Optional<JoinedRecordType.JoinConstituent> seedMaybe = joinedRecordType.getConstituents().stream()
                 .filter(constituent -> conditionsByConstituent.containsKey(constituent.getName()))
                 .max(Comparator.comparing((JoinedRecordType.JoinConstituent constituent) -> !constituent.getRecordType().isSynthetic())

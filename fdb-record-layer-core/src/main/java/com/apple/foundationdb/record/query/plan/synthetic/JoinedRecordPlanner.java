@@ -69,7 +69,7 @@ class JoinedRecordPlanner {
 
     private int bindingCounter;
 
-    record BoundConditions(@Nonnull KeyExpression expression, @Nonnull Comparisons.Comparison comparison) {
+    record BoundCondition(@Nonnull KeyExpression expression, @Nonnull Comparisons.Comparison comparison) {
         @Nonnull
         QueryComponent toQueryComponent() {
             return buildCondition(expression, comparison);
@@ -217,8 +217,8 @@ class JoinedRecordPlanner {
      */
     @Nonnull
     @SuppressWarnings("PMD.CompareObjectsWithEquals")
-    private List<BoundConditions> boundConditions(@Nonnull PendingType pendingType) {
-        final List<BoundConditions> conditions = new ArrayList<>();
+    private List<BoundCondition> boundConditions(@Nonnull PendingType pendingType) {
+        final List<BoundCondition> conditions = new ArrayList<>();
         for (PendingJoin pendingJoin : pendingType.pendingJoins) {
             final boolean bound;
             final KeyExpression expression;
@@ -233,7 +233,7 @@ class JoinedRecordPlanner {
             }
             if (bound) {
                 final Comparisons.Comparison comparison = new Comparisons.ParameterComparison(pendingJoin.singleton ? Comparisons.Type.EQUALS : Comparisons.Type.IN, pendingJoin.bindingName);
-                conditions.add(new BoundConditions(expression, comparison));
+                conditions.add(new BoundCondition(expression, comparison));
                 pendingJoins.remove(pendingJoin);
             }
         }
@@ -247,11 +247,11 @@ class JoinedRecordPlanner {
      * @return the filter, or {@code null} if there are no conditions
      */
     @Nullable
-    static QueryComponent buildFilter(@Nonnull List<BoundConditions> conditions) {
+    static QueryComponent buildFilter(@Nonnull List<BoundCondition> conditions) {
         if (conditions.isEmpty()) {
             return null;
         }
-        final List<QueryComponent> components = conditions.stream().map(BoundConditions::toQueryComponent).collect(Collectors.toList());
+        final List<QueryComponent> components = conditions.stream().map(BoundCondition::toQueryComponent).collect(Collectors.toList());
         return components.size() > 1 ? Query.and(components) : components.get(0);
     }
 
