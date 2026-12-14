@@ -786,6 +786,83 @@ class ExecutionTest extends FDBRecordStoreTestBase {
     }
 
     @Test
+    void executeResumeContinuesForLoopOverArrayOfStoredElement() throws Exception {
+        // The value case yields in a for loop, so one row gives three results. A continuation in the loop holds the
+        // row in the frame of the value case, and the index of the next iteration in the frame of the loop. Row 20
+        // then changes. The resume finishes the case with the row from the continuation. The loop computes its array
+        // again from that row, so the array is the same as before the change, and the index is valid in it. If the
+        // resume read row 20 again, the array would come from the new row, and the rest of the loop would give the
+        // numbers of the new row after the first number of the old row.
+        TestExterns.putTable("loop rows", ImmutableMap.of(10, 1, 20, 2, 30, 3));
+        final ExecutableProgram program = link(EXTERNS + """
+                let t = stream {
+                    consume table("loop rows") {
+                        case .value(row):
+                            for n in [row.value, plus(row.value, 10), plus(row.value, 20)] {
+                                yield pair(row.key, n)
+                            }
+                        case .stopped(reason):
+                            yield break reason
+                    }
+                }
+                t""");
+        assertThat(elements(results(program)))
+                .containsExactly("10:1", "10:11", "10:21", "20:2", "20:12", "20:22", "30:3", "30:13", "30:23");
+        final byte[] continuation = continuationAfter(program, 3);
+        TestExterns.rows("loop rows").put(20, 5);
+        assertThat(elements(results(program, continuation)))
+                .containsExactly("20:12", "20:22", "30:3", "30:13", "30:23");
+    }
+
+    @Test
+    void executeResumeFinishesEveryValueCaseOnPathWithItsStoredElement() throws Exception {
+        // Three consumes are nested. A continuation in the inner stream holds the element of each value case that has
+        // started: the outer row and the middle row. The case of the inner consume has ended, so the continuation
+        // holds only the place after its last element. Middle row 20 is then deleted. The resume finishes the outer
+        // case with the stored outer row, and the middle case with the stored middle row. So the inner stream gives
+        // the rest of the numbers of row 20. Then the middle consume reads the row after the old place of row 20. For
+        // the next outer row, the middle consume reads its table from the start, so it does not see row 20. With a
+        // guarded middle consume, the comparison fails, and the rest of the results of row 20 are dropped.
+        final String nested = """
+                let t = stream {
+                    consume table("%s") {
+                        case .value(outer):
+                            %sconsume table("%s") {
+                                case .value(middle):
+                                    consume limited(middle.value, 100) {
+                                        case .value(inner):
+                                            yield pair(plus(outer.key, middle.key), inner)
+                                        case .stopped(reason):
+                                            yield break reason
+                                    }
+                                case .stopped(reason):
+                                    yield break reason
+                            }
+                        case .stopped(reason):
+                            yield break reason
+                    }
+                }
+                t""";
+        TestExterns.putTable("nested outer", ImmutableMap.of(100, 0, 200, 0));
+        TestExterns.putTable("nested middle", ImmutableMap.of(10, 2, 20, 3, 30, 2));
+        final ExecutableProgram unguarded = link(EXTERNS + nested.formatted("nested outer", "", "nested middle"));
+        assertThat(elements(results(unguarded))).containsExactly("110:1", "110:2", "120:1", "120:2", "120:3",
+                "130:1", "130:2", "210:1", "210:2", "220:1", "220:2", "220:3", "230:1", "230:2");
+        final byte[] afterUnguarded = continuationAfter(unguarded, 2);
+        TestExterns.rows("nested middle").remove(20);
+        assertThat(elements(results(unguarded, afterUnguarded))).containsExactly("120:2", "120:3", "130:1", "130:2",
+                "210:1", "210:2", "230:1", "230:2");
+        TestExterns.putTable("guarded nested outer", ImmutableMap.of(100, 0, 200, 0));
+        TestExterns.putTable("guarded nested middle", ImmutableMap.of(10, 2, 20, 3, 30, 2));
+        final ExecutableProgram guarded =
+                link(EXTERNS + nested.formatted("guarded nested outer", "guarded ", "guarded nested middle"));
+        final byte[] afterGuarded = continuationAfter(guarded, 2);
+        TestExterns.rows("guarded nested middle").remove(20);
+        assertThat(elements(results(guarded, afterGuarded))).containsExactly("130:1", "130:2", "210:1", "210:2",
+                "230:1", "230:2");
+    }
+
+    @Test
     void executeConsumeWithoutGuardFinishesInnerResultsOfDeletedElement() throws Exception {
         // A continuation after the first inner result of row 20 holds row 20. Row 20 is then deleted. A consume
         // without the guard does not read the row again. It finishes the case of row 20 with the row from the
