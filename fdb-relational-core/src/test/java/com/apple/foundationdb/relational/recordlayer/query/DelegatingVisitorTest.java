@@ -478,7 +478,7 @@ public class DelegatingVisitorTest {
                         generateMetadata(), NoOpQueryFactory.INSTANCE, NoOpMetadataOperationsFactory.INSTANCE, URI.create("/FDB/FRL1"), false) {
                     @Override
                     @SuppressWarnings({"NullableProblems", "DataFlowIssue"})
-                    public IndexGenerationResult visitSpatialIndexDefinition(@Nonnull RelationalParser.SpatialIndexDefinitionContext ctx) {
+                    public RecordLayerIndex.Builder visitSpatialIndexDefinition(@Nonnull RelationalParser.SpatialIndexDefinitionContext ctx) {
                         called.set(true);
                         return null;
                     }

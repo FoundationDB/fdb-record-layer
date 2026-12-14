@@ -482,7 +482,7 @@ public class BaseVisitor extends RelationalParserBaseVisitor<Object> implements 
 
     @Nonnull
     @Override
-    public IndexGenerationResult visitSpatialIndexDefinition(final RelationalParser.SpatialIndexDefinitionContext ctx) {
+    public RecordLayerIndex.Builder visitSpatialIndexDefinition(final RelationalParser.SpatialIndexDefinitionContext ctx) {
         return ddlVisitor.visitSpatialIndexDefinition(ctx);
     }
 

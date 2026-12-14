@@ -413,7 +413,7 @@ public final class DdlVisitor extends DelegatingVisitor<BaseVisitor> {
 
     @Nonnull
     @Override
-    public IndexGenerationResult visitSpatialIndexDefinition(final RelationalParser.SpatialIndexDefinitionContext indexDefinitionContext) {
+    public RecordLayerIndex.Builder visitSpatialIndexDefinition(final RelationalParser.SpatialIndexDefinitionContext indexDefinitionContext) {
         final var ddlCatalog = metadataBuilder.build();
         getDelegate().replaceSchemaTemplate(ddlCatalog);
         getDelegate().pushPlanFragment();
@@ -467,20 +467,20 @@ public final class DdlVisitor extends DelegatingVisitor<BaseVisitor> {
 
         getDelegate().popPlanFragment();
 
-        final var result = indexGeneratorBuilder.build().generate();
+        final var indexBuilder = indexGeneratorBuilder.build().generate();
 
         // The generator was given {grouping columns..., latitude, longitude} as its key columns, in that order, so its
         // key already has every column resolved to the stored field. The R-tree maintainer needs the same columns as a
         // GroupingKeyExpression when grouped, so only reshape the key here.
-        final KeyExpression generatedKey = Objects.requireNonNull(result.indexBuilder().getKeyExpression());
+        final KeyExpression generatedKey = Objects.requireNonNull(indexBuilder.getKeyExpression());
         Assert.thatUnchecked(!(generatedKey instanceof KeyWithValueExpression) &&
                         generatedKey.getColumnSize() == groupingIdentifiers.size() + 2,
                 ErrorCode.UNSUPPORTED_OPERATION, () -> "unexpected spatial index key shape: " + generatedKey);
         final KeyExpression keyExpression = groupingIdentifiers.isEmpty()
                                             ? generatedKey
                                             : new GroupingKeyExpression(generatedKey, 2);
-        result.indexBuilder().setKeyExpression(keyExpression).setIndexType(IndexTypes.GEOSPATIAL_RTREE);
-        return result;
+        indexBuilder.setKeyExpression(keyExpression).setIndexType(IndexTypes.GEOSPATIAL_RTREE);
+        return indexBuilder;
     }
 
     @Nonnull

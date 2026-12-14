@@ -289,7 +289,7 @@ public class DelegatingVisitor<D extends TypedVisitor> implements TypedVisitor {
 
     @Nonnull
     @Override
-    public IndexGenerationResult visitSpatialIndexDefinition(final RelationalParser.SpatialIndexDefinitionContext ctx) {
+    public RecordLayerIndex.Builder visitSpatialIndexDefinition(final RelationalParser.SpatialIndexDefinitionContext ctx) {
         return getDelegate().visitSpatialIndexDefinition(ctx);
     }
 
