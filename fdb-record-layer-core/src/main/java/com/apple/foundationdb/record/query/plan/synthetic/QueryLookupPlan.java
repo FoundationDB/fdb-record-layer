@@ -55,17 +55,6 @@ record QueryLookupPlan(@Nonnull RecordQueryPlan query) implements ConstituentLoo
     }
 
     @Override
-    public boolean equals(Object o) {
-        if (this == o) {
-            return true;
-        }
-        if (o == null || getClass() != o.getClass()) {
-            return false;
-        }
-        return query.equals(((QueryLookupPlan)o).query);
-    }
-
-    @Override
     public int planHash(@Nonnull PlanHashMode mode) {
         return query.planHash(mode);
     }

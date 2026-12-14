@@ -33,7 +33,6 @@ import com.google.protobuf.Message;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
-import java.util.Objects;
 
 /**
  * Look up the records of a synthetic constituent type. A seed lookup finds the records of one constituent, a plan
@@ -62,18 +61,6 @@ record SyntheticLookupPlan(@Nonnull ConstituentLookupPlan seed, @Nonnull Synthet
     @Override
     public String toString() {
         return "(" + seed + " => " + plan + (filter == null ? "" : " | " + filter) + ")";
-    }
-
-    @Override
-    public boolean equals(Object o) {
-        if (this == o) {
-            return true;
-        }
-        if (o == null || getClass() != o.getClass()) {
-            return false;
-        }
-        final SyntheticLookupPlan that = (SyntheticLookupPlan)o;
-        return seed.equals(that.seed) && plan.equals(that.plan) && Objects.equals(filter, that.filter);
     }
 
     @Override

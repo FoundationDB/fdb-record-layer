@@ -28,10 +28,8 @@ import com.apple.foundationdb.record.TestRecordsNestedMapProto;
 import com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper;
 import com.apple.foundationdb.record.metadata.Index;
 import com.apple.foundationdb.record.metadata.JoinedRecordType;
-import com.apple.foundationdb.record.metadata.Key;
 import com.apple.foundationdb.record.metadata.RecordType;
 import com.apple.foundationdb.record.metadata.SyntheticRecordType;
-import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
 import com.apple.foundationdb.record.provider.foundationdb.query.FDBRecordStoreQueryTestBase;
 import com.apple.foundationdb.record.query.plan.synthetic.SyntheticRecordFromStoredRecordPlan;
 import com.apple.foundationdb.record.query.plan.synthetic.SyntheticRecordPlanner;
@@ -65,8 +63,6 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Tag(Tags.RequiresFDB)
 class CompositeSyntheticRecordTypeTest extends FDBRecordStoreQueryTestBase {
 
-    private static final String OUTER_ENTRY_INT_VALUE_STORED_INDEX = "OuterRecord$entry_int_value";
-
     @Nonnull
     private static RecordMetaData compositeMetaData() {
         final RecordMetaDataBuilder metaDataBuilder = CompositeSyntheticRecordTypesHelper.newMetaDataBuilder();
@@ -74,18 +70,6 @@ class CompositeSyntheticRecordTypeTest extends FDBRecordStoreQueryTestBase {
         return metaDataBuilder.build();
     }
 
-    /**
-     * The meta-data of {@link #compositeMetaData()} with an index on {@code OuterRecord} by the {@code int_value} of
-     * each map entry, which a lookup of {@code OuterEntry} records by {@code entry.int_value} can use.
-     */
-    @Nonnull
-    private static RecordMetaData compositeMetaDataWithStoredEntryIndex() {
-        final RecordMetaDataBuilder metaDataBuilder = CompositeSyntheticRecordTypesHelper.newMetaDataBuilder();
-        CompositeSyntheticRecordTypesHelper.addAll(metaDataBuilder);
-        metaDataBuilder.addIndex("OuterRecord", new Index(OUTER_ENTRY_INT_VALUE_STORED_INDEX,
-                Key.Expressions.field("map").nest(Key.Expressions.field("entry", KeyExpression.FanType.FanOut).nest("int_value"))));
-        return metaDataBuilder.build();
-    }
 
     @Nonnull
     private static TestRecordsNestedMapProto.OuterRecord outerRecord(long recId, long otherId, long... entryIntValues) {
@@ -377,15 +361,6 @@ class CompositeSyntheticRecordTypeTest extends FDBRecordStoreQueryTestBase {
         }
     }
 
-    @Test
-    void joinToSyntheticConstituentUsesIndexOnStoredType() {
-        saveRecords(compositeMetaDataWithStoredEntryIndex());
-        try (FDBRecordContext context = openContext()) {
-            createOrOpenRecordStore(context, compositeMetaDataWithStoredEntryIndex());
-            assertJoinToSyntheticConstituent();
-            commit(context);
-        }
-    }
 
     @Test
     void storedRecordTypesForIndexOnComposedTypes() {

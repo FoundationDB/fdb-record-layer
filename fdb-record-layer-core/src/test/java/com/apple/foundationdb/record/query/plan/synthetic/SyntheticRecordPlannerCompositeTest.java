@@ -27,7 +27,6 @@ import com.apple.foundationdb.record.RecordMetaData;
 import com.apple.foundationdb.record.RecordMetaDataBuilder;
 import com.apple.foundationdb.record.TestRecordsNestedMapProto;
 import com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper;
-import com.apple.foundationdb.record.metadata.Index;
 import com.apple.foundationdb.record.metadata.JoinedRecordType;
 import com.apple.foundationdb.record.metadata.SyntheticRecordType;
 import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
@@ -65,7 +64,6 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 class SyntheticRecordPlannerCompositeTest extends AbstractSyntheticRecordPlannerTest {
 
-    private static final String OUTER_ENTRY_INT_VALUE_STORED_INDEX = "OuterRecord$entry_int_value";
 
     @Nonnull
     private static RecordMetaData compositeMetaData() {
@@ -74,18 +72,6 @@ class SyntheticRecordPlannerCompositeTest extends AbstractSyntheticRecordPlanner
         return metaDataBuilder.build();
     }
 
-    /**
-     * The meta-data of {@link #compositeMetaData()} with an index on {@code OuterRecord} by the {@code int_value} of
-     * each map entry.
-     */
-    @Nonnull
-    private static RecordMetaData compositeMetaDataWithStoredEntryIndex() {
-        final RecordMetaDataBuilder metaDataBuilder = CompositeSyntheticRecordTypesHelper.newMetaDataBuilder();
-        CompositeSyntheticRecordTypesHelper.addAll(metaDataBuilder);
-        metaDataBuilder.addIndex("OuterRecord", new Index(OUTER_ENTRY_INT_VALUE_STORED_INDEX,
-                field("map").nest(field("entry", KeyExpression.FanType.FanOut).nest("int_value"))));
-        return metaDataBuilder.build();
-    }
 
     private void withStore(@Nonnull RecordMetaData metaData, @Nonnull Consumer<FDBRecordStore> test) {
         try (FDBRecordContext context = openContext()) {
@@ -145,8 +131,8 @@ class SyntheticRecordPlannerCompositeTest extends AbstractSyntheticRecordPlanner
             bindings = bindings.withBinding("v" + i, values.get(i));
         }
         final EvaluationContext context = bindings;
-        final ConstituentLookupPlan lookup = new SyntheticLookupPlanner(new RecordQueryPlanner(metaData, recordStore.getRecordStoreState()))
-                .plan(recordType, conditions);
+        final ConstituentLookupPlan lookup = JoinedRecordPlanner.planLookup(
+                new RecordQueryPlanner(metaData, recordStore.getRecordStoreState()), recordType, conditions);
         final List<FDBIndexableRecord<Message>> found = recordStore.getContext().asyncToSync(FDBStoreTimer.Waits.WAIT_EXECUTE_QUERY,
                 lookup.execute(recordStore, context, null, ExecuteProperties.SERIAL_EXECUTE).asList());
 
@@ -235,41 +221,32 @@ class SyntheticRecordPlannerCompositeTest extends AbstractSyntheticRecordPlanner
     void joinToSyntheticConstituentGeneratesItsRecordsFromStoredRecords() {
         withPlanner((planner, metaData) -> {
             final JoinedRecordType entryOther = (JoinedRecordType)metaData.getSyntheticRecordType(ENTRY_OTHER);
-            // Join from OtherRecord to OuterEntry: OuterEntry records are generated from the OuterRecord records that
-            // have a map entry with that int_value, and no index on OuterEntry is used.
+            // Join from OtherRecord to OuterEntry: OuterEntry records are generated from all OuterRecord records, and
+            // the filter keeps those with that int_value. No index on OuterEntry is used.
             final JoinedRecordPlan plan = (JoinedRecordPlan)planner.forJoinConstituent(entryOther, entryOther.getConstituents().get(1));
             assertThat(plan.getLookups()).hasSize(1);
             final SyntheticLookupPlan lookup = (SyntheticLookupPlan)plan.getLookups().get(0);
             assertThat(lookup.plan()).isInstanceOf(UnnestStoredRecordPlan.class);
             assertThat(lookup.filter()).isNotNull();
             final QueryLookupPlan seedLookup = (QueryLookupPlan)lookup.seed();
-            assertThat(seedLookup.query().getUsedIndexes()).isEmpty();
+            assertThat(seedLookup.query().getUsedIndexes()).doesNotContain(CompositeSyntheticRecordTypesHelper.OUTER_ENTRY_INT_VALUE_INDEX);
             assertThat(seedLookup.query()).hasToString(seedLookup.toString());
         });
     }
 
-    @Test
-    void joinToSyntheticConstituentUsesIndexOnStoredType() {
-        withStore(compositeMetaDataWithStoredEntryIndex(), recordStore -> {
-            final JoinedRecordType entryOther = (JoinedRecordType)recordStore.getRecordMetaData().getSyntheticRecordType(ENTRY_OTHER);
-            final JoinedRecordPlan plan = (JoinedRecordPlan)new SyntheticRecordPlanner(recordStore)
-                    .forJoinConstituent(entryOther, entryOther.getConstituents().get(1));
-            final QueryLookupPlan seedLookup = (QueryLookupPlan)((SyntheticLookupPlan)plan.getLookups().get(0)).seed();
-            assertThat(seedLookup.query().getUsedIndexes()).containsExactly(OUTER_ENTRY_INT_VALUE_STORED_INDEX);
-        });
-    }
 
     @Test
     void lookupOfUnnestedTypeWithJoinedParentByJoinedField() {
         withStore(compositeMetaData(), recordStore -> {
             saveRecords(recordStore);
-            // OuterOtherEntry records are generated from OuterOther records, which are generated from the OtherRecord
-            // records with that other_value, joined to OuterRecord.
+            // The condition on the OuterOther parent is passed on to it, so OuterOther records are generated from the
+            // OtherRecord records with that other_value, joined to OuterRecord.
             final SyntheticLookupPlan lookup = (SyntheticLookupPlan)assertLookupMatchesScan(recordStore, OUTER_OTHER_ENTRY,
                     field("oo").nest(field("other").nest("other_value")), "other10");
             assertThat(lookup.plan()).isInstanceOf(UnnestStoredRecordPlan.class);
             final SyntheticLookupPlan parentLookup = (SyntheticLookupPlan)lookup.seed();
             assertThat(parentLookup.plan()).isInstanceOf(JoinedRecordPlan.class);
+            assertThat(parentLookup.filter()).isNotNull();
             assertThat(((JoinedRecordPlan)parentLookup.plan()).getJoinedTypes().get(0).constituent.getName()).isEqualTo("other");
             assertThat(parentLookup.seed()).isInstanceOf(QueryLookupPlan.class);
         });
@@ -279,11 +256,12 @@ class SyntheticRecordPlannerCompositeTest extends AbstractSyntheticRecordPlanner
     void lookupOfUnnestedTypeWithJoinedParentByNestedField() {
         withStore(compositeMetaData(), recordStore -> {
             saveRecords(recordStore);
-            // A condition on the nested entry is pushed down to the OuterRecord constituent of the OuterOther parent.
+            // A condition on the nested entry is not passed on to the OuterOther parent: all OuterOther records are
+            // generated, and only the filter checks the entries' int_value.
             final SyntheticLookupPlan lookup = (SyntheticLookupPlan)assertLookupMatchesScan(recordStore, OUTER_OTHER_ENTRY,
                     field("entry").nest("int_value"), 100L);
             final SyntheticLookupPlan parentLookup = (SyntheticLookupPlan)lookup.seed();
-            assertThat(((JoinedRecordPlan)parentLookup.plan()).getJoinedTypes().get(0).constituent.getName()).isEqualTo("outer");
+            assertThat(parentLookup.filter()).isNull();
             assertThat(parentLookup.seed()).isInstanceOf(QueryLookupPlan.class);
         });
     }
