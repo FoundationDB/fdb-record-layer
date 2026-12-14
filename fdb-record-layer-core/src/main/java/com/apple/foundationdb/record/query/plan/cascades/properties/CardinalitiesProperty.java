@@ -47,7 +47,6 @@ import com.apple.foundationdb.record.query.plan.cascades.expressions.MatchableSo
 import com.apple.foundationdb.record.query.plan.cascades.expressions.RecursiveUnionExpression;
 import com.apple.foundationdb.record.query.plan.cascades.expressions.RelationalExpression;
 import com.apple.foundationdb.record.query.plan.cascades.expressions.RelationalExpressionVisitor;
-import com.apple.foundationdb.record.query.plan.cascades.expressions.OuterJoinExpression;
 import com.apple.foundationdb.record.query.plan.cascades.expressions.SelectExpression;
 import com.apple.foundationdb.record.query.plan.cascades.expressions.TableFunctionExpression;
 import com.apple.foundationdb.record.query.plan.cascades.expressions.TempTableInsertExpression;
@@ -645,19 +644,6 @@ public class CardinalitiesProperty implements ExpressionProperty<CardinalitiesPr
                     .stream()
                     .reduce(Cardinalities::times)
                     .orElseThrow(() -> new RecordCoreException("must have at least one quantifier"));
-        }
-
-        /**
-         * Estimates cardinalities for a left or right outer join. The maximum is the product of both sides (as for an
-         * inner join). The minimum is floored to the minimum cardinality of the preserved side, since every
-         * preserved-side row produces at least one output (whether matched or null-padded).
-         */
-        @Nonnull
-        @Override
-        public Cardinalities visitOuterJoinExpression(@Nonnull final OuterJoinExpression outerJoinExpression) {
-            final Cardinalities preserved = fromQuantifier(outerJoinExpression.getPreservedQuantifier());
-            final Cardinalities nullSupplying = fromQuantifier(outerJoinExpression.getNullSupplyingQuantifier());
-            return preserved.times(nullSupplying).floor(preserved.getMinCardinality());
         }
 
         @Nonnull

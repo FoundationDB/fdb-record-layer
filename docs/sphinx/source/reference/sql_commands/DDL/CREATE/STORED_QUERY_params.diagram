@@ -1,0 +1,22 @@
+Diagram(
+    Group(
+        Sequence(
+            Terminal('('),
+            OneOrMore(
+                Sequence(
+                    NonTerminal('parameterName'),
+                    NonTerminal('dataType'),
+                    Optional(
+                        Sequence(
+                            Terminal('NOT'),
+                            Terminal('NULL')
+                        )
+                    )
+                ),
+                Terminal(',')
+            ),
+            Terminal(')')
+        ),
+        'parameterList'
+    )
+)

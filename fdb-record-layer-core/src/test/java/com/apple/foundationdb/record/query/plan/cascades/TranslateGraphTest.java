@@ -27,7 +27,6 @@ import com.apple.foundationdb.record.provider.foundationdb.query.FDBRecordStoreQ
 import com.apple.foundationdb.record.query.combinatorics.TopologicalSort;
 import com.apple.foundationdb.record.query.expressions.Comparisons;
 import com.apple.foundationdb.record.query.plan.cascades.expressions.LogicalSortExpression;
-import com.apple.foundationdb.record.query.plan.cascades.expressions.OuterJoinExpression;
 import com.apple.foundationdb.record.query.plan.cascades.predicates.ValuePredicate;
 import com.apple.foundationdb.record.query.plan.cascades.values.FieldValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.QuantifiedObjectValue;
@@ -305,29 +304,6 @@ public class TranslateGraphTest extends FDBRecordStoreQueryTestBase {
                 .hasValueSatisfying(orderings -> assertThat(orderings).hasSize(2));
         assertThat(reference.getConstraintsMap().getConstraintOptional(RequestedOrderingConstraint.REQUESTED_ORDERING))
                 .hasValueSatisfying(orderings -> assertThat(orderings).hasSize(1));
-    }
-
-    /**
-     * Tests that translating the correlations of an outer join with a translation map that only defines identities
-     * returns the outer join itself if its quantifiers are the same, and a new one if a quantifier is over another
-     * reference (but has the same alias).
-     */
-    @DualPlannerTest(planner = DualPlannerTest.Planner.CASCADES)
-    void translateCorrelationsOfOuterJoinWithIdentityMap() {
-        final var metaData = setUp().getRecordMetaData();
-        final var preservedQun = fullTypeScan(metaData, "RestaurantRecord").narrow(Quantifier.ForEach.class);
-        final var nullSupplyingQun = fullTypeScan(metaData, "RestaurantReviewer").narrow(Quantifier.ForEach.class);
-        final var outerJoin = new OuterJoinExpression(preservedQun, nullSupplyingQun, ImmutableList.of(),
-                QuantifiedObjectValue.of(preservedQun.getAlias(), preservedQun.getFlowedObjectType()));
-
-        assertThat(outerJoin.translateCorrelations(TranslationMap.empty(), false,
-                ImmutableList.of(preservedQun, nullSupplyingQun))).isSameAs(outerJoin);
-
-        final var copiedPreservedQun = preservedQun.overNewReference(reference(fullScanExpression(metaData)));
-        final var translatedOuterJoin = outerJoin.translateCorrelations(TranslationMap.empty(), false,
-                ImmutableList.of(copiedPreservedQun, nullSupplyingQun));
-        assertThat(translatedOuterJoin).isNotSameAs(outerJoin);
-        assertThat(translatedOuterJoin.getQuantifiers().get(0)).isSameAs(copiedPreservedQun);
     }
 
     /**

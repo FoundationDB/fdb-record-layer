@@ -200,6 +200,11 @@ public final class RecordLayerIndex implements Index  {
             return this;
         }
 
+        @Nullable
+        public KeyExpression getKeyExpression() {
+            return keyExpression;
+        }
+
         @Nonnull
         public Builder setKeyExpression(KeyExpression keyExpression) {
             this.keyExpression = keyExpression;

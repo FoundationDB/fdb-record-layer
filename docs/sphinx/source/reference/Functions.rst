@@ -16,4 +16,5 @@ For functions that aggregate values across multiple rows, see :ref:`aggregate fu
     Functions/scalar_functions/coalesce
     Functions/scalar_functions/get_versionstamp_incarnation
     Functions/scalar_functions/greatest
+    Functions/scalar_functions/haversine_distance
     Functions/scalar_functions/least

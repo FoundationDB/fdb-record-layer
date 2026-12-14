@@ -36,14 +36,18 @@ import com.apple.foundationdb.record.lucene.LucenePartitioner;
 import com.apple.foundationdb.record.lucene.LucenePendingWriteQueueProto;
 import com.apple.foundationdb.record.lucene.LuceneScanBounds;
 import com.apple.foundationdb.record.metadata.Index;
+import com.apple.foundationdb.record.provider.foundationdb.FDBExceptions;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordContext;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStore;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStoreTestBase;
+import com.apple.foundationdb.record.provider.foundationdb.FDBStoreTimer;
 import com.apple.foundationdb.record.provider.foundationdb.IndexMaintainerState;
 import com.apple.foundationdb.record.provider.foundationdb.keyspace.KeySpacePath;
 import com.apple.foundationdb.record.test.TestKeySpace;
 import com.apple.foundationdb.subspace.Subspace;
+import com.apple.foundationdb.synchronizedsession.SynchronizedSessionLockedException;
 import com.apple.foundationdb.tuple.Tuple;
+import com.apple.foundationdb.tuple.TupleHelpers;
 import com.apple.test.BooleanSource;
 import com.apple.test.Tags;
 import org.apache.lucene.index.IndexWriter;
@@ -61,6 +65,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
@@ -77,6 +82,7 @@ import static com.apple.foundationdb.record.metadata.Key.Expressions.field;
 import static com.apple.foundationdb.record.metadata.Key.Expressions.function;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.lessThan;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -923,6 +929,58 @@ public class PendingWriteQueueIntegrationTest extends FDBRecordStoreTestBase {
             assertTrue(directory.shouldUseQueue(), "Ongoing merge indicator should not have been cleared after lock failure");
             commit(context);
         }
+    }
+
+    @ParameterizedTest
+    @BooleanSource
+    void testDrainStopsOnAnotherActiveProcess(boolean lockHeld) {
+        // The drain should fail without retrying if another active indexer is detected
+        final Index index = SIMPLE_TEXT_SUFFIXES;
+        final KeySpacePath path = pathManager.createPath(TestKeySpace.RECORD_STORE);
+        final Function<FDBRecordContext, FDBRecordStore> schemaSetup = context ->
+                LuceneIndexTestUtils.rebuildIndexMetaData(context, path,
+                        TestRecordsTextProto.SimpleDocument.getDescriptor().getName(),
+                        index, useCascadesPlanner).getLeft();
+
+        setOngoingMergeIndicator(schemaSetup, index, null, null);
+        try (FDBRecordContext context = openContext()) {
+            FDBRecordStore recordStore = Objects.requireNonNull(schemaSetup.apply(context));
+            recordStore.saveRecord(LuceneIndexTestUtils.createSimpleDocument(1001L, "queued document", 1));
+            commit(context);
+        }
+        if (lockHeld) {
+            try (FDBRecordContext context = openContext()) {
+                FDBRecordStore recordStore = Objects.requireNonNull(schemaSetup.apply(context));
+                Subspace subspace = recordStore.indexSubspace(index).subspace(Tuple.from(FDBDirectory.FILE_LOCK_SUBSPACE));
+                byte[] fileLockKey = subspace.pack(Tuple.from(IndexWriter.WRITE_LOCK_NAME));
+                new FDBDirectoryLockFactory(null, 10_000)
+                        .obtainLock(new NonAgileContext(context), fileLockKey, IndexWriter.WRITE_LOCK_NAME);
+                commit(context);
+            }
+        }
+
+        timer.reset();
+        try (FDBRecordContext context = openContext()) {
+            FDBRecordStore recordStore = Objects.requireNonNull(schemaSetup.apply(context));
+            if (!lockHeld) {
+                // The drain's heartbeat check finds another active indexer
+                recordStore.getIndexDeferredMaintenanceControl().setPreCommitCallback(store ->
+                        CompletableFuture.failedFuture(new SynchronizedSessionLockedException("another indexer is active")));
+            }
+            FDBDirectoryManager directoryManager = FDBDirectoryManager.getManager(
+                    new IndexMaintainerState(recordStore, index, recordStore.getIndexMaintenanceFilter()));
+            AgilityContext agilityContext = AgilityContext.agile(context, 4_000, 100_000);
+            CompletionException ex = assertThrows(CompletionException.class,
+                    () -> directoryManager.drainPendingQueue(TupleHelpers.EMPTY, null, agilityContext).join());
+            assertTrue(FDBDirectoryManager.hasCause(ex, FDBDirectoryWrapper.PendingQueueDrainException.class));
+            // A lock exception is reported as such, letting the caller wait for its lease to expire
+            assertTrue(FDBDirectoryManager.hasCause(ex, lockHeld ?
+                                                        FDBExceptions.FDBStoreLockTakenException.class :
+                                                        SynchronizedSessionLockedException.class));
+            agilityContext.flushAndClose();
+        }
+        // A handful of transactions, rather than hundreds of retries
+        assertThat(timer.getCount(FDBStoreTimer.Counts.OPEN_CONTEXT), lessThan(10));
     }
 
     @ParameterizedTest

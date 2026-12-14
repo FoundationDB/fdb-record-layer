@@ -25,7 +25,6 @@ import com.apple.foundationdb.record.query.plan.cascades.CallSiteArguments;
 import com.apple.foundationdb.record.query.plan.cascades.Quantifier;
 import com.apple.foundationdb.record.query.plan.cascades.Reference;
 import com.apple.foundationdb.record.query.plan.cascades.expressions.FullUnorderedScanExpression;
-import com.apple.foundationdb.record.query.plan.cascades.expressions.OuterJoinExpression;
 import com.apple.foundationdb.record.query.plan.cascades.expressions.SelectExpression;
 import com.apple.foundationdb.record.query.plan.cascades.expressions.TableFunctionExpression;
 import com.apple.foundationdb.record.query.plan.cascades.properties.CardinalitiesProperty.Cardinalities;
@@ -157,99 +156,6 @@ class CardinalitiesPropertyTest {
 
         // The implementation returns `this` when neither bound needs to change.
         assertThat(original.floor(Cardinality.ofCardinality(5L))).isSameAs(original);
-    }
-
-    // ---- `visitOuterJoinExpression()` ----
-
-    @Test
-    void outerJoinPreservesPreservedSideMinimumByFlooringTimesProduct() {
-        // The preserved side has cardinality (1, 1) (one row from RANGE(1)).
-        // The null-supplying side is (0, unknown).
-        // Naive product: (0, unknown).
-        // After flooring by `preserved.min = 1`: (1, unknown).
-        final Quantifier.ForEach preserved = rangeQuantifier(1L);
-        final Quantifier.ForEach nullSupplying = unknownCardinalityQuantifier();
-        final OuterJoinExpression outerJoin = new OuterJoinExpression(
-                preserved, nullSupplying, ImmutableList.of(), preserved.getFlowedObjectValue());
-
-        final Cardinalities result = cardinalities().evaluate(outerJoin);
-
-        assertThat(result.getMinCardinality().isUnknown()).isFalse();
-        assertThat(result.getMinCardinality().getCardinality()).isEqualTo(1L);
-        assertThat(result.getMaxCardinality().isUnknown()).isTrue();
-    }
-
-    @Test
-    void outerJoinWithBothSidesKnownComputesProductCardinalities() {
-        // Preserved side = RANGE(2) → (2, 2); null-supplying side = RANGE(3) → (3, 3).
-        // Product: (6, 6); floor by 2 → (6, 6).
-        final Quantifier.ForEach preserved = rangeQuantifier(2L);
-        final Quantifier.ForEach nullSupplying = rangeQuantifier(3L);
-        final OuterJoinExpression outerJoin = new OuterJoinExpression(
-                preserved, nullSupplying, ImmutableList.of(), preserved.getFlowedObjectValue());
-
-        final Cardinalities result = cardinalities().evaluate(outerJoin);
-
-        assertThat(result.getMinCardinality().getCardinality()).isEqualTo(6L);
-        assertThat(result.getMaxCardinality().getCardinality()).isEqualTo(6L);
-    }
-
-    @Test
-    void outerJoinPropagatesUnknownPreservedMinimumIntoResult() {
-        // Preserved side = FullUnorderedScan → (0, unknown); null-supplying side = RANGE(3) → (3, 3).
-        // Product: (0, unknown); floor by 0 → (0, unknown).
-        final Quantifier.ForEach preserved = unknownCardinalityQuantifier();
-        final Quantifier.ForEach nullSupplying = rangeQuantifier(3L);
-        final OuterJoinExpression outerJoin = new OuterJoinExpression(
-                preserved, nullSupplying, ImmutableList.of(), preserved.getFlowedObjectValue());
-
-        final Cardinalities result = cardinalities().evaluate(outerJoin);
-
-        assertThat(result.getMinCardinality().getCardinality()).isEqualTo(0L);
-        assertThat(result.getMaxCardinality().isUnknown()).isTrue();
-    }
-
-    @Test
-    void visitorVisitOuterJoinExpressionDirectlyComputesProductFlooredByPreservedMin() {
-        final Quantifier.ForEach preserved = rangeQuantifier(4L);
-        final Quantifier.ForEach nullSupplying = rangeQuantifier(5L);
-        final OuterJoinExpression outerJoin = new OuterJoinExpression(
-                preserved, nullSupplying, ImmutableList.of(), preserved.getFlowedObjectValue());
-
-        final Cardinalities result = new CardinalitiesProperty.CardinalitiesVisitor().visitOuterJoinExpression(outerJoin);
-
-        // (4, 4) × (5, 5) = (20, 20); floor by preserved.min = 4 → (20, 20).
-        assertThat(result.getMinCardinality().getCardinality()).isEqualTo(20L);
-        assertThat(result.getMaxCardinality().getCardinality()).isEqualTo(20L);
-    }
-
-    @Test
-    void visitorVisitOuterJoinExpressionDirectlyHandlesUnknownNullSupplyingMax() {
-        final Quantifier.ForEach preserved = rangeQuantifier(2L);
-        final Quantifier.ForEach nullSupplying = unknownCardinalityQuantifier();
-        final OuterJoinExpression outerJoin = new OuterJoinExpression(
-                preserved, nullSupplying, ImmutableList.of(), preserved.getFlowedObjectValue());
-
-        final Cardinalities result = new CardinalitiesProperty.CardinalitiesVisitor().visitOuterJoinExpression(outerJoin);
-
-        // (2, 2) × (0, unknown) = (0, unknown); floor by preserved.min = 2 → (2, unknown).
-        assertThat(result.getMinCardinality().getCardinality()).isEqualTo(2L);
-        assertThat(result.getMaxCardinality().isUnknown()).isTrue();
-    }
-
-    @Test
-    void visitorVisitOuterJoinExpressionDirectlyHandlesZeroCardinalityPreserved() {
-        // RANGE(0) yields zero rows: cardinality (0, 0). The floor step with preserved.min = 0 is a no-op.
-        final Quantifier.ForEach preserved = rangeQuantifier(0L);
-        final Quantifier.ForEach nullSupplying = rangeQuantifier(5L);
-        final OuterJoinExpression outerJoin = new OuterJoinExpression(
-                preserved, nullSupplying, ImmutableList.of(), preserved.getFlowedObjectValue());
-
-        final Cardinalities result = new CardinalitiesProperty.CardinalitiesVisitor().visitOuterJoinExpression(outerJoin);
-
-        // (0, 0) × (5, 5) = (0, 0); floor by preserved.min = 0 → (0, 0).
-        assertThat(result.getMinCardinality().getCardinality()).isEqualTo(0L);
-        assertThat(result.getMaxCardinality().getCardinality()).isEqualTo(0L);
     }
 
     // ---- `AtMostOne` quantifiers ----

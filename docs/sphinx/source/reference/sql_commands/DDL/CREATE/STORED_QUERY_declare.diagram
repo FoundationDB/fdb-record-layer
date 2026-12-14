@@ -1,0 +1,33 @@
+Diagram(
+    Group(
+        Sequence(
+            Terminal('DECLARE'),
+            OneOrMore(
+                Stack(
+                    Sequence(
+                        Terminal('FUNCTION'),
+                        NonTerminal('functionName')
+                    ),
+                    Sequence(
+                        Terminal('('),
+                        Optional(
+                            NonTerminal('functionParameters')
+                        ),
+                        Terminal(')')
+                    ),
+                    Sequence(
+                        Terminal('AS'),
+                        Terminal('('),
+                        NonTerminal('query'),
+                        Terminal(')')
+                    )
+                ),
+                Terminal(';')
+            ),
+            Optional(
+                Terminal(';')
+            )
+        ),
+        'declareBlock'
+    )
+)

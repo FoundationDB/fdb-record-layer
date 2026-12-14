@@ -34,6 +34,9 @@ options:
 #
 # `kiosk`, `shop`, `stall` and `booth` hold the same rows under different combinations of an index on the stored table
 # and an index on the synthetic type, to test which of the two the planner picks.
+#
+# The store keeps row versions. No index holds a version, so a query that selects the version of a parent row fetches
+# the synthetic record and reads the version from its parent constituent.
 schema_template:
   CREATE TYPE AS STRUCT "review" ("reviewer" STRING, "rating" BIGINT)
 
@@ -101,6 +104,7 @@ schema_template:
     SELECT "booth"."city", SQ."sku", "booth"."owner", SQ."qty"
       FROM "booth", (SELECT "sku", "qty" FROM "booth"."lines") AS SQ
      ORDER BY "booth"."city", SQ."sku", "booth"."owner", SQ."qty"
+  WITH OPTIONS (store_row_versions=true)
 ---
 setup:
   steps:
@@ -432,6 +436,74 @@ test_block:
                 WHERE SQ."label" = 'hammer'
       - explain: "ISCAN(mv_deep_array [EQUALS promote(@c40 AS STRING)]) | MAP (_.parent.meta.owner AS owner, _.unnesting_0.label AS label, _.unnesting_0.weight AS weight)"
       - result: [{owner: 'ann', label: 'hammer', weight: 7}]
+    -
+      # A predicate on a column of the parent row that the index does not store. The match spans two for-each
+      # quantifiers, the parent row and the unnesting, and the predicate is reapplied over the fetched synthetic record.
+      - query: SELECT "venue"."city", SQ."day"
+                 FROM "venue", (SELECT "day", "seats" FROM "venue"."slots") AS SQ
+                WHERE SQ."day" >= 'mon' AND "venue"."city" = 'SF'
+                ORDER BY SQ."day"
+      - supported_version: 4.19.6.0
+      - explain: "ISCAN(mv_pk_in_key [[GREATER_THAN_OR_EQUALS promote(@c29 AS STRING)]]) | FILTER _.parent.city EQUALS promote(@c35 AS STRING) | MAP (_.parent.city AS city, _.unnesting_0.day AS day)"
+      - result: [{city: 'SF', day: 'mon'}, {city: 'SF', day: 'tue'}]
+    -
+      # The same predicate next to an equality on the leading column, without an ORDER BY.
+      - query: SELECT "venue"."city", SQ."day"
+                 FROM "venue", (SELECT "day", "seats" FROM "venue"."slots") AS SQ
+                WHERE SQ."day" = 'mon' AND "venue"."city" = 'SF'
+      - supported_version: 4.19.6.0
+      - explain: "ISCAN(mv_pk_in_key [EQUALS promote(@c28 AS STRING)]) | FILTER _.parent.city EQUALS promote(@c34 AS STRING) | MAP (_.parent.city AS city, _.unnesting_0.day AS day)"
+      - result: [{city: 'SF', day: 'mon'}]
+    -
+      # The whole parent row as a struct, next to a predicate on a column of it that the index does not store.
+      - query: SELECT ("venue".*), SQ."seats"
+                 FROM "venue", (SELECT "day", "seats" FROM "venue"."slots") AS SQ
+                WHERE SQ."day" = 'mon' AND "venue"."city" IS NOT NULL
+      - supported_version: 4.19.6.0
+      - explain: "ISCAN(mv_pk_in_key [EQUALS promote(@c30 AS STRING)]) | FILTER _.parent.city NOT_NULL | MAP ((_.parent.venue_no AS venue_no, _.parent.city AS city, _.parent.slots AS slots) AS venue, _.unnesting_0.seats AS seats)"
+      - result: [{venue: {venue_no: 1, city: 'SF', slots: !ignore x}, seats: 10}]
+    -
+      # The version is a pseudo column, so `*` does not include it.
+      - query: SELECT * FROM "venue", (SELECT "day", "seats" FROM "venue"."slots") AS SQ WHERE SQ."day" = 'mon'
+      - explain: "ISCAN(mv_pk_in_key [EQUALS promote(@c22 AS STRING)]) | MAP (_.parent.venue_no AS venue_no, _.parent.city AS city, _.parent.slots AS slots, _.unnesting_0.day AS day, _.unnesting_0.seats AS seats)"
+      - result: [{venue_no: 1, city: 'SF', slots: !ignore x, day: 'mon', seats: 10}]
+    -
+      - query: SELECT "venue"."venue_no", "venue"."__ROW_VERSION", SQ."seats"
+                 FROM "venue", (SELECT "day", "seats" FROM "venue"."slots") AS SQ
+                WHERE SQ."day" = 'mon'
+      - supported_version: 4.19.7.0
+      - explain: "ISCAN(mv_pk_in_key [EQUALS promote(@c32 AS STRING)]) | MAP (_.parent.venue_no AS venue_no, _.parent.__ROW_VERSION AS __ROW_VERSION, _.unnesting_0.seats AS seats)"
+      - result: [{venue_no: 1, __ROW_VERSION: !not_null _, seats: 10}]
+    -
+      - query: SELECT "venue"."__ROW_VERSION", *
+                 FROM "venue", (SELECT "day", "seats" FROM "venue"."slots") AS SQ
+                WHERE SQ."day" = 'mon'
+      - supported_version: 4.19.7.0
+      - explain: "ISCAN(mv_pk_in_key [EQUALS promote(@c26 AS STRING)]) | MAP (_.parent.__ROW_VERSION AS __ROW_VERSION, _.parent.venue_no AS venue_no, _.parent.city AS city, _.parent.slots AS slots, _.unnesting_0.day AS day, _.unnesting_0.seats AS seats)"
+      - result: [{__ROW_VERSION: !not_null _, venue_no: 1, city: 'SF', slots: !ignore x, day: 'mon', seats: 10}]
+    -
+      # `("venue".*)` is a struct of the columns of the parent row. Like `*`, it does not include the version.
+      - query: SELECT ("venue".*), SQ."seats"
+                 FROM "venue", (SELECT "day", "seats" FROM "venue"."slots") AS SQ
+                WHERE SQ."day" = 'mon'
+      - explain: "ISCAN(mv_pk_in_key [EQUALS promote(@c30 AS STRING)]) | MAP ((_.parent.venue_no AS venue_no, _.parent.city AS city, _.parent.slots AS slots) AS venue, _.unnesting_0.seats AS seats)"
+      - result: [{venue: {venue_no: 1, city: 'SF', slots: !ignore x}, seats: 10}]
+    -
+      - query: SELECT "venue"."__ROW_VERSION", ("venue".*), SQ."seats"
+                 FROM "venue", (SELECT "day", "seats" FROM "venue"."slots") AS SQ
+                WHERE SQ."day" = 'mon'
+      - supported_version: 4.19.7.0
+      - explain: "ISCAN(mv_pk_in_key [EQUALS promote(@c34 AS STRING)]) | MAP (_.parent.__ROW_VERSION AS __ROW_VERSION, (_.parent.venue_no AS venue_no, _.parent.city AS city, _.parent.slots AS slots) AS venue, _.unnesting_0.seats AS seats)"
+      - result: [{__ROW_VERSION: !not_null _, venue: {venue_no: 1, city: 'SF', slots: !ignore x}, seats: 10}]
+    -
+      # The index provides the order, and the fetch the version.
+      - query: SELECT SQ."day", "venue"."__ROW_VERSION"
+                 FROM "venue", (SELECT "day", "seats" FROM "venue"."slots") AS SQ
+                ORDER BY SQ."day"
+      - supported_version: 4.19.7.0
+      - explain: "ISCAN(mv_pk_in_key <,>) | MAP (_.unnesting_0.day AS day, _.parent.__ROW_VERSION AS __ROW_VERSION)"
+      - result: [{day: 'mon', __ROW_VERSION: !not_null _}, {day: 'tue', __ROW_VERSION: !not_null _},
+                 {day: 'wed', __ROW_VERSION: !not_null _}]
 ---
 # Aggregates over an unnesting whose index is a plain (non-aggregate) index.
 test_block:
@@ -602,4 +674,219 @@ test_block:
       - query: SELECT "booth_no", "owner" FROM "booth" WHERE "city" = 'SF'
       - explain: "SCAN([IS booth]) | FILTER _.city EQUALS promote(@c9 AS STRING) | MAP (_.booth_no AS booth_no, _.owner AS owner)"
       - unorderedResult: [{booth_no: 1, owner: 'ann'}, {booth_no: 3, owner: 'cat'}]
+---
+# Indexes on unnested record types with a predicate. The predicate is evaluated against the synthetic record, which
+# has the parent row and one element of each unnested struct array. Over the parent row it keeps or drops every entry
+# of a row alike; over an element only the entry of that element.
+#
+#   `outlet`  over the parent row, a column that is not in the key
+#   `mart`    over the parent row, a column that is in the key
+#   `depot`   over the element, a column that is not in the key
+#   `yard`    over the element, a column that is in the key
+schema_template:
+    - initialVersionLessThan: 4.19.6.0
+      definition: |
+          CREATE TYPE AS STRUCT "line" ("sku" STRING, "qty" BIGINT)
+          CREATE TYPE AS STRUCT "stock" ("sku" STRING, "qty" BIGINT, "state" STRING)
+
+          CREATE TABLE "outlet" ("outlet_no" BIGINT, "region" STRING, "city" STRING, "lines" "line" ARRAY,
+                                 PRIMARY KEY ("outlet_no"))
+          CREATE TABLE "mart" ("mart_no" BIGINT, "city" STRING, "lines" "line" ARRAY, PRIMARY KEY ("mart_no"))
+          CREATE TABLE "depot" ("depot_no" BIGINT, "city" STRING, "stocks" "stock" ARRAY, PRIMARY KEY ("depot_no"))
+          CREATE TABLE "yard" ("yard_no" BIGINT, "city" STRING, "lines" "line" ARRAY, PRIMARY KEY ("yard_no"))
+    - initialVersionAtLeast: 4.19.6.0
+      definition: |
+          CREATE TYPE AS STRUCT "line" ("sku" STRING, "qty" BIGINT)
+          CREATE TYPE AS STRUCT "stock" ("sku" STRING, "qty" BIGINT, "state" STRING)
+
+          CREATE TABLE "outlet" ("outlet_no" BIGINT, "region" STRING, "city" STRING, "lines" "line" ARRAY,
+                                 PRIMARY KEY ("outlet_no"))
+          CREATE INDEX "outlet_west_sku_city_qty" AS
+            SELECT SQ."sku", "outlet"."city", SQ."qty"
+              FROM "outlet", (SELECT "sku", "qty" FROM "outlet"."lines") AS SQ
+             WHERE "outlet"."region" = 'west'
+             ORDER BY SQ."sku", "outlet"."city", SQ."qty"
+
+          CREATE TABLE "mart" ("mart_no" BIGINT, "city" STRING, "lines" "line" ARRAY, PRIMARY KEY ("mart_no"))
+          CREATE INDEX "mart_sku_sf_qty" AS
+            SELECT SQ."sku", "mart"."city", SQ."qty"
+              FROM "mart", (SELECT "sku", "qty" FROM "mart"."lines") AS SQ
+             WHERE "mart"."city" = 'SF'
+             ORDER BY SQ."sku", "mart"."city", SQ."qty"
+
+          CREATE TABLE "depot" ("depot_no" BIGINT, "city" STRING, "stocks" "stock" ARRAY, PRIMARY KEY ("depot_no"))
+          CREATE INDEX "depot_sku_city_qty_open" AS
+            SELECT SQ."sku", "depot"."city", SQ."qty"
+              FROM "depot", (SELECT "sku", "qty", "state" FROM "depot"."stocks") AS SQ
+             WHERE SQ."state" = 'open'
+             ORDER BY SQ."sku", "depot"."city", SQ."qty"
+
+          CREATE TABLE "yard" ("yard_no" BIGINT, "city" STRING, "lines" "line" ARRAY, PRIMARY KEY ("yard_no"))
+          CREATE INDEX "yard_apple_city_qty" AS
+            SELECT SQ."sku", "yard"."city", SQ."qty"
+              FROM "yard", (SELECT "sku", "qty" FROM "yard"."lines") AS SQ
+             WHERE SQ."sku" = 'apple'
+             ORDER BY SQ."sku", "yard"."city", SQ."qty"
+---
+setup:
+  connect: 2
+  steps:
+    - query: INSERT INTO "outlet"
+             VALUES (1, 'west', 'SF', [('apple', 2), ('pear', 1)]),
+                    (2, 'east', 'NY', [('apple', 5)]),
+                    (3, 'west', 'LA', [('fig', 7), ('apple', 3)])
+    - query: INSERT INTO "mart"
+             VALUES (1, 'SF', [('apple', 2), ('pear', 1)]),
+                    (2, 'LA', [('apple', 5)]),
+                    (3, 'SF', [('fig', 7), ('apple', 3)])
+    - query: INSERT INTO "depot"
+             VALUES (1, 'SF', [('apple', 2, 'open'), ('pear', 1, 'open'), ('apple', 4, 'closed')]),
+                    (2, 'NY', [('apple', 5, 'closed')]),
+                    (3, 'LA', [('fig', 7, 'open'), ('apple', 3, 'open')])
+    - query: INSERT INTO "yard"
+             VALUES (1, 'SF', [('apple', 2), ('pear', 1), ('apple', 4)]),
+                    (2, 'NY', [('pear', 5)]),
+                    (3, 'LA', [('fig', 7), ('apple', 3)])
+---
+test_block:
+  name: index-predicates
+  connect: 2
+  options:
+    supported_version: 4.19.6.0
+  tests:
+    -
+      # The query states the index's predicate, so the index answers it.
+      - query: SELECT SQ."sku", "outlet"."city", SQ."qty"
+                 FROM "outlet", (SELECT "sku", "qty" FROM "outlet"."lines") AS SQ
+                WHERE "outlet"."region" = 'west' AND SQ."sku" = 'apple'
+      - explain: "COVERING(outlet_west_sku_city_qty [EQUALS promote(@c38 AS STRING)] -> [__positions: [unnesting_0: KEY:[5, 0]], parent: [city: KEY:[1], outlet_no: KEY:[4, 1]], unnesting_0: [qty: KEY:[2], sku: KEY:[0]]]) | MAP (_.unnesting_0.sku AS sku, _.parent.city AS city, _.unnesting_0.qty AS qty)"
+      - result: [{sku: 'apple', city: 'LA', qty: 3}, {sku: 'apple', city: 'SF', qty: 2}]
+    -
+      # The index's predicate alone.
+      - query: SELECT SQ."sku", "outlet"."city", SQ."qty"
+                 FROM "outlet", (SELECT "sku", "qty" FROM "outlet"."lines") AS SQ
+                WHERE "outlet"."region" = 'west'
+                ORDER BY SQ."sku", "outlet"."city", SQ."qty"
+      - explain: "COVERING(outlet_west_sku_city_qty <,> -> [__positions: [unnesting_0: KEY:[5, 0]], parent: [city: KEY:[1], outlet_no: KEY:[4, 1]], unnesting_0: [qty: KEY:[2], sku: KEY:[0]]]) | MAP (_.unnesting_0.sku AS sku, _.parent.city AS city, _.unnesting_0.qty AS qty)"
+      - result: [{sku: 'apple', city: 'LA', qty: 3}, {sku: 'apple', city: 'SF', qty: 2},
+                 {sku: 'fig', city: 'LA', qty: 7}, {sku: 'pear', city: 'SF', qty: 1}]
+    -
+      # Without the predicate, the index misses outlet 2 and must not be used.
+      - query: SELECT SQ."sku", "outlet"."city", SQ."qty"
+                 FROM "outlet", (SELECT "sku", "qty" FROM "outlet"."lines") AS SQ
+                WHERE SQ."sku" = 'apple'
+      - explain: "SCAN([IS outlet]) | FLATMAP q0 -> { TF explode(q0.lines) | FILTER _._0.sku EQUALS promote(@c32 AS STRING) AS q1 RETURN (q1._0.sku AS sku, q0.city AS city, q1._0.qty AS qty) }"
+      - unorderedResult: [{sku: 'apple', city: 'SF', qty: 2}, {sku: 'apple', city: 'NY', qty: 5},
+                          {sku: 'apple', city: 'LA', qty: 3}]
+    -
+      # A predicate that does not imply the index's one: the index must not be used.
+      - query: SELECT SQ."sku", "outlet"."city", SQ."qty"
+                 FROM "outlet", (SELECT "sku", "qty" FROM "outlet"."lines") AS SQ
+                WHERE "outlet"."region" > 'a' AND SQ."sku" = 'apple'
+      - explain: "SCAN([IS outlet]) | FILTER _.region GREATER_THAN promote(@c32 AS STRING) | FLATMAP q0 -> { TF explode(q0.lines) | FILTER _._0.sku EQUALS promote(@c38 AS STRING) AS q1 RETURN (q1._0.sku AS sku, q0.city AS city, q1._0.qty AS qty) }"
+      - unorderedResult: [{sku: 'apple', city: 'SF', qty: 2}, {sku: 'apple', city: 'NY', qty: 5},
+                          {sku: 'apple', city: 'LA', qty: 3}]
+    -
+      # The index's predicate and a predicate the scan does not absorb. The match spans the parent row and the
+      # unnesting, and the predicate is reapplied on top of the index scan.
+      - query: SELECT SQ."sku", "outlet"."city", SQ."qty"
+                 FROM "outlet", (SELECT "sku", "qty" FROM "outlet"."lines") AS SQ
+                WHERE "outlet"."region" = 'west' AND SQ."qty" > 2
+      - explain: "COVERING(outlet_west_sku_city_qty <,> -> [__positions: [unnesting_0: KEY:[5, 0]], parent: [city: KEY:[1], outlet_no: KEY:[4, 1]], unnesting_0: [qty: KEY:[2], sku: KEY:[0]]]) | FILTER _.unnesting_0.qty GREATER_THAN promote(@c38 AS LONG) | MAP (_.unnesting_0.sku AS sku, _.parent.city AS city, _.unnesting_0.qty AS qty)"
+      - unorderedResult: [{sku: 'apple', city: 'LA', qty: 3}, {sku: 'fig', city: 'LA', qty: 7}]
+    -
+      # The predicate is over `city`, which is also a key column, so the index's predicate becomes extra ranges of
+      # its placeholder.
+      - query: SELECT SQ."sku", "mart"."city", SQ."qty"
+                 FROM "mart", (SELECT "sku", "qty" FROM "mart"."lines") AS SQ
+                WHERE "mart"."city" = 'SF' AND SQ."sku" = 'apple'
+      - explain: "COVERING(mart_sku_sf_qty [EQUALS promote(@c38 AS STRING), EQUALS promote(@c32 AS STRING)] -> [__positions: [unnesting_0: KEY:[5, 0]], parent: [city: KEY:[1], mart_no: KEY:[4, 1]], unnesting_0: [qty: KEY:[2], sku: KEY:[0]]]) | MAP (_.unnesting_0.sku AS sku, _.parent.city AS city, _.unnesting_0.qty AS qty)"
+      - result: [{sku: 'apple', city: 'SF', qty: 2}, {sku: 'apple', city: 'SF', qty: 3}]
+    -
+      # Without the predicate, the index misses mart 2 and must not be used.
+      - query: SELECT SQ."sku", "mart"."city", SQ."qty"
+                 FROM "mart", (SELECT "sku", "qty" FROM "mart"."lines") AS SQ
+                WHERE SQ."sku" = 'apple'
+      - explain: "SCAN([IS mart]) | FLATMAP q0 -> { TF explode(q0.lines) | FILTER _._0.sku EQUALS promote(@c32 AS STRING) AS q1 RETURN (q1._0.sku AS sku, q0.city AS city, q1._0.qty AS qty) }"
+      - unorderedResult: [{sku: 'apple', city: 'SF', qty: 2}, {sku: 'apple', city: 'LA', qty: 5},
+                          {sku: 'apple', city: 'SF', qty: 3}]
+    -
+      # The query states the index's predicate, so the index answers it.
+      - query: SELECT SQ."sku", "depot"."city", SQ."qty"
+                 FROM "depot", (SELECT "sku", "qty", "state" FROM "depot"."stocks") AS SQ
+                WHERE SQ."state" = 'open' AND SQ."sku" = 'apple'
+      - explain: "COVERING(depot_sku_city_qty_open [EQUALS promote(@c40 AS STRING)] -> [__positions: [unnesting_0: KEY:[5, 0]], parent: [city: KEY:[1], depot_no: KEY:[4, 1]], unnesting_0: [qty: KEY:[2], sku: KEY:[0]]]) | MAP (_.unnesting_0.sku AS sku, _.parent.city AS city, _.unnesting_0.qty AS qty)"
+      - result: [{sku: 'apple', city: 'LA', qty: 3}, {sku: 'apple', city: 'SF', qty: 2}]
+    -
+      # The same, with the index's predicate inside the subquery that unnests.
+      - query: SELECT SQ."sku", "depot"."city", SQ."qty"
+                 FROM "depot", (SELECT "sku", "qty" FROM "depot"."stocks" WHERE "state" = 'open') AS SQ
+                WHERE SQ."sku" = 'apple'
+      - explain: "COVERING(depot_sku_city_qty_open [EQUALS promote(@c36 AS STRING)] -> [__positions: [unnesting_0: KEY:[5, 0]], parent: [city: KEY:[1], depot_no: KEY:[4, 1]], unnesting_0: [qty: KEY:[2], sku: KEY:[0]]]) | MAP (_.unnesting_0.sku AS sku, _.parent.city AS city, _.unnesting_0.qty AS qty)"
+      - unorderedResult: [{sku: 'apple', city: 'LA', qty: 3}, {sku: 'apple', city: 'SF', qty: 2}]
+    -
+      # The same, in the PartiQL spelling.
+      - query: SELECT "s"."sku", "depot"."city", "s"."qty"
+                 FROM "depot", "depot"."stocks" AS "s"
+                WHERE "s"."state" = 'open' AND "s"."sku" = 'apple'
+      - explain: "COVERING(depot_sku_city_qty_open [EQUALS promote(@c31 AS STRING)] -> [__positions: [unnesting_0: KEY:[5, 0]], parent: [city: KEY:[1], depot_no: KEY:[4, 1]], unnesting_0: [qty: KEY:[2], sku: KEY:[0]]]) | MAP (_.unnesting_0.sku AS sku, _.parent.city AS city, _.unnesting_0.qty AS qty)"
+      - unorderedResult: [{sku: 'apple', city: 'LA', qty: 3}, {sku: 'apple', city: 'SF', qty: 2}]
+    -
+      # Without the predicate, the index misses the closed stocks and must not be used.
+      - query: SELECT SQ."sku", "depot"."city", SQ."qty"
+                 FROM "depot", (SELECT "sku", "qty" FROM "depot"."stocks") AS SQ
+                WHERE SQ."sku" = 'apple'
+      - explain: "SCAN([IS depot]) | FLATMAP q0 -> { TF explode(q0.stocks) | FILTER _._0.sku EQUALS promote(@c32 AS STRING) AS q1 RETURN (q1._0.sku AS sku, q0.city AS city, q1._0.qty AS qty) }"
+      - unorderedResult: [{sku: 'apple', city: 'SF', qty: 2}, {sku: 'apple', city: 'SF', qty: 4},
+                          {sku: 'apple', city: 'NY', qty: 5}, {sku: 'apple', city: 'LA', qty: 3}]
+    -
+      # The predicate is over `sku`, the leading key column, so it becomes extra ranges of its placeholder.
+      - query: SELECT SQ."sku", "yard"."city", SQ."qty"
+                 FROM "yard", (SELECT "sku", "qty" FROM "yard"."lines") AS SQ
+                WHERE SQ."sku" = 'apple'
+      - explain: "COVERING(yard_apple_city_qty [EQUALS promote(@c32 AS STRING)] -> [__positions: [unnesting_0: KEY:[5, 0]], parent: [city: KEY:[1], yard_no: KEY:[4, 1]], unnesting_0: [qty: KEY:[2], sku: KEY:[0]]]) | MAP (_.unnesting_0.sku AS sku, _.parent.city AS city, _.unnesting_0.qty AS qty)"
+      - result: [{sku: 'apple', city: 'LA', qty: 3}, {sku: 'apple', city: 'SF', qty: 2},
+                 {sku: 'apple', city: 'SF', qty: 4}]
+    -
+      # A stronger predicate over `qty`, which the scan does not absorb as `city` is not bound. The match spans the
+      # parent row and the unnesting, and the predicate is reapplied on top of the index scan.
+      - query: SELECT SQ."sku", "yard"."city", SQ."qty"
+                 FROM "yard", (SELECT "sku", "qty" FROM "yard"."lines") AS SQ
+                WHERE SQ."sku" = 'apple' AND SQ."qty" > 2
+      - explain: "COVERING(yard_apple_city_qty [EQUALS promote(@c32 AS STRING)] -> [__positions: [unnesting_0: KEY:[5, 0]], parent: [city: KEY:[1], yard_no: KEY:[4, 1]], unnesting_0: [qty: KEY:[2], sku: KEY:[0]]]) | FILTER _.unnesting_0.qty GREATER_THAN promote(@c38 AS LONG) | MAP (_.unnesting_0.sku AS sku, _.parent.city AS city, _.unnesting_0.qty AS qty)"
+      - unorderedResult: [{sku: 'apple', city: 'LA', qty: 3}, {sku: 'apple', city: 'SF', qty: 4}]
+---
+test_block:
+  name: index-predicate-maintenance
+  connect: 2
+  preset: single_repetition_ordered
+  options:
+    supported_version: 4.19.6.0
+  tests:
+    -
+      # Outlet 2 moves into the region the index keeps, and outlet 3 out of it.
+      - query: UPDATE "outlet" SET "region" = 'west' WHERE "outlet_no" = 2
+      - count: 1
+    -
+      - query: UPDATE "outlet" SET "region" = 'east' WHERE "outlet_no" = 3
+      - count: 1
+    -
+      - query: SELECT SQ."sku", "outlet"."city", SQ."qty"
+                 FROM "outlet", (SELECT "sku", "qty" FROM "outlet"."lines") AS SQ
+                WHERE "outlet"."region" = 'west' AND SQ."sku" = 'apple'
+      - explain: "COVERING(outlet_west_sku_city_qty [EQUALS promote(@c38 AS STRING)] -> [__positions: [unnesting_0: KEY:[5, 0]], parent: [city: KEY:[1], outlet_no: KEY:[4, 1]], unnesting_0: [qty: KEY:[2], sku: KEY:[0]]]) | MAP (_.unnesting_0.sku AS sku, _.parent.city AS city, _.unnesting_0.qty AS qty)"
+      - result: [{sku: 'apple', city: 'NY', qty: 5}, {sku: 'apple', city: 'SF', qty: 2}]
+    -
+      # Depot 2's stock opens and depot 3's apples close.
+      - query: UPDATE "depot" SET "stocks" = [('apple', 5, 'open')] WHERE "depot_no" = 2
+      - count: 1
+    -
+      - query: UPDATE "depot" SET "stocks" = [('fig', 7, 'open'), ('apple', 3, 'closed')] WHERE "depot_no" = 3
+      - count: 1
+    -
+      - query: SELECT SQ."sku", "depot"."city", SQ."qty"
+                 FROM "depot", (SELECT "sku", "qty", "state" FROM "depot"."stocks") AS SQ
+                WHERE SQ."state" = 'open' AND SQ."sku" = 'apple'
+      - explain: "COVERING(depot_sku_city_qty_open [EQUALS promote(@c40 AS STRING)] -> [__positions: [unnesting_0: KEY:[5, 0]], parent: [city: KEY:[1], depot_no: KEY:[4, 1]], unnesting_0: [qty: KEY:[2], sku: KEY:[0]]]) | MAP (_.unnesting_0.sku AS sku, _.parent.city AS city, _.unnesting_0.qty AS qty)"
+      - result: [{sku: 'apple', city: 'NY', qty: 5}, {sku: 'apple', city: 'SF', qty: 2}]
 ...

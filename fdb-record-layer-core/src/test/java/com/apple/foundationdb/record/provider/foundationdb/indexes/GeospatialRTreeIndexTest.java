@@ -40,6 +40,7 @@ import com.apple.foundationdb.record.provider.foundationdb.FDBStoreTimer;
 import com.apple.foundationdb.record.provider.foundationdb.GeospatialRTreeScanBounds;
 import com.apple.foundationdb.record.provider.foundationdb.GeospatialRTreeScanComparisons;
 import com.apple.foundationdb.record.provider.foundationdb.IndexMaintainer;
+import com.apple.foundationdb.record.provider.foundationdb.query.DualPlannerTest;
 import com.apple.foundationdb.record.provider.foundationdb.query.FDBRecordStoreQueryTestBase;
 import com.apple.foundationdb.record.query.RecordQuery;
 import com.apple.foundationdb.record.query.expressions.DoubleValueOrParameter;
@@ -285,7 +286,7 @@ class GeospatialRTreeIndexTest extends FDBRecordStoreQueryTestBase {
                 plan.execute(recordStore).map(rec -> rec.getPrimaryKey().getLong(0)).asList());
     }
 
-    @Test
+    @DualPlannerTest
     void plannerChoosesUngroupedIndexForWithinDistance() throws Exception {
         saveCities(UNGROUPED_HOOK, ImmutableList.of(
                 city(1, "X", 0.0, 0.0),
@@ -306,7 +307,7 @@ class GeospatialRTreeIndexTest extends FDBRecordStoreQueryTestBase {
         }
     }
 
-    @Test
+    @DualPlannerTest
     void plannerChoosesGroupedIndexWhenGroupingIsEqualityBound() throws Exception {
         saveCities(GROUPED_HOOK, ImmutableList.of(
                 city(1, "A", 0.0, 0.0),
@@ -450,5 +451,29 @@ class GeospatialRTreeIndexTest extends FDBRecordStoreQueryTestBase {
         return scanIds(GROUPED_BY_PRIMARY_KEY_HOOK, GROUPED_INDEX,
                 TupleRange.betweenInclusive(Tuple.from(country), Tuple.from(country)), 0.0, 0.0, 100_000.0,
                 GROUPED_BY_PRIMARY_KEY_ID_COLUMN);
+    }
+
+    @DualPlannerTest
+    void withinDistanceWithNullLocationRecordInMultiLevelTreeSkipsNullPoint() throws Exception {
+        final ImmutableList.Builder<TestRecordsGeoProto.City> cities = ImmutableList.builder();
+        cities.add(city(1, "X", 0.0, 0.0));
+        cities.add(TestRecordsGeoProto.City.newBuilder().setGeoNameId(2).setCountry("X").build());
+        // Exceeding the maximum fan-out splits the root, so the scan checks node MBRs.
+        for (int i = 10; i < 13; i++) {
+            cities.add(city(i, "X", i, i));
+        }
+        saveCities(UNGROUPED_HOOK, cities.build());
+
+        assertThat(scanIds(UNGROUPED_HOOK, UNGROUPED_INDEX, TupleRange.ALL, 0.0, 0.0, 100_000.0))
+                .containsExactlyInAnyOrder(1L);
+    }
+
+    @DualPlannerTest
+    void withinDistanceZeroRadiusMatchesPointInCenterCell() throws Exception {
+        final double latitude = 0.12345678; // finer than the default precision of 7 digits
+        saveCities(UNGROUPED_HOOK, ImmutableList.of(city(1, "X", latitude, 0.0), city(2, "X", 1.0, 1.0)));
+
+        assertThat(scanIds(UNGROUPED_HOOK, UNGROUPED_INDEX, TupleRange.ALL, latitude, 0.0, 0.0))
+                .containsExactlyInAnyOrder(1L);
     }
 }

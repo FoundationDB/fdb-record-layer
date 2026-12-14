@@ -23,10 +23,10 @@ package com.apple.foundationdb.relational.recordlayer.query.ddl;
 import com.apple.foundationdb.record.EvaluationContext;
 import com.apple.foundationdb.record.query.plan.cascades.AliasMap;
 import com.apple.foundationdb.record.query.plan.cascades.CorrelationIdentifier;
+import com.apple.foundationdb.record.query.plan.cascades.Quantifier;
 import com.apple.foundationdb.record.query.plan.cascades.Reference;
 import com.apple.foundationdb.record.query.plan.cascades.SimpleExpressionVisitor;
 import com.apple.foundationdb.record.query.plan.cascades.expressions.LogicalTypeFilterExpression;
-import com.apple.foundationdb.record.query.plan.cascades.expressions.OuterJoinExpression;
 import com.apple.foundationdb.record.query.plan.cascades.expressions.RelationalExpression;
 import com.apple.foundationdb.record.query.plan.cascades.expressions.TableFunctionExpression;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
@@ -71,16 +71,16 @@ final class QuantifierValues {
     @Nonnull
     private final Map<CorrelationIdentifier, NonnullPair<String, RelationalExpression>> constituents;
 
-    private final boolean hasOuterJoin;
+    private final boolean hasNullOnEmptyQuantifier;
 
     private QuantifierValues(@Nonnull final Map<CorrelationIdentifier, Value> valuesByQuantifier,
                              @Nonnull final Map<CorrelationIdentifier, FieldValue> explodes,
                              @Nonnull final Map<CorrelationIdentifier, NonnullPair<String, RelationalExpression>> constituents,
-                             final boolean hasOuterJoin) {
+                             final boolean hasNullOnEmptyQuantifier) {
         this.valuesByQuantifier = valuesByQuantifier;
         this.explodes = ImmutableMap.copyOf(explodes);
         this.constituents = ImmutableMap.copyOf(constituents);
-        this.hasOuterJoin = hasOuterJoin;
+        this.hasNullOnEmptyQuantifier = hasNullOnEmptyQuantifier;
     }
 
 
@@ -93,10 +93,10 @@ final class QuantifierValues {
     }
 
     /**
-     * {@return whether any of the joins (if any) is an outer join}
+     * {@return whether there is a null-on-empty quantifier in the plan}
      */
-    public boolean hasOuterJoin() {
-        return hasOuterJoin;
+    public boolean hasNullOnEmptyQuantifier() {
+        return hasNullOnEmptyQuantifier;
     }
 
     /**
@@ -119,7 +119,7 @@ final class QuantifierValues {
     public static QuantifierValues collect(@Nonnull final RelationalExpression expression) {
         final var collector = new Collector();
         return new QuantifierValues(collector.visit(expression), collector.explodes,
-                collector.constituents, collector.hasOuterJoin);
+                collector.constituents, collector.hasNullOnEmptyQuantifier);
     }
 
     /**
@@ -228,17 +228,17 @@ final class QuantifierValues {
         @Nonnull
         private final Map<CorrelationIdentifier, NonnullPair<String, RelationalExpression>> constituents = new LinkedHashMap<>();
 
-        private boolean hasOuterJoin;
+        private boolean hasNullOnEmptyQuantifier;
 
         @Nonnull
         @Override
         public Map<CorrelationIdentifier, Value> evaluateAtExpression(@Nonnull final RelationalExpression expression,
                                                                       @Nonnull final List<Map<CorrelationIdentifier, Value>> childResults) {
             final var merged = merge(childResults);
-            if (expression instanceof OuterJoinExpression) {
-                hasOuterJoin = true;
-            }
             for (final var quantifier : expression.getQuantifiers()) {
+                if (quantifier instanceof Quantifier.ForEach forEach && forEach.isNullOnEmpty()) {
+                    hasNullOnEmptyQuantifier = true;
+                }
                 final var rangesOver = quantifier.getRangesOver().get();
                 if (rangesOver instanceof LogicalTypeFilterExpression typeFilter) {
                     final var recordTypes = typeFilter.getRecordTypes();

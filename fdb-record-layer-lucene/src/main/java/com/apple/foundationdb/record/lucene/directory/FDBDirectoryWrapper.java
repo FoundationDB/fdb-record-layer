@@ -30,6 +30,7 @@ import com.apple.foundationdb.record.logging.LogMessageKeys;
 import com.apple.foundationdb.record.lucene.LuceneAnalyzerWrapper;
 import com.apple.foundationdb.record.lucene.LuceneConcurrency;
 import com.apple.foundationdb.record.lucene.LuceneEvents;
+import com.apple.foundationdb.record.lucene.LuceneExceptions;
 import com.apple.foundationdb.record.lucene.LuceneIndexMaintainer;
 import com.apple.foundationdb.record.lucene.LuceneLoggerInfoStream;
 import com.apple.foundationdb.record.lucene.LuceneRecordContextProperties;
@@ -43,6 +44,7 @@ import com.apple.foundationdb.record.provider.foundationdb.runners.throttled.Cur
 import com.apple.foundationdb.record.provider.foundationdb.runners.throttled.ItemHandler;
 import com.apple.foundationdb.record.provider.foundationdb.runners.throttled.ThrottledRetryingIterator;
 import com.apple.foundationdb.subspace.Subspace;
+import com.apple.foundationdb.synchronizedsession.SynchronizedSessionLockedException;
 import com.apple.foundationdb.tuple.Tuple;
 import com.apple.foundationdb.util.CloseException;
 import com.apple.foundationdb.util.CloseableUtils;
@@ -91,6 +93,7 @@ public class FDBDirectoryWrapper implements AutoCloseable {
     public static final boolean USE_COMPOUND_FILE = true;
 
     private static final String DRAIN_PRE_COMMIT_HOOK = "luceneQueueDrainPreCommit:";
+    private static final int MAX_DRAIN_RETRIES = 20;
 
     private final IndexMaintainerState state;
     private final FDBDirectory directory;
@@ -561,35 +564,44 @@ public class FDBDirectoryWrapper implements AutoCloseable {
                     LogMessageKeys.GROUPING_KEY, groupingKey,
                     LogMessageKeys.PARTITION_ID, partitionId));
         }
-        final int maxRetries = 20;
         final AtomicInteger retries = new AtomicInteger(0);
-        // while draining the pending queue new updates may "refill" it and cause the clearance of the ongoing merge
-        // indicator to fail. Hence, the draining/indicator clearing process should be retried.
         return AsyncUtil.whileTrue(() -> {
             agilityContext.flush(); // before potentially long drain (Note that the drain iteration does not use agilityContext)
             return drainPendingQueueNow(groupingKey, partitionId)
-                    .thenCompose(vIgnore -> clearOngoingMergeIndicator())
-                    .thenApply(vIgnore -> {
-                        agilityContext.flush(); // commit clear indicator
-                        return false; // done, stop looping
+                    .handle((vIgnore, drainEx) -> {
+                        if (drainEx != null) {
+                            // The drain iteration has already retried its failures, another attempt would not help
+                            throw new PendingQueueDrainException(drainEx);
+                        }
+                        return clearOngoingMergeIndicatorOrRetry(groupingKey, partitionId, retries);
                     })
-                    .handle((result, ex) -> {
-                        if (ex == null) {
-                            return result;
-                        }
-                        if (retries.getAndIncrement() >= maxRetries) {
-                            throw new PendingQueueDrainException(ex);
-                        }
-                        if (LOGGER.isWarnEnabled()) {
-                            LOGGER.warn(KeyValueLogMessage.of("Failed to drain queue, retrying",
-                                    LogMessageKeys.RETRY_COUNT, retries.get() - 1,
-                                    LogMessageKeys.GROUPING_KEY, groupingKey,
-                                    LogMessageKeys.PARTITION_ID, partitionId
-                            ), ex);
-                        }
-                        return true; // retry
-                    });
-        });
+                    .thenCompose(Function.identity());
+        }, agilityContext.getCallerContext().getExecutor());
+    }
+
+    private CompletableFuture<Boolean> clearOngoingMergeIndicatorOrRetry(@Nonnull final Tuple groupingKey,
+                                                                         @Nullable final Integer partitionId,
+                                                                         @Nonnull final AtomicInteger retries) {
+        // Clear the ongoing merge indicator after a successful drain, and return whether to drain again. While draining the
+        // pending queue, new updates may "refill" it and cause the clearance of the ongoing merge indicator to fail.
+        return clearOngoingMergeIndicator()
+                .thenRun(agilityContext::flush) // commit clear indicator
+                .handle((vIgnore, ex) -> {
+                    if (ex == null) {
+                        return false; // done, stop looping
+                    }
+                    if (retries.getAndIncrement() >= MAX_DRAIN_RETRIES) {
+                        throw new PendingQueueDrainException(ex);
+                    }
+                    if (LOGGER.isWarnEnabled()) {
+                        LOGGER.warn(KeyValueLogMessage.of("Failed to drain queue, retrying",
+                                LogMessageKeys.RETRY_COUNT, retries.get() - 1,
+                                LogMessageKeys.GROUPING_KEY, groupingKey,
+                                LogMessageKeys.PARTITION_ID, partitionId
+                        ), ex);
+                    }
+                    return true; // drain the refilled queue again
+                });
     }
 
     @SuppressWarnings("PMD.CloseResource")
@@ -603,6 +615,9 @@ public class FDBDirectoryWrapper implements AutoCloseable {
                         agilityContext.getCallerContext().getConfig().toBuilder(),
                         cursorFactory(writeQueue, mergeControl.getPreCommitCallback()),
                         handleOneItemFactory(writeQueue, groupingKey, partitionId))
+                // Another process that holds the lock, or is actively indexing, will not go away by retrying
+                .withShouldAbortOnFailure(ex -> FDBDirectoryManager.hasCause(ex, FDBDirectoryLockFactory.FDBDirectoryLockException.class) ||
+                        FDBDirectoryManager.hasCause(ex, SynchronizedSessionLockedException.class))
                 .build();
         return iterator.iterateAll(state.store.asBuilder())
                 .whenComplete((v, e) -> {
@@ -662,7 +677,7 @@ public class FDBDirectoryWrapper implements AutoCloseable {
                 pendingWriteQueue.clearEntry(store.getContext(), queueEntry);
                 return oneItemFuture;
             } catch (IOException ex) {
-                throw new RecordCoreException("Lucene IOException", ex);
+                throw LuceneExceptions.toRecordCoreException("Lucene IOException", ex);
             }
         };
     }

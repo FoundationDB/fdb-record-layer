@@ -289,6 +289,32 @@ public class DelegatingVisitor<D extends TypedVisitor> implements TypedVisitor {
 
     @Nonnull
     @Override
+    public IndexGenerationResult visitSpatialIndexDefinition(final RelationalParser.SpatialIndexDefinitionContext ctx) {
+        return getDelegate().visitSpatialIndexDefinition(ctx);
+    }
+
+    @Override
+    public Object visitSpatialIndexMethod(final RelationalParser.SpatialIndexMethodContext ctx) {
+        return getDelegate().visitSpatialIndexMethod(ctx);
+    }
+
+    @Override
+    public Object visitSpatialIndexOptions(final RelationalParser.SpatialIndexOptionsContext ctx) {
+        return getDelegate().visitSpatialIndexOptions(ctx);
+    }
+
+    @Override
+    public Object visitSpatialIndexOption(final RelationalParser.SpatialIndexOptionContext ctx) {
+        return getDelegate().visitSpatialIndexOption(ctx);
+    }
+
+    @Override
+    public Object visitSpatialIndexOptionValue(final RelationalParser.SpatialIndexOptionValueContext ctx) {
+        return getDelegate().visitSpatialIndexOptionValue(ctx);
+    }
+
+    @Nonnull
+    @Override
     public Object visitIndexAttributes(@Nonnull RelationalParser.IndexAttributesContext ctx) {
         return getDelegate().visitIndexAttributes(ctx);
     }

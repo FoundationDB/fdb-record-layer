@@ -498,6 +498,58 @@ public class OnlineIndexerMergeTest extends FDBRecordStoreConcurrentTestBase {
     }
 
     @Test
+    void testEnqueueFromIndexerMergeHoldsHeartbeat() {
+        // The merge that follows an attempted enqueue runs outside the failed build session, and must hold its own heartbeat
+        final String indexType = "enqueueMergeHoldsHeartbeatIndex";
+        final AtomicBoolean callbackPresent = new AtomicBoolean(false);
+        final AtomicReference<Map<UUID, IndexBuildProto.IndexBuildHeartbeat>> heartbeatsSeen = new AtomicReference<>();
+        final AtomicBoolean enqueueAttempted = new AtomicBoolean(false);
+        final Function<IndexMaintainerState, CompletableFuture<Void>> enqueueOnce = state -> {
+            if (enqueueAttempted.compareAndSet(false, true)) {
+                throw new IndexingBase.EnqueueFromIndexerException("Indexer attempted to enqueue a record", state.index);
+            }
+            return AsyncUtil.DONE;
+        };
+        TestFactory.register(indexType, observeHeartbeatDuringMerge(callbackPresent, heartbeatsSeen), true, enqueueOnce);
+
+        final FDBRecordStore.Builder storeBuilder = createStoreWithUnbuiltIndex(indexType, 20);
+        try (OnlineIndexer indexer = OnlineIndexer.newBuilder()
+                .setRecordStoreBuilder(storeBuilder)
+                .setTargetIndexesByName(List.of(INDEX_NAME))
+                .build()) {
+            indexer.buildIndex();
+        }
+
+        assertThat(enqueueAttempted).isTrue();
+        assertThat(heartbeatsSeen.get()).hasSize(1);
+        assertThat(heartbeatsSeen.get().values().iterator().next().getInfo()).isEqualTo("MERGE");
+        assertNoHeartbeatsLeft(storeBuilder);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = IndexState.class, names = {"WRITE_ONLY", "WRITE_ONLY_WITH_QUEUE", "WRITE_ONLY_WITH_TRACKING"})
+    void testStandaloneMergeHoldsHeartbeat(IndexState indexState) {
+        // A stand-alone merge of a write-only index holds a (non-mutual) heartbeat, then clears it
+        final String indexType = "mergeHoldsHeartbeatIndex";
+        final AtomicBoolean callbackPresent = new AtomicBoolean(false);
+        final AtomicReference<Map<UUID, IndexBuildProto.IndexBuildHeartbeat>> heartbeatsSeen = new AtomicReference<>();
+        TestFactory.register(indexType, observeHeartbeatDuringMerge(callbackPresent, heartbeatsSeen));
+
+        final FDBRecordStore.Builder storeBuilder = createStore(indexType);
+        setIndexState(storeBuilder, indexState);
+        try (OnlineIndexer indexer = OnlineIndexer.newBuilder()
+                .setRecordStoreBuilder(storeBuilder)
+                .setTargetIndexesByName(List.of(INDEX_NAME))
+                .build()) {
+            indexer.mergeIndex();
+        }
+
+        assertThat(heartbeatsSeen.get()).hasSize(1);
+        assertThat(heartbeatsSeen.get().values().iterator().next().getInfo()).isEqualTo("MERGE");
+        assertNoHeartbeatsLeft(storeBuilder);
+    }
+
+    @Test
     void testEnqueueFromIndexerWaitsForMergeLockLeaseBeforeRetry() {
         final String indexType = "enqueueWhileMergeLockTakenIndex";
         final long leaseRemainingMillis = 300;
@@ -561,8 +613,8 @@ public class OnlineIndexerMergeTest extends FDBRecordStoreConcurrentTestBase {
                 case WRITE_ONLY:
                     store.markIndexWriteOnly(index).join();
                     break;
-                case WRITE_ONLY_WITH_QUEUE:
-                    store.markIndexWriteOnly(index, IndexState.WRITE_ONLY_WITH_QUEUE).join();
+                case WRITE_ONLY_WITH_QUEUE, WRITE_ONLY_WITH_TRACKING:
+                    store.markIndexWriteOnly(index, indexState).join();
                     break;
                 case READABLE_UNIQUE_PENDING:
                     // The test maintainer reports a uniqueness violation for a unique index
@@ -828,7 +880,9 @@ public class OnlineIndexerMergeTest extends FDBRecordStoreConcurrentTestBase {
                     "mergeBlockedByActiveSessionIndex",
                     "mergeIgnoresExpiredSessionIndex",
                     "mergeReadableIgnoresHeartbeatsIndex",
-                    "enqueueWhileMergeLockTakenIndex"
+                    "enqueueWhileMergeLockTakenIndex",
+                    "enqueueMergeHoldsHeartbeatIndex",
+                    "mergeHoldsHeartbeatIndex"
             );
         }
 

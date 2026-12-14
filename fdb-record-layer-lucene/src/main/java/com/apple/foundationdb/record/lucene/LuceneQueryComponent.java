@@ -74,6 +74,17 @@ public class LuceneQueryComponent implements QueryComponent, ComponentWithNoChil
     // If True then we use the MultiFieldQueryParser to query all fields specified in the root expression.
     private final boolean multiFieldSearch;
 
+    /**
+     * Whether the score of each hit should be included in the results.
+     * The flag is honored whenever the filter is planned as an ordinary Lucene search scan, which covers
+     * {@link LuceneQueryType#QUERY}, {@link LuceneQueryType#QUERY_HIGHLIGHT} and {@link LuceneQueryType#AUTO_COMPLETE},
+     * and a {@link LuceneQueryType#SPELL_CHECK} component combined with other filters. It is not honored when the whole
+     * filter, apart from grouping predicates (optionally under nested fields), is a single
+     * {@link LuceneQueryType#SPELL_CHECK} component: that is planned as a separate spell-check scan, which does not
+     * return Lucene scores.
+     */
+    private final boolean includeScoreValue;
+
     public LuceneQueryComponent(String query, List<String> fields) {
         this(query, fields, fields.isEmpty());
     }
@@ -89,12 +100,19 @@ public class LuceneQueryComponent implements QueryComponent, ComponentWithNoChil
     public LuceneQueryComponent(LuceneQueryType type, String query, boolean queryIsParameter, List<String> fields, boolean multiFieldSearch,
                                 @Nullable LuceneScanQueryParameters.LuceneQueryHighlightParameters luceneQueryHighlightParameters,
                                 @Nullable Set<String> explicitFieldNames) {
+        this(type, query, queryIsParameter, fields, multiFieldSearch, luceneQueryHighlightParameters, explicitFieldNames, false);
+    }
+
+    public LuceneQueryComponent(LuceneQueryType type, String query, boolean queryIsParameter, List<String> fields, boolean multiFieldSearch,
+                                @Nullable LuceneScanQueryParameters.LuceneQueryHighlightParameters luceneQueryHighlightParameters,
+                                @Nullable Set<String> explicitFieldNames, boolean includeScoreValue) {
         this.type = type;
         this.query = query;
         this.queryIsParameter = queryIsParameter;
         this.fields = fields;
         this.multiFieldSearch = multiFieldSearch;
         this.luceneQueryHighlightParameters = luceneQueryHighlightParameters;
+        this.includeScoreValue = includeScoreValue;
         if (explicitFieldNames != null) {
             Preconditions.checkArgument(fields.size() == 1);
             final String fieldName = Iterables.getOnlyElement(fields);
@@ -158,6 +176,10 @@ public class LuceneQueryComponent implements QueryComponent, ComponentWithNoChil
         return explicitFieldNames;
     }
 
+    public boolean isIncludeScoreValue() {
+        return includeScoreValue;
+    }
+
     /**
      * Creates an instance of this {@link LuceneQueryComponent} with a new list of fields.
      *
@@ -167,7 +189,7 @@ public class LuceneQueryComponent implements QueryComponent, ComponentWithNoChil
      */
     @Nonnull
     public LuceneQueryComponent withNewFields(@Nonnull final List<String> fields, @Nullable Set<String> explicitFieldNames) {
-        return new LuceneQueryComponent(type, query, queryIsParameter, fields, multiFieldSearch, luceneQueryHighlightParameters, explicitFieldNames);
+        return new LuceneQueryComponent(type, query, queryIsParameter, fields, multiFieldSearch, luceneQueryHighlightParameters, explicitFieldNames, includeScoreValue);
     }
 
     @Override
@@ -185,6 +207,9 @@ public class LuceneQueryComponent implements QueryComponent, ComponentWithNoChil
             return false;
         }
         if (multiFieldSearch != that.multiFieldSearch) {
+            return false;
+        }
+        if (includeScoreValue != that.includeScoreValue) {
             return false;
         }
         if (type != that.type) {
@@ -213,11 +238,19 @@ public class LuceneQueryComponent implements QueryComponent, ComponentWithNoChil
         if (explicitFieldNames != null) {
             result = 31 * result + explicitFieldNames.hashCode();
         }
+        if (includeScoreValue) {
+            // the flag is only part of the hash when set, so that the hash of existing components does not change
+            result = 31 * result + Boolean.hashCode(includeScoreValue);
+        }
         return result;
     }
 
     @Override
     public int planHash(@Nonnull final PlanHashMode mode) {
+        if (includeScoreValue) {
+            // the flag is only part of the hash when set, so that the hash of existing plans does not change
+            return PlanHashable.objectsPlanHash(mode, type, query, includeScoreValue);
+        }
         return PlanHashable.objectsPlanHash(mode, type, query);
     }
 

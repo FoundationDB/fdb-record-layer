@@ -312,7 +312,7 @@ public class FDBDirectoryManager implements AutoCloseable {
     }
 
 
-    private static boolean hasCause(@Nullable Throwable ex, Class<? extends Throwable> causeClass) {
+    static boolean hasCause(@Nullable Throwable ex, Class<? extends Throwable> causeClass) {
         // Similar methods are implemented elsewhere. TODO: create a common ExceptionsUtil
         Set<Throwable> seenSet = Collections.newSetFromMap(new IdentityHashMap<>());
         for (Throwable current = ex;
