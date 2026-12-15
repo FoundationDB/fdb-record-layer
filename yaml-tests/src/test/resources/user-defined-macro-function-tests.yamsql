@@ -228,8 +228,8 @@ setup:
              create type as struct st4(a bigint, b bigint)
              create type as enum color ('red', 'green', 'blue')
              create function add_udf(in a bigint, in b bigint) returns bigint return a + b 
-             create function st1_constructor(in a bigint) returns st1 return (a, 0L)
-             create function st1_constructor_alt(in a bigint) returns st1 as (a, 5L)
+             create function st1_constructor(in a bigint) returns st1 return (a AS y, 0L AS z)
+             create function st1_constructor_alt(in a bigint) returns st1 as (a AS y, 5L AS z)
              create function z(in x type st3) returns bigint return x.v.z
              create function z_alt(in x type st3) returns bigint as x.v.z
              create function st1_array(in a type st1) RETURNS st1 array as [a]
@@ -271,7 +271,7 @@ test_block:
       - unorderedResult: [{ !l 15 }]
     -
       - query: select st1_constructor(r.u.x) from nested
-      - explain: "SCAN([IS NESTED]) | MAP (promote((_.R.U.X AS A, 0l AS _1) AS LONG AS Y, LONG AS Z) AS _0)"
+      - explain: "SCAN([IS NESTED]) | MAP (promote((_.R.U.X AS Y, 0l AS Z) AS LONG AS Y, LONG AS Z) AS _0)"
       - unorderedResult: [{ {!l 11, !l 0} },
                           { {!l 12, !l 0} },
                           { {!l 13, !l 0} },
@@ -280,7 +280,7 @@ test_block:
                           { {!l 16, !l 0} }]
     -
       - query: select st1_constructor_alt(r.u.x) from nested
-      - explain: "SCAN([IS NESTED]) | MAP (promote((_.R.U.X AS A, 5l AS _1) AS LONG AS Y, LONG AS Z) AS _0)"
+      - explain: "SCAN([IS NESTED]) | MAP (promote((_.R.U.X AS Y, 5l AS Z) AS LONG AS Y, LONG AS Z) AS _0)"
       - unorderedResult: [{ {!l 11, !l 5} },
                           { {!l 12, !l 5} },
                           { {!l 13, !l 5} },
@@ -297,11 +297,12 @@ test_block:
       - unorderedResult: [{100}, {100}, {100}, {100}, {140}, {140}]
     -
       - query: select st1_array((1l, 2l)) from range(1, 2)
-      - explain: "TF range(promote(@c12 AS LONG), promote(@c14 AS LONG), STEP 1l) | MAP (array(promote(promote((@c4 AS _0, @c6 AS _1) AS LONG AS Y, LONG AS Z) AS LONG AS Y, LONG AS Z)) AS _0)"
+      - explain: "TF range(promote(@c12 AS LONG), promote(@c14 AS LONG), STEP 1l) | MAP (promote(array(promote(promote((@c4 AS _0, @c6 AS _1) AS LONG AS Y, LONG AS Z) AS LONG AS Y, LONG AS Z)) AS ARRAY(LONG AS Y, LONG AS Z)) AS _0)"
       - unorderedResult: [{ [ {!l 1, !l 2} ]} ]
     -
       - query: select st1_array_alt(r.v) from nested
-      - explain: "SCAN([IS NESTED]) | MAP (array(promote(_.R.V AS LONG AS Y, LONG AS Z)) AS _0)"
+      - supported_version: !current_version
+      - explain: "SCAN([IS NESTED]) | MAP (promote(array(promote(_.R.V AS LONG AS Y, LONG AS Z)) AS ARRAY(LONG AS Y, LONG AS Z)) AS _0)"
       - unorderedResult: [{ [ {y: !l 10, z: !l 100} ]},
                           { [ {y: !l 10, z: !l 100} ]},
                           { [ {y: !l 10, z: !l 100} ]},
@@ -319,7 +320,7 @@ test_block:
                           { [ {y: !l 10, z: !l 140} ]}]
     -
       - query: select st1_array_first(st1_array((1l, 2l))) from range(1, 2)
-      - explain: "TF range(promote(@c15 AS LONG), promote(@c17 AS LONG), STEP 1l) | MAP (array(promote(promote((@c6 AS _0, @c8 AS _1) AS LONG AS Y, LONG AS Z) AS LONG AS Y, LONG AS Z))[promote(1 AS INT)] AS _0)"
+      - explain: "TF range(promote(@c15 AS LONG), promote(@c17 AS LONG), STEP 1l) | MAP (promote(array(promote(promote((@c6 AS _0, @c8 AS _1) AS LONG AS Y, LONG AS Z) AS LONG AS Y, LONG AS Z)) AS ARRAY(LONG AS Y, LONG AS Z))[promote(1 AS INT)] AS _0)"
       - unorderedResult: [{ {y: !l 1, z: !l 2} }]
     -
       - query: select temp_z(r) from nested
@@ -329,7 +330,7 @@ test_block:
     -
       - query: select temp_constructor(r.u.w) from nested where id = 1
       - supported_version: 4.18.4.0
-      - setup: create temporary function temp_constructor(IN x bigint) returns st1 on commit drop function return (x, 5L)
+      - setup: create temporary function temp_constructor(IN x bigint) returns st1 on commit drop function return (x AS y, 5L AS z)
       - unorderedResult: [{ {y: !l 5, z: !l 5} }]
     -
       - query: select temp_constructor(r.u.w) from nested where id = 1
@@ -338,23 +339,24 @@ test_block:
       - unorderedResult: [{ {x: 5, !pos 2: 5} }]
     -
       - query: select st1_constructor_with_defaults(4) from range(1, 2)
-      - explain: "TF range(promote(@c8 AS LONG), promote(@c10 AS LONG), STEP 1l) | MAP ((promote(@c3 AS LONG) AS Y, promote(2l AS LONG) AS Z) AS _0)"
+      - explain: "TF range(promote(@c8 AS LONG), promote(@c10 AS LONG), STEP 1l) | MAP (promote((promote(@c3 AS LONG) AS Y, promote(2l AS LONG) AS Z) AS LONG AS Y, LONG AS Z) AS _0)"
       - unorderedResult: [{ {y: 4, z: 2} }]
     -
       - query: select st1_constructor_with_defaults((3*2)) from range(1, 2)
-      - explain: "TF range(promote(@c12 AS LONG), promote(@c14 AS LONG), STEP 1l) | MAP ((promote(@c4 * @c14 AS LONG) AS Y, promote(2l AS LONG) AS Z) AS _0)"
+      - explain: "TF range(promote(@c12 AS LONG), promote(@c14 AS LONG), STEP 1l) | MAP (promote((promote(@c4 * @c14 AS LONG) AS Y, promote(2l AS LONG) AS Z) AS LONG AS Y, LONG AS Z) AS _0)"
       - unorderedResult: [{ {y: 6, z: 2} }]
     -
       - query: select st1_constructor_with_defaults(4, 5) from range(1, 2)
-      - explain: "TF range(promote(@c10 AS LONG), promote(@c12 AS LONG), STEP 1l) | MAP ((promote(@c3 AS LONG) AS Y, promote(@c5 AS LONG) AS Z) AS _0)"
+      - explain: "TF range(promote(@c10 AS LONG), promote(@c12 AS LONG), STEP 1l) | MAP (promote((promote(@c3 AS LONG) AS Y, promote(@c5 AS LONG) AS Z) AS LONG AS Y, LONG AS Z) AS _0)"
       - unorderedResult: [{ {y: 4, z: 5} }]
     -
       - query: select st1_constructor_with_defaults(y => 4) from range(1, 2)
-      - explain: "TF range(promote(@c10 AS LONG), promote(@c12 AS LONG), STEP 1l) | MAP ((promote(@c5 AS LONG) AS Y, promote(2l AS LONG) AS Z) AS _0)"
+      - explain: "TF range(promote(@c10 AS LONG), promote(@c12 AS LONG), STEP 1l) | MAP (promote((promote(@c5 AS LONG) AS Y, promote(2l AS LONG) AS Z) AS LONG AS Y, LONG AS Z) AS _0)"
       - unorderedResult: [{ {y: 4, z: 2} }]
     -
       - query: select st1_constructor(5l) from range(1, 2)
-      - explain: "TF range(promote(@c8 AS LONG), promote(@c10 AS LONG), STEP 1l) | MAP (promote((@c3 AS A, 0l AS _1) AS LONG AS Y, LONG AS Z) AS _0)"
+      - supported_version: !current_version
+      - explain: "TF range(promote(@c8 AS LONG), promote(@c10 AS LONG), STEP 1l) | MAP (promote((@c3 AS Y, 0l AS Z) AS LONG AS Y, LONG AS Z) AS _0)"
       - resultMetadata: [{_0: [ST1, {Y: BIGINT}, {Z: BIGINT}]}]
       - unorderedResult: [{ { Y: !l 5, Z: !l 0 } }]
     -
