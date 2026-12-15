@@ -29,8 +29,7 @@ import java.util.Optional;
 
 /**
  * Picks the {@link SyntheticTableGenerator} a definition needs, if it needs one, rebased on an equivalent synthetic
- * table of the schema template if there is one. The only place that knows which kinds exist, so adding one is a change
- * here rather than in the generator that routes to it.
+ * table of the schema template if there is one.
  */
 final class SyntheticTableGeneratorFactory {
 

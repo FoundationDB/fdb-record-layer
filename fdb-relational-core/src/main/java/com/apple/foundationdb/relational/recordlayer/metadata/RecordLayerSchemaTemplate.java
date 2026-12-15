@@ -687,11 +687,15 @@ public final class RecordLayerSchemaTemplate implements SchemaTemplate {
             final var tableName = index.getTableName();
             final var table = tables.remove(tableName);
             if (table != null) {
+                // Re-inserted rather than replaced: record type keys follow table order, and adding an index has always
+                // moved the table last, so this keeps the keys of existing schemas.
                 tables.put(tableName, RecordLayerTable.Builder.from(table).addIndex(index).build());
                 return this;
             }
             final var syntheticTable = syntheticTables.get(tableName);
             Assert.notNullUnchecked(syntheticTable, ErrorCode.UNDEFINED_TABLE, "could not find '%s'", tableName);
+            // Replaced in place: synthetic record type keys follow registration order too, so the table keeps its
+            // position and its key.
             syntheticTables.put(tableName, syntheticTable.withIndex(index));
             return this;
         }
