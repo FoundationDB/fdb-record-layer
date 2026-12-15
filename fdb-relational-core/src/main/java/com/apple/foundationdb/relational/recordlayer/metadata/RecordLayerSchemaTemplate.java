@@ -50,10 +50,10 @@ import com.google.common.collect.Multimap;
 import com.google.protobuf.Descriptors;
 
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -64,6 +64,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -656,9 +657,23 @@ public final class RecordLayerSchemaTemplate implements SchemaTemplate {
             return this;
         }
 
-        @Nonnull
-        public Collection<RecordLayerSyntheticTable> getSyntheticTables() {
-            return Collections.unmodifiableCollection(syntheticTables.values());
+        /**
+         * Finds a synthetic table, trying them in the order they were added.
+         *
+         * @param match what is found in a synthetic table, or {@code null} if it is not the one looked for
+         * @param <R> what is found
+         * @return what {@code match} finds in the first synthetic table it finds anything in, or {@code null} if there is
+         * none
+         */
+        @Nullable
+        public <R> R findSyntheticTable(@Nonnull final Function<RecordLayerSyntheticTable, R> match) {
+            for (final var syntheticTable : syntheticTables.values()) {
+                final var found = match.apply(syntheticTable);
+                if (found != null) {
+                    return found;
+                }
+            }
+            return null;
         }
 
         /**
@@ -806,12 +821,6 @@ public final class RecordLayerSchemaTemplate implements SchemaTemplate {
             return tables.values().stream().filter(t -> t.getType().getStorageName().equals(storageName))
                     .findAny()
                     .orElseThrow(() -> Assert.failUnchecked(ErrorCode.UNDEFINED_TABLE, "could not find '" + storageName + "'"));
-        }
-
-        @Nonnull
-        public RecordLayerTable extractTable(@Nonnull final String name) {
-            Assert.thatUnchecked(tables.containsKey(name), ErrorCode.UNDEFINED_TABLE, "could not find '%s'", name);
-            return tables.remove(name);
         }
 
         @Nonnull

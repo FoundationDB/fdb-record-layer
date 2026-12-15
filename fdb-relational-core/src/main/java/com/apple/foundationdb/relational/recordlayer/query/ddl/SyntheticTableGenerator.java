@@ -22,12 +22,13 @@ package com.apple.foundationdb.relational.recordlayer.query.ddl;
 
 import com.apple.foundationdb.record.query.plan.cascades.AliasMap;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
+import com.apple.foundationdb.relational.api.exceptions.ErrorCode;
 import com.apple.foundationdb.relational.recordlayer.metadata.RecordLayerSchemaTemplate;
 import com.apple.foundationdb.relational.recordlayer.metadata.RecordLayerSyntheticTable;
+import com.apple.foundationdb.relational.util.Assert;
 
 import javax.annotation.Nonnull;
 import java.util.Optional;
-import java.util.function.Function;
 
 /**
  * Generator for synthetic table an index is defined on - for the index definitions that need one.
@@ -38,18 +39,30 @@ import java.util.function.Function;
  *
  * <p>An index need not be defined on a synthetic table of its own. If the schema template already has one producing the
  * same synthetic records as the table {@link #generate} would build, up to a renaming of their constituents,
- * {@link #findEquivalent} finds it, and {@link #forEquivalent} yields the same generator defined on that
+ * {@link #rebaseOnExistingIfPossible} finds it and yields the same generator defined on that
  * table instead, without building one.
  */
-interface SyntheticTableGenerator {
+abstract sealed class SyntheticTableGenerator
+        permits RecordLayerJoinedSyntheticTableGenerator, RecordLayerUnnestedSyntheticTableGenerator {
+
+    @Nonnull
+    private final Type.Record syntheticType;
+
+    private final boolean isOnExistingType;
+
+    SyntheticTableGenerator(@Nonnull Type.Record syntheticType, final boolean isOnExistingType) {
+        this.syntheticType = syntheticType;
+        this.isOnExistingType = isOnExistingType;
+    }
 
     /**
-     * Rejects what this kind of synthetic table generator cannot work with, separately from the definitions
-     * {@link IndexSpec#checkValidity} rejects for any index at all.
-     *
-     * @param spec what the index is made of
+     * {@return the record type of the synthetic table the index is defined on} Either the type of a new table, or that
+     * of the existing table this generator was rebased onto.
      */
-    void checkSupported(@Nonnull IndexSpec spec);
+    @Nonnull
+    public final Type.Record getType() {
+        return syntheticType;
+    }
 
     /**
      * The same index, made of the synthetic table rather than the stored records: the projection and ordering are
@@ -59,73 +72,55 @@ interface SyntheticTableGenerator {
      * @return the {@link IndexSpec}, in the synthetic table's coordinates
      */
     @Nonnull
-    IndexSpec rewrite(@Nonnull IndexSpec spec);
-
-    @Nonnull
-    Type.Record getType();
+    abstract IndexSpec rewrite(@Nonnull IndexSpec spec);
 
     /**
-     * {@return the synthetic table, without any index} Every call builds the same table, named and typed as
-     * {@link #getType()} is. Only called once the definition is known to need a synthetic table of its own.
+     * {@return a builder for the synthetic table, without any index} Its name and record type are those of
+     * {@link #getType()}.
      */
     @Nonnull
-    RecordLayerSyntheticTable.Builder generate();
+    protected abstract RecordLayerSyntheticTable.Builder generate();
 
     /**
-     * Finds the first synthetic table of the schema template producing the same synthetic records as the one
-     * {@link #generate} would build, up to a renaming of their constituents.
+     * How the synthetic table {@link #generate} would build corresponds to an existing one.
      *
-     * @param schemaTemplateBuilder the schema template to search
-     * @return the existing table and how this generator's constituents correspond to its own, or empty if there is none
+     * @param existing a synthetic table of the schema template, of any kind
+     * @return for each of this generator's constituents, the constituent of {@code existing} it corresponds to, or
+     * empty if {@code existing} does not produce the same synthetic records
      */
     @Nonnull
-    Optional<EquivalentTable> findEquivalent(@Nonnull RecordLayerSchemaTemplate.Builder schemaTemplateBuilder);
+    protected abstract Optional<AliasMap> findMatch(@Nonnull RecordLayerSyntheticTable existing);
 
     /**
      * The same generator, defined on an existing synthetic table rather than on one of its own: its constituents are
      * renamed to those of the existing table, and the existing table's name and record type are used, so that
      * {@link #rewrite} expresses the index in the existing table's terms.
      *
-     * @param equivalentTable an existing synthetic table producing the same synthetic records as the one
-     * {@link #generate} would build, as found by {@link #findEquivalent}
+     * @param existingType the record type of an existing synthetic table producing the same synthetic records as the
+     * one {@link #generate} would build, as found by {@link #rebaseOnExistingIfPossible}
+     * @param aliasMap for each of this generator's constituents, the constituent of the existing table it corresponds to
      * @return the generator defined on the existing table
      */
     @Nonnull
-    SyntheticTableGenerator forEquivalent(@Nonnull EquivalentTable equivalentTable);
+    protected abstract SyntheticTableGenerator forEquivalent(@Nonnull Type.Record existingType, @Nonnull AliasMap aliasMap);
 
-    /**
-     * {@return the first synthetic table of the schema template of the given kind that {@code findMatch} matches}
-     *
-     * @param schemaTemplateBuilder the schema template to search
-     * @param tableClass the kind of synthetic table a generator builds
-     * @param findMatch for an existing table of that kind, how the generator's constituents correspond to its own, or
-     * empty if it does not produce the same synthetic records
-     * @param <T> the kind of synthetic table a generator builds
-     */
-    @Nonnull
-    static <T extends RecordLayerSyntheticTable> Optional<EquivalentTable> findFirstEquivalentTable(
-            @Nonnull final RecordLayerSchemaTemplate.Builder schemaTemplateBuilder,
-            @Nonnull final Class<T> tableClass,
-            @Nonnull final Function<T, Optional<AliasMap>> findMatch) {
-        for (final var existing : schemaTemplateBuilder.getSyntheticTables()) {
-            if (tableClass.isInstance(existing)) {
-                final var aliasMap = findMatch.apply(tableClass.cast(existing));
-                if (aliasMap.isPresent()) {
-                    return Optional.of(new EquivalentTable(existing, aliasMap.get()));
-                }
-            }
-        }
-        return Optional.empty();
+    public final SyntheticTableGenerator rebaseOnExistingIfPossible(@Nonnull RecordLayerSchemaTemplate.Builder schemaTemplateBuilder) {
+        // check if any of the existing synthetic table can be useful
+        verifyIsNotOnExistingType();
+        final SyntheticTableGenerator rebased = schemaTemplateBuilder.findSyntheticTable(existing -> findMatch(existing)
+                .map(aliasMap -> forEquivalent(existing.getType(), aliasMap))
+                .orElse(null));
+        return rebased == null ? this : rebased;
     }
 
-    /**
-     * An existing synthetic table producing the same synthetic records as the one a generator would build, up to a
-     * renaming of their constituents. The constituents of two such tables read the same stored tables through the same
-     * fields, so they are of the same types.
-     *
-     * @param table the existing synthetic table
-     * @param aliasMap for each of the generator's constituents, the constituent of {@code table} it corresponds to
-     */
-    record EquivalentTable(@Nonnull RecordLayerSyntheticTable table, @Nonnull AliasMap aliasMap) {
+    private void verifyIsNotOnExistingType() {
+        Assert.thatUnchecked(!isOnExistingType, ErrorCode.INTERNAL_ERROR,
+                "SyntheticTableGenerator is already on an existing type that is registered.");
+    }
+
+    public final void registerIfNeeded(@Nonnull RecordLayerSchemaTemplate.Builder builder) {
+        if (!isOnExistingType) {
+            builder.addSyntheticTable(generate().build());
+        }
     }
 }

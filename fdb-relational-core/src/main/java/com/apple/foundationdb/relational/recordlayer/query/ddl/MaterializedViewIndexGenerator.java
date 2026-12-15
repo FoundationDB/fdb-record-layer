@@ -37,7 +37,6 @@ import com.apple.foundationdb.relational.util.NullableArrayUtils;
 import javax.annotation.Nonnull;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 import static com.apple.foundationdb.record.metadata.Key.Expressions.keyWithValue;
 
@@ -101,22 +100,17 @@ public final class MaterializedViewIndexGenerator implements IndexGenerator {
     public RecordLayerIndex.Builder generate() {
         final var quantifierValues = QuantifierValues.collect(relationalExpression);
         var spec = IndexSpec.collect(relationalExpression, quantifierValues, schemaTemplateBuilder);
-        final var syntheticTableGeneratorMaybe = SyntheticTableGeneratorFactory.forDefinition(
-                spec, indexName, quantifierValues);
-        Optional<SyntheticTableGenerator.EquivalentTable> equivalentTableMaybe = Optional.empty();
-        if (syntheticTableGeneratorMaybe.isPresent()) {
-            final var syntheticTableGenerator = syntheticTableGeneratorMaybe.get();
-            syntheticTableGenerator.checkSupported(spec);
-            equivalentTableMaybe = syntheticTableGenerator.findEquivalent(schemaTemplateBuilder);
-            spec = equivalentTableMaybe.map(syntheticTableGenerator::forEquivalent)
-                    .orElse(syntheticTableGenerator)
-                    .rewrite(spec);
+        final SyntheticTableGenerator syntheticTableGenerator = SyntheticTableGeneratorFactory.forDefinition(
+                spec, indexName, quantifierValues, schemaTemplateBuilder).orElse(null);
+        // synthetic table is needed to back the index definition, so rewrite the specs
+        if (syntheticTableGenerator != null) {
+            spec = syntheticTableGenerator.rewrite(spec);
         }
         spec.checkValidity();
         final var tableType = spec.source().getRecordType();
         // A column of a synthetic table names its constituent, which has to be navigated on its own rather than merged
         // into a run with its neighbour.
-        final var translation = translateToKeyExpression(spec, syntheticTableGeneratorMaybe.isEmpty());
+        final var translation = translateToKeyExpression(spec, syntheticTableGenerator == null);
         final var indexType = translation.indexType();
         final var indexBuilder = RecordLayerIndex.newBuilder()
                 .setName(indexName)
@@ -128,7 +122,6 @@ public final class MaterializedViewIndexGenerator implements IndexGenerator {
             indexBuilder.setPredicate(IndexPredicate.fromQueryPredicate(
                     IndexPredicates.normalize(List.of(predicate))).toProto());
         }
-
         var keyExpression = translation.keyExpression();
         if (spec.projection().aggregate() == null) {
             keyExpression = splitKeyFromValue(spec, keyExpression, options.emptyKeyAllowed());
@@ -137,9 +130,8 @@ public final class MaterializedViewIndexGenerator implements IndexGenerator {
         }
         indexBuilder.setKeyExpression(KeyExpression.fromProto(
                 NullableArrayUtils.wrapArray(keyExpression.toKeyExpression(), tableType, options.containsNullableArray())));
-        if (syntheticTableGeneratorMaybe.isPresent() && equivalentTableMaybe.isEmpty()) {
-            // The index is valid and no existing synthetic table can carry it, so it gets one of its own.
-            schemaTemplateBuilder.addSyntheticTable(syntheticTableGeneratorMaybe.get().generate().build());
+        if (syntheticTableGenerator != null) {
+            syntheticTableGenerator.registerIfNeeded(schemaTemplateBuilder);
         }
         return indexBuilder;
     }

@@ -702,6 +702,122 @@ public class JoinedSyntheticTableIndexTest {
         }));
     }
 
+    /**
+     * A self-join shares the synthetic table of an equivalent one. Both copies of the table could correspond to either
+     * constituent of the existing table, but only one correspondence relates them the way its join condition does. The
+     * second index names the copy compared on {@code x} first, yet that copy corresponds to {@code joined_1}.
+     */
+    @Test
+    void selfJoinSharesASyntheticTableThroughTheCorrespondingCopies() throws Exception {
+        final String indexDdl = "CREATE INDEX mv1 AS SELECT a.x, c.x FROM T1 AS a, T1 AS c WHERE a.k = c.x "
+                + "order by a.x, c.x "
+                + "CREATE INDEX mv2 AS SELECT q.x, p.x FROM T1 AS q, T1 AS p WHERE q.x = p.k "
+                + "order by q.x, p.x ";
+        shouldWorkWithInjectedFactory(TWO_TABLE_SCHEMA + indexDdl, assertingFactory(template -> {
+            final var joinedTable = soleJoinedTable(template, "mv1");
+            assertConstituents(joinedTable, "T1", "T1");
+            assertThat(joinedTable.getJoinConditions()).isEqualTo(List.of(joinCondition(joined(0), "k", joined(1), "x")));
+            final var keysByIndex = keysByIndex(joinedTable);
+            assertThat(keysByIndex.keySet()).isEqualTo(Set.of("mv1", "mv2"));
+            assertThat(keysByIndex.get("mv2"))
+                    .isEqualTo(Key.Expressions.concat(aliasColumn(joined(1), "x"), aliasColumn(joined(0), "x")));
+        }));
+    }
+
+    /**
+     * A self-join alongside a third table shares the synthetic table of an equivalent one naming its tables in another
+     * order. Each copy of the self-joined table corresponds to the constituent related to the others the same way.
+     */
+    @Test
+    void selfJoinWithAThirdTableSharesASyntheticTable() throws Exception {
+        final String indexDdl = "CREATE INDEX mv1 AS SELECT a.x, c.x, b.y FROM T1 AS a, T1 AS c, T2 AS b "
+                + "WHERE a.k = c.x AND c.k = b.k order by a.x, c.x, b.y "
+                + "CREATE INDEX mv2 AS SELECT s.y, u.x, t.x FROM T2 AS s, T1 AS u, T1 AS t "
+                + "WHERE u.k = s.k AND t.k = u.x order by s.y, u.x, t.x ";
+        shouldWorkWithInjectedFactory(TWO_TABLE_SCHEMA + indexDdl, assertingFactory(template -> {
+            final var joinedTable = soleJoinedTable(template, "mv1");
+            assertConstituents(joinedTable, "T1", "T1", "T2");
+            final var keysByIndex = keysByIndex(joinedTable);
+            assertThat(keysByIndex.keySet()).isEqualTo(Set.of("mv1", "mv2"));
+            // `t` is compared on `k` against the other copy's `x`, like `a`; `u` is related to T2, like `c`.
+            assertThat(keysByIndex.get("mv2")).isEqualTo(Key.Expressions.concat(
+                    aliasColumn(joined(2), "y"), aliasColumn(joined(1), "x"), aliasColumn(joined(0), "x")));
+        }));
+    }
+
+    /**
+     * A three-table join naming its tables in another order, under other correlation names, with its equalities written
+     * the other way round, shares the synthetic table.
+     */
+    @Test
+    void threeTableJoinNamingItsTablesInAnotherOrderSharesASyntheticTable() throws Exception {
+        final String indexDdl = "CREATE INDEX mv1 AS SELECT a.x, b.y, c.z FROM T1 AS a, T2 AS b, T3 AS c "
+                + "WHERE a.k = b.k AND b.k = c.k order by a.x, b.y, c.z "
+                + "CREATE INDEX mv2 AS SELECT r.z, p.x, q.y FROM T3 AS r, T1 AS p, T2 AS q "
+                + "WHERE r.k = q.k AND q.k = p.k order by r.z, p.x, q.y ";
+        shouldWorkWithInjectedFactory(THREE_TABLE_SCHEMA + indexDdl, assertingFactory(template -> {
+            final var joinedTable = soleJoinedTable(template, "mv1");
+            assertConstituents(joinedTable, "T1", "T2", "T3");
+            assertThat(joinedTable.getJoinConditions()).isEqualTo(List.of(
+                    joinCondition(joined(0), "k", joined(1), "k"),
+                    joinCondition(joined(1), "k", joined(2), "k")));
+            final var keysByIndex = keysByIndex(joinedTable);
+            assertThat(keysByIndex.keySet()).isEqualTo(Set.of("mv1", "mv2"));
+            assertThat(keysByIndex.get("mv2")).isEqualTo(Key.Expressions.concat(
+                    aliasColumn(joined(2), "z"), aliasColumn(joined(0), "x"), aliasColumn(joined(1), "y")));
+        }));
+    }
+
+    /**
+     * Three-table joins relating the third table to a different one of the others join different records, so they do
+     * not share.
+     */
+    @Test
+    void threeTableJoinsRelatingDifferentTablesKeepSeparateSyntheticTables() throws Exception {
+        final String indexDdl = "CREATE INDEX mv1 AS SELECT a.x, b.y, c.z FROM T1 AS a, T2 AS b, T3 AS c "
+                + "WHERE a.k = b.k AND b.k = c.k order by a.x, b.y, c.z "
+                + "CREATE INDEX mv2 AS SELECT a.x, b.y, c.z FROM T1 AS a, T2 AS b, T3 AS c "
+                + "WHERE a.k = b.k AND a.x = c.k order by a.x, b.y, c.z ";
+        shouldWorkWithInjectedFactory(THREE_TABLE_SCHEMA + indexDdl, assertingFactory(template -> {
+            final var recordLayerTemplate = Assert.castUnchecked(template, RecordLayerSchemaTemplate.class);
+            final var joinedTables = recordLayerTemplate.getJoinedSyntheticTables();
+            assertThat(joinedTables.stream().map(RecordLayerJoinedSyntheticTable::getName).collect(Collectors.toSet()))
+                    .isEqualTo(Set.of("__joined_mv1", "__joined_mv2"));
+            joinedTables.forEach(joinedTable -> assertThat(joinedTable.getIndexes().size()).isEqualTo(1));
+            final var recordMetaData = Assertions.assertDoesNotThrow(recordLayerTemplate::toRecordMetadata);
+            assertThat(recordMetaData.getSyntheticRecordTypes().keySet())
+                    .isEqualTo(Set.of("__joined_mv1", "__joined_mv2"));
+        }));
+    }
+
+    /**
+     * Joins of as many copies of the same table, by as many equalities between the same columns, can still relate the
+     * copies differently: a chain, where each copy is related to the next, and a star, where one copy is related to every
+     * other. They join different records, so they do not share.
+     */
+    @Test
+    void selfJoinsOfTheSameTablesAndColumnsRelatedDifferentlyKeepSeparateSyntheticTables() throws Exception {
+        final String schema = "CREATE SCHEMA TEMPLATE test_template "
+                + "CREATE TABLE T(k bigint, x bigint, y bigint, z bigint, primary key(k)) ";
+        final String indexDdl = "CREATE INDEX mv1 AS SELECT a.k, b.k, c.k, d.k FROM T AS a, T AS b, T AS c, T AS d "
+                + "WHERE a.x = b.k AND b.y = c.k AND c.z = d.k order by a.k, b.k, c.k, d.k "
+                + "CREATE INDEX mv2 AS SELECT a.k, b.k, c.k, d.k FROM T AS a, T AS b, T AS c, T AS d "
+                + "WHERE a.x = b.k AND a.y = c.k AND a.z = d.k order by a.k, b.k, c.k, d.k ";
+        shouldWorkWithInjectedFactory(schema + indexDdl, assertingFactory(template -> {
+            final var recordLayerTemplate = Assert.castUnchecked(template, RecordLayerSchemaTemplate.class);
+            final var joinedTables = recordLayerTemplate.getJoinedSyntheticTables();
+            assertThat(joinedTables.stream().map(RecordLayerJoinedSyntheticTable::getName).collect(Collectors.toSet()))
+                    .isEqualTo(Set.of("__joined_mv1", "__joined_mv2"));
+            joinedTables.forEach(joinedTable -> {
+                assertConstituents(joinedTable, "T", "T", "T", "T");
+                assertThat(joinedTable.getIndexes().size()).isEqualTo(1);
+            });
+            final var recordMetaData = Assertions.assertDoesNotThrow(recordLayerTemplate::toRecordMetadata);
+            assertThat(recordMetaData.getSyntheticRecordTypes().keySet())
+                    .isEqualTo(Set.of("__joined_mv1", "__joined_mv2"));
+        }));
+    }
+
     /** The key expression of each index on {@code joinedTable}, by index name. */
     @Nonnull
     private static Map<String, KeyExpression> keysByIndex(@Nonnull final RecordLayerJoinedSyntheticTable joinedTable) {

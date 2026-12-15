@@ -37,8 +37,8 @@ import java.util.Set;
  *
  * <p>Two synthetic tables made of the same stored tables, related in the same way, produce the same synthetic records
  * up to a renaming of their constituents, whatever their aliases and the order their constituents were registered in.
- * An index can then be defined on either one, once its columns are renamed accordingly. The {@code findMatch} of each
- * kind decides whether an existing table is such a table and how their constituents correspond.
+ * An index can then be defined on either one, once its columns are renamed accordingly. The generator of each kind
+ * decides whether an existing table is such a table and how their constituents correspond.
  *
  * @see RecordLayerUnnestedSyntheticTable
  * @see RecordLayerJoinedSyntheticTable
@@ -87,15 +87,22 @@ public abstract sealed class RecordLayerSyntheticTable implements SyntheticTable
     public abstract RecordLayerSyntheticTable withIndex(@Nonnull RecordLayerIndex index);
 
     /**
-     * {@return the indexes of this table and the given one}
+     * {@return the given indexes and the given one, in insertion order}
      *
+     * @param indexes the indexes to add to
      * @param index the index to add
      */
     @Nonnull
-    protected Set<RecordLayerIndex> indexesWith(@Nonnull final RecordLayerIndex index) {
-        Assert.thatUnchecked(indexes.stream().noneMatch(existing -> existing.getName().equals(index.getName())),
-                ErrorCode.INDEX_ALREADY_EXISTS, "attempt to add duplicate index '%s'", index.getName());
-        return ImmutableSet.<RecordLayerIndex>builder().addAll(indexes).add(index).build();
+    protected static Set<RecordLayerIndex> indexesWith(@Nonnull final Set<RecordLayerIndex> indexes,
+                                                       @Nonnull final RecordLayerIndex index) {
+        final String indexName = index.getName();
+        final var result = ImmutableSet.<RecordLayerIndex>builderWithExpectedSize(indexes.size() + 1);
+        for (final RecordLayerIndex existing : indexes) {
+            Assert.thatUnchecked(!existing.getName().equals(indexName),
+                    ErrorCode.INDEX_ALREADY_EXISTS, "attempt to add duplicate index '%s'", indexName);
+            result.add(existing);
+        }
+        return result.add(index).build();
     }
 
     @Override

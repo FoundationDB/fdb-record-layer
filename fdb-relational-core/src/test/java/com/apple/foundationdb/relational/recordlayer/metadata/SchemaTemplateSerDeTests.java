@@ -192,6 +192,29 @@ class SchemaTemplateSerDeTests {
         }
     }
 
+    /**
+     * Stored tables get their record type keys in table order, and adding an index has always moved its table last, so
+     * the same definitions keep getting the same keys.
+     */
+    @Test
+    void addIndexOnStoredTableMovesItLast() {
+        final var tableA = tableWithId("A", "x", DataType.Primitives.LONG.type());
+        final var tableB = tableWithId("B", "x", DataType.Primitives.LONG.type());
+        final var template = RecordLayerSchemaTemplate.newBuilder()
+                .setName("TestSchemaTemplate")
+                .addTable(tableA)
+                .addTable(tableB)
+                .addIndex(valueIndex("A", "a_idx", Key.Expressions.field("id")))
+                .build();
+
+        final var tables = List.copyOf(template.getTables());
+        Assertions.assertEquals(List.of("B", "A"), tables.stream().map(RecordLayerTable::getName).collect(Collectors.toList()));
+        final var metaData = template.toRecordMetadata();
+        Assertions.assertEquals(List.of(0L, 1L), tables.stream()
+                .map(table -> ((Number)metaData.getRecordType(table.getType().getStorageName()).getRecordTypeKey()).longValue())
+                .collect(Collectors.toList()));
+    }
+
     @ParameterizedTest(name = "testEnableLongRows[enableLongRows-{0}]")
     @ValueSource(booleans = {false, true})
     void testEnableLongRows(boolean enableLongRows) {
@@ -901,6 +924,39 @@ class SchemaTemplateSerDeTests {
         Assertions.assertFalse(nonExisting.isPresent());
     }
 
+    /** The first synthetic table, in registration order, the given function finds something in is the one it returns. */
+    @Test
+    void findSyntheticTableFindsFirstMatchInRegistrationOrder() {
+        final var first = employeesSyntheticTable("__unnested_employees_1", "ranks");
+        final var left = joinableTable("L", "x", DataType.Primitives.LONG.type());
+        final var right = joinableTable("R", "y", DataType.Primitives.LONG.type());
+        final var joined = joinedTable("__joined_1", List.of(constituent("a", left), constituent("b", right)),
+                List.of(joinOn("a", "x", "b", "y")), List.of());
+        final var second = employeesSyntheticTable("__unnested_employees_2", "scores");
+        final var third = employeesSyntheticTable("__unnested_employees_3", "scores");
+        final var builder = RecordLayerSchemaTemplate.newBuilder()
+                .addSyntheticTable(first)
+                .addSyntheticTable(joined)
+                .addSyntheticTable(second)
+                .addSyntheticTable(third);
+
+        // second and third both unnest scores, and second was added first
+        final var scores = arrayElementsExpression("scores", true);
+        final RecordLayerSyntheticTable matching = builder.findSyntheticTable(existing ->
+                existing instanceof RecordLayerUnnestedSyntheticTable unnested
+                && unnested.getConstituents().get(0).getNestingExpression().equals(scores)
+                ? existing : null);
+        Assertions.assertSame(second, matching);
+        final RecordLayerSyntheticTable anyJoined = builder.findSyntheticTable(existing ->
+                existing instanceof RecordLayerJoinedSyntheticTable ? existing : null);
+        Assertions.assertSame(joined, anyJoined);
+        final RecordLayerSyntheticTable none = builder.findSyntheticTable(existing -> null);
+        Assertions.assertNull(none);
+        final RecordLayerSyntheticTable inEmptyBuilder = RecordLayerSchemaTemplate.newBuilder()
+                .findSyntheticTable(existing -> existing);
+        Assertions.assertNull(inEmptyBuilder);
+    }
+
     @Test
     void sqlFunctionsAreLazilyParsed() throws Exception {
         final var peekingDeserializer = recMetadataSampleWithFunctions(
@@ -1347,6 +1403,36 @@ class SchemaTemplateSerDeTests {
     }
 
     /**
+     * An unnested synthetic table over {@code employees} carrying {@code score_idx}, with one constituent {@code SQ}
+     * unnesting the elements of the given array column.
+     */
+    @Nonnull
+    private static RecordLayerUnnestedSyntheticTable employeesSyntheticTable(final String syntheticName,
+                                                                             final String arrayColumnName) {
+        final var scoreType = struct("score",
+                structField("label", DataType.Primitives.STRING.type(), 1),
+                structField("value", DataType.Primitives.LONG.type(), 2));
+        final var table = tableWithId("employees", arrayColumnName, DataType.ArrayType.from(scoreType, true));
+        return syntheticTable(syntheticName, table, "score_idx",
+                Key.Expressions.concat(constituentField("SQ", "label"), constituentField("row", "id")),
+                new RecordLayerUnnestedSyntheticTable.NestedConstituent("SQ", "row",
+                        arrayElementsExpression(arrayColumnName, true)));
+    }
+
+    /** A value index on the table of the given name, which is also its storage name. */
+    @Nonnull
+    private static RecordLayerIndex valueIndex(final String tableName, final String indexName,
+                                               final KeyExpression keyExpression) {
+        return RecordLayerIndex.newBuilder()
+                .setName(indexName)
+                .setTableName(tableName)
+                .setTableStorageName(tableName)
+                .setIndexType(IndexTypes.VALUE)
+                .setKeyExpression(keyExpression)
+                .build();
+    }
+
+    /**
      * The record type of the synthetic table itself, whose first field is the parent constituent carrying the stored
      * table's type, as {@code RecordLayerUnnestedSyntheticTableGenerator} builds it. The fields for the nested
      * constituents are left off: a {@link RecordLayerUnnestedSyntheticTable.NestedConstituent} carries only an alias and
@@ -1530,6 +1616,27 @@ class SchemaTemplateSerDeTests {
         Assertions.assertTrue(template.getIndexes().contains("score_idx"));
     }
 
+    /** An index added by the name of a synthetic table is defined on it, after the indexes it already carries. */
+    @Test
+    void addIndexDefinesIndexOnSyntheticTable() {
+        final var syntheticTable = employeesSyntheticTable("__unnested_employees_score_idx", "scores");
+        final var builder = RecordLayerSchemaTemplate.newBuilder()
+                .addSyntheticTable(syntheticTable)
+                .addIndex(valueIndex(syntheticTable.getName(), "label_idx", constituentField("SQ", "label")));
+
+        final Set<RecordLayerIndex> indexes = builder.findSyntheticTable(RecordLayerSyntheticTable::getIndexes);
+        Assertions.assertEquals(List.of("score_idx", "label_idx"),
+                indexes.stream().map(RecordLayerIndex::getName).collect(Collectors.toList()));
+    }
+
+    @Test
+    void addIndexOnUnknownTableFails() {
+        final var builder = RecordLayerSchemaTemplate.newBuilder();
+        final var thrown = Assertions.assertThrows(UncheckedRelationalException.class, () ->
+                builder.addIndex(valueIndex("__unnested_unknown", "label_idx", Key.Expressions.field("id"))));
+        Assertions.assertEquals(ErrorCode.UNDEFINED_TABLE, thrown.unwrap().getErrorCode());
+    }
+
     /**
      * A constituent's nesting expression has to be a path of fields, since that path is what the serializer follows to
      * reach the element descriptor. Anything else describes a navigation nothing downstream can walk, and is rejected as
@@ -1676,6 +1783,26 @@ class SchemaTemplateSerDeTests {
         Assertions.assertNotEquals(build.get(), "__unnested_employees_score_idx");
         Assertions.assertNotEquals(constituent, null);
         Assertions.assertNotEquals(constituent, "SQ");
+    }
+
+    /** Indexes are kept in the order they are added, which is the order the record layer numbers them in. */
+    @Test
+    void syntheticTableWithIndexKeepsIndexOrder() {
+        final var syntheticTable = employeesSyntheticTable("__unnested_employees_score_idx", "scores");
+        final var withIndexes = syntheticTable
+                .withIndex(valueIndex(syntheticTable.getName(), "value_idx", constituentField("SQ", "value")))
+                .withIndex(valueIndex(syntheticTable.getName(), "label_idx", constituentField("SQ", "label")));
+
+        Assertions.assertEquals(List.of("score_idx", "value_idx", "label_idx"),
+                withIndexes.getIndexes().stream().map(RecordLayerIndex::getName).collect(Collectors.toList()));
+    }
+
+    @Test
+    void syntheticTableWithIndexOfExistingNameFails() {
+        final var syntheticTable = employeesSyntheticTable("__unnested_employees_score_idx", "scores");
+        final var thrown = Assertions.assertThrows(UncheckedRelationalException.class, () ->
+                syntheticTable.withIndex(valueIndex(syntheticTable.getName(), "score_idx", constituentField("SQ", "value"))));
+        Assertions.assertEquals(ErrorCode.INDEX_ALREADY_EXISTS, thrown.unwrap().getErrorCode());
     }
 
     /**

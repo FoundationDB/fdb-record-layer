@@ -380,6 +380,18 @@ public class AliasMap {
     }
 
     /**
+     * Get the target for a source passed in by its name, by name, or throw an exception in case there is no mapping for
+     * the source alias. Useful where aliases are held as names, such as in persisted metadata.
+     *
+     * @param source the name of the source to return the target for
+     * @return the name of the target that {@code source} is bound to in this alias map
+     */
+    @Nonnull
+    public String rename(@Nonnull final String source) {
+        return getTargetOrThrow(CorrelationIdentifier.of(source)).getId();
+    }
+
+    /**
      * Call an action for each mapping contained in this alias map.
      *
      * @param action a bi-consumer that is called for each (source, target) pair
