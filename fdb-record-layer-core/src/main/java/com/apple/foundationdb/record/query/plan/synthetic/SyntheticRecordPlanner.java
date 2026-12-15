@@ -32,17 +32,22 @@ import com.apple.foundationdb.record.metadata.UnnestedRecordType;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStore;
 import com.apple.foundationdb.record.provider.foundationdb.FDBStoreTimer;
 import com.apple.foundationdb.record.query.RecordQuery;
+import com.apple.foundationdb.record.query.combinatorics.PartiallyOrderedSet;
+import com.apple.foundationdb.record.query.combinatorics.TopologicalSort;
 import com.apple.foundationdb.record.query.plan.RecordQueryPlanner;
 import com.apple.foundationdb.record.query.plan.plans.RecordQueryPlan;
 import com.google.common.collect.ArrayListMultimap;
 import com.google.common.collect.Iterables;
 import com.google.common.collect.Multimap;
+import com.google.common.collect.SetMultimap;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -50,6 +55,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 /**
  * A planner for {@link SyntheticRecordPlan} and {@link SyntheticRecordFromStoredRecordPlan} plans.
@@ -152,7 +158,7 @@ public class SyntheticRecordPlanner {
             for (JoinedRecordType.JoinConstituent joinConstituent : seedConstituents) {
                 addToByType(byType, joinedRecordType, joinConstituent);
             }
-            return createByType(byType);
+            return createByType(byType, false);
         }
     }
 
@@ -227,64 +233,10 @@ public class SyntheticRecordPlanner {
     }
 
     /**
-     * Construct a plan for generating synthetic records from a record of a given stored record type.
-     *
-     * <p>The generated records will derive from the stored record.
-     *
-     * <p>Used when the record is updated to find synthetic records whose indexes need to be updated.
-     *
-     * @param storedRecordType the stored record type
-     * @param onlyIfIndexed only include synthetic types on which indexes are defined
-     * @return a plan that can be applied to a record of the given type to generate synthetic records or {@code null} if
-     * no indexed synthetic types include the given stored record type.
-     */
-    @Nullable
-    @SuppressWarnings("PMD.CompareObjectsWithEquals")
-    public SyntheticRecordFromStoredRecordPlan fromStoredType(@Nonnull RecordType storedRecordType, boolean onlyIfIndexed) {
-        verifyMetaDataMatch(storedRecordType);
-        if (storedRecordType.isSynthetic()) {
-            throw new RecordCoreArgumentException("Record type is not a stored record type");
-        }
-        List<SyntheticRecordFromStoredRecordPlan> subPlans = new ArrayList<>();
-        Set<String> syntheticRecordTypes = new HashSet<>();
-        boolean needDistinct = false;
-        for (SyntheticRecordType<?> syntheticRecordType : recordMetaData.getSyntheticRecordTypes().values()) {
-            if (onlyIfIndexed && allIndexesDisabled(syntheticRecordType)) {
-                continue;
-            }
-            if (timer != null) {
-                timer.increment(FDBStoreTimer.Counts.PLAN_SYNTHETIC_TYPE);
-            }
-            for (SyntheticRecordType.Constituent constituent : syntheticRecordType.getConstituents()) {
-                if (constituent.getRecordType() == storedRecordType) {
-                    final SyntheticRecordFromStoredRecordPlan subPlan;
-                    if (syntheticRecordType instanceof JoinedRecordType) {
-                        subPlan = forJoinConstituent((JoinedRecordType)syntheticRecordType, (JoinedRecordType.JoinConstituent)constituent);
-                    } else if (syntheticRecordType instanceof UnnestedRecordType) {
-                        subPlan = forUnnestedConstituent((UnnestedRecordType) syntheticRecordType, (UnnestedRecordType.NestedConstituent) constituent);
-                    } else {
-                        throw unknownSyntheticType(syntheticRecordType);
-                    }
-                    subPlans.add(subPlan);
-                    if (!syntheticRecordTypes.add(syntheticRecordType.getName())) {
-                        // There is more than one path to some synthetic record type (e.g., self-join), so might be dupes.
-                        needDistinct = true;
-                    }
-                }
-            }
-        }
-        if (subPlans.isEmpty()) {
-            return null;
-        } else if (subPlans.size() == 1) {
-            return subPlans.get(0);
-        } else {
-            return new SyntheticRecordConcatPlan(subPlans, needDistinct);
-        }
-    }
-
-    /**
-     * Construct a plan for generating the synthetic records affected by a change to a record of a stored record type,
-     * when the meta-data has synthetic record types with synthetic constituents.
+     * Construct a plan for generating the synthetic records affected by a change to a record of a stored record type.
+     * Used when the record is updated to find synthetic records whose indexes need to be updated. The plan generates
+     * the records of the synthetic record types that have a constituent of the stored type, and goes on to the
+     * synthetic record types built on those.
      *
      * <p>A change to a stored record affects the records of every synthetic record type that has a constituent of
      * that stored type, and in turn those of every synthetic record type that has a constituent of an affected
@@ -295,92 +247,90 @@ public class SyntheticRecordPlanner {
      * @return a plan for generating the affected synthetic records, or {@code null} if no index needs them
      */
     @Nullable
-    public SyntheticRecordMaintenancePlan forRecordMaintenance(@Nonnull RecordType storedRecordType) {
+    public SyntheticRecordMultiStepPlan fromStoredType(@Nonnull RecordType storedRecordType) {
         verifyMetaDataMatch(storedRecordType);
         if (storedRecordType.isSynthetic()) {
             throw new RecordCoreArgumentException("Record type is not a stored record type");
         }
-        final List<SyntheticRecordType<?>> orderedTypes = syntheticRecordTypesInDependencyOrder(recordMetaData);
-        final Set<String> affectedTypes = new HashSet<>();
-        affectedTypes.add(storedRecordType.getName());
-        for (SyntheticRecordType<?> syntheticRecordType : orderedTypes) {
-            if (syntheticRecordType.getConstituents().stream().anyMatch(constituent -> affectedTypes.contains(constituent.getRecordType().getName()))) {
-                affectedTypes.add(syntheticRecordType.getName());
+        final PartiallyOrderedSet<String> dependencies = recordMetaData.getSyntheticRecordTypeDependencies();
+        final List<String> directlyAffectedTypes = recordMetaData.getSyntheticRecordTypesWithConstituent(storedRecordType).stream()
+                .map(SyntheticRecordType::getName)
+                .collect(Collectors.toList());
+        // All the synthetic types that affected transitively
+        final Set<String> affectedTypes = reachable(directlyAffectedTypes, dependencies.dualOrder().getDependencyMap(), type -> true);
+        // Subset of the affectedTypes that have at least one enabled index defined on it
+        final Set<String> maintainedTypes = new HashSet<>();
+        for (String type : affectedTypes) {
+            if (!allIndexesDisabled(recordMetaData.getSyntheticRecordType(type))) {
+                maintainedTypes.add(type);
             }
         }
-        // A type is needed if it is maintained, or if a needed type is generated from it. Visiting dependents before
-        // the types they depend on decides every dependent first.
-        final Set<String> neededTypes = new HashSet<>();
-        final Set<String> constituentTypesOfNeeded = new HashSet<>();
-        for (int i = orderedTypes.size() - 1; i >= 0; i--) {
-            final SyntheticRecordType<?> syntheticRecordType = orderedTypes.get(i);
-            if (affectedTypes.contains(syntheticRecordType.getName())
-                    && (!allIndexesDisabled(syntheticRecordType) || constituentTypesOfNeeded.contains(syntheticRecordType.getName()))) {
-                neededTypes.add(syntheticRecordType.getName());
-                for (SyntheticRecordType.Constituent constituent : syntheticRecordType.getConstituents()) {
-                    constituentTypesOfNeeded.add(constituent.getRecordType().getName());
-                }
-            }
-        }
-        final List<SyntheticRecordMaintenancePlan.Step> steps = new ArrayList<>();
-        for (SyntheticRecordType<?> syntheticRecordType : orderedTypes) {
-            if (!neededTypes.contains(syntheticRecordType.getName())) {
+        // All synthetic types that are needed to be produced
+        final Set<String> neededTypes = reachable(maintainedTypes, dependencies.getDependencyMap(), affectedTypes::contains);
+        final List<SyntheticRecordMultiStepPlan.Step> steps = new ArrayList<>();
+        // Each step comes after the steps of the synthetic types of its constituents. The meta-data has been validated to
+        // have no cycles among synthetic record types.
+        final List<String> dependencyOrder = TopologicalSort.anyTopologicalOrderPermutation(dependencies)
+                .orElseThrow(() -> new RecordCoreException("synthetic record types form a cycle through their constituents"));
+        for (final String syntheticRecordTypeName : dependencyOrder) {
+            if (!neededTypes.contains(syntheticRecordTypeName)) {
                 continue;
             }
+            final SyntheticRecordType<?> syntheticRecordType = recordMetaData.getSyntheticRecordType(syntheticRecordTypeName);
             if (timer != null) {
                 timer.increment(FDBStoreTimer.Counts.PLAN_SYNTHETIC_TYPE);
             }
-            final List<SyntheticRecordMaintenancePlan.Source> sources = new ArrayList<>();
-            for (SyntheticRecordType.Constituent constituent : syntheticRecordType.getConstituents()) {
+            final Multimap<String, SyntheticRecordFromStoredRecordPlan> byType = ArrayListMultimap.create();
+            for (final SyntheticRecordType.Constituent constituent : syntheticRecordType.getConstituents()) {
                 final RecordType constituentType = constituent.getRecordType();
                 if (constituentType == storedRecordType || neededTypes.contains(constituentType.getName())) {
-                    sources.add(new SyntheticRecordMaintenancePlan.Source(constituentType.getName(),
-                            forConstituent(syntheticRecordType, constituent)));
+                    byType.put(constituentType.getName(), forConstituent(syntheticRecordType, constituent));
                 }
             }
-            steps.add(new SyntheticRecordMaintenancePlan.Step(syntheticRecordType, !allIndexesDisabled(syntheticRecordType), sources));
+            // Several constituents of the same type, as in a self-join, can generate the same record from one record.
+            steps.add(new SyntheticRecordMultiStepPlan.Step(syntheticRecordType, !allIndexesDisabled(syntheticRecordType),
+                    createByType(byType, true)));
         }
-        return steps.isEmpty() ? null : new SyntheticRecordMaintenancePlan(steps);
+        return steps.isEmpty() ? null : new SyntheticRecordMultiStepPlan(steps);
     }
 
+    /**
+     * Construct a plan for generating the records of a synthetic record type from a record of one of its constituents.
+     */
     @Nonnull
     private SyntheticRecordFromStoredRecordPlan forConstituent(@Nonnull SyntheticRecordType<?> syntheticRecordType,
                                                                @Nonnull SyntheticRecordType.Constituent constituent) {
-        if (syntheticRecordType instanceof JoinedRecordType) {
-            return forJoinConstituent((JoinedRecordType)syntheticRecordType, (JoinedRecordType.JoinConstituent)constituent);
-        } else if (syntheticRecordType instanceof UnnestedRecordType) {
-            return forUnnestedConstituent((UnnestedRecordType)syntheticRecordType, (UnnestedRecordType.NestedConstituent)constituent);
+        if (syntheticRecordType instanceof JoinedRecordType joinedRecordType) {
+            return forJoinConstituent(joinedRecordType, (JoinedRecordType.JoinConstituent)constituent);
+        } else if (syntheticRecordType instanceof UnnestedRecordType unnestedRecordType) {
+            return forUnnestedConstituent(unnestedRecordType, (UnnestedRecordType.NestedConstituent)constituent);
         } else {
             throw unknownSyntheticType(syntheticRecordType);
         }
     }
 
     /**
-     * Get the synthetic record types of some meta-data ordered so that each comes after the synthetic types of its
-     * constituents.
+     * Get the elements reachable from some starting elements, including those, by following edges breadth first
+     * through elements that pass a filter.
      */
     @Nonnull
-    private static List<SyntheticRecordType<?>> syntheticRecordTypesInDependencyOrder(@Nonnull RecordMetaData metaData) {
-        final List<SyntheticRecordType<?>> ordered = new ArrayList<>(metaData.getSyntheticRecordTypes().size());
-        final Set<String> visited = new HashSet<>();
-        for (SyntheticRecordType<?> syntheticRecordType : metaData.getSyntheticRecordTypes().values()) {
-            addInDependencyOrder(syntheticRecordType, visited, ordered);
-        }
-        return ordered;
-    }
-
-    private static void addInDependencyOrder(@Nonnull SyntheticRecordType<?> syntheticRecordType, @Nonnull Set<String> visited,
-                                             @Nonnull List<SyntheticRecordType<?>> ordered) {
-        // The meta-data has been validated to have no cycles among synthetic record types.
-        if (!visited.add(syntheticRecordType.getName())) {
-            return;
-        }
-        for (SyntheticRecordType.Constituent constituent : syntheticRecordType.getConstituents()) {
-            if (constituent.getRecordType() instanceof SyntheticRecordType<?>) {
-                addInDependencyOrder((SyntheticRecordType<?>)constituent.getRecordType(), visited, ordered);
+    private static Set<String> reachable(@Nonnull Collection<String> start, @Nonnull SetMultimap<String, String> edges,
+                                         @Nonnull Predicate<String> filter) {
+        final Set<String> reached = new HashSet<>();
+        final Deque<String> queue = new ArrayDeque<>();
+        for (final String element : start) {
+            if (filter.test(element) && reached.add(element)) {
+                queue.add(element);
             }
         }
-        ordered.add(syntheticRecordType);
+        while (!queue.isEmpty()) {
+            for (String next : edges.get(queue.remove())) {
+                if (filter.test(next) && reached.add(next)) {
+                    queue.add(next);
+                }
+            }
+        }
+        return reached;
     }
 
     private boolean allIndexesDisabled(SyntheticRecordType<?> syntheticRecordType) {
@@ -444,21 +394,6 @@ public class SyntheticRecordPlanner {
     }
 
     /**
-     * Determine what stored record types would be need to scanned in order to rebuild a given index.
-     *
-     * <p>From those scans, queries will be executed to load other record types to complete the synthesis.
-     *
-     * <p>In cases such as full outer join, there is no single record type from which all joins can be produced.
-     *
-     * @param index the index that needs to be built
-     * @param recordTypes a subset of the index's record types or {@code null} for all
-     * @return a set of stored record types that are sufficient to generate the synthesized records for the index
-     */
-    public Set<RecordType> storedRecordTypesForIndex(@Nonnull Index index, @Nullable Collection<RecordType> recordTypes) {
-        return storedRecordTypesForIndex(recordMetaData, index, recordTypes);
-    }
-
-    /**
      * Construct a plan for generating synthetic records for a given index.
      *
      * <p>The generated records will be of indexed record types.
@@ -487,7 +422,7 @@ public class SyntheticRecordPlanner {
                 addToByType(byType, joinedRecordType, joinConstituent);
             }
         }
-        return createByType(byType);
+        return createByType(byType, false);
     }
 
     /**
@@ -540,12 +475,13 @@ public class SyntheticRecordPlanner {
     }
 
     @Nonnull
-    private SyntheticRecordByTypePlan createByType(@Nonnull Multimap<String, SyntheticRecordFromStoredRecordPlan> byType) {
+    private SyntheticRecordByTypePlan createByType(@Nonnull Multimap<String, SyntheticRecordFromStoredRecordPlan> byType,
+                                                   boolean needDistinct) {
         Map<String, SyntheticRecordFromStoredRecordPlan> map = new HashMap<>();
         for (Map.Entry<String, Collection<SyntheticRecordFromStoredRecordPlan>> entry : byType.asMap().entrySet()) {
             map.put(entry.getKey(), entry.getValue().size() == 1 ?
                                     entry.getValue().iterator().next() :
-                                    new SyntheticRecordConcatPlan(new ArrayList<>(entry.getValue()), false));
+                                    new SyntheticRecordConcatPlan(new ArrayList<>(entry.getValue()), needDistinct));
         }
         return new SyntheticRecordByTypePlan(map);
     }

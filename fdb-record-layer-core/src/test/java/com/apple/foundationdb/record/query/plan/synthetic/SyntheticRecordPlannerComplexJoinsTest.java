@@ -174,7 +174,7 @@ public class SyntheticRecordPlannerComplexJoinsTest extends AbstractSyntheticRec
             assertEquals(expected1, results1);
 
             FDBStoredRecord<Message> record = recordStore.loadRecord(Tuple.from(101));
-            SyntheticRecordFromStoredRecordPlan plan2 = planner.fromStoredType(record.getRecordType(), false);
+            SyntheticRecordFromStoredRecordPlan plan2 = forJoinConstituent(planner, recordStore.getRecordMetaData(), "NestedRepeated", "nested_a");
             assertThat(plan2, SyntheticPlanMatchers.joinedRecord(List.of(
                     PlanMatchers.inParameter(Matchers.equalTo("_j1"),
                             PlanMatchers.primaryKeyDistinct(

@@ -87,6 +87,19 @@ public abstract class AbstractSyntheticRecordPlannerTest {
         }
     }
 
+    @Nonnull
+    protected static SyntheticRecordFromStoredRecordPlan forJoinConstituent(@Nonnull SyntheticRecordPlanner planner,
+                                                                            @Nonnull RecordMetaData metaData,
+                                                                            @Nonnull String joinedTypeName,
+                                                                            @Nonnull String constituentName) {
+        final JoinedRecordType joinedRecordType = (JoinedRecordType)metaData.getSyntheticRecordType(joinedTypeName);
+        final JoinedRecordType.JoinConstituent constituent = joinedRecordType.getConstituents().stream()
+                .filter(joinConstituent -> joinConstituent.getName().equals(constituentName))
+                .findFirst()
+                .orElseThrow();
+        return planner.forJoinConstituent(joinedRecordType, constituent);
+    }
+
     @BeforeEach
     public void initBuilders() {
         metaDataBuilder = RecordMetaData.newBuilder()

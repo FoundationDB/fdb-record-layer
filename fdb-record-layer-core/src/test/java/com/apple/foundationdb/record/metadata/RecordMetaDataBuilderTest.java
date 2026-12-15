@@ -851,6 +851,39 @@ public class RecordMetaDataBuilderTest {
                 syntheticRecordTypeNames(metaData.getSyntheticRecordTypesFromRecordTypes(Set.of(other))));
     }
 
+    @Test
+    void syntheticRecordTypesWithStoredConstituent() {
+        final RecordMetaData metaData = syntheticRecordTypesMetaData();
+
+        // SelfJoined appears once, though both of its constituents are OuterRecord.
+        final List<SyntheticRecordType<?>> withOuter = metaData.getSyntheticRecordTypesWithConstituent(metaData.getRecordType("OuterRecord"));
+        assertEquals(3, withOuter.size());
+        assertEquals(Set.of("OuterOtherJoined", "SelfJoined", "UnnestedMap"), syntheticRecordTypeNames(withOuter));
+        assertEquals(Set.of("OuterOtherJoined"),
+                syntheticRecordTypeNames(metaData.getSyntheticRecordTypesWithConstituent(metaData.getRecordType("OtherRecord"))));
+        assertEquals(Set.of(),
+                syntheticRecordTypeNames(metaData.getSyntheticRecordTypesWithConstituent(metaData.getSyntheticRecordType("SelfJoined"))));
+    }
+
+    @Test
+    void syntheticRecordTypesWithSyntheticConstituent() {
+        final RecordMetaDataBuilder metaDataBuilder = CompositeSyntheticRecordTypesHelper.newMetaDataBuilder();
+        CompositeSyntheticRecordTypesHelper.addAll(metaDataBuilder);
+        final RecordMetaData metaData = metaDataBuilder.build();
+
+        // Only direct constituents count: EntryOther and OuterOtherEntry reach OuterRecord through a synthetic constituent.
+        assertEquals(Set.of(OUTER_ENTRY, OUTER_OTHER),
+                syntheticRecordTypeNames(metaData.getSyntheticRecordTypesWithConstituent(metaData.getRecordType("OuterRecord"))));
+        assertEquals(Set.of(ENTRY_OTHER, OUTER_OTHER),
+                syntheticRecordTypeNames(metaData.getSyntheticRecordTypesWithConstituent(metaData.getRecordType("OtherRecord"))));
+        assertEquals(Set.of(ENTRY_OTHER),
+                syntheticRecordTypeNames(metaData.getSyntheticRecordTypesWithConstituent(metaData.getSyntheticRecordType(OUTER_ENTRY))));
+        assertEquals(Set.of(OUTER_OTHER_ENTRY),
+                syntheticRecordTypeNames(metaData.getSyntheticRecordTypesWithConstituent(metaData.getSyntheticRecordType(OUTER_OTHER))));
+        assertEquals(Set.of(),
+                syntheticRecordTypeNames(metaData.getSyntheticRecordTypesWithConstituent(metaData.getSyntheticRecordType(OUTER_OTHER_ENTRY))));
+    }
+
     @Nonnull
     private static RecordMetaData syntheticRecordTypesMetaData() {
         final RecordMetaDataBuilder metaDataBuilder = RecordMetaData.newBuilder()

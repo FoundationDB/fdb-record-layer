@@ -37,7 +37,7 @@ import com.apple.foundationdb.record.metadata.SyntheticRecordType;
 import com.apple.foundationdb.record.provider.foundationdb.query.FDBRecordStoreQueryTestBase;
 import com.apple.foundationdb.record.query.expressions.Query;
 import com.apple.foundationdb.record.query.plan.synthetic.SyntheticRecordFromStoredRecordPlan;
-import com.apple.foundationdb.record.query.plan.synthetic.SyntheticRecordMaintenancePlan;
+import com.apple.foundationdb.record.query.plan.synthetic.SyntheticRecordMultiStepPlan;
 import com.apple.foundationdb.record.query.plan.synthetic.SyntheticRecordPlanner;
 import com.apple.foundationdb.tuple.Tuple;
 import com.apple.test.Tags;
@@ -509,10 +509,10 @@ class CompositeSyntheticRecordTypeTest extends FDBRecordStoreQueryTestBase {
             final RecordMetaData metaData = recordStore.getRecordMetaData();
 
             // OuterOther has no index, but OuterOtherEntry, which is generated from it, does.
-            assertThat(steps(planner.forRecordMaintenance(metaData.getRecordType("OtherRecord"))))
+            assertThat(steps(planner.fromStoredType(metaData.getRecordType("OtherRecord"))))
                     .containsExactlyInAnyOrder(ENTRY_OTHER + "*[OtherRecord]", OUTER_OTHER + "[OtherRecord]",
                             OUTER_OTHER_ENTRY + "*[" + OUTER_OTHER + "]");
-            final List<String> outerSteps = steps(planner.forRecordMaintenance(metaData.getRecordType("OuterRecord")));
+            final List<String> outerSteps = steps(planner.fromStoredType(metaData.getRecordType("OuterRecord")));
             assertThat(outerSteps).containsExactlyInAnyOrder(OUTER_ENTRY + "*[OuterRecord]", ENTRY_OTHER + "*[" + OUTER_ENTRY + "]",
                     OUTER_OTHER + "[OuterRecord]", OUTER_OTHER_ENTRY + "*[" + OUTER_OTHER + "]");
             // Each type comes after the types it is generated from.
@@ -522,18 +522,18 @@ class CompositeSyntheticRecordTypeTest extends FDBRecordStoreQueryTestBase {
             // With the index on OuterOtherEntry disabled, nothing needs OuterOther records either.
             context.asyncToSync(FDBStoreTimer.Waits.WAIT_INDEX_OPERATION,
                     recordStore.markIndexDisabled(CompositeSyntheticRecordTypesHelper.OUTER_OTHER_ENTRY_INDEX));
-            assertThat(steps(new SyntheticRecordPlanner(recordStore).forRecordMaintenance(metaData.getRecordType("OtherRecord"))))
+            assertThat(steps(new SyntheticRecordPlanner(recordStore).fromStoredType(metaData.getRecordType("OtherRecord"))))
                     .containsExactly(ENTRY_OTHER + "*[OtherRecord]");
             commit(context);
         }
     }
 
     @Nonnull
-    private static List<String> steps(@Nullable SyntheticRecordMaintenancePlan plan) {
+    private static List<String> steps(@Nullable SyntheticRecordMultiStepPlan plan) {
         assertThat(plan).isNotNull();
-        return plan.getSteps().stream()
-                .map(step -> step.getRecordType().getName() + (step.isMaintained() ? "*" : "")
-                        + step.getSources().stream().map(SyntheticRecordMaintenancePlan.Source::getSourceRecordType).collect(Collectors.toList()))
+        return plan.steps().stream()
+                .map(step -> step.recordType().getName() + (step.maintained() ? "*" : "")
+                        + step.sourceRecordTypes().stream().sorted().collect(Collectors.toList()))
                 .collect(Collectors.toList());
     }
 

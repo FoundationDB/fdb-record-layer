@@ -139,7 +139,7 @@ public class SyntheticRecordPlannerJoinsTest extends AbstractSyntheticRecordPlan
             assertEquals(expected1, results1);
 
             FDBStoredRecord<Message> record = recordStore.loadRecord(Tuple.from(1002));
-            SyntheticRecordFromStoredRecordPlan plan2 = planner.fromStoredType(record.getRecordType(), false);
+            SyntheticRecordFromStoredRecordPlan plan2 = forJoinConstituent(planner, recordStore.getRecordMetaData(), "ManyToOne", "other");
             assertThat(plan2, SyntheticPlanMatchers.joinedRecord(List.of(
                     PlanMatchers.indexScan(Matchers.allOf(
                             PlanMatchers.indexName("MySimpleRecord$other_rec_no"),
@@ -246,19 +246,21 @@ public class SyntheticRecordPlannerJoinsTest extends AbstractSyntheticRecordPlan
             assertEquals(expected1, results1);
 
             FDBStoredRecord<Message> record = recordStore.loadRecord(Tuple.from(1));
-            SyntheticRecordFromStoredRecordPlan plan2 = planner.fromStoredType(record.getRecordType(), false);
-            assertThat(plan2, SyntheticPlanMatchers.syntheticRecordConcat(List.of(
-                    SyntheticPlanMatchers.joinedRecord(List.of(
-                            PlanMatchers.typeFilter(Matchers.contains("MySimpleRecord"),
-                                    PlanMatchers.scan(PlanMatchers.bounds(PlanMatchers.hasTupleString("[EQUALS $_j1]")))))),
-                    SyntheticPlanMatchers.joinedRecord(List.of(
-                            PlanMatchers.indexScan(Matchers.allOf(
-                                    PlanMatchers.indexName("MySimpleRecord$other_rec_no"),
-                                    PlanMatchers.bounds(PlanMatchers.hasTupleString("[EQUALS $_j1]")))))))));
+            // The record generates synthetic records as either constituent of the self-join.
+            SyntheticRecordFromStoredRecordPlan plan2 = forJoinConstituent(planner, recordStore.getRecordMetaData(), "SelfJoin", "simple1");
+            assertThat(plan2, SyntheticPlanMatchers.joinedRecord(List.of(
+                    PlanMatchers.typeFilter(Matchers.contains("MySimpleRecord"),
+                            PlanMatchers.scan(PlanMatchers.bounds(PlanMatchers.hasTupleString("[EQUALS $_j1]")))))));
+            SyntheticRecordFromStoredRecordPlan plan3 = forJoinConstituent(planner, recordStore.getRecordMetaData(), "SelfJoin", "simple2");
+            assertThat(plan3, SyntheticPlanMatchers.joinedRecord(List.of(
+                    PlanMatchers.indexScan(Matchers.allOf(
+                            PlanMatchers.indexName("MySimpleRecord$other_rec_no"),
+                            PlanMatchers.bounds(PlanMatchers.hasTupleString("[EQUALS $_j1]")))))));
             Multiset<Tuple> expected2 = ImmutableMultiset.of(
                     Tuple.from(-1, Tuple.from(0), Tuple.from(1)),
                     Tuple.from(-1, Tuple.from(1), Tuple.from(2)));
             Multiset<Tuple> results2 = HashMultiset.create(plan2.execute(recordStore, record).map(FDBSyntheticRecord::getPrimaryKey).asList().join());
+            results2.addAll(plan3.execute(recordStore, record).map(FDBSyntheticRecord::getPrimaryKey).asList().join());
             assertEquals(expected2, results2);
         }
     }
