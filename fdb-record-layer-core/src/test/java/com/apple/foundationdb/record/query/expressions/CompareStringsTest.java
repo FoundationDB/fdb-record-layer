@@ -83,15 +83,15 @@ class CompareStringsTest {
     static Stream<Arguments> unpairedSurrogates() {
         return Stream.of(
                 // a lone high surrogate sorts above U+E000–U+FFFF, as a pair would
-                Arguments.of(fromCodePoints(0xE000), "\uD800", -1),
-                Arguments.of(fromCodePoints(0xFFFF), "\uDBFF", -1),
+                Arguments.of(fromCodePoints(0xE000), fromCodePoints(0xD800), -1),
+                Arguments.of(fromCodePoints(0xFFFF), fromCodePoints(0xDBFF), -1),
                 // a lone low surrogate sorts above any high surrogate it is compared with
-                Arguments.of(fromCodePoints(0x1F600), "\uDC00", -1),
-                Arguments.of("a", "\uDC00", -1),
+                Arguments.of(fromCodePoints(0x1F600), fromCodePoints(0xDC00), -1),
+                Arguments.of("a", fromCodePoints(0xDC00), -1),
                 // lone surrogates in a common prefix compare equal, so length decides
-                Arguments.of("\uD800", "\uD800a", -1),
-                Arguments.of("\uD800", "\uD800", 0),
-                Arguments.of("\uDC00", "\uDC00", 0));
+                Arguments.of(fromCodePoints(0xD800), fromCodePoints(0xD800, 'a'), -1),
+                Arguments.of(fromCodePoints(0xD800), fromCodePoints(0xD800), 0),
+                Arguments.of(fromCodePoints(0xDC00), fromCodePoints(0xDC00), 0));
     }
 
     @ParameterizedTest(name = "{0} vs {1}")
@@ -105,8 +105,8 @@ class CompareStringsTest {
     @Test
     void tupleLayerRejectsUnpairedSurrogates() {
         // Why an unpaired surrogate can never be stored in an index, whatever order compareStrings gives it.
-        assertThrows(IllegalArgumentException.class, () -> Tuple.from("\uD800").pack());
-        assertThrows(IllegalArgumentException.class, () -> Tuple.from("\uDC00").pack());
+        assertThrows(IllegalArgumentException.class, () -> Tuple.from(fromCodePoints(0xD800)).pack());
+        assertThrows(IllegalArgumentException.class, () -> Tuple.from(fromCodePoints(0xDC00)).pack());
     }
 
     @Test
