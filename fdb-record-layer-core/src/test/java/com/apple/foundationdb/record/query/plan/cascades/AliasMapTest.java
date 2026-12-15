@@ -56,6 +56,14 @@ public class AliasMapTest {
     }
 
     @Test
+    void testRename() {
+        final AliasMap aliasMap = AliasMap.ofAliases(of("a"), of("c"));
+
+        assertEquals("c", aliasMap.rename("a"));
+        assertThrows(NullPointerException.class, () -> aliasMap.rename("b"));
+    }
+
+    @Test
     public void testDerived() {
         final AliasMap aliasMap =
                 AliasMap.builder()

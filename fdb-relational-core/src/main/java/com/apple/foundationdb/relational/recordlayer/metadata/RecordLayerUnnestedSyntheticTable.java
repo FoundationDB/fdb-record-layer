@@ -99,6 +99,13 @@ public final class RecordLayerUnnestedSyntheticTable extends RecordLayerSyntheti
         return Set.of(parentTableName);
     }
 
+    @Nonnull
+    @Override
+    public RecordLayerUnnestedSyntheticTable withIndex(@Nonnull final RecordLayerIndex index) {
+        return new RecordLayerUnnestedSyntheticTable(alias, parentTableName, parentTableStorageName, constituents,
+                indexesWith(getIndexes(), index), type);
+    }
+
     @Override
     public boolean equals(final Object o) {
         return o instanceof RecordLayerUnnestedSyntheticTable that

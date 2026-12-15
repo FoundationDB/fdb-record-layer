@@ -22,6 +22,7 @@ package com.apple.foundationdb.relational.recordlayer.query.ddl;
 
 import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
 import com.apple.foundationdb.record.query.expressions.Comparisons;
+import com.apple.foundationdb.record.query.plan.cascades.AliasMap;
 import com.apple.foundationdb.record.query.plan.cascades.CorrelationIdentifier;
 import com.apple.foundationdb.record.query.plan.cascades.expressions.RelationalExpression;
 import com.apple.foundationdb.record.query.plan.cascades.predicates.AndPredicate;
@@ -42,22 +43,26 @@ import com.apple.foundationdb.relational.recordlayer.metadata.RecordLayerJoinedS
 import com.apple.foundationdb.relational.recordlayer.metadata.RecordLayerSyntheticTable;
 import com.apple.foundationdb.relational.recordlayer.metadata.RecordLayerTable;
 import com.apple.foundationdb.relational.util.Assert;
-import com.google.common.base.Suppliers;
+import com.google.common.collect.HashMultiset;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.ImmutableMultiset;
+import com.google.common.collect.ImmutableSet;
+import com.google.common.collect.Multiset;
+import com.google.common.collect.Streams;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.Collection;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
-import java.util.function.Supplier;
 
 import static com.apple.foundationdb.record.metadata.Key.Expressions.field;
 
@@ -69,7 +74,7 @@ import static com.apple.foundationdb.record.metadata.Key.Expressions.field;
  * the tables become the synthetic table's join conditions — a joined record is precisely the combination of stored
  * records that satisfies them, so there is nothing left to filter.
  */
-final class RecordLayerJoinedSyntheticTableGenerator implements SyntheticTableGenerator {
+final class RecordLayerJoinedSyntheticTableGenerator extends SyntheticTableGenerator {
 
     private static final String JOINED_TABLE_NAME_PREFIX = "__joined_";
 
@@ -94,44 +99,42 @@ final class RecordLayerJoinedSyntheticTableGenerator implements SyntheticTableGe
      * The equalities relating the constituents, and the filters the definition applies on top of them. The filters are
      * stored with the index and evaluated against the joined record, so that only the joined records the definition
      * asks for are indexed.
-     *
-     * <p>Split on demand rather than on construction, so that {@link #checkSupported} gets to reject an unsupported
-     * shape before the definition's predicates are read as a join.
      */
     @Nonnull
-    private final Supplier<SplitPredicates> split;
+    private final SplitPredicates split;
 
     @Nonnull
     private final Map<String, RecordLayerTable> tableByStorageName;
 
-    @Nonnull
-    private final String syntheticTableName;
-
-    @Nonnull
-    private final Supplier<Type.Record> syntheticType;
-
+    /**
+     * A generator for a synthetic table of the given record type, which is either the type of a synthetic table of its
+     * own or that of an existing one the index is defined on.
+     *
+     * @param syntheticType the record type of the synthetic table the index is defined on
+     */
     private RecordLayerJoinedSyntheticTableGenerator(@Nonnull final Map<CorrelationIdentifier, ConstituentInfo> constituents,
-                                       @Nullable final QueryPredicate predicate,
-                                       @Nonnull final Set<RecordLayerTable> sourceTables,
-                                       @Nonnull final QuantifierValues quantifierValues,
-                                       @Nonnull final String syntheticTableName) {
+                                                     @Nonnull final QuantifierValues quantifierValues,
+                                                     @Nonnull final SplitPredicates split,
+                                                     @Nonnull final Map<String, RecordLayerTable> tableByStorageName,
+                                                     @Nonnull final Type.Record syntheticType,
+                                                     final boolean isOnExistingType) {
+        super(syntheticType, isOnExistingType);
         this.constituents = constituents;
         this.quantifierValues = quantifierValues;
-        this.split = Suppliers.memoize(() -> SplitPredicates.of(predicate, constituents.keySet()));
-        this.tableByStorageName = sourceTables.stream().collect(ImmutableMap.toImmutableMap(table ->
-                        Objects.requireNonNull(table.getType().getStorageName()), Function.identity(), (first, second) -> first));
-        this.syntheticTableName = syntheticTableName;
-        this.syntheticType = Suppliers.memoize(this::computeSyntheticType);
+        this.split = split;
+        this.tableByStorageName = tableByStorageName;
     }
 
     /**
-     * A generator for the index's joined synthetic table, the definition having been found to range over more than one
-     * stored table.
+     * Initializes a generator for the index's joined synthetic table, the definition having been found to range over
+     * more than one stored table. It also checks that a joined synthetic table can express the definition.
      *
      * @param spec what the index is made of, whose predicate carries the join conditions
      * @param indexName the name the definition gives the index
      * @param quantifierValues what the plan's quantifiers stand for, and which of them are stored tables
      * @return a generator for the synthetic table, which every join needs
+     * @throws com.apple.foundationdb.relational.api.exceptions.UncheckedRelationalException if a joined synthetic table
+     * cannot express the definition, see {@link #checkSupported}
      */
     @Nonnull
     static Optional<RecordLayerJoinedSyntheticTableGenerator> initIfNeeded(@Nonnull final IndexSpec spec,
@@ -140,8 +143,14 @@ final class RecordLayerJoinedSyntheticTableGenerator implements SyntheticTableGe
         final var constituents = nameConstituents(quantifierValues.getConstituents());
         // A synthetic table exists for one index, so its name carries that index's.
         final var syntheticTableName = JOINED_TABLE_NAME_PREFIX + indexName;
-        return Optional.of(new RecordLayerJoinedSyntheticTableGenerator(constituents, spec.predicate(),
-                spec.source().tables().keySet(), quantifierValues, syntheticTableName));
+        final var tableByStorageName = spec.source().tables().keySet().stream()
+                .collect(ImmutableMap.toImmutableMap(table -> Objects.requireNonNull(table.getType().getStorageName()),
+                        Function.identity(), (first, second) -> first));
+        final var generator = new RecordLayerJoinedSyntheticTableGenerator(constituents, quantifierValues,
+                SplitPredicates.of(spec.predicate(), constituents.keySet()), tableByStorageName,
+                computeSyntheticType(syntheticTableName, constituents, tableByStorageName), false);
+        generator.checkSupported(spec);
+        return Optional.of(generator);
     }
 
     /**
@@ -176,8 +185,7 @@ final class RecordLayerJoinedSyntheticTableGenerator implements SyntheticTableGe
      *
      * @param spec what the index is made of
      */
-    @Override
-    public void checkSupported(@Nonnull final IndexSpec spec) {
+    private void checkSupported(@Nonnull final IndexSpec spec) {
         final var projection = spec.projection();
         Assert.thatUnchecked(projection.aggregate() == null, ErrorCode.UNSUPPORTED_OPERATION,
                 "Unsupported index definition, an aggregate cannot be defined on a joined synthetic table");
@@ -195,10 +203,9 @@ final class RecordLayerJoinedSyntheticTableGenerator implements SyntheticTableGe
         // would make the index depend on which side it was read through.
         Assert.thatUnchecked(projection.versionValues().isEmpty(), ErrorCode.UNSUPPORTED_OPERATION,
                 "Unsupported index definition, a version column cannot be part of an index over a joined synthetic table");
-        final var predicates = split.get();
         // Every table has to be related to the others, directly or through another table: one left out would be joined
         // to every combination of the rest, which is never what an index wants and is maintained on every insert into it.
-        Assert.thatUnchecked(relatesEveryConstituent(predicates.joinConditions(), constituents), ErrorCode.UNSUPPORTED_OPERATION,
+        Assert.thatUnchecked(relatesEveryConstituent(split.joinConditions(), constituents), ErrorCode.UNSUPPORTED_OPERATION,
                 "Unsupported index definition, an index over more than one table requires a join condition relating them, every table to the others");
     }
 
@@ -351,13 +358,13 @@ final class RecordLayerJoinedSyntheticTableGenerator implements SyntheticTableGe
     @Override
     public IndexSpec rewrite(@Nonnull final IndexSpec spec) {
         Assert.isNullUnchecked(spec.groupBy(), "group by on an index over a joined synthetic table");
-        final var residualPredicates = split.get().residuals();
+        final var residualPredicates = split.residuals();
         final var residual = residualPredicates.isEmpty()
                              ? null
                              : IndexPredicates.conjoin(residualPredicates.stream()
                                      .map(this::rewriteResidual)
                                      .collect(ImmutableList.toImmutableList()));
-        return new IndexSpec(1, IndexSpec.Source.of(generate()), residual, null,
+        return new IndexSpec(1, IndexSpec.Source.ofSyntheticTable(getType()), residual, null,
                 spec.orderBy() == null ? null : rewrite(spec.orderBy()),
                 new IndexSpec.Projection(rewrite(spec.projection().values())));
     }
@@ -434,18 +441,14 @@ final class RecordLayerJoinedSyntheticTableGenerator implements SyntheticTableGe
         return Assert.notNullUnchecked(constituents.get(correlation)).alias();
     }
 
-    @Nonnull
-    @Override
-    public Type.Record getType() {
-        return syntheticType.get();
-    }
-
     /**
      * The synthetic record: one field per joined table, named by the constituent's alias, so that a column of it is an
      * ordinary field path.
      */
     @Nonnull
-    private Type.Record computeSyntheticType() {
+    private static Type.Record computeSyntheticType(@Nonnull final String syntheticTableName,
+                                                    @Nonnull final Map<CorrelationIdentifier, ConstituentInfo> constituents,
+                                                    @Nonnull final Map<String, RecordLayerTable> tableByStorageName) {
         final var fields = ImmutableList.<DataType.StructType.Field>builder();
         var fieldNumber = 1;
         for (final var constituent : constituents.values()) {
@@ -464,16 +467,128 @@ final class RecordLayerJoinedSyntheticTableGenerator implements SyntheticTableGe
      */
     @Nonnull
     @Override
-    public RecordLayerSyntheticTable.Builder generate() {
-        final var builder = RecordLayerJoinedSyntheticTable.newBuilder(syntheticType.get());
-        constituents.values().forEach(constituent ->
-                builder.addConstituent(constituent.alias(),
-                        tableByStorageName.get(constituent.recordTypeName()).getType()));
-        split.get().joinConditions().forEach(condition ->
-                builder.addJoinCondition(new RecordLayerJoinedSyntheticTable.JoinCondition(
-                        aliasOf(condition.leftAlias()), condition.leftExpression(),
-                        aliasOf(condition.rightAlias()), condition.rightExpression())));
+    protected RecordLayerSyntheticTable.Builder generate() {
+        final var builder = RecordLayerJoinedSyntheticTable.newBuilder(getType());
+        joinedConstituents().forEach(builder::addConstituent);
+        joinConditions().forEach(builder::addJoinCondition);
         return builder;
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>Constituents are paired by the table they join, and a pairing is taken if it relates the paired constituents by
+     * the same join conditions, whichever side of the equality each column is written on.
+     */
+    @Nonnull
+    @Override
+    protected Optional<AliasMap> findMatch(@Nonnull final RecordLayerSyntheticTable existingTable) {
+        if (!(existingTable instanceof RecordLayerJoinedSyntheticTable existing)) {
+            return Optional.empty();
+        }
+        final var joinConditions = joinConditions();
+        // number of join conditions do not match, bail out early
+        if (joinConditions.size() != existing.getJoinConditions().size()) {
+            return Optional.empty();
+        }
+        final var storageNames = storageNameByAlias(joinedConstituents());
+        final var existingStorageNames = storageNameByAlias(existing.getConstituents());
+        // constituents' stored names should match
+        if (storageNames.size() != existingStorageNames.size()) {
+            return Optional.empty();
+        }
+        final Multiset<String> unmatched = HashMultiset.create(storageNames.values());
+        for (final String existingStorageName : existingStorageNames.values()) {
+            if (!unmatched.remove(existingStorageName)) {
+                return Optional.empty();
+            }
+        }
+        final var existingJoinConditions = canonical(existing.getJoinConditions());
+        final Iterable<AliasMap> aliasMaps = AliasMap.emptyMap().findCompleteMatches(
+                storageNames.keySet(), ignored -> ImmutableSet.of(),
+                existingStorageNames.keySet(), ignored -> ImmutableSet.of(),
+                (alias, existingAlias, ignored) -> storageNames.get(alias).equals(existingStorageNames.get(existingAlias)));
+        return Streams.stream(aliasMaps)
+                .filter(aliasMap -> canonical(renamed(joinConditions, aliasMap)).equals(existingJoinConditions))
+                .findFirst();
+    }
+
+    @Nonnull
+    @Override
+    protected RecordLayerJoinedSyntheticTableGenerator forEquivalent(@Nonnull final Type.Record existingType,
+                                                                     @Nonnull final AliasMap aliasMap) {
+        final var renamed = ImmutableMap.<CorrelationIdentifier, ConstituentInfo>builder();
+        constituents.forEach((correlation, constituent) -> renamed.put(correlation, new ConstituentInfo(
+                aliasMap.rename(constituent.alias()),
+                constituent.recordTypeName())));
+        return new RecordLayerJoinedSyntheticTableGenerator(renamed.build(), quantifierValues,
+                split, tableByStorageName, existingType, true);
+    }
+
+    /**
+     * {@return the storage name of each constituent's table, by the constituent's alias, in registration order} The
+     * order is the one pairings are enumerated in, so the same existing constituents are picked on every run.
+     */
+    @Nonnull
+    private static Map<CorrelationIdentifier, String> storageNameByAlias(
+            @Nonnull final List<RecordLayerJoinedSyntheticTable.JoinedConstituent> constituents) {
+        final var storageNames = new LinkedHashMap<CorrelationIdentifier, String>();
+        for (final var constituent : constituents) {
+            storageNames.put(CorrelationIdentifier.of(constituent.alias()), constituent.tableStorageName());
+        }
+        return storageNames;
+    }
+
+    @Nonnull
+    private static List<RecordLayerJoinedSyntheticTable.JoinCondition> renamed(
+            @Nonnull final List<RecordLayerJoinedSyntheticTable.JoinCondition> joinConditions,
+            @Nonnull final AliasMap aliasMap) {
+        return joinConditions.stream()
+                .map(condition -> new RecordLayerJoinedSyntheticTable.JoinCondition(
+                        aliasMap.rename(condition.leftAlias()),
+                        condition.leftExpression(),
+                        aliasMap.rename(condition.rightAlias()),
+                        condition.rightExpression()))
+                .collect(ImmutableList.toImmutableList());
+    }
+
+    /**
+     * {@return the join conditions, each in its canonical orientation}
+     */
+    @Nonnull
+    private static ImmutableMultiset<RecordLayerJoinedSyntheticTable.JoinCondition> canonical(
+            @Nonnull final List<RecordLayerJoinedSyntheticTable.JoinCondition> joinConditions) {
+        final var conditions = ImmutableMultiset.<RecordLayerJoinedSyntheticTable.JoinCondition>builder();
+        for (final var condition : joinConditions) {
+            conditions.add(condition.canonicalize());
+        }
+        return conditions.build();
+    }
+
+    /**
+     * {@return one constituent per joined table, in the order the definition names them}
+     */
+    @Nonnull
+    private List<RecordLayerJoinedSyntheticTable.JoinedConstituent> joinedConstituents() {
+        return constituents.values().stream()
+                .map(constituent -> {
+                    final var tableType = tableByStorageName.get(constituent.recordTypeName()).getType();
+                    return new RecordLayerJoinedSyntheticTable.JoinedConstituent(constituent.alias(), tableType.getName(),
+                            Objects.requireNonNull(tableType.getStorageName()));
+                })
+                .collect(ImmutableList.toImmutableList());
+    }
+
+    /**
+     * {@return one join condition per equality relating two constituents, each side named by its constituent's alias}
+     */
+    @Nonnull
+    private List<RecordLayerJoinedSyntheticTable.JoinCondition> joinConditions() {
+        return split.joinConditions().stream()
+                .map(condition -> new RecordLayerJoinedSyntheticTable.JoinCondition(
+                        aliasOf(condition.leftAlias()), condition.leftExpression(),
+                        aliasOf(condition.rightAlias()), condition.rightExpression()))
+                .collect(ImmutableList.toImmutableList());
     }
 
     /**

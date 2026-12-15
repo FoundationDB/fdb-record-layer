@@ -50,6 +50,7 @@ import com.google.common.collect.Multimap;
 import com.google.protobuf.Descriptors;
 
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.BitSet;
 import java.util.Collection;
@@ -63,6 +64,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -526,7 +528,6 @@ public final class RecordLayerSchemaTemplate implements SchemaTemplate {
         @Nonnull
         private final Map<String, RecordLayerStoredQuery> storedQueries;
 
-
         private RecordMetaData cachedMetadata;
 
         private Builder() {
@@ -656,6 +657,49 @@ public final class RecordLayerSchemaTemplate implements SchemaTemplate {
             return this;
         }
 
+        /**
+         * Finds a synthetic table, trying them in the order they were added.
+         *
+         * @param match what is found in a synthetic table, or {@code null} if it is not the one looked for
+         * @param <R> what is found
+         * @return what {@code match} finds in the first synthetic table it finds anything in, or {@code null} if there is
+         * none
+         */
+        @Nullable
+        public <R> R findSyntheticTable(@Nonnull final Function<RecordLayerSyntheticTable, R> match) {
+            for (final var syntheticTable : syntheticTables.values()) {
+                final var found = match.apply(syntheticTable);
+                if (found != null) {
+                    return found;
+                }
+            }
+            return null;
+        }
+
+        /**
+         * Defines an index on the table it names, which is either a stored table or a synthetic one.
+         *
+         * @param index the index
+         * @return this builder
+         */
+        @Nonnull
+        public Builder addIndex(@Nonnull final RecordLayerIndex index) {
+            final var tableName = index.getTableName();
+            final var table = tables.remove(tableName);
+            if (table != null) {
+                // Re-inserted rather than replaced: record type keys follow table order, and adding an index has always
+                // moved the table last, so this keeps the keys of existing schemas.
+                tables.put(tableName, RecordLayerTable.Builder.from(table).addIndex(index).build());
+                return this;
+            }
+            final var syntheticTable = syntheticTables.get(tableName);
+            Assert.notNullUnchecked(syntheticTable, ErrorCode.UNDEFINED_TABLE, "could not find '%s'", tableName);
+            // Replaced in place: synthetic record type keys follow registration order too, so the table keeps its
+            // position and its key.
+            syntheticTables.put(tableName, syntheticTable.withIndex(index));
+            return this;
+        }
+
         @Nonnull
         public Builder addSyntheticTables(@Nonnull final Collection<RecordLayerSyntheticTable> syntheticTables) {
             syntheticTables.forEach(this::addSyntheticTable);
@@ -781,12 +825,6 @@ public final class RecordLayerSchemaTemplate implements SchemaTemplate {
             return tables.values().stream().filter(t -> t.getType().getStorageName().equals(storageName))
                     .findAny()
                     .orElseThrow(() -> Assert.failUnchecked(ErrorCode.UNDEFINED_TABLE, "could not find '" + storageName + "'"));
-        }
-
-        @Nonnull
-        public RecordLayerTable extractTable(@Nonnull final String name) {
-            Assert.thatUnchecked(tables.containsKey(name), ErrorCode.UNDEFINED_TABLE, "could not find '%s'", name);
-            return tables.remove(name);
         }
 
         @Nonnull
