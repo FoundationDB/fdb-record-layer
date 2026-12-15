@@ -71,7 +71,7 @@ import java.util.stream.Stream;
  * <i>mostly</i> according to SQL standard CAST rules.
  */
 @API(API.Status.EXPERIMENTAL)
-public class CastValue extends AbstractValue implements ValueWithChild, Value.RangeMatchableValue {
+public final class CastValue extends AbstractValue implements ValueWithChild, Value.RangeMatchableValue {
 
     /**
      * Map from (sourceType, targetType) to the physical cast operator.

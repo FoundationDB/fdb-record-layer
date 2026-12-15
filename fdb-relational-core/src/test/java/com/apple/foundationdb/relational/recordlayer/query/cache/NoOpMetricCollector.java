@@ -30,7 +30,7 @@ import javax.annotation.Nonnull;
 /**
  * A no-op {@link MetricCollector} for use in tests that do not need to track metrics.
  */
-public class NoOpMetricCollector implements MetricCollector {
+public final class NoOpMetricCollector implements MetricCollector {
 
     public static final NoOpMetricCollector INSTANCE = new NoOpMetricCollector();
 

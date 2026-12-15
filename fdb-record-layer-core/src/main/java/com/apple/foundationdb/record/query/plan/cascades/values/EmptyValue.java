@@ -46,7 +46,7 @@ import java.util.function.Supplier;
  * A value that evaluates to empty.
  */
 @API(API.Status.EXPERIMENTAL)
-public class EmptyValue extends AbstractValue implements LeafValue {
+public final class EmptyValue extends AbstractValue implements LeafValue {
     private static final EmptyValue EMPTY = new EmptyValue();
     private static final ObjectPlanHash BASE_HASH = new ObjectPlanHash("Empty-Value");
 

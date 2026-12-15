@@ -36,7 +36,7 @@ import javax.annotation.Nullable;
  * no longer at its "start"---there is no ambiguity to an external API consumer. However, it remains a potential pitfall.
  */
 @API(API.Status.INTERNAL)
-public class RecordCursorStartContinuation implements RecordCursorContinuation {
+public final class RecordCursorStartContinuation implements RecordCursorContinuation {
     public static final RecordCursorContinuation START = new RecordCursorStartContinuation();
 
     private RecordCursorStartContinuation() {

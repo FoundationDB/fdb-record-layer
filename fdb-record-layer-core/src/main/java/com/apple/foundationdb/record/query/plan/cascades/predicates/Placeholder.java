@@ -44,7 +44,7 @@ import java.util.stream.Stream;
 /**
  * A Placeholder is basically a {@link PredicateWithValueAndRanges} with an alias that is used solely used for index matching.
  */
-public class Placeholder extends PredicateWithValueAndRanges implements WithAlias {
+public final class Placeholder extends PredicateWithValueAndRanges implements WithAlias {
     @Nonnull
     private final CorrelationIdentifier parameterAlias;
 

@@ -3072,7 +3072,7 @@ public class RecordQueryPlanner implements QueryPlanner {
      * prefix scan of that index here but leave all necessary bread crumbs to create a multi-dimensional index scan
      * plan in {@link #matchToPlan(CandidateScan, ScoredMatch)}.
      */
-    private class MultidimensionalAndWithThenPlanner extends AbstractAndWithThenPlanner {
+    private final class MultidimensionalAndWithThenPlanner extends AbstractAndWithThenPlanner {
         /**
          * Accumulate matching comparisons here.
          */

@@ -42,7 +42,7 @@ import java.util.stream.IntStream;
 /**
  * A catalog of functions that provides {@link BuiltInFunction}s.
  */
-public class BuiltInFunctionCatalog {
+public final class BuiltInFunctionCatalog {
     private static final Logger logger = LoggerFactory.getLogger(BuiltInFunctionCatalog.class);
 
     private static final Supplier<Map<FunctionKey, BuiltInFunction<? extends Typed>>> catalogSupplier =
@@ -52,7 +52,6 @@ public class BuiltInFunctionCatalog {
             Suppliers.memoize(BuiltInFunctionCatalog::computeFunctionsByClass);
     
     private BuiltInFunctionCatalog() {
-        // prevent instantiation
     }
 
     private static Map<FunctionKey, BuiltInFunction<? extends Typed>> getFunctionCatalog() {

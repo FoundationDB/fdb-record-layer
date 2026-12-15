@@ -32,9 +32,8 @@ import javax.annotation.Nonnull;
  * {@link Direction}.
  */
 @API(API.Status.EXPERIMENTAL)
-public class OrderedBytesHelpers {
+public final class OrderedBytesHelpers {
     private OrderedBytesHelpers() {
-        // do nothing and prevent instantiation
     }
 
     @Nonnull

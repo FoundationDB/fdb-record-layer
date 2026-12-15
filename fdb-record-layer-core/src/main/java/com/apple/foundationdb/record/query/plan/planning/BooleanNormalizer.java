@@ -62,7 +62,7 @@ import java.util.stream.Collectors;
  * will cause out-of-memory errors.
  */
 @API(API.Status.INTERNAL)
-public class BooleanNormalizer {
+public final class BooleanNormalizer {
     /**
      * The default limit on the size of the DNF that will be produced by the normalizer.
      */

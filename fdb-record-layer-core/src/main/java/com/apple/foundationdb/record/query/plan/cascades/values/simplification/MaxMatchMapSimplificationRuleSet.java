@@ -43,16 +43,16 @@ import java.util.Set;
  */
 @API(API.Status.EXPERIMENTAL)
 @SuppressWarnings("java:S1452")
-public class MaxMatchMapSimplificationRuleSet extends AbstractValueRuleSet<Value, ValueSimplificationRuleCall> {
+public final class MaxMatchMapSimplificationRuleSet extends AbstractValueRuleSet<Value, ValueSimplificationRuleCall> {
     @Nonnull
-    protected static final ValueSimplificationRule<? extends Value> expandRecordRule = new ExpandRecordRule();
+    static final ValueSimplificationRule<? extends Value> expandRecordRule = new ExpandRecordRule();
     @Nonnull
-    protected static final ValueSimplificationRule<? extends FieldValue> expandFusedFieldValueRule = new ExpandFusedFieldValueRule();
+    static final ValueSimplificationRule<? extends FieldValue> expandFusedFieldValueRule = new ExpandFusedFieldValueRule();
     @Nonnull
-    protected static final Set<ValueSimplificationRule<? extends Value>> SIMPLIFICATION_RULES =
+    static final Set<ValueSimplificationRule<? extends Value>> SIMPLIFICATION_RULES =
             ImmutableSet.of(expandRecordRule, expandFusedFieldValueRule);
     @Nonnull
-    protected static final SetMultimap<ValueSimplificationRule<? extends Value>, ValueSimplificationRule<? extends Value>> SIMPLIFICATION_DEPENDS_ON =
+    static final SetMultimap<ValueSimplificationRule<? extends Value>, ValueSimplificationRule<? extends Value>> SIMPLIFICATION_DEPENDS_ON =
             ImmutableSetMultimap.of();
 
     @Nonnull

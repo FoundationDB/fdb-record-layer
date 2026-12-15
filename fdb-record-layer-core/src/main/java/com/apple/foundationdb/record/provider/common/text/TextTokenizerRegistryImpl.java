@@ -46,7 +46,7 @@ import java.util.Map;
  * method on the singleton instance of this class and supplying the additional tokenizer.
  */
 @API(API.Status.EXPERIMENTAL)
-public class TextTokenizerRegistryImpl implements TextTokenizerRegistry {
+public final class TextTokenizerRegistryImpl implements TextTokenizerRegistry {
     @Nonnull
     private static final Logger LOGGER = LoggerFactory.getLogger(TextTokenizerRegistryImpl.class);
     @Nonnull

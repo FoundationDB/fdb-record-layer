@@ -60,7 +60,7 @@ import java.util.stream.Stream;
  * Helper class for finding appropriate indexes for {@link IndexRecordFunction} and {@link IndexAggregateFunction}.
  */
 @API(API.Status.INTERNAL)
-public class IndexFunctionHelper {
+public final class IndexFunctionHelper {
     private IndexFunctionHelper() {
     }
 
@@ -137,7 +137,7 @@ public class IndexFunctionHelper {
      * @return an optional of a bound {@link IndexAggregateFunction} and a {@link IndexMaintainer} if a matching index
      *         was found, {@code Optional.empty()} otherwise.
      */
-    protected static Optional<Pair<IndexAggregateFunction, IndexMaintainer>> bindIndexForPermutableAggregateFunctionCall(
+    static Optional<Pair<IndexAggregateFunction, IndexMaintainer>> bindIndexForPermutableAggregateFunctionCall(
             @Nonnull FDBRecordStore store,
             @Nonnull IndexAggregateFunctionCall functionCall,
             @Nonnull List<String> recordTypeNames,
@@ -225,7 +225,7 @@ public class IndexFunctionHelper {
         return groupKey(getSubKey(grouping.getWholeKey(), 0, grouping.getGroupingCount()));
     }
 
-    protected static KeyExpression groupKey(@Nonnull KeyExpression key) {
+    static KeyExpression groupKey(@Nonnull KeyExpression key) {
         if (key instanceof ThenKeyExpression) {
             final List<KeyExpression> children = ((ThenKeyExpression) key).getChildren();
             int n = children.size();
@@ -243,7 +243,7 @@ public class IndexFunctionHelper {
         return key;
     }
 
-    protected static KeyExpression getSubKey(KeyExpression key, int start, int end) {
+    static KeyExpression getSubKey(KeyExpression key, int start, int end) {
         if (start == end) {
             return EmptyKeyExpression.EMPTY;
         }
@@ -260,7 +260,7 @@ public class IndexFunctionHelper {
         throw new RecordCoreException("grouping breaks apart key other than Then");
     }
 
-    protected static KeyExpression getThenSubKey(ThenKeyExpression then, int columnStart, int columnEnd) {
+    static KeyExpression getThenSubKey(ThenKeyExpression then, int columnStart, int columnEnd) {
         final List<KeyExpression> children = then.getChildren();
         int columnPosition = 0;
         int startChildPosition = -1;

@@ -508,7 +508,7 @@ public class PromoteValue extends AbstractValue implements CreatesDynamicTypesVa
     /**
      * A coercion function for primitive types.
      */
-    public static class PrimitiveCoercionBiFunction implements MessageHelpers.CoercionBiFunction {
+    public static final class PrimitiveCoercionBiFunction implements MessageHelpers.CoercionBiFunction {
         @Nonnull
         private final PhysicalOperator operator;
 

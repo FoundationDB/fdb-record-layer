@@ -98,7 +98,7 @@ public abstract class MultiMatcher<T> implements CollectionMatcher<T> {
      *
      * @param <T> type param
      */
-    public static class SomeMatcher<T> extends MultiMatcher<T> {
+    public static final class SomeMatcher<T> extends MultiMatcher<T> {
         private SomeMatcher(@Nonnull final BindingMatcher<T> downstream) {
             super(downstream);
         }
@@ -131,7 +131,7 @@ public abstract class MultiMatcher<T> implements CollectionMatcher<T> {
      *
      * @param <T> type param
      */
-    public static class AllMatcher<T> extends MultiMatcher<T> {
+    public static final class AllMatcher<T> extends MultiMatcher<T> {
         private AllMatcher(@Nonnull final BindingMatcher<T> downstream) {
             super(downstream);
         }
@@ -164,7 +164,7 @@ public abstract class MultiMatcher<T> implements CollectionMatcher<T> {
      *
      * @param <T> type param
      */
-    public static class AtLeastMatcher<T> extends MultiMatcher<T> {
+    public static final class AtLeastMatcher<T> extends MultiMatcher<T> {
 
         private final int minNumberOfRequiredMatches;
 

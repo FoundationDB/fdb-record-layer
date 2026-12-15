@@ -1036,7 +1036,7 @@ public abstract class DataType {
         @Nonnull
         private final List<EnumValue> values;
 
-        public static class EnumValue {
+        public static final class EnumValue {
             @Nonnull
             private final String name;
 
@@ -1288,7 +1288,7 @@ public abstract class DataType {
             return name;
         }
 
-        public static class Field {
+        public static final class Field {
             @Nonnull
             private final Supplier<Integer> hashCodeSupplier = Suppliers.memoize(this::computeHashCode);
 

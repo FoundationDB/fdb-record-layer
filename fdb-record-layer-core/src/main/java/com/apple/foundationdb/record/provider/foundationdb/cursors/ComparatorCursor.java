@@ -59,7 +59,7 @@ import java.util.function.Supplier;
  * @param <T> the type of elements returned by the cursor
  */
 @API(API.Status.EXPERIMENTAL)
-public class ComparatorCursor<T> extends MergeCursor<T, T, KeyedMergeCursorState<T>> {
+public final class ComparatorCursor<T> extends MergeCursor<T, T, KeyedMergeCursorState<T>> {
     @Nonnull
     private static final Logger logger = LoggerFactory.getLogger(ComparatorCursor.class);
     @Nonnull
@@ -255,7 +255,7 @@ public class ComparatorCursor<T> extends MergeCursor<T, T, KeyedMergeCursorState
     }
 
     @Nonnull
-    protected KeyedMergeCursorState<T> getReferenceState(final List<KeyedMergeCursorState<T>> cursorStates) {
+    KeyedMergeCursorState<T> getReferenceState(final List<KeyedMergeCursorState<T>> cursorStates) {
         return cursorStates.get(referencePlanIndex);
     }
 

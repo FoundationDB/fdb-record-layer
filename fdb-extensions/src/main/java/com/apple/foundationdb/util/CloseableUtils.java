@@ -25,7 +25,7 @@ import com.apple.foundationdb.annotation.API;
 /**
  * Utility methods to help interact with {@link AutoCloseable} classes.
  **/
-public class CloseableUtils {
+public final class CloseableUtils {
     /**
      * A utility to close multiple {@link AutoCloseable} objects, preserving all the caught exceptions.
      * The method would attempt to close all closeables in order, even if some failed.
@@ -65,6 +65,5 @@ public class CloseableUtils {
     }
 
     private CloseableUtils() {
-        // prevent constructor from being called
     }
 }

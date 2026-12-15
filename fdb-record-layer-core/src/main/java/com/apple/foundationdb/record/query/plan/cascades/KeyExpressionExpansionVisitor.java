@@ -518,7 +518,7 @@ public class KeyExpressionExpansionVisitor implements KeyExpressionVisitor<Visit
      * Class that holds the state necessary to expand both primary data access as well as value indexes.
      * This is meant to be a case class. State is immutable, all mutations cause a new state to be generated.
      */
-    public static class VisitorState implements KeyExpressionVisitor.State {
+    public static final class VisitorState implements KeyExpressionVisitor.State {
         /**
          * Correlated input to operators using the current state. This quantifier usually refers to the global record type
          * input or an exploded field (an iteration) defining this state.

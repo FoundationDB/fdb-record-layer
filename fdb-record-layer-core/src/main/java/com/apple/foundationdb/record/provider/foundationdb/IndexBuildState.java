@@ -51,7 +51,7 @@ import java.util.concurrent.CompletableFuture;
  * @see #loadIndexBuildStateAsync(FDBRecordStoreBase, Index)
  */
 @API(API.Status.UNSTABLE)
-public class IndexBuildState {
+public final class IndexBuildState {
     @Nonnull
     private final IndexState indexState;
     @Nullable

@@ -47,7 +47,7 @@ import java.util.Objects;
  * an additional filter on the returned results.
  */
 @API(API.Status.INTERNAL)
-public class FilterSatisfiedMask {
+public final class FilterSatisfiedMask {
 
     @Nonnull
     private final QueryComponent filter;
@@ -415,7 +415,7 @@ public class FilterSatisfiedMask {
      * Thrown if the user requests a child mask from a component, but the mask does
      * not contain that component in any of its children.
      */
-    public class FilterNotFoundException extends RecordCoreException {
+    public final class FilterNotFoundException extends RecordCoreException {
         static final long serialVersionUID = 1L;
 
         private FilterNotFoundException(@Nonnull QueryComponent childFilter) {
@@ -427,7 +427,7 @@ public class FilterSatisfiedMask {
      * Thrown in instances where one expects the underlying filter associated with
      * another <code>FilterSatisfiedMask</code> to match this one but they do not.
      */
-    public class FilterMismatchException extends RecordCoreException {
+    public final class FilterMismatchException extends RecordCoreException {
         static final long serialVersionUID = 1L;
 
         private FilterMismatchException(@Nonnull QueryComponent otherFilter) {

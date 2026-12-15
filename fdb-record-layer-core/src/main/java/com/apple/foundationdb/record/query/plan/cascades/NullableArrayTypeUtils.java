@@ -35,7 +35,7 @@ import java.util.Optional;
 /**
  * A Utils class that holds logic related to nullable arrays.
  */
-public class NullableArrayTypeUtils {
+public final class NullableArrayTypeUtils {
     @Nonnull
     private static final String REPEATED_FIELD_NAME = "values";
 

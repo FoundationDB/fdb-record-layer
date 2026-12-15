@@ -31,7 +31,7 @@ import java.io.IOException;
 /**
  * Utility class for converting Lucene Exceptions to/from Record layer ones.
  */
-public class LuceneExceptions {
+public final class LuceneExceptions {
     /**
      * Convert the exception thrown by Lucene to a {@link RecordCoreException} that can be later interpreted by the higher levels.
      *

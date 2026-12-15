@@ -34,7 +34,7 @@ import javax.annotation.Nonnull;
  * Known hash functions available as index options.
  */
 @API(API.Status.EXPERIMENTAL)
-public class RankedSetHashFunctions {
+public final class RankedSetHashFunctions {
     public static final String JDK = "JDK";
     public static final String CRC = "CRC";
     public static final String RANDOM = "RANDOM";

@@ -48,11 +48,10 @@ import java.util.Set;
  * A property for collecting all {@link ScanComparisons} for the subtree the property is evaluated on.
  */
 @API(API.Status.EXPERIMENTAL)
-public class ComparisonsProperty implements ExpressionProperty<Set<Comparisons.Comparison>> {
+public final class ComparisonsProperty implements ExpressionProperty<Set<Comparisons.Comparison>> {
     private static final ComparisonsProperty COMPARISONS = new ComparisonsProperty();
 
     private ComparisonsProperty() {
-        // prevent outside instantiation
     }
 
     @Nonnull

@@ -31,7 +31,7 @@ import java.util.function.Function;
 /**
  * Class to keep track of matched groupings, matched aggregates, as well as unmatched aggregates (so far).
  */
-public class GroupByMappings {
+public final class GroupByMappings {
     /**
      * A {@link BiMap} from original query grouping {@link Value} to translated query grouping {@link Value} which is
      * specific to a {@link MatchCandidate}.

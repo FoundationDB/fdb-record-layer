@@ -26,7 +26,7 @@ import com.apple.foundationdb.annotation.API;
  * An index on the tokens in a text field.
  */
 @API(API.Status.EXPERIMENTAL)
-public class LuceneIndexTypes {
+public final class LuceneIndexTypes {
 
     public static final String LUCENE = "lucene";
 

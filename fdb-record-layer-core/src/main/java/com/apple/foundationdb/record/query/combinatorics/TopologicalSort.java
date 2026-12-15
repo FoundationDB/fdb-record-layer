@@ -94,10 +94,9 @@ import java.util.function.Supplier;
  */
 @API(API.Status.EXPERIMENTAL)
 @SuppressWarnings({"java:S4738", "java:S3776"})
-public class TopologicalSort {
+public final class TopologicalSort {
 
     private TopologicalSort() {
-        // prevent instantiation
     }
 
     /**
@@ -106,7 +105,7 @@ public class TopologicalSort {
      *
      * @param <T> type
      */
-    private static class BacktrackIterable<T> implements EnumeratingIterable<T> {
+    private static final class BacktrackIterable<T> implements EnumeratingIterable<T> {
         @Nonnull
         private final PartiallyOrderedSet<T> partiallyOrderedSet;
 
@@ -115,7 +114,7 @@ public class TopologicalSort {
         }
 
         @Nonnull
-        protected PartiallyOrderedSet<T> getPartialOrder() {
+        PartiallyOrderedSet<T> getPartialOrder() {
             return partiallyOrderedSet;
         }
 
@@ -301,7 +300,7 @@ public class TopologicalSort {
      *
      * @param <T> type
      */
-    private static class KahnIterable<T> implements EnumeratingIterable<T> {
+    private static final class KahnIterable<T> implements EnumeratingIterable<T> {
         @Nonnull
         private final PartiallyOrderedSet<T> partiallyOrderedSet;
 
@@ -322,7 +321,7 @@ public class TopologicalSort {
         }
     }
 
-    private static class KahnIterator<T> extends AbstractIterator<List<T>> implements EnumeratingIterator<T> {
+    private static final class KahnIterator<T> extends AbstractIterator<List<T>> implements EnumeratingIterator<T> {
         @Nonnull
         private final PartiallyOrderedSet<T> partiallyOrderedSet;
 

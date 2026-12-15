@@ -30,7 +30,7 @@ import javax.annotation.Nonnull;
  */
 @API(API.Status.EXPERIMENTAL)
 @SuppressWarnings("PMD.MissingStaticMethodInNonInstantiatableClass")
-public class LuceneEvents {
+public final class LuceneEvents {
     private LuceneEvents() {
     }
 

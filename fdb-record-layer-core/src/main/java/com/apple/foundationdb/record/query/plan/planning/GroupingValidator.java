@@ -44,7 +44,7 @@ import java.util.List;
  * cannot span multiple values of the grouping key.
  */
 @API(API.Status.INTERNAL)
-class GroupingValidator {
+final class GroupingValidator {
     // TODO: Use QueryToKeyMatcher when planning groups (https://github.com/FoundationDB/fdb-record-layer/issues/21)
     //  Most of what's done here is also done in the QueryToKeyMatcher class, it just also needs information
     //  about what filters were used.

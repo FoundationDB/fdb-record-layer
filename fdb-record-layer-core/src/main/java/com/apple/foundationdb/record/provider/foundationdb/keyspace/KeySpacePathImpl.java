@@ -47,12 +47,12 @@ import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 
-class KeySpacePathImpl implements KeySpacePath {
+final class KeySpacePathImpl implements KeySpacePath {
 
     @Nonnull
-    protected final KeySpaceDirectory directory;
+    final KeySpaceDirectory directory;
     @Nullable
-    protected final KeySpacePath parent;
+    final KeySpacePath parent;
     @Nullable
     private final Object value;
 

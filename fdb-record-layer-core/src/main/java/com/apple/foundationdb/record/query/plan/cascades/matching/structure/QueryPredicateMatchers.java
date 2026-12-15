@@ -52,9 +52,8 @@ import static com.apple.foundationdb.record.query.plan.cascades.matching.structu
  * Additionally, implementors of <code>ExpressionMatcher</code> must use the (default) reference equals.
  */
 @API(API.Status.EXPERIMENTAL)
-public class QueryPredicateMatchers {
+public final class QueryPredicateMatchers {
     private QueryPredicateMatchers() {
-        // do not instantiate
     }
 
     public static TypedMatcher<QueryPredicate> anyPredicate() {

@@ -84,11 +84,10 @@ import java.util.List;
 /**
  * An attribute used to indicate if a plan produces distinct records.
  */
-public class DistinctRecordsProperty implements ExpressionProperty<Boolean> {
+public final class DistinctRecordsProperty implements ExpressionProperty<Boolean> {
     private static final DistinctRecordsProperty DISTINCT_RECORDS = new DistinctRecordsProperty();
 
     private DistinctRecordsProperty() {
-        // prevent outside instantiation
     }
 
     @Nonnull

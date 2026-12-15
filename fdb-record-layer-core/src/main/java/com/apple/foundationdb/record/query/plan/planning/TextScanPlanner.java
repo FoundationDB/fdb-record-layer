@@ -52,7 +52,7 @@ import java.util.List;
  * text query.
  */
 @API(API.Status.INTERNAL)
-public class TextScanPlanner {
+public final class TextScanPlanner {
 
     private static final ImmutableSet<Comparisons.Type> COMPARISONS_NOT_REQUIRING_POSITIONS = ImmutableSet.of(
             Comparisons.Type.TEXT_CONTAINS_ALL,
@@ -278,6 +278,5 @@ public class TextScanPlanner {
     }
 
     private TextScanPlanner() {
-        // This is a utility class containing only static methods
     }
 }

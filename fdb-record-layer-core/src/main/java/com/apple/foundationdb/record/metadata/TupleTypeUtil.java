@@ -38,7 +38,7 @@ import java.util.List;
  * <a href="https://javadoc.io/doc/org.foundationdb/fdb-extensions/">fdb-extensions</a> sub-project
  * which does not (and probably should not) take Protobuf as a dependency.
  */
-class TupleTypeUtil {
+final class TupleTypeUtil {
     @Nonnull
     private static final BigInteger BIG_INT_MAX_LONG = BigInteger.valueOf(Long.MAX_VALUE);
     @Nonnull

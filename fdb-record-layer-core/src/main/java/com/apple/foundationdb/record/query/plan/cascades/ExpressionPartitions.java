@@ -37,9 +37,8 @@ import java.util.stream.Collectors;
 /**
  * Helpers for collections of {@link ExpressionPartition}s.
  */
-public class ExpressionPartitions {
+public final class ExpressionPartitions {
     private ExpressionPartitions() {
-        // do not instantiate
     }
 
     @Nonnull
@@ -51,9 +50,9 @@ public class ExpressionPartitions {
     }
 
     @Nonnull
-    protected static <E extends RelationalExpression, P extends ExpressionPartition<E>> List<P> rollUpTo(@Nonnull final Collection<P> expressionPartitions,
-                                                                                                         @Nonnull final ExpressionProperty<?> property,
-                                                                                                         @Nonnull final PartitionCreator<E, P> partitionCreator) {
+    static <E extends RelationalExpression, P extends ExpressionPartition<E>> List<P> rollUpTo(@Nonnull final Collection<P> expressionPartitions,
+                                                                                               @Nonnull final ExpressionProperty<?> property,
+                                                                                               @Nonnull final PartitionCreator<E, P> partitionCreator) {
         return rollUpTo(expressionPartitions, ImmutableSet.of(property), partitionCreator);
     }
 
@@ -132,13 +131,13 @@ public class ExpressionPartitions {
     }
 
     @Nonnull
-    protected static <E extends RelationalExpression> List<ExpressionPartition<E>> toPartitions(@Nonnull final ExpressionPropertiesMap<E> propertiesMap) {
+    static <E extends RelationalExpression> List<ExpressionPartition<E>> toPartitions(@Nonnull final ExpressionPropertiesMap<E> propertiesMap) {
         return toPartitions(propertiesMap, (PartitionCreator<E, ExpressionPartition<E>>)ExpressionPartition::new);
     }
 
     @Nonnull
-    protected static <E extends RelationalExpression, P extends ExpressionPartition<E>> List<P> toPartitions(@Nonnull final ExpressionPropertiesMap<E> propertiesMap,
-                                                                                                             @Nonnull final PartitionCreator<E, P> partitionCreator) {
+    static <E extends RelationalExpression, P extends ExpressionPartition<E>> List<P> toPartitions(@Nonnull final ExpressionPropertiesMap<E> propertiesMap,
+                                                                                                   @Nonnull final PartitionCreator<E, P> partitionCreator) {
         return toPartitions(propertiesMap.getPartitioningPropertiesExpressionsMap(),
                 propertiesMap.computeNonPartitioningPropertiesMap(), partitionCreator);
     }
@@ -171,7 +170,7 @@ public class ExpressionPartitions {
     }
 
     @FunctionalInterface
-    protected interface PartitionCreator<E extends RelationalExpression, P extends ExpressionPartition<E>> {
+    interface PartitionCreator<E extends RelationalExpression, P extends ExpressionPartition<E>> {
         P create(@Nonnull Map<ExpressionProperty<?>, ?> groupingPropertyMap,
                  @Nonnull Map<E, Map<ExpressionProperty<?>, ?>> groupedPropertyMap);
     }

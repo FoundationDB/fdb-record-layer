@@ -26,7 +26,7 @@ import com.apple.foundationdb.annotation.API;
  * Index types for (geo-)spatial indexes.
  */
 @API(API.Status.EXPERIMENTAL)
-public class GeophileIndexTypes {
+public final class GeophileIndexTypes {
     /**
      * A (geo-)spatial index with using Geophile.
      */

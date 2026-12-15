@@ -161,7 +161,7 @@ public interface MatchInfo {
     /**
      * Implementation of {@link MatchInfo} that represents a match between two expressions.
      */
-    class RegularMatchInfo implements MatchInfo {
+    final class RegularMatchInfo implements MatchInfo {
         /**
          * Parameter bindings for this match.
          */
@@ -659,7 +659,7 @@ public interface MatchInfo {
      *     </li>
      * </ul>
      */
-    class AdjustedMatchInfo implements MatchInfo {
+    final class AdjustedMatchInfo implements MatchInfo {
         @Nonnull
         private final MatchInfo underlying;
 
@@ -760,7 +760,7 @@ public interface MatchInfo {
      * Builder for an adjusted {@link MatchInfo}.
      */
     @SuppressWarnings("unused")
-    class AdjustedBuilder {
+    final class AdjustedBuilder {
         @Nonnull
         private final MatchInfo underlying;
 

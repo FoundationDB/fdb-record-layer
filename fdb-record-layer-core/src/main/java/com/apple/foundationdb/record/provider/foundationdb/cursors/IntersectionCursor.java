@@ -43,7 +43,7 @@ import java.util.function.Function;
  * @see IntersectionMultiCursor
  */
 @API(API.Status.UNSTABLE)
-public class IntersectionCursor<T> extends IntersectionCursorBase<T, T> {
+public final class IntersectionCursor<T> extends IntersectionCursorBase<T, T> {
 
     private IntersectionCursor(@Nonnull Function<? super T, ? extends List<Object>> comparisonKeyFunction,
                                boolean reverse, @Nonnull List<KeyedMergeCursorState<T>> cursorStates,

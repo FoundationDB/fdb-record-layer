@@ -66,7 +66,7 @@ import static com.apple.foundationdb.async.AsyncUtil.whileTrue;
  * More helpers in the spirit of {@link AsyncUtil}.
  */
 @API(API.Status.UNSTABLE)
-public class MoreAsyncUtil {
+public final class MoreAsyncUtil {
 
     private static final Supplier<ScheduledThreadPoolExecutor> scheduledExecutorSupplier = Suppliers.memoize(() -> {
         ThreadFactory threadFactory = new ThreadFactoryBuilder()
@@ -1397,9 +1397,6 @@ public class MoreAsyncUtil {
         }
     }
 
-    /**
-     * This is a static class, and should not be instantiated.
-     **/
     private MoreAsyncUtil() {
     }
 
@@ -1408,7 +1405,7 @@ public class MoreAsyncUtil {
      * complete within the specified deadline time.
      */
     @SuppressWarnings("serial")
-    public static class DeadlineExceededException extends LoggableException {
+    public static final class DeadlineExceededException extends LoggableException {
         private DeadlineExceededException(long deadlineTimeMillis) {
             super("deadline exceeded");
             addLogInfo("deadlineTimeMillis", deadlineTimeMillis);

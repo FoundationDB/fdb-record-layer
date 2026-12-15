@@ -98,9 +98,8 @@ import static com.apple.foundationdb.record.query.plan.cascades.matching.structu
  * Matchers for descendants of {@link com.apple.foundationdb.record.query.plan.plans.RecordQueryPlan}.
  */
 @SuppressWarnings("PMD.TooManyStaticImports")
-public class RecordQueryPlanMatchers {
+public final class RecordQueryPlanMatchers {
     private RecordQueryPlanMatchers() {
-        // do not instantiate
     }
 
     public static BindingMatcher<RecordQueryPlan> anyPlan() {

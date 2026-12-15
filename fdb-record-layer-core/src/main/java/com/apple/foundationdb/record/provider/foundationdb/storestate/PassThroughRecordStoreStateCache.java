@@ -38,7 +38,7 @@ import java.util.concurrent.CompletableFuture;
  * <p>Note that this class is a singleton as it requires no state.
  */
 @API(API.Status.EXPERIMENTAL)
-public class PassThroughRecordStoreStateCache implements FDBRecordStoreStateCache {
+public final class PassThroughRecordStoreStateCache implements FDBRecordStoreStateCache {
     @Nonnull
     private static final PassThroughRecordStoreStateCache INSTANCE = new PassThroughRecordStoreStateCache();
 

@@ -71,12 +71,12 @@ import java.util.stream.StreamSupport;
  * {@link Type.Record} type.
  */
 @API(API.Status.EXPERIMENTAL)
-public class RecordConstructorValue extends AbstractValue implements AggregateValue, CreatesDynamicTypesValue {
+public final class RecordConstructorValue extends AbstractValue implements AggregateValue, CreatesDynamicTypesValue {
     private static final ObjectPlanHash BASE_HASH = new ObjectPlanHash("Record-Constructor-Value");
     @Nonnull
     private final Type.Record resultType;
     @Nonnull
-    protected final List<Column<? extends Value>> columns;
+    final List<Column<? extends Value>> columns;
     @Nonnull
     private final Supplier<Integer> hashCodeWithoutChildrenSupplier;
 

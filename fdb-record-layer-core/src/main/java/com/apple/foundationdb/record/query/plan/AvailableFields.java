@@ -71,7 +71,7 @@ import java.util.function.Predicate;
  * when it is not actually available on a partial record.
  */
 @SuppressWarnings("ALL")
-public class AvailableFields {
+public final class AvailableFields {
     @Nonnull
     public static final AvailableFields ALL_FIELDS = new AvailableFields(null);
     @Nonnull
@@ -363,7 +363,7 @@ public class AvailableFields {
      * A pair of a tuple source (key or value) and an index within that tuple source.
      */
     @API(API.Status.INTERNAL)
-    public static class FieldData {
+    public static final class FieldData {
         @Nonnull
         private final IndexKeyValueToPartialRecord.TupleSource source;
         @Nonnull

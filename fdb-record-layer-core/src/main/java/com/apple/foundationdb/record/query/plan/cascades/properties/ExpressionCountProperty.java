@@ -42,7 +42,7 @@ import java.util.function.Predicate;
  * A property representing the count of any of a set of relational planner expression types in a relational
  * planner expression: that is, the number of times one of those types appears in the DAG of the root expression.
  */
-public class ExpressionCountProperty implements ExpressionProperty<Integer> {
+public final class ExpressionCountProperty implements ExpressionProperty<Integer> {
     /**
      * Counts "select-like" relational expressions in a subtree. This is used by {@link SelectMergeRule} to estimate
      * the complexity of a child branch when choosing merge candidates.

@@ -30,10 +30,9 @@ import java.util.Set;
 /**
  * Plan partition helpers.
  */
-public class PlanPartitions {
+public final class PlanPartitions {
 
     private PlanPartitions() {
-        // do not instantiate
     }
 
     @Nonnull

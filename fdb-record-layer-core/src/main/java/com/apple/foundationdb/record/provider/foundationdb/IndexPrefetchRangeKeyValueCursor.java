@@ -36,7 +36,7 @@ import javax.annotation.Nonnull;
  * the record for a particular index entry.
  */
 @API(API.Status.EXPERIMENTAL)
-public class IndexPrefetchRangeKeyValueCursor extends KeyValueCursorBase<MappedKeyValue> {
+public final class IndexPrefetchRangeKeyValueCursor extends KeyValueCursorBase<MappedKeyValue> {
     private IndexPrefetchRangeKeyValueCursor(@Nonnull final FDBRecordContext context,
                                              @Nonnull final AsyncIterator<MappedKeyValue> iterator,
                                              int prefixLength,
@@ -51,7 +51,7 @@ public class IndexPrefetchRangeKeyValueCursor extends KeyValueCursorBase<MappedK
      * A Builder for the cursor.
      */
     @API(API.Status.EXPERIMENTAL)
-    public static class Builder extends KeyValueCursorBase.Builder<Builder> {
+    public static final class Builder extends KeyValueCursorBase.Builder<Builder> {
         // The HopInfo that is used for the getRangeAndFlatMap call
         private final byte[] mapper;
 

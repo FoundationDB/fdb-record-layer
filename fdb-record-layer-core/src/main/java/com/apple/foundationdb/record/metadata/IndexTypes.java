@@ -31,7 +31,7 @@ import com.apple.foundationdb.record.FunctionNames;
  * @see com.apple.foundationdb.record.provider.foundationdb.IndexMaintainerRegistry
  */
 @API(API.Status.UNSTABLE)
-public class IndexTypes {
+public final class IndexTypes {
 
     /**
      * A normal index on field values.

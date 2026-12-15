@@ -67,7 +67,7 @@ import java.util.function.Supplier;
  * Represents a compile-time range that can be evaluated against other compile-time ranges with an optional list
  * of deferred ranges that cannot be evaluated at compile-time but can still be used as scan index prefix.
  */
-public class RangeConstraints implements PlanHashable, Correlated<RangeConstraints>, UsesValueEquivalence<RangeConstraints>, PlanSerializable {
+public final class RangeConstraints implements PlanHashable, Correlated<RangeConstraints>, UsesValueEquivalence<RangeConstraints>, PlanSerializable {
 
     @Nonnull
     private final Supplier<List<Comparisons.Comparison>> comparisonsCalculator;
@@ -510,7 +510,7 @@ public class RangeConstraints implements PlanHashable, Correlated<RangeConstrain
     /**
      * Represents a range boundary.
      */
-    static class Boundary implements Comparable<Boundary> {
+    static final class Boundary implements Comparable<Boundary> {
 
         @Nonnull
         private final Tuple tuple;
@@ -708,7 +708,7 @@ public class RangeConstraints implements PlanHashable, Correlated<RangeConstrain
     /**
      * Builds an instance of {@link RangeConstraints}.
      */
-    public static class Builder {
+    public static final class Builder {
 
         @Nonnull
         private ImmutableSet.Builder<Comparisons.Comparison> compilableComparisons;

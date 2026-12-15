@@ -37,7 +37,7 @@ import java.util.concurrent.Executor;
  *
  * @param <T> the type of object that the opener returns
  */
-public class LazyOpener<T> {
+public final class LazyOpener<T> {
 
     private final CompletableFuture<Void> starter;
     private final CompletableFuture<T> future;

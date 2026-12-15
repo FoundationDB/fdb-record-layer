@@ -42,10 +42,9 @@ import java.util.Set;
  * Utility class to provide helpers related to the computation of the transitive closure of a partial order.
  */
 @API(API.Status.EXPERIMENTAL)
-public class TransitiveClosure {
+public final class TransitiveClosure {
 
     private TransitiveClosure() {
-        // prevent instantiation
     }
 
     /**

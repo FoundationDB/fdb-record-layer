@@ -272,7 +272,7 @@ class LazyCloseableTest {
         });
     }
 
-    private static class CountingCloseable implements Closeable {
+    private static final class CountingCloseable implements Closeable {
         final int openCounts;
         final AtomicInteger closeCounter;
         final boolean failOnClose;

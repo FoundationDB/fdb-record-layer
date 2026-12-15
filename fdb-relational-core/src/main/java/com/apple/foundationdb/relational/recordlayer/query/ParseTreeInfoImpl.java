@@ -54,7 +54,7 @@ public final class ParseTreeInfoImpl implements ParseTreeInfo {
         this.queryType = queryType;
     }
 
-    private static class QueryTypeVisitor extends RelationalParserBaseVisitor<ParseTreeInfoImpl> {
+    private static final class QueryTypeVisitor extends RelationalParserBaseVisitor<ParseTreeInfoImpl> {
 
         @Nonnull
         private final ParseTree rootContext;

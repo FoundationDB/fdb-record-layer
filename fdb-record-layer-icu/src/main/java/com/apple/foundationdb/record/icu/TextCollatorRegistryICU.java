@@ -40,7 +40,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 @API(API.Status.EXPERIMENTAL)
 @SuppressWarnings("checkstyle:abbreviationaswordinname") // Allow ICU here.
-public class TextCollatorRegistryICU implements TextCollatorRegistry {
+public final class TextCollatorRegistryICU implements TextCollatorRegistry {
     public static final TextCollatorRegistryICU INSTANCE = new TextCollatorRegistryICU();
 
     private static final String DEFAULT_LOCALE = "";
@@ -84,7 +84,7 @@ public class TextCollatorRegistryICU implements TextCollatorRegistry {
         });
     }
 
-    protected static class TextCollatorICU implements TextCollator {
+    static class TextCollatorICU implements TextCollator {
         @Nonnull
         private final Collator collator;
         

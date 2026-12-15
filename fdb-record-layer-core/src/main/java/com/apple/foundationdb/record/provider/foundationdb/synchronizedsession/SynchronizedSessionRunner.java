@@ -56,7 +56,7 @@ import java.util.function.Function;
  * @see SynchronizedSession
  */
 @API(API.Status.EXPERIMENTAL)
-public class SynchronizedSessionRunner implements FDBDatabaseRunner {
+public final class SynchronizedSessionRunner implements FDBDatabaseRunner {
 
     private FDBDatabaseRunnerImpl underlying;
     private SynchronizedSession session;

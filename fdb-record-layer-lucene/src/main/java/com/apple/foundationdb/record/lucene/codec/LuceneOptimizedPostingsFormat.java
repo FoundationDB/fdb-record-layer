@@ -71,7 +71,7 @@ public class LuceneOptimizedPostingsFormat extends PostingsFormat {
         return new LazyFieldsProducer(state);
     }
 
-    private static class LazyFieldsProducer extends FieldsProducer {
+    private static final class LazyFieldsProducer extends FieldsProducer {
 
         private final LazyCloseable<FieldsProducer> fieldsProducer;
 

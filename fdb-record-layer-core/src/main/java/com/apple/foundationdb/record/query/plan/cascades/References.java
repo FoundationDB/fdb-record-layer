@@ -47,9 +47,8 @@ import static com.apple.foundationdb.record.query.plan.cascades.properties.Refer
 /**
  * Utility methods for {@link Reference}s.
  */
-public class References {
+public final class References {
     private References() {
-        // do not instantiate
     }
 
     /**

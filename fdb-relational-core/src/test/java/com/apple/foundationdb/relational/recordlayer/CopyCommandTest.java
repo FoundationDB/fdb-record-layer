@@ -891,7 +891,7 @@ public class CopyCommandTest {
         });
     }
 
-    private static class Moveable {
+    private static final class Moveable {
         final SchemaInfo source;
         final SchemaInfo dest;
         final String templateName;

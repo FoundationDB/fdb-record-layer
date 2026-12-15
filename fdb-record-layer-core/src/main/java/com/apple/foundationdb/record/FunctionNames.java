@@ -26,7 +26,7 @@ import com.apple.foundationdb.annotation.API;
  * Names of core-supported query functions.
  */
 @API(API.Status.UNSTABLE)
-public class FunctionNames {
+public final class FunctionNames {
 
     /* Aggregate functions */
     public static final String MIN = "min";

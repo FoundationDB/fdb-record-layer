@@ -56,7 +56,7 @@ import java.util.function.Supplier;
 /**
  * Helper class for highlighting search matches.
  */
-public class LuceneHighlighting {
+public final class LuceneHighlighting {
     private LuceneHighlighting() {
     }
 

@@ -53,7 +53,7 @@ import java.util.function.Function;
  */
 @API(API.Status.EXPERIMENTAL)
 @SuppressWarnings({"java:S1452", "PMD.FieldDeclarationsShouldBeAtStartOfClass"})
-public class OrderingValueComputationRuleSet<O extends SortOrder, P extends OrderingPart<O>> extends ValueComputationRuleSet<OrderingPartCreator<O, P>, P> {
+public final class OrderingValueComputationRuleSet<O extends SortOrder, P extends OrderingPart<O>> extends ValueComputationRuleSet<OrderingPartCreator<O, P>, P> {
 
     private OrderingValueComputationRuleSet(@Nonnull final Set<? extends AbstractValueRule<NonnullPair<Value, P>, ValueComputationRuleCall<OrderingPartCreator<O, P>, P>, ? extends Value>> rules,
                                             @Nonnull final SetMultimap<? extends AbstractValueRule<NonnullPair<Value, P>, ValueComputationRuleCall<OrderingPartCreator<O, P>, P>, ? extends Value>, ? extends AbstractValueRule<NonnullPair<Value, P>, ValueComputationRuleCall<OrderingPartCreator<O, P>, P>, ? extends Value>> dependsOn) {
@@ -61,19 +61,19 @@ public class OrderingValueComputationRuleSet<O extends SortOrder, P extends Orde
     }
 
     @Nonnull
-    protected static <O extends SortOrder, P extends OrderingPart<O>> ValueComputationRule<OrderingPartCreator<O, P>, P, ArithmeticValue> eliminateArithmeticValueWithConstantRule(@Nonnull final O sortOrder) {
+    static <O extends SortOrder, P extends OrderingPart<O>> ValueComputationRule<OrderingPartCreator<O, P>, P, ArithmeticValue> eliminateArithmeticValueWithConstantRule(@Nonnull final O sortOrder) {
         return ValueComputationRule.fromSimplificationRule(
                 new EliminateArithmeticValueWithConstantRule(),
                 (creator, value, ignored) -> Objects.requireNonNull(creator).create(value, sortOrder));
     }
 
     @Nonnull
-    protected static <O extends SortOrder, P extends OrderingPart<O>> ValueComputationRule<OrderingPartCreator<O, P>, P, ToOrderedBytesValue> computeToOrderedBytesValueRule(@Nonnull final Function<Direction, O> directionToSortOrderFunction) {
+    static <O extends SortOrder, P extends OrderingPart<O>> ValueComputationRule<OrderingPartCreator<O, P>, P, ToOrderedBytesValue> computeToOrderedBytesValueRule(@Nonnull final Function<Direction, O> directionToSortOrderFunction) {
         return new ComputeToOrderedBytesValueRule<>(directionToSortOrderFunction);
     }
 
     @Nonnull
-    protected static <O extends SortOrder, P extends OrderingPart<O>> ValueComputationRule<OrderingPartCreator<O, P>, P, Value> defaultOrderingPartRule(@Nonnull final O sortOrder) {
+    static <O extends SortOrder, P extends OrderingPart<O>> ValueComputationRule<OrderingPartCreator<O, P>, P, Value> defaultOrderingPartRule(@Nonnull final O sortOrder) {
         return new DefaultOrderingPartRule<>(sortOrder);
     }
 

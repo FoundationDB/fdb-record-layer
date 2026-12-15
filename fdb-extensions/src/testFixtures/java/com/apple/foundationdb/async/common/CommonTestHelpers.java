@@ -59,7 +59,6 @@ public final class CommonTestHelpers {
     public static final long ASYNC_TO_SYNC_TIMEOUT_MINUTES = 2L;
 
     private CommonTestHelpers() {
-        // nothing
     }
 
     /**

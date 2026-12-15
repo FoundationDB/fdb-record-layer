@@ -159,7 +159,7 @@ public class PlanSerializationContext {
             value = "HE_INHERITS_EQUALS_USE_HASHCODE",
             justification = "Superclass overloads equals just for documentation. This is also a singleton anyway with a " +
                     "private constructor, so equals and hash code are not useful")
-    private static class RecordTypeWithNameEquivalence extends Equivalence<Type.Record> {
+    private static final class RecordTypeWithNameEquivalence extends Equivalence<Type.Record> {
         private RecordTypeWithNameEquivalence() {
         }
 

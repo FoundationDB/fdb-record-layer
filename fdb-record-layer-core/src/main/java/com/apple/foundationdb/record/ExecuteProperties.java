@@ -38,7 +38,7 @@ import java.util.List;
  * </ul>
  */
 @API(API.Status.UNSTABLE)
-public class ExecuteProperties {
+public final class ExecuteProperties {
     /**
      * A constant representing that no time limit is set.
      */
@@ -53,13 +53,13 @@ public class ExecuteProperties {
 
     // the isolation level at which the scan takes place
     @Nonnull
-    protected final IsolationLevel isolationLevel;
+    final IsolationLevel isolationLevel;
 
     // number of records to skip; skipping happens before any rowLimit is applied.
-    protected final int skip;
+    final int skip;
 
     // limit the maximum number of records to return
-    protected final int rowLimit;
+    final int rowLimit;
 
     // a limit on the length of time that the cursor will run for.
     private final long timeLimit;
@@ -346,8 +346,8 @@ public class ExecuteProperties {
      */
     @SuppressWarnings("java:S107")
     @Nonnull
-    protected ExecuteProperties copy(int skip, int rowLimit, long timeLimit, @Nonnull IsolationLevel isolationLevel,
-                                     @Nonnull ExecuteState state, boolean failOnScanLimitReached, CursorStreamingMode defaultCursorStreamingMode, boolean isDryRun) {
+    ExecuteProperties copy(int skip, int rowLimit, long timeLimit, @Nonnull IsolationLevel isolationLevel,
+                           @Nonnull ExecuteState state, boolean failOnScanLimitReached, CursorStreamingMode defaultCursorStreamingMode, boolean isDryRun) {
         return new ExecuteProperties(skip, rowLimit, isolationLevel, timeLimit, state, failOnScanLimitReached, defaultCursorStreamingMode, isDryRun);
     }
 
@@ -412,7 +412,7 @@ public class ExecuteProperties {
      * ExecuteProperties.newBuilder().setSkip(s).setReturnedRowLimit(l).build()
      * </code></pre>
      */
-    public static class Builder {
+    public static final class Builder {
         private IsolationLevel isolationLevel = IsolationLevel.SERIALIZABLE;
         private int skip = 0;
         private int rowLimit = ReadTransaction.ROW_LIMIT_UNLIMITED;

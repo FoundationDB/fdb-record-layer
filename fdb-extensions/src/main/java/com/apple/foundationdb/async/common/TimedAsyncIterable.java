@@ -48,7 +48,6 @@ import java.util.function.LongConsumer;
  */
 public final class TimedAsyncIterable {
     private TimedAsyncIterable() {
-        // utility class
     }
 
     /**

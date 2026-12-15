@@ -38,7 +38,7 @@ import java.util.List;
  * A dummy class for use within unit tests to check paths within the code base that are supposed
  * to throw an error if they counter a {@link KeyExpression} that they don't know about.
  */
-public class UnknownKeyExpression extends BaseKeyExpression {
+public final class UnknownKeyExpression extends BaseKeyExpression {
     private static final ObjectPlanHash BASE_HASH = new ObjectPlanHash("Unknown-Key-Expression");
 
 

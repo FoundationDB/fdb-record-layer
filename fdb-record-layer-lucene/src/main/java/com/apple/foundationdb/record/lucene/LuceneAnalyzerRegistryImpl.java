@@ -45,7 +45,7 @@ import java.util.TreeMap;
  * is used by the {@link LuceneIndexMaintainer}
  * in order to choose the analyzer for a block of text.
  */
-public class LuceneAnalyzerRegistryImpl implements LuceneAnalyzerRegistry {
+public final class LuceneAnalyzerRegistryImpl implements LuceneAnalyzerRegistry {
     @Nonnull
     private static final Logger LOGGER = LoggerFactory.getLogger(LuceneAnalyzerRegistryImpl.class);
     @Nonnull

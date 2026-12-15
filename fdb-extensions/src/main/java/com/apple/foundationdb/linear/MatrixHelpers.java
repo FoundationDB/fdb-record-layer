@@ -23,10 +23,9 @@ package com.apple.foundationdb.linear;
 import javax.annotation.Nonnull;
 import java.util.Random;
 
-public class MatrixHelpers {
+public final class MatrixHelpers {
 
     private MatrixHelpers() {
-        // nothing
     }
     
     @Nonnull

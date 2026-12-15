@@ -52,7 +52,7 @@ public class LuceneOptimizedPointsFormat extends PointsFormat {
         return new LazyPointsReader(state);
     }
 
-    private class LazyPointsReader extends PointsReader {
+    private final class LazyPointsReader extends PointsReader {
 
         private LazyCloseable<PointsReader> pointsReader;
 

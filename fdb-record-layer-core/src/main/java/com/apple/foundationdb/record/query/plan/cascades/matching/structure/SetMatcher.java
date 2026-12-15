@@ -46,7 +46,7 @@ import static com.apple.foundationdb.record.query.plan.cascades.matching.structu
  * @param <T> the bindable type that this matcher binds to
  */
 @API(API.Status.EXPERIMENTAL)
-public class SetMatcher<T> implements CollectionMatcher<T> {
+public final class SetMatcher<T> implements CollectionMatcher<T> {
     @Nonnull
     private final Collection<? extends BindingMatcher<? extends T>> downstreams;
 

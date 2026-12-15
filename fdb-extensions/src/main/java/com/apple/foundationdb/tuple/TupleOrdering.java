@@ -32,7 +32,7 @@ import java.util.List;
  * Helper methods for encoding {@link Tuple}s in ways that implement SQL-like ordering.
  */
 @API(API.Status.UNSTABLE)
-public class TupleOrdering {
+public final class TupleOrdering {
     /**
      * Extended tuple code used to represent a null for `NULLS LAST`.
      * Does not need to be a fully supported tuple code since ordered encoding is treated as a byte array.

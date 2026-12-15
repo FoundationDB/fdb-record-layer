@@ -48,7 +48,7 @@ import java.util.function.Function;
  *
  * @param <T> the element type
  */
-public class FindingMatcher<T> extends BaseMatcher<T> implements PredicatedMatcher {
+public final class FindingMatcher<T> extends BaseMatcher<T> implements PredicatedMatcher {
     /**
      * Match predicate that rejects or accepts the matching for an individual pair of elements.
      */

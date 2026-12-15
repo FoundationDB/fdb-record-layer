@@ -51,12 +51,12 @@ import java.util.List;
  */
 @SuppressWarnings("PMD.MissingStaticMethodInNonInstantiatableClass")
 @API(API.Status.UNSTABLE)
-public class Key {
+public final class Key {
 
     /**
      * Holder class for the static methods for creating Key Expressions.
      */
-    public static class Expressions {
+    public static final class Expressions {
         /** The name of the key field in Protobuf {@code map} messages. */
         @Nonnull
         public static final String MAP_KEY_FIELD = "key";

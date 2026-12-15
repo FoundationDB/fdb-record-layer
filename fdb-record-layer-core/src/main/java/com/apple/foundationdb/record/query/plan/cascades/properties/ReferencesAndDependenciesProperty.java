@@ -37,12 +37,11 @@ import java.util.Objects;
 /**
  * This property establishes a partial order over the expressions contained in a subgraph.
  */
-public class ReferencesAndDependenciesProperty implements ExpressionProperty<PartiallyOrderedSet<Reference>> {
+public final class ReferencesAndDependenciesProperty implements ExpressionProperty<PartiallyOrderedSet<Reference>> {
     private static final ReferencesAndDependenciesProperty REFERENCES_AND_DEPENDENCIES =
             new ReferencesAndDependenciesProperty();
 
     private ReferencesAndDependenciesProperty() {
-        // prevent outside instantiation
     }
 
     @Nonnull

@@ -289,7 +289,7 @@ public class ExpressionToTuplePathVisitor implements KeyExpressionVisitor<Expres
     /**
      * State class.
      */
-    public static class State implements KeyExpressionVisitor.State {
+    public static final class State implements KeyExpressionVisitor.State {
         @Nonnull
         private final OrdinalWithParent ordinalWithParent;
 

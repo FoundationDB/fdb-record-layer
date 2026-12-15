@@ -30,7 +30,7 @@ import javax.annotation.Nonnull;
  * A factory for creating {@link ReadVersionRecordStoreStateCache}s.
  */
 @API(API.Status.EXPERIMENTAL)
-public class ReadVersionRecordStoreStateCacheFactory implements FDBRecordStoreStateCacheFactory {
+public final class ReadVersionRecordStoreStateCacheFactory implements FDBRecordStoreStateCacheFactory {
     /**
      * Default refresh time for cache entries (in milliseconds). By default, this is set to 5 seconds, which
      * is equal to the FoundationDB

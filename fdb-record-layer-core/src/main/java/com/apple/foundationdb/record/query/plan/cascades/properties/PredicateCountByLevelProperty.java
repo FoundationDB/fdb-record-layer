@@ -50,12 +50,11 @@ import java.util.stream.Collectors;
  *
  * <p>See also {@link PredicatePushDownRule}.
  */
-public class PredicateCountByLevelProperty implements ExpressionProperty<PredicateCountByLevelProperty.PredicateCountByLevelInfo> {
+public final class PredicateCountByLevelProperty implements ExpressionProperty<PredicateCountByLevelProperty.PredicateCountByLevelInfo> {
     @Nonnull
     private static final PredicateCountByLevelProperty PREDICATE_COUNT_BY_LEVEL = new PredicateCountByLevelProperty();
 
     private PredicateCountByLevelProperty() {
-        // prevent outside instantiation
     }
 
     /**
@@ -184,7 +183,6 @@ public class PredicateCountByLevelProperty implements ExpressionProperty<Predica
         private static final PredicateCountByLevelVisitor VISITOR = new PredicateCountByLevelVisitor();
 
         private PredicateCountByLevelVisitor() {
-            // prevent outside instantiation
         }
 
         @Nonnull

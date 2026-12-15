@@ -47,7 +47,7 @@ import java.util.function.Supplier;
 /**
  * Checks whether a {@link Value}'s evaluation conforms to its result type.
  */
-public class OfTypeValue extends AbstractValue implements Value.RangeMatchableValue, ValueWithChild {
+public final class OfTypeValue extends AbstractValue implements Value.RangeMatchableValue, ValueWithChild {
     private static final ObjectPlanHash BASE_HASH = new ObjectPlanHash("Of-Type-Value");
 
     @Nonnull

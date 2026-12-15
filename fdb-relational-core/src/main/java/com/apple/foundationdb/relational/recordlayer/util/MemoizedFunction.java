@@ -32,7 +32,7 @@ import java.util.concurrent.ConcurrentHashMap;
  * @param <T> The type of the function domain.
  * @param <U> The type of the function codomain.
  */
-public class MemoizedFunction<T, U> {
+public final class MemoizedFunction<T, U> {
 
     @Nonnull
     private final Map<T, U> cache;

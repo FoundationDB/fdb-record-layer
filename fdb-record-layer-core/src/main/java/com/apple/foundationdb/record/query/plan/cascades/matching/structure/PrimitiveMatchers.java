@@ -34,10 +34,9 @@ import java.util.stream.Stream;
 /**
  * Binding matchers ({@link BindingMatcher}) for primitive types.
  */
-public class PrimitiveMatchers {
+public final class PrimitiveMatchers {
 
     private PrimitiveMatchers() {
-        // do not instantiate
     }
 
     /**

@@ -42,7 +42,7 @@ import java.util.stream.Collectors;
 /**
  * Represents a query plan constraint.
  */
-public class QueryPlanConstraint implements PlanHashable, PlanSerializable {
+public final class QueryPlanConstraint implements PlanHashable, PlanSerializable {
     @Nonnull
     private static final QueryPlanConstraint TAUTOLOGY = new QueryPlanConstraint(ConstantPredicate.TRUE);
 

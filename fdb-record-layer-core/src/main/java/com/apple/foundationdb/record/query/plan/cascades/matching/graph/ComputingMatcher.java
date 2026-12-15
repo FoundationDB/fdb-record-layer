@@ -57,7 +57,7 @@ import java.util.function.Supplier;
  * @param <M> the type that the {@link MatchFunction} produces {@link Iterable}s of
  * @param <R> the result type
  */
-public class ComputingMatcher<T, M, R> extends BaseMatcher<T> implements GenericMatcher<BoundMatch<R>> {
+public final class ComputingMatcher<T, M, R> extends BaseMatcher<T> implements GenericMatcher<BoundMatch<R>> {
     /**
      * Match function that computes an {@link Iterable} of type {@code M} for each matching pair
      * of elements.

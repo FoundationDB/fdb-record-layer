@@ -254,7 +254,7 @@ public class SizeStatisticsCollectorTest extends FDBRecordStoreTestBase {
      * so calling {@link #collect(FDBRecordContext, ExecuteProperties)} successively should
      * result in the collector making progress.
      */
-    private class SizeStatisticsCollector {
+    private final class SizeStatisticsCollector {
         @Nonnull
         private SubspaceProvider subspaceProvider;
         @Nonnull

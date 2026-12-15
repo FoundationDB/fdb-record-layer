@@ -66,7 +66,7 @@ import java.util.concurrent.Executor;
  * finding unfinished dependencies, re-enqueue itself, and spin forever without making progress. Once no dependencies
  * remain, the bounce enqueues its follow-up work (see {@link #enqueueFollowUpTasks}).
  */
-class BounceTask extends AbstractDeferredTask {
+final class BounceTask extends AbstractDeferredTask {
     @Nonnull
     private static final Logger logger = LoggerFactory.getLogger(BounceTask.class);
 

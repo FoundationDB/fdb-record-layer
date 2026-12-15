@@ -31,7 +31,7 @@ import javax.annotation.Nonnull;
 /**
  * Utilities for standardizing some interactions with {@link FDBDirectory}.
  */
-public class FDBDirectoryUtils {
+public final class FDBDirectoryUtils {
 
     private FDBDirectoryUtils() {
     }

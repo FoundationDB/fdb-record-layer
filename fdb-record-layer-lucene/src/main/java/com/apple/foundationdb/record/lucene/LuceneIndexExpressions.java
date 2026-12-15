@@ -85,7 +85,7 @@ import java.util.stream.Collectors;
  * <li>compute correlated matching expressions for the query planner</li>
  * </ul>
  */
-public class LuceneIndexExpressions {
+public final class LuceneIndexExpressions {
     private LuceneIndexExpressions() {
     }
 

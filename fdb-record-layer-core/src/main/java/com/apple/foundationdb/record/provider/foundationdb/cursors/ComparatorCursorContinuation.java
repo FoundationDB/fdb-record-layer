@@ -38,7 +38,7 @@ import javax.annotation.Nullable;
 import java.util.Collections;
 import java.util.List;
 
-class ComparatorCursorContinuation extends MergeCursorContinuation<RecordCursorProto.ComparatorContinuation.Builder, RecordCursorContinuation> {
+final class ComparatorCursorContinuation extends MergeCursorContinuation<RecordCursorProto.ComparatorContinuation.Builder, RecordCursorContinuation> {
 
     private final int referencePlanIndex;
 
