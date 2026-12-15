@@ -1426,7 +1426,8 @@ class TypeTest {
         @Override
         public Stream<? extends Arguments> provideArguments(@Nonnull final ParameterDeclarations parameterDeclarations,
                                                             @Nonnull final ExtensionContext context) {
-            return Streams.concat(primitiveTypeCases(), recordTypeCases(), nullabilityCases(), arrayTypeCases());
+            return Streams.concat(primitiveTypeCases(), recordTypeCases(), gappedRecordCases(), nullabilityCases(),
+                    arrayTypeCases());
         }
 
         @Nonnull
@@ -1553,6 +1554,72 @@ class TypeTest {
         }
 
         @Nonnull
+        private static Stream<Arguments> gappedRecordCases() {
+            final Type.Record gapped = gappedRecord(false);
+            final Type.Record gappedNullable = gappedRecord(true);
+            final List<Type.Record.Field> gappedFields = gapped.getFields();
+            final Type.Record unnamedGapped = Type.Record.fromFields(false, gappedFields);
+            final Type.Record otherGapped = Type.Record.fromFieldsWithName("Other", false, gappedFields);
+            final Type.Record gappedWithNonNullableField = Type.Record.fromFieldsWithName("Ref", false, List.of(
+                    Type.Record.Field.of(Type.primitiveType(Type.TypeCode.LONG, false), Optional.of("a"), Optional.of(2)),
+                    gappedFields.get(1)));
+            final Type.Record gappedWithIntField = Type.Record.fromFieldsWithName("Ref", false, List.of(
+                    Type.Record.Field.of(Type.primitiveType(Type.TypeCode.INT), Optional.of("a"), Optional.of(2)),
+                    gappedFields.get(1)));
+            final Type.Record gappedWithOtherFieldNames = Type.Record.fromFieldsWithName("Ref", false, List.of(
+                    Type.Record.Field.of(Type.primitiveType(Type.TypeCode.LONG), Optional.of("x"), Optional.of(2)),
+                    Type.Record.Field.of(Type.primitiveType(Type.TypeCode.STRING), Optional.of("y"), Optional.of(5))));
+            final Type.Record gappedWithoutFieldNames = Type.Record.fromFields(false, List.of(
+                    Type.Record.Field.of(Type.primitiveType(Type.TypeCode.LONG), Optional.empty(), Optional.of(2)),
+                    Type.Record.Field.of(Type.primitiveType(Type.TypeCode.STRING), Optional.empty(), Optional.of(5))));
+            final Type.Record gappedWithIncompatibleFields = Type.Record.fromFieldsWithName("Ref", false, List.of(
+                    Type.Record.Field.of(Type.primitiveType(Type.TypeCode.STRING), Optional.of("a"), Optional.of(2)),
+                    gappedFields.get(1)));
+            final Type.Record gappedWithOtherFieldNumber = Type.Record.fromFieldsWithName("Ref", false, List.of(
+                    Type.Record.Field.of(Type.primitiveType(Type.TypeCode.LONG), Optional.of("a"), Optional.of(1)),
+                    gappedFields.get(1)));
+            final Type.Record gappedWithoutFieldNumberOfA = Type.Record.fromFields(false, List.of(
+                    Type.Record.Field.of(Type.primitiveType(Type.TypeCode.LONG), Optional.of("a"), Optional.empty()),
+                    gappedFields.get(1)));
+            final Type.Record gappedWithFewerFields = Type.Record.fromFieldsWithName("Ref", false, List.of(gappedFields.get(0)));
+            final Type.Record gappedWithIntLong = Type.Record.fromFieldsWithName("Ref", false, List.of(
+                    Type.Record.Field.of(Type.primitiveType(Type.TypeCode.INT), Optional.of("a"), Optional.of(1)),
+                    Type.Record.Field.of(Type.primitiveType(Type.TypeCode.LONG), Optional.of("b"), Optional.of(2))));
+            final Type.Record gappedWithLongInt = Type.Record.fromFieldsWithName("Ref", false, List.of(
+                    Type.Record.Field.of(Type.primitiveType(Type.TypeCode.LONG), Optional.of("a"), Optional.of(1)),
+                    Type.Record.Field.of(Type.primitiveType(Type.TypeCode.INT), Optional.of("b"), Optional.of(2))));
+            final Type.Record unnamedGappedWithLongLong = Type.Record.fromFields(false, List.of(
+                    Type.Record.Field.of(Type.primitiveType(Type.TypeCode.LONG), Optional.of("a"), Optional.of(1)),
+                    Type.Record.Field.of(Type.primitiveType(Type.TypeCode.LONG), Optional.of("b"), Optional.of(2))));
+
+            return Stream.of(
+                    // Records with field numbers that have gaps: names and field numbers are retained
+                    Arguments.argumentSet("Ref, Ref? -> Ref?", gapped, gappedNullable, gappedNullable),
+                    Arguments.argumentSet("Ref, Ref with non-nullable field -> Ref", gapped, gappedWithNonNullableField, gapped),
+                    Arguments.argumentSet("Ref, Ref with promotable field -> Ref", gappedWithIntField, gapped, gapped),
+                    Arguments.argumentSet("Ref, record with same fields -> Ref", gapped, unnamedGapped, gapped),
+                    Arguments.argumentSet("Ref, Other with same fields -> record with same fields", gapped, otherGapped, unnamedGapped),
+                    Arguments.argumentSet("record, record? with same fields -> record?",
+                            unnamedGapped, unnamedGapped.withNullability(true), unnamedGapped.withNullability(true)),
+                    Arguments.argumentSet("Ref, Ref with different field names -> record without field names",
+                            gapped, gappedWithOtherFieldNames, gappedWithoutFieldNames),
+                    Arguments.argumentSet("Ref, Ref with different number for a -> record without number for a",
+                            gapped, gappedWithOtherFieldNumber, gappedWithoutFieldNumberOfA),
+                    Arguments.argumentSet("Ref, Ref with different field types -> undefined", gapped, gappedWithIncompatibleFields, null),
+                    Arguments.argumentSet("Ref, Ref with fewer fields -> undefined", gapped, gappedWithFewerFields, null),
+                    Arguments.argumentSet("Ref, null -> Ref?", gapped, Type.nullType(), gappedNullable),
+                    Arguments.argumentSet("Ref with INT and LONG, Ref with LONG and INT -> record with LONG and LONG",
+                            gappedWithIntLong, gappedWithLongInt, unnamedGappedWithLongLong),
+                    Arguments.argumentSet("record(Ref), record?(Ref) -> record?(Ref)",
+                            Type.Record.fromFields(false, ImmutableList.of(Type.Record.Field.of(gapped, Optional.of("r"), Optional.of(3)))),
+                            Type.Record.fromFields(true, ImmutableList.of(Type.Record.Field.of(gapped, Optional.of("r"), Optional.of(3)))),
+                            Type.Record.fromFields(true, ImmutableList.of(Type.Record.Field.of(gapped, Optional.of("r"), Optional.of(3))))),
+                    Arguments.argumentSet("array(Ref), array?(Ref) -> array?(Ref)",
+                            new Type.Array(false, gapped), new Type.Array(true, gapped), new Type.Array(true, gapped))
+            );
+        }
+
+        @Nonnull
         private static Stream<Arguments> nullabilityCases() {
             return Stream.of(
                     Arguments.argumentSet("int, int? -> int?",
@@ -1605,8 +1672,12 @@ class TypeTest {
     @ParameterizedTest
     @ArgumentsSource(MaximumTypeTestCasesProvider.class)
     void testMaximumType(@Nonnull final Type t1, @Nonnull final Type t2, @Nullable final Type expected) {
-        assertTypeEquals(Type.maximumType(t1, t2), expected);
+        final Type maximumType = Type.maximumType(t1, t2);
+        assertTypeEquals(maximumType, expected);
         assertTypeEquals(Type.maximumType(t2, t1), expected);
+        if (maximumType != null) {
+            assertTypeEquals(roundTrip(maximumType), expected);
+        }
     }
 
     /**
@@ -1635,5 +1706,41 @@ class TypeTest {
         } else if (expected.isArray()) {
             assertTypeEquals(((Type.Array)actual).getElementType(), ((Type.Array)expected).getElementType());
         }
+    }
+
+    /**
+     * Creates the record type {@code Ref} with the fields {@code a} and {@code b}, whose field numbers 2 and 5 have
+     * gaps.
+     */
+    @Nonnull
+    private static Type.Record gappedRecord(final boolean isNullable) {
+        return Type.Record.fromFieldsWithName("Ref", isNullable, List.of(
+                Type.Record.Field.of(Type.primitiveType(Type.TypeCode.LONG), Optional.of("a"), Optional.of(2)),
+                Type.Record.Field.of(Type.primitiveType(Type.TypeCode.STRING), Optional.of("b"), Optional.of(5))));
+    }
+
+    /**
+     * Tests that merging erased record types is rejected.
+     */
+    @Test
+    void testMaximumTypeOfErasedRecords() {
+        Assertions.assertThrows(VerifyException.class,
+                () -> Type.maximumType(Type.Record.erased(), gappedRecord(false)));
+        Assertions.assertThrows(VerifyException.class,
+                () -> Type.maximumType(gappedRecord(false), Type.Record.erased()));
+    }
+
+    /**
+     * Tests that the proto type defined for a merged gapped record type has the name and the field numbers of the
+     * inputs.
+     */
+    @Test
+    void testMaximumTypeOfGappedRecordsProtoType() {
+        final Type.Record merged = (Type.Record)Type.maximumType(gappedRecord(false), gappedRecord(true));
+        final TypeRepository.Builder typeBuilder = TypeRepository.newBuilder();
+        merged.defineProtoType(typeBuilder);
+        final Descriptors.Descriptor descriptor = typeBuilder.build().getMessageDescriptor(merged);
+        assertThat(descriptor.getName()).isEqualTo("Ref");
+        assertThat(descriptor.getFields()).extracting(Descriptors.FieldDescriptor::getNumber).containsExactly(2, 5);
     }
 }
