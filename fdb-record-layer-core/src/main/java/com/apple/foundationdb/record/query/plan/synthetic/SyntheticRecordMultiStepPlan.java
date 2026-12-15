@@ -29,8 +29,8 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * How to generate the synthetic records affected by a change to a stored record, when synthetic record types can have
- * other synthetic record types as constituents.
+ * How to generate the synthetic records affected by a change to a stored record. Synthetic record types can have other
+ * synthetic record types as constituents, so the records of one type can be generated from those of another.
  *
  * <p>The plan is a list of steps, one for each synthetic record type whose records are affected, ordered so that a
  * step comes after the steps for the synthetic types of its constituents. Each step generates the records of its type
@@ -45,12 +45,6 @@ import java.util.Set;
 public record SyntheticRecordMultiStepPlan(@Nonnull List<Step> steps) {
     public SyntheticRecordMultiStepPlan {
         steps = List.copyOf(steps);
-    }
-
-    @Nonnull
-    @Override
-    public String toString() {
-        return steps.toString();
     }
 
     /**
@@ -73,12 +67,6 @@ public record SyntheticRecordMultiStepPlan(@Nonnull List<Step> steps) {
         @Nonnull
         public Set<String> sourceRecordTypes() {
             return plan.getSubPlans().keySet();
-        }
-
-        @Nonnull
-        @Override
-        public String toString() {
-            return recordType.getName() + (maintained ? "*" : "") + plan;
         }
     }
 }
