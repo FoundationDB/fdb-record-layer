@@ -1575,6 +1575,12 @@ class TypeTest {
             final Type.Record gappedWithIncompatibleFields = Type.Record.fromFieldsWithName("Ref", false, List.of(
                     Type.Record.Field.of(Type.primitiveType(Type.TypeCode.STRING), Optional.of("a"), Optional.of(2)),
                     gappedFields.get(1)));
+            final Type.Record gappedWithOtherFieldNumber = Type.Record.fromFieldsWithName("Ref", false, List.of(
+                    Type.Record.Field.of(Type.primitiveType(Type.TypeCode.LONG), Optional.of("a"), Optional.of(1)),
+                    gappedFields.get(1)));
+            final Type.Record gappedWithoutFieldNumberOfA = Type.Record.fromFields(false, List.of(
+                    Type.Record.Field.of(Type.primitiveType(Type.TypeCode.LONG), Optional.of("a"), Optional.empty()),
+                    gappedFields.get(1)));
             final Type.Record gappedWithFewerFields = Type.Record.fromFieldsWithName("Ref", false, List.of(gappedFields.get(0)));
             final Type.Record gappedWithIntLong = Type.Record.fromFieldsWithName("Ref", false, List.of(
                     Type.Record.Field.of(Type.primitiveType(Type.TypeCode.INT), Optional.of("a"), Optional.of(1)),
@@ -1597,6 +1603,8 @@ class TypeTest {
                             unnamedGapped, unnamedGapped.withNullability(true), unnamedGapped.withNullability(true)),
                     Arguments.argumentSet("Ref, Ref with different field names -> record without field names",
                             gapped, gappedWithOtherFieldNames, gappedWithoutFieldNames),
+                    Arguments.argumentSet("Ref, Ref with different number for a -> record without number for a",
+                            gapped, gappedWithOtherFieldNumber, gappedWithoutFieldNumberOfA),
                     Arguments.argumentSet("Ref, Ref with different field types -> undefined", gapped, gappedWithIncompatibleFields, null),
                     Arguments.argumentSet("Ref, Ref with fewer fields -> undefined", gapped, gappedWithFewerFields, null),
                     Arguments.argumentSet("Ref, null -> Ref?", gapped, Type.nullType(), gappedNullable),
@@ -1664,8 +1672,12 @@ class TypeTest {
     @ParameterizedTest
     @ArgumentsSource(MaximumTypeTestCasesProvider.class)
     void testMaximumType(@Nonnull final Type t1, @Nonnull final Type t2, @Nullable final Type expected) {
-        assertTypeEquals(Type.maximumType(t1, t2), expected);
+        final Type maximumType = Type.maximumType(t1, t2);
+        assertTypeEquals(maximumType, expected);
         assertTypeEquals(Type.maximumType(t2, t1), expected);
+        if (maximumType != null) {
+            assertTypeEquals(roundTrip(maximumType), expected);
+        }
     }
 
     /**
@@ -1708,22 +1720,6 @@ class TypeTest {
     }
 
     /**
-     * Tests that merging two record types whose corresponding fields carry different field numbers keeps neither of
-     * these numbers, and that the result does not reuse the name, since it differs from both record types.
-     */
-    @Test
-    void testMaximumTypeOfRecordsWithDifferentFieldNumbers() {
-        final Type.Record other = Type.Record.fromFieldsWithName("Ref", false, List.of(
-                Type.Record.Field.of(Type.primitiveType(Type.TypeCode.LONG), Optional.of("a"), Optional.of(1)),
-                Type.Record.Field.of(Type.primitiveType(Type.TypeCode.STRING), Optional.of("b"), Optional.of(5))));
-        final Type.Record merged = (Type.Record)Type.maximumType(gappedRecord(false), other);
-        assertThat(merged.getName()).isNull();
-        assertThat(merged.getFields()).extracting(Type.Record.Field::getFieldName).containsExactly("a", "b");
-        assertThat(merged.getFields().get(1).getFieldIndex()).isEqualTo(5);
-        assertThat(merged.getFields()).extracting(Type.Record.Field::getFieldIndex).doesNotHaveDuplicates();
-    }
-
-    /**
      * Tests that merging erased record types is rejected.
      */
     @Test
@@ -1735,27 +1731,16 @@ class TypeTest {
     }
 
     /**
-     * Tests that the proto type defined for a merged record type has the name and the field numbers of the inputs.
+     * Tests that the proto type defined for a merged gapped record type has the name and the field numbers of the
+     * inputs.
      */
     @Test
-    void testMaximumTypeOfRecordsProtoType() {
+    void testMaximumTypeOfGappedRecordsProtoType() {
         final Type.Record merged = (Type.Record)Type.maximumType(gappedRecord(false), gappedRecord(true));
         final TypeRepository.Builder typeBuilder = TypeRepository.newBuilder();
         merged.defineProtoType(typeBuilder);
         final Descriptors.Descriptor descriptor = typeBuilder.build().getMessageDescriptor(merged);
         assertThat(descriptor.getName()).isEqualTo("Ref");
         assertThat(descriptor.getFields()).extracting(Descriptors.FieldDescriptor::getNumber).containsExactly(2, 5);
-    }
-
-    /**
-     * Tests that a merged record type keeps its name and field numbers when serialized and deserialized.
-     */
-    @Test
-    void testMaximumTypeOfRecordsRoundTrip() {
-        final Type.Record merged = (Type.Record)Type.maximumType(gappedRecord(false), gappedRecord(true));
-        final Type.Record roundTripped = roundTrip(merged);
-        assertThat(roundTripped).isEqualTo(merged);
-        assertThat(roundTripped.getName()).isEqualTo("Ref");
-        assertThat(roundTripped.getFields()).extracting(Type.Record.Field::getFieldIndex).containsExactly(2, 5);
     }
 }
