@@ -35,6 +35,7 @@ import java.util.Random;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * Tests for {@link Comparisons#compareStrings(String, String)}, which has to agree with the order of the strings'
@@ -74,6 +75,38 @@ class CompareStringsTest {
         assertEquals(expectedSign, Integer.signum(Comparisons.compareStrings(s1, s2)));
         assertEquals(-expectedSign, Integer.signum(Comparisons.compareStrings(s2, s1)));
         assertEquals(expectedSign, Integer.signum(utf8Compare(s1, s2)));
+    }
+
+    // Unpaired surrogates are not valid UTF-8 or tuple input, but can reach an in-memory comparison through a
+    // parameter or literal. They must not throw, and are ordered like the surrogate pair they would start or end.
+    @Nonnull
+    static Stream<Arguments> unpairedSurrogates() {
+        return Stream.of(
+                // a lone high surrogate sorts above U+E000–U+FFFF, as a pair would
+                Arguments.of(fromCodePoints(0xE000), "\uD800", -1),
+                Arguments.of(fromCodePoints(0xFFFF), "\uDBFF", -1),
+                // a lone low surrogate sorts above any high surrogate it is compared with
+                Arguments.of(fromCodePoints(0x1F600), "\uDC00", -1),
+                Arguments.of("a", "\uDC00", -1),
+                // lone surrogates in a common prefix compare equal, so length decides
+                Arguments.of("\uD800", "\uD800a", -1),
+                Arguments.of("\uD800", "\uD800", 0),
+                Arguments.of("\uDC00", "\uDC00", 0));
+    }
+
+    @ParameterizedTest(name = "{0} vs {1}")
+    @MethodSource
+    void unpairedSurrogates(@Nonnull String s1, @Nonnull String s2, int expectedSign) {
+        assertEquals(expectedSign, Integer.signum(Comparisons.compareStrings(s1, s2)));
+        assertEquals(-expectedSign, Integer.signum(Comparisons.compareStrings(s2, s1)));
+        assertEquals(expectedSign, Integer.signum(Comparisons.compare(s1, s2)));
+    }
+
+    @Test
+    void tupleLayerRejectsUnpairedSurrogates() {
+        // Why an unpaired surrogate can never be stored in an index, whatever order compareStrings gives it.
+        assertThrows(IllegalArgumentException.class, () -> Tuple.from("\uD800").pack());
+        assertThrows(IllegalArgumentException.class, () -> Tuple.from("\uDC00").pack());
     }
 
     @Test
