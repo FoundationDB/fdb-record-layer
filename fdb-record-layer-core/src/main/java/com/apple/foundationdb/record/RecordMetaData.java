@@ -301,6 +301,24 @@ public class RecordMetaData implements RecordMetaDataProvider {
     }
 
     /**
+     * Get the synthetic record types that have a constituent of the given record type. The record type can be stored or
+     * synthetic. Only direct constituents count: a synthetic record type whose constituent is a synthetic record type
+     * with a constituent of the given type is not included. Each synthetic record type appears once, even if it has
+     * several constituents of the given type.
+     *
+     * @param recordType the record type of the constituents
+     * @return the synthetic record types with a constituent of the given record type
+     */
+    @Nonnull
+    @API(API.Status.INTERNAL)
+    public List<SyntheticRecordType<?>> getSyntheticRecordTypesWithConstituent(@Nonnull RecordType recordType) {
+        return syntheticRecordTypes.values().stream()
+                .filter(syntheticRecordType -> syntheticRecordType.getConstituents().stream()
+                        .anyMatch(constituent -> constituent.getRecordType() == recordType))
+                .collect(Collectors.toList());
+    }
+
+    /**
      * Get the synthetic record types whose records are all generated from records of the given stored record types.
      * That is the case if every stored constituent of the synthetic record type is of one of the given types.
      *

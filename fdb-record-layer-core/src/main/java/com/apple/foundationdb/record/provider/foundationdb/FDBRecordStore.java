@@ -109,7 +109,7 @@ import com.apple.foundationdb.record.query.plan.RecordQueryPlannerConfiguration;
 import com.apple.foundationdb.record.query.plan.plans.RecordQueryPlan;
 import com.apple.foundationdb.record.query.plan.serialization.DefaultPlanSerializationRegistry;
 import com.apple.foundationdb.record.query.plan.serialization.PlanSerializationRegistry;
-import com.apple.foundationdb.record.query.plan.synthetic.SyntheticRecordFromStoredRecordPlan;
+import com.apple.foundationdb.record.query.plan.synthetic.SyntheticRecordMultiStepPlan;
 import com.apple.foundationdb.record.query.plan.synthetic.SyntheticRecordPlanner;
 import com.apple.foundationdb.record.util.pair.NonnullPair;
 import com.apple.foundationdb.subspace.Subspace;
@@ -156,6 +156,7 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * A multi-type record store.
@@ -877,64 +878,114 @@ public class FDBRecordStore extends FDBStoreBase implements FDBRecordStoreBase<M
         return maintainer.updateWhileWriteOnly(oldRecord, newRecord);
     }
 
+    /**
+     * Update the indexes on synthetic record types for a change to a stored record. For an update that keeps the record
+     * type, the synthetic records generated from the old record are kept by primary key, and each record generated from
+     * the new record replaces the old record with the same primary key as it is generated; the old records that are
+     * left are then removed from their indexes. Otherwise the records generated from the old record are removed from
+     * their indexes and those generated from the new record are added. Records are generated in steps, one for each
+     * affected synthetic record type, and the records of a step are kept only if a later step generates records from
+     * them.
+     *
+     * <p>The meta-data validator requires the constituents of a joined record type with a synthetic constituent to be
+     * made of disjoint stored record types. So a change to one stored record only changes the records of one
+     * constituent of such a type, and generating records through the other constituents reads nothing that this
+     * change writes.</p>
+     */
     @API(API.Status.EXPERIMENTAL)
     @SuppressWarnings("PMD.CompareObjectsWithEquals")
     private <M extends Message> void updateSyntheticIndexes(@Nullable FDBStoredRecord<M> oldRecord,
                                                             @Nullable FDBStoredRecord<M> newRecord,
                                                             @Nonnull final List<CompletableFuture<Void>> futures) {
         final SyntheticRecordPlanner planner = new SyntheticRecordPlanner(this);
-        // Index maintainers are not required to be thread-safe, so only do one synthetic record at a time.
-        final int pipelineSize = 1;
-        if (oldRecord != null && newRecord != null && oldRecord.getRecordType() == newRecord.getRecordType()) {
+        final SyntheticRecordMultiStepPlan oldPlan = oldRecord == null ? null : planner.fromStoredType(oldRecord.getRecordType());
+        final SyntheticRecordMultiStepPlan newPlan;
+        if (newRecord == null) {
+            newPlan = null;
+        } else if (oldRecord != null && oldRecord.getRecordType() == newRecord.getRecordType()) {
+            newPlan = oldPlan;
+        } else {
+            newPlan = planner.fromStoredType(newRecord.getRecordType());
+        }
+        if (oldPlan == null && newPlan == null) {
+            return;
+        }
+        final Set<String> maintainedTypes = Stream.of(oldPlan, newPlan)
+                .filter(Objects::nonNull)
+                .flatMap(plan -> plan.steps().stream())
+                .filter(SyntheticRecordMultiStepPlan.Step::maintained)
+                .map(step -> step.recordType().getName())
+                .collect(Collectors.toSet());
+        final Map<RecordType, Collection<IndexMaintainer>> maintainers = getSyntheticMaintainers(maintainedTypes);
+        if (oldRecord != null && newRecord != null && oldPlan != null && oldPlan == newPlan) {
             // TODO: An important optimization here is determining that no field used in the join condition or
             //  indexed in the synthetic record is changed, in which case all this can be skipped.
-            final SyntheticRecordFromStoredRecordPlan plan = planner.fromStoredType(newRecord.getRecordType(), true);
-            if (plan == null) {
-                return;
-            }
-            final Map<RecordType, Collection<IndexMaintainer>> maintainers = getSyntheticMaintainers(plan.getSyntheticRecordTypes());
             final Map<Tuple, FDBSyntheticRecord> oldRecords = new ConcurrentHashMap<>();
-            CompletableFuture<Void> future = plan.execute(this, oldRecord).forEach(syntheticRecord -> oldRecords.put(syntheticRecord.getPrimaryKey(), syntheticRecord));
-            @Nonnull final FDBStoredRecord<M> theNewRecord = newRecord; // @SpotBugsSuppressWarnings("NP_PARAMETER_MUST_BE_NONNULL_BUT_MARKED_AS_NULLABLE", justification = "https://github.com/spotbugs/spotbugs/issues/552")
-            future = future.thenCompose(v -> plan.execute(this, theNewRecord).forEachAsync(syntheticRecord -> runSyntheticMaintainers(maintainers, oldRecords.remove(syntheticRecord.getPrimaryKey()), syntheticRecord), pipelineSize));
-            future = future.thenCompose(v -> {
-                // Any synthetic record that was generated by the plan on the old record but not by the plan on the new record needs to be removed from its indexes.
-                final List<CompletableFuture<Void>> subFutures = new ArrayList<>();
-                for (FDBSyntheticRecord oldSyntheticRecord : oldRecords.values()) {
-                    CompletableFuture<Void> subFuture = runSyntheticMaintainers(maintainers, oldSyntheticRecord, null);
-                    if (!MoreAsyncUtil.isCompletedNormally(subFuture)) {
-                        subFutures.add(subFuture);
-                    }
-                }
-                if (subFutures.isEmpty()) {
-                    return AsyncUtil.DONE;
-                } else if (subFutures.size() == 1) {
-                    return subFutures.get(0);
-                } else {
-                    return AsyncUtil.whenAll(subFutures);
-                }
+            final CompletableFuture<Void> future = generateSyntheticRecords(oldPlan, oldRecord, syntheticRecord -> {
+                oldRecords.put(syntheticRecord.getPrimaryKey(), syntheticRecord);
+                return AsyncUtil.DONE;
+            }).thenCompose(vignore -> generateSyntheticRecords(newPlan, newRecord, syntheticRecord ->
+                    runSyntheticMaintainers(maintainers, oldRecords.remove(syntheticRecord.getPrimaryKey()), syntheticRecord))
+            ).thenCompose(vignore -> {
+                // Synthetic records generated from the old record but not from the new one are removed from their indexes.
+                return RecordCursor.fromList(getExecutor(), new ArrayList<>(oldRecords.values()))
+                        .forEachAsync(oldSyntheticRecord -> runSyntheticMaintainers(maintainers, oldSyntheticRecord, null), 1);
             });
             futures.add(future);
         } else {
-            if (oldRecord != null) {
-                final SyntheticRecordFromStoredRecordPlan plan = planner.fromStoredType(oldRecord.getRecordType(), true);
-                if (plan != null) {
-                    final Map<RecordType, Collection<IndexMaintainer>> maintainers = getSyntheticMaintainers(plan.getSyntheticRecordTypes());
-                    if (!maintainers.isEmpty()) {
-                        futures.add(plan.execute(this, oldRecord).forEachAsync(syntheticRecord -> runSyntheticMaintainers(maintainers, syntheticRecord, null), pipelineSize));
-                    }
-                }
+            if (oldRecord != null && oldPlan != null) {
+                futures.add(generateSyntheticRecords(oldPlan, oldRecord, syntheticRecord -> runSyntheticMaintainers(maintainers, syntheticRecord, null)));
             }
-            if (newRecord != null) {
-                final SyntheticRecordFromStoredRecordPlan plan = planner.fromStoredType(newRecord.getRecordType(), true);
-                if (plan != null) {
-                    final Map<RecordType, Collection<IndexMaintainer>> maintainers = getSyntheticMaintainers(plan.getSyntheticRecordTypes());
-                    if (!maintainers.isEmpty()) {
-                        futures.add(plan.execute(this, newRecord).forEachAsync(syntheticRecord -> runSyntheticMaintainers(maintainers, null, syntheticRecord), pipelineSize));
-                    }
-                }
+            if (newRecord != null && newPlan != null) {
+                futures.add(generateSyntheticRecords(newPlan, newRecord, syntheticRecord -> runSyntheticMaintainers(maintainers, null, syntheticRecord)));
             }
         }
+    }
+
+    /**
+     * Generate the synthetic records of each step of a maintenance plan in turn, and pass those of the maintained
+     * steps to a consumer one at a time, as they are generated. Only the records of the types that later steps
+     * generate records from are kept.
+     */
+    @Nonnull
+    private CompletableFuture<Void> generateSyntheticRecords(@Nonnull SyntheticRecordMultiStepPlan plan,
+                                                             @Nonnull FDBStoredRecord<? extends Message> storedRecord,
+                                                             @Nonnull Function<FDBSyntheticRecord, CompletableFuture<Void>> consumer) {
+        final Set<String> stepSourceTypes = plan.steps().stream()
+                .map(SyntheticRecordMultiStepPlan.Step::sourceRecordType)
+                .collect(Collectors.toSet());
+        final Map<String, List<FDBSyntheticRecord>> recordsBySourceType = new ConcurrentHashMap<>();
+        CompletableFuture<Void> future = AsyncUtil.DONE;
+        for (final SyntheticRecordMultiStepPlan.Step step : plan.steps()) {
+            final String stepSourceType = step.sourceRecordType();
+            final String stepType = step.recordType().getName();
+            future = future.thenCompose(vignore -> {
+                // Each generated record has one constituent of the source type, so it is generated from one seed.
+                final List<? extends FDBIndexableRecord<? extends Message>> seeds = stepSourceType.equals(storedRecord.getRecordType().getName())
+                        ? List.of(storedRecord)
+                        : recordsBySourceType.getOrDefault(stepSourceType, Collections.emptyList());
+                final RecordCursor<FDBSyntheticRecord> cursor = RecordCursor.flatMapPipelined(
+                        continuation -> RecordCursor.fromList(getExecutor(), seeds, continuation),
+                        (seed, continuation) -> step.plan().execute(this, seed, continuation, ExecuteProperties.SERIAL_EXECUTE),
+                        null,
+                        getPipelineSize(PipelineOperation.SYNTHETIC_RECORD_JOIN));
+                final List<FDBSyntheticRecord> kept;
+                if (stepSourceTypes.contains(stepType)) {
+                    kept = new ArrayList<>();
+                    recordsBySourceType.put(stepType, kept);
+                } else {
+                    kept = null;
+                }
+                // Index maintainers are not required to be thread-safe, so only do one synthetic record at a time.
+                return cursor.forEachAsync(syntheticRecord -> {
+                    if (kept != null) {
+                        kept.add(syntheticRecord);
+                    }
+                    return step.maintained() ? consumer.apply(syntheticRecord) : AsyncUtil.DONE;
+                }, 1);
+            });
+        }
+        return future;
     }
 
     @Nonnull
@@ -2145,7 +2196,8 @@ public class FDBRecordStore extends FDBStoreBase implements FDBRecordStoreBase<M
                 final List<Index> recordTypeIndexes = recordType.getAllIndexes();
                 allIndexes = new LinkedHashSet<>(recordTypeIndexes);
                 for (SyntheticRecordType<?> syntheticType : recordMetaData.getSyntheticRecordTypes().values()) {
-                    if (syntheticType.getConstituents().stream().anyMatch(c -> c.getRecordType().equals(recordType))) {
+                    // Include synthetic types with a constituent of the record type at any depth.
+                    if (syntheticType.getStoredRecordTypes().contains(recordType)) {
                         allIndexes.addAll(syntheticType.getAllIndexes());
                     }
                 }
@@ -2228,6 +2280,10 @@ public class FDBRecordStore extends FDBStoreBase implements FDBRecordStoreBase<M
             boolean containsJoinedTypes = false;
             for (RecordType indexRecordType : recordTypesForIndex) {
                 if (indexRecordType.isSynthetic()) {
+                    if (((SyntheticRecordType<?>)indexRecordType).hasSyntheticConstituent()) {
+                        // Deleting the entries of synthetic records with synthetic constituents is not supported.
+                        return false;
+                    }
                     if (indexRecordType instanceof UnnestedRecordType) {
                         containsUnnestedTypes = true;
                     } else if (indexRecordType instanceof JoinedRecordType) {

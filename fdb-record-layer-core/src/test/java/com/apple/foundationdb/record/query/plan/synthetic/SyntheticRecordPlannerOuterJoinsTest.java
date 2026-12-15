@@ -48,7 +48,6 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 
@@ -147,15 +146,17 @@ public class SyntheticRecordPlannerOuterJoinsTest extends AbstractSyntheticRecor
             assertEquals(expected3, results3);
 
             FDBStoredRecord<Message> record = recordStore.loadRecord(Tuple.from(2));
-            SyntheticRecordFromStoredRecordPlan plan4 = planner.fromStoredType(record.getRecordType(), false);
-            assertThat(plan4, SyntheticPlanMatchers.syntheticRecordConcat(Collections.nCopies(3,
-                    SyntheticPlanMatchers.joinedRecord(List.of(
-                            PlanMatchers.typeFilter(Matchers.contains("MyOtherRecord"),
-                                    PlanMatchers.scan(PlanMatchers.bounds(PlanMatchers.hasTupleString("[EQUALS $_j1]")))))))));
             Multiset<Tuple> expected4 = ImmutableMultiset.of(
                     Tuple.from(-2, Tuple.from(2), null),
                     Tuple.from(-3, Tuple.from(2), null));
-            Multiset<Tuple> results4 = HashMultiset.create(plan4.execute(recordStore, record).map(FDBSyntheticRecord::getPrimaryKey).asList().join());
+            Multiset<Tuple> results4 = HashMultiset.create();
+            for (String joinedTypeName : List.of("InnerJoined", "LeftJoined", "FullOuterJoined")) {
+                SyntheticRecordFromStoredRecordPlan plan4 = forJoinConstituent(planner, recordStore.getRecordMetaData(), joinedTypeName, "simple");
+                assertThat(plan4, SyntheticPlanMatchers.joinedRecord(List.of(
+                        PlanMatchers.typeFilter(Matchers.contains("MyOtherRecord"),
+                                PlanMatchers.scan(PlanMatchers.bounds(PlanMatchers.hasTupleString("[EQUALS $_j1]")))))));
+                results4.addAll(plan4.execute(recordStore, record).map(FDBSyntheticRecord::getPrimaryKey).asList().join());
+            }
             assertEquals(expected4, results4);
         }
     }

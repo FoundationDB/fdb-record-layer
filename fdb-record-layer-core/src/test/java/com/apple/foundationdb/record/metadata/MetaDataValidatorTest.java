@@ -42,10 +42,13 @@ import java.math.BigInteger;
 import java.util.Arrays;
 import java.util.List;
 
+import static com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper.ENTRY_OTHER;
+import static com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper.OUTER_ENTRY;
 import static com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper.OUTER_OTHER_ENTRY;
 import static com.apple.foundationdb.record.metadata.Key.Expressions.field;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
@@ -349,10 +352,26 @@ public class MetaDataValidatorTest {
     }
 
     @Test
-    void indexOnComposedSyntheticType() {
+    void indexesOnComposedSyntheticTypes() {
         final RecordMetaDataBuilder metaDataBuilder = CompositeSyntheticRecordTypesHelper.newMetaDataBuilder();
         CompositeSyntheticRecordTypesHelper.addAll(metaDataBuilder);
-        metaDataBuilder.addIndex(OUTER_OTHER_ENTRY, new Index("OuterOtherEntry$key", field("entry").nest("key")));
-        assertInvalid("indexes on synthetic record types with synthetic constituents are not supported", metaDataBuilder);
+        CompositeSyntheticRecordTypesHelper.addComposedTypeIndexes(metaDataBuilder);
+        validate(metaDataBuilder);
+        final RecordMetaData metaData = metaDataBuilder.getRecordMetaData();
+        assertEquals(1, metaData.getSyntheticRecordType(ENTRY_OTHER).getIndexes().size());
+        assertEquals(1, metaData.getSyntheticRecordType(OUTER_OTHER_ENTRY).getIndexes().size());
+    }
+
+    @Test
+    void joinOfConstituentsSharingStoredType() {
+        final RecordMetaDataBuilder metaDataBuilder = CompositeSyntheticRecordTypesHelper.newMetaDataBuilder();
+        CompositeSyntheticRecordTypesHelper.addOuterEntry(metaDataBuilder);
+        CompositeSyntheticRecordTypesHelper.addOuterEntryIntValueIndex(metaDataBuilder);
+        // Both constituents are made of OuterRecord records, so saving one OuterRecord would change both sides of the join.
+        final JoinedRecordTypeBuilder entryOuter = metaDataBuilder.addJoinedRecordType("EntryOuter");
+        entryOuter.addConstituent("oe", metaDataBuilder.getSyntheticRecordType(OUTER_ENTRY));
+        entryOuter.addConstituent("outer", metaDataBuilder.getRecordType("OuterRecord"));
+        entryOuter.addJoin("oe", field("entry").nest("int_value"), "outer", field("rec_id"));
+        assertInvalid("constituents of a joined record type with synthetic constituents share a stored record type", metaDataBuilder);
     }
 }
