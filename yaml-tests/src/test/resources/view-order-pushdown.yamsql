@@ -91,9 +91,9 @@ test_block:
       - query: CREATE SCHEMA TEMPLATE view_order_by_template
                CREATE TABLE t2 (id BIGINT, v BIGINT, PRIMARY KEY (id))
                CREATE VIEW v_ordered AS SELECT * FROM t2 ORDER BY v
-      - error: "0A000"
+      - error: UNSUPPORTED_OPERATION
     -
       - query: CREATE SCHEMA TEMPLATE view_order_by_limit_template
                CREATE TABLE t2 (id BIGINT, v BIGINT, PRIMARY KEY (id))
                CREATE VIEW v_ordered AS SELECT * FROM t2 ORDER BY v LIMIT 2
-      - error: "0AF00"
+      - error: UNSUPPORTED_QUERY
