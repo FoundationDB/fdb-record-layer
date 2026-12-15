@@ -67,7 +67,7 @@ public class MetaDataValidator implements RecordMetaDataProvider {
         }
         metaData.getRecordTypes().values().forEach(this::validateRecordType);
         validateCurrentAndFormerIndexes();
-        metaData.getSyntheticRecordTypes().values().forEach(this::validateSyntheticRecordType);
+        metaData.getSyntheticRecordTypes().values().forEach(MetaDataValidator::validateSyntheticRecordType);
     }
 
     /**
@@ -76,12 +76,11 @@ public class MetaDataValidator implements RecordMetaDataProvider {
      *
      * @param syntheticRecordType the synthetic record type to validate
      */
-    protected void validateSyntheticRecordType(@Nonnull SyntheticRecordType<?> syntheticRecordType) {
+    protected static void validateSyntheticRecordType(@Nonnull SyntheticRecordType<?> syntheticRecordType) {
         if (!syntheticRecordType.hasSyntheticConstituent()) {
             return;
         }
-        if (syntheticRecordType instanceof JoinedRecordType) {
-            final JoinedRecordType joinedRecordType = (JoinedRecordType)syntheticRecordType;
+        if (syntheticRecordType instanceof final JoinedRecordType joinedRecordType) {
             validateDisjointConstituents(joinedRecordType);
         }
     }
@@ -94,7 +93,7 @@ public class MetaDataValidator implements RecordMetaDataProvider {
      *
      * @param joinedRecordType a joined record type with a synthetic constituent
      */
-    protected void validateDisjointConstituents(@Nonnull JoinedRecordType joinedRecordType) {
+    protected static void validateDisjointConstituents(@Nonnull JoinedRecordType joinedRecordType) {
         final Map<RecordType, String> constituentByStoredType = new HashMap<>();
         for (JoinedRecordType.JoinConstituent constituent : joinedRecordType.getConstituents()) {
             final RecordType constituentType = constituent.getRecordType();
