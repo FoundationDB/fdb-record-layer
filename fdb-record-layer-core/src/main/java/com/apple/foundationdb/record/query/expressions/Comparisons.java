@@ -204,6 +204,10 @@ public class Comparisons {
      * the surrogate is smaller as a code unit but its code point is larger. An unpaired surrogate, which the tuple
      * layer cannot encode, is ordered like a surrogate pair.</p>
      *
+     * <p>This is the algorithm of the tuple layer's {@code StringUtil.compareUtf8} in fdb-java, which is not public,
+     * so the two agree on every well-formed string. Unlike it, this method does not throw on an unpaired
+     * surrogate.</p>
+     *
      * @param s1 the first string
      * @param s2 the second string
      * @return a negative integer, zero, or a positive integer as {@code s1} is less than, equal to, or greater than
@@ -229,37 +233,10 @@ public class Comparisons {
         return Character.isSurrogate(c) ? c + 0x2000 : c - 0x800;
     }
 
-    // A string that compares by code point, consistent with the order of its tuple encoding.
-    private static class CodePointString implements Comparable<CodePointString> {
-        @Nonnull
-        private final String value;
-
-        private CodePointString(@Nonnull String value) {
-            this.value = value;
-        }
-
-        @Override
-        public int compareTo(@Nonnull CodePointString that) {
-            return compareStrings(this.value, that.value);
-        }
-
-        @Override
-        public boolean equals(Object o) {
-            return o instanceof CodePointString && value.equals(((CodePointString)o).value);
-        }
-
-        @Override
-        public int hashCode() {
-            return value.hashCode();
-        }
-    }
-
     @SuppressWarnings("rawtypes")
     private static Comparable toComparable(@Nullable Object obj) {
         if (obj == null) {
             return null;
-        } else if (obj instanceof String) {
-            return new CodePointString((String)obj);
         } else if (obj instanceof ByteString) {
             return new UnsignedBytes(((ByteString) obj).toByteArray());
         } else if (obj instanceof byte[]) {
@@ -297,6 +274,9 @@ public class Comparisons {
 
     @SuppressWarnings("unchecked")
     public static int compare(@Nonnull Object fieldValue, @Nonnull Object comparand) {
+        if (fieldValue instanceof String && comparand instanceof String) {
+            return compareStrings((String)fieldValue, (String)comparand);
+        }
         return toComparable(fieldValue).compareTo(toComparable(comparand));
     }
 
