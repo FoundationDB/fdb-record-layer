@@ -23,18 +23,20 @@ package com.apple.foundationdb.record.ir.fragments;
 import com.apple.foundationdb.annotation.API;
 import com.google.common.base.Preconditions;
 import com.google.common.base.Suppliers;
+import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableSet;
 
 import javax.annotation.Nonnull;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
 
 /**
- * A type parameter of a generic function, e.g. {@code T} in {@code func id<T>(x: T) -> T}. The type it stands for is
- * known only where the function is used. Only a scope that declares the type parameter gives the name a meaning.
- * Equality compares the name and the nullability, so the type parameters {@code T} of two different functions are
- * equal.
+ * A type parameter of a generic function, e.g. {@code T} in {@code func id<T>(x: T) -> T}, or of a generic type alias,
+ * e.g. {@code T} in {@code typealias pair<T> = record<first: T, second: T>}. The type it stands for is known only where
+ * the function or the alias is used. Only a scope that declares the type parameter gives the name a meaning. Equality
+ * compares the name and the nullability, so the type parameters {@code T} of two different functions are equal.
  */
 @API(API.Status.EXPERIMENTAL)
 public final class IGenericType implements IType {
@@ -119,6 +121,23 @@ public final class IGenericType implements IType {
     public static void checkNotNullableTwice(@Nonnull final List<IGenericType> typeParameters,
                                              @Nonnull final List<IType> typeArguments,
                                              @Nonnull final List<IType> types) {
+        checkNotNullableTwice(typeParameters, typeArguments, types, NULLABLE_TWICE);
+    }
+
+    /**
+     * Checks that type arguments make none of the given types nullable twice, as
+     * {@link #checkNotNullableTwice(List, List, List)} does, with a message of the caller. A generic type alias uses it
+     * for the type that it stands for.
+     *
+     * @param typeParameters the type parameters
+     * @param typeArguments the type arguments, one for each type parameter, in the same order
+     * @param types the types in terms of the type parameters
+     * @param message the message of the exception
+     * @throws IllegalArgumentException if a type parameter that occurs as {@code T?} has a nullable type argument
+     */
+    public static void checkNotNullableTwice(@Nonnull final List<IGenericType> typeParameters,
+                                             @Nonnull final List<IType> typeArguments,
+                                             @Nonnull final List<IType> types, @Nonnull final String message) {
         final ImmutableSet.Builder<String> nullableArguments = ImmutableSet.builder();
         // the callers check that there is one type argument for each type parameter
         for (int i = 0; i < Math.min(typeParameters.size(), typeArguments.size()); i++) {
@@ -128,7 +147,114 @@ public final class IGenericType implements IType {
         }
         final ImmutableSet<String> names = nullableArguments.build();
         Preconditions.checkArgument(names.isEmpty() || types.stream().noneMatch(type -> occursAsNullable(type, names)),
-                NULLABLE_TWICE);
+                message);
+    }
+
+    /**
+     * Returns a type with type arguments in place of type parameters. A type parameter that occurs as {@code T?}
+     * becomes the nullable type of its argument, so the caller checks first that such an argument is not nullable, see
+     * {@link #checkNotNullableTwice}. A type parameter without an argument stays as it is. A part of the type that
+     * contains no type parameter of the arguments stays the same object, so a rewriting can tell that nothing changed.
+     *
+     * @param arguments the type argument of each type parameter, by the name of the type parameter
+     * @param type the type, in terms of the type parameters
+     * @return the type with the type arguments, or the type itself if it has no type parameter of the arguments
+     */
+    @Nonnull
+    public static IType substitute(@Nonnull final Map<String, IType> arguments, @Nonnull final IType type) {
+        if (arguments.isEmpty()) {
+            return type;
+        }
+        if (type instanceof IGenericType genericType) {
+            final IType argument = arguments.get(genericType.name());
+            if (argument == null) {
+                return type;
+            }
+            return genericType.isNullable() ? argument.withNullability(true) : argument;
+        }
+        if (type instanceof IArrayType arrayType) {
+            final IType elementType = substitute(arguments, arrayType.elementType());
+            return elementType == arrayType.elementType() ? type : new IArrayType(arrayType.isNullable(), elementType);
+        }
+        if (type instanceof IRecordType recordType) {
+            final ImmutableList<IRecordType.Field> fields = recordType.fields()
+                    .stream()
+                    .map(field -> {
+                        final IType fieldType = substitute(arguments, field.type());
+                        return fieldType == field.type()
+                                ? field
+                                : new IRecordType.Field(fieldType, field.name(), field.number());
+                    })
+                    .collect(ImmutableList.toImmutableList());
+            return sameObjects(fields, recordType.fields()) ? type : new IRecordType(recordType.isNullable(), fields);
+        }
+        if (type instanceof IFunctionType functionType) {
+            final ImmutableList<IType> parameterTypes = functionType.parameterTypes()
+                    .stream()
+                    .map(parameterType -> substitute(arguments, parameterType))
+                    .collect(ImmutableList.toImmutableList());
+            final IType resultType = substitute(arguments, functionType.resultType());
+            return sameObjects(parameterTypes, functionType.parameterTypes()) && resultType == functionType.resultType()
+                    ? type
+                    : new IFunctionType(functionType.isNullable(), parameterTypes, resultType);
+        }
+        if (type instanceof IStreamType streamType) {
+            final IType elementType = substitute(arguments, streamType.elementType());
+            return elementType == streamType.elementType() ? type : new IStreamType(elementType);
+        }
+        if (type instanceof IMetaType metaType) {
+            final IType typeArgument = substitute(arguments, metaType.type());
+            return typeArgument == metaType.type() ? type : new IMetaType(typeArgument);
+        }
+        // a primitive type, a vector type, an enum type, and an extern type have no type parameters
+        return type;
+    }
+
+    /**
+     * Returns whether a type parameter occurs in a type, with or without the {@code ?}, also in one of its parts, such
+     * as the element type of an array or a parameter type of a function type.
+     *
+     * @param name the name of the type parameter
+     * @param type the type
+     * @return {@code true} if the type parameter occurs in the type
+     */
+    public static boolean occursIn(@Nonnull final String name, @Nonnull final IType type) {
+        if (type instanceof IGenericType typeParameter) {
+            return typeParameter.name().equals(name);
+        }
+        if (type instanceof IArrayType arrayType) {
+            return occursIn(name, arrayType.elementType());
+        }
+        if (type instanceof IRecordType recordType) {
+            return recordType.fields().stream().anyMatch(field -> occursIn(name, field.type()));
+        }
+        if (type instanceof IFunctionType functionType) {
+            return functionType.parameterTypes().stream().anyMatch(parameterType -> occursIn(name, parameterType))
+                    || occursIn(name, functionType.resultType());
+        }
+        if (type instanceof IStreamType streamType) {
+            return occursIn(name, streamType.elementType());
+        }
+        if (type instanceof IMetaType metaType) {
+            return occursIn(name, metaType.type());
+        }
+        // a primitive, an enum, an extern, or a vector type, which contains no type parameter
+        return false;
+    }
+
+    /**
+     * Returns whether two lists hold the same objects in the same order.
+     */
+    private static boolean sameObjects(@Nonnull final List<?> some, @Nonnull final List<?> others) {
+        if (some.size() != others.size()) {
+            return false;
+        }
+        for (int i = 0; i < some.size(); i++) {
+            if (some.get(i) != others.get(i)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

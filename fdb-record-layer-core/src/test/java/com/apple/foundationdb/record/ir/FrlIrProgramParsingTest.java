@@ -1443,7 +1443,7 @@ class FrlIrProgramParsingTest {
             "typealias row =",
             "typealias row: int",                                             // the type follows an `=`
             "typealias int = bigint",                                         // a keyword is not a name
-            "typealias row<T> = [T]",                                         // an alias has no type parameters
+            "typealias row<T> = int",                                         // a type parameter occurs in the type
             "typealias row = row",                                            // an alias is in scope from the next
             "typealias row = [row]",                                          // statement on, so its type cannot refer
             "extern func f() -> row\ntypealias row = int",                    // to it

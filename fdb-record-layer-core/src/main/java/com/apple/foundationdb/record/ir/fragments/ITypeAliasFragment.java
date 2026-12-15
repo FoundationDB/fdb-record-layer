@@ -21,10 +21,14 @@
 package com.apple.foundationdb.record.ir.fragments;
 
 import com.apple.foundationdb.annotation.API;
+import com.google.common.base.Preconditions;
 import com.google.common.base.Suppliers;
+import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
@@ -35,11 +39,27 @@ import java.util.function.Supplier;
  * to an alias, and a value of type {@code row} is a value of the record type. The alias remains a statement of the
  * block that declares it, as in the text of the program. An alias can be a member of a module, see
  * {@link #module()}.
+ *
+ * <p>A type alias can have type parameters, {@code typealias pair<T> = record<first: T, second: T>}, as a generic type
+ * alias of Swift can. A type that names such an alias gives a type argument for each type parameter, {@code pair<int>},
+ * and it stands for the type of the alias with the type arguments in place of the type parameters, see
+ * {@link #instantiate}. A use without the type arguments is an error, because FRL-IR does not infer the type arguments
+ * of a type. Each type parameter must occur in the type, because a type parameter that does not occur would have no
+ * effect.</p>
  */
 @API(API.Status.EXPERIMENTAL)
 public final class ITypeAliasFragment implements IStatementFragment {
     @Nonnull
+    private static final String TYPE_ARGUMENTS =
+            "a type that names a type alias gives one type argument for each type parameter of the alias";
+    @Nonnull
+    private static final String NULLABLE_TWICE = "a type argument cannot be nullable where its type parameter occurs "
+            + "as T? in the type of the alias, since that type would be nullable twice";
+
+    @Nonnull
     private final String name;
+    @Nonnull
+    private final ImmutableList<IGenericType> typeParameters;
     @Nonnull
     private final IType type;
     @Nullable
@@ -66,10 +86,34 @@ public final class ITypeAliasFragment implements IStatementFragment {
      */
     public ITypeAliasFragment(@Nonnull final String name, @Nonnull final IType type,
                               @Nullable final IModuleFragment module) {
+        this(name, ImmutableList.of(), type, module);
+    }
+
+    /**
+     * Creates a type alias that can have type parameters.
+     *
+     * @param name the name of the alias
+     * @param typeParameters the type parameters of the alias, in order, which must have distinct names, be written
+     *        without a {@code ?}, and each occur in the type; none for an alias that is not generic
+     * @param type the type that the alias stands for, in terms of its type parameters
+     * @param module the module that the alias is a member of, or {@code null} if it is none
+     */
+    public ITypeAliasFragment(@Nonnull final String name, @Nonnull final List<IGenericType> typeParameters,
+                              @Nonnull final IType type, @Nullable final IModuleFragment module) {
         this.name = Objects.requireNonNull(name);
+        this.typeParameters = ImmutableList.copyOf(typeParameters);
         this.type = Objects.requireNonNull(type);
         this.module = module;
         ParserHelpers.checkWritableName(name);
+        Preconditions.checkArgument(
+                this.typeParameters.stream().map(IGenericType::name).distinct().count() == this.typeParameters.size(),
+                "duplicate type parameter");
+        Preconditions.checkArgument(this.typeParameters.stream().noneMatch(IGenericType::isNullable),
+                "a type parameter is declared without a ?");
+        Preconditions.checkArgument(this.typeParameters
+                        .stream()
+                        .allMatch(typeParameter -> IGenericType.occursIn(typeParameter.name(), type)),
+                "each type parameter of a type alias must occur in its type");
     }
 
     /**
@@ -81,11 +125,45 @@ public final class ITypeAliasFragment implements IStatementFragment {
     }
 
     /**
-     * {@return the type that the alias stands for}
+     * {@return the type parameters of the alias, in order, which are none for an alias that is not generic}
+     */
+    @Nonnull
+    public List<IGenericType> typeParameters() {
+        return typeParameters;
+    }
+
+    /**
+     * {@return the type that the alias stands for, in terms of its type parameters for a generic alias}
      */
     @Nonnull
     public IType type() {
         return type;
+    }
+
+    /**
+     * Returns the type that a type naming this alias stands for: the type of the alias, with each type argument in
+     * place of its type parameter. A type parameter that occurs as {@code T?} becomes the nullable type of its
+     * argument, so its argument cannot be nullable, as for the type arguments of a function, see
+     * {@link IGenericType#checkNotNullableTwice}. An alias that is not generic takes no type arguments, and it stands
+     * for its type.
+     *
+     * @param typeArguments the type arguments, one for each type parameter, in order
+     * @return the type with the type arguments
+     * @throws IllegalArgumentException if the number of type arguments is not the number of type parameters, or if a
+     *         type parameter that occurs as {@code T?} has a nullable type argument
+     */
+    @Nonnull
+    public IType instantiate(@Nonnull final List<IType> typeArguments) {
+        Preconditions.checkArgument(typeArguments.size() == typeParameters.size(), TYPE_ARGUMENTS);
+        if (typeParameters.isEmpty()) {
+            return type;
+        }
+        IGenericType.checkNotNullableTwice(typeParameters, typeArguments, ImmutableList.of(type), NULLABLE_TWICE);
+        final ImmutableMap.Builder<String, IType> arguments = ImmutableMap.builder();
+        for (int i = 0; i < typeParameters.size(); i++) {
+            arguments.put(typeParameters.get(i).name(), typeArguments.get(i));
+        }
+        return IGenericType.substitute(arguments.build(), type);
     }
 
     /**
@@ -106,7 +184,8 @@ public final class ITypeAliasFragment implements IStatementFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof ITypeAliasFragment that && name.equals(that.name) && type.equals(that.type)
+        return other instanceof ITypeAliasFragment that && name.equals(that.name)
+                && typeParameters.equals(that.typeParameters) && type.equals(that.type)
                 && Objects.equals(module, that.module);
     }
 
@@ -116,12 +195,17 @@ public final class ITypeAliasFragment implements IStatementFragment {
     }
 
     private int computeHashCode() {
-        return Objects.hash("type alias", name, type, module);
+        // an alias without type parameters keeps the hash code that it had before an alias could have them
+        return typeParameters.isEmpty()
+                ? Objects.hash("type alias", name, type, module)
+                : Objects.hash("generic type alias", name, typeParameters, type, module);
     }
 
     @Nonnull
     @Override
     public String toString() {
-        return "ITypeAliasFragment[name=" + name + ", type=" + type + ", module=" + module + "]";
+        return "ITypeAliasFragment[name=" + name
+                + (typeParameters.isEmpty() ? "" : ", typeParameters=" + typeParameters)
+                + ", type=" + type + ", module=" + module + "]";
     }
 }

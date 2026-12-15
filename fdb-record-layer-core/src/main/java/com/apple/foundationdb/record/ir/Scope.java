@@ -133,6 +133,12 @@ final class Scope {
             + "function, or a variable cannot have the same name";
 
     /**
+     * The message of the exception if a type that is not a generic type alias has type arguments.
+     */
+    @Nonnull
+    private static final String TYPE_ARGUMENTS_OF_ALIAS_ONLY = "only a generic type alias takes type arguments";
+
+    /**
      * The message of the exception if an import names a member that its module does not have.
      */
     @Nonnull
@@ -185,12 +191,12 @@ final class Scope {
     private final TypeInference.Term continueState;
 
     /**
-     * The extern types and the type aliases declared in this scope, by name: an extern type as the type of its
-     * declaration, and an alias as the type it stands for. Like {@link #values}, they are declared while the statements
-     * of the scope are inferred. In the scope of a module, they are the types of the module.
+     * The extern types and the type aliases declared in this scope, by name, see {@link NamedType}. Like
+     * {@link #values}, they are declared while the statements of the scope are inferred. In the scope of a module,
+     * they are the types of the module.
      */
     @Nonnull
-    private final Map<String, IType> namedTypes;
+    private final Map<String, NamedType> namedTypes;
 
     /**
      * The variables and functions declared in this scope, by name. They are declared while the statements of the scope
@@ -696,7 +702,7 @@ final class Scope {
             enclosing.importMember(module, member, name);
             return;
         }
-        final Optional<IType> type = module.memberType(member);
+        final Optional<NamedType> type = module.memberType(member);
         final Optional<CalleeBinding> function = module.memberFunction(member);
         Preconditions.checkArgument(type.isPresent() || function.isPresent(), IMPORT_MEMBER);
         type.ifPresent(memberType -> declareNamedType(name, memberType));
@@ -919,20 +925,21 @@ final class Scope {
      *        outermost scope not as a module
      */
     void declareExternType(@Nonnull final ITypeDeclarationFragment declaration) {
-        declareNamedType(declaration.name(), new IExternType(declaration, false));
+        declareNamedType(declaration.name(), new NamedType(new IExternType(declaration, false), null));
     }
 
     /**
-     * Declares a type alias in this scope, so that a type that names the alias is the type that the alias stands for.
+     * Declares a type alias in this scope, so that a type that names the alias is the type that the alias stands for,
+     * with the type arguments of the use for a generic alias, see {@link ITypeAliasFragment#instantiate}.
      *
      * @param alias the type alias, whose name this scope must not declare yet as a type, and the outermost scope not as
      *        a module
      */
     void declareTypeAlias(@Nonnull final ITypeAliasFragment alias) {
-        declareNamedType(alias.name(), alias.type());
+        declareNamedType(alias.name(), NamedType.of(alias));
     }
 
-    private void declareNamedType(@Nonnull final String name, @Nonnull final IType type) {
+    private void declareNamedType(@Nonnull final String name, @Nonnull final NamedType type) {
         if (isStatement) {
             // the scope of a statement always has an enclosing scope
             Objects.requireNonNull(enclosing).declareNamedType(name, type);
@@ -953,15 +960,31 @@ final class Scope {
      */
     @Nonnull
     Optional<IType> lookupType(@Nonnull final String name) {
+        return lookupType(name, ImmutableList.of());
+    }
+
+    /**
+     * Returns the type of the given name with type arguments, as {@link #lookupType(String)} does: a generic type
+     * alias stands for its type with the type arguments, see {@link ITypeAliasFragment#instantiate}.
+     *
+     * @param name the name of the type
+     * @param typeArguments the type arguments of the use, one for each type parameter of a generic type alias, and none
+     *        for the other types
+     * @return the type, or empty if no type of this name is in scope
+     * @throws IllegalArgumentException if the type arguments do not fit the type that the name stands for
+     */
+    @Nonnull
+    Optional<IType> lookupType(@Nonnull final String name, @Nonnull final List<IType> typeArguments) {
         final IGenericType typeParameter = typeParameters.get(name);
         if (typeParameter != null) {
+            Preconditions.checkArgument(typeArguments.isEmpty(), TYPE_ARGUMENTS_OF_ALIAS_ONLY);
             return Optional.of(typeParameter);
         }
-        final IType namedType = namedTypes.get(name);
+        final NamedType namedType = namedTypes.get(name);
         if (namedType != null) {
-            return Optional.of(namedType);
+            return Optional.of(namedType.instantiate(typeArguments));
         }
-        return enclosing == null ? Optional.empty() : enclosing.lookupType(name);
+        return enclosing == null ? Optional.empty() : enclosing.lookupType(name, typeArguments);
     }
 
     /**
@@ -977,11 +1000,28 @@ final class Scope {
      */
     @Nonnull
     Optional<IType> lookupType(@Nonnull final List<String> name) {
+        return lookupType(name, ImmutableList.of());
+    }
+
+    /**
+     * Returns the type of the given name of one or more parts with type arguments, as {@link #lookupType(List)} does:
+     * a generic type alias stands for its type with the type arguments, see {@link ITypeAliasFragment#instantiate}.
+     *
+     * @param name the parts of the name, in order
+     * @param typeArguments the type arguments of the use, one for each type parameter of a generic type alias, and none
+     *        for the other types
+     * @return the type, or empty if the name names no type
+     * @throws IllegalArgumentException if the type arguments do not fit the type that the name stands for
+     */
+    @Nonnull
+    Optional<IType> lookupType(@Nonnull final List<String> name, @Nonnull final List<IType> typeArguments) {
         final String member = Iterables.getLast(name);
         if (name.size() == 1) {
-            return lookupType(member);
+            return lookupType(member, typeArguments);
         }
-        return lookupModule(name.subList(0, name.size() - 1)).flatMap(binding -> binding.memberType(member));
+        return lookupModule(name.subList(0, name.size() - 1))
+                .flatMap(binding -> binding.memberType(member))
+                .map(memberType -> memberType.instantiate(typeArguments));
     }
 
     /**
@@ -1145,7 +1185,7 @@ final class Scope {
         @Nonnull
         private final IModuleFragment module;
         @Nonnull
-        private final Map<String, IType> namedTypes = new LinkedHashMap<>();
+        private final Map<String, NamedType> namedTypes = new LinkedHashMap<>();
         @Nonnull
         private final Map<String, Binding> values = new LinkedHashMap<>();
         @Nonnull
@@ -1166,14 +1206,14 @@ final class Scope {
         }
 
         /**
-         * Returns the type of the given name that is a member of the module: an extern type, or the type that a type
-         * alias stands for.
+         * Returns the type of the given name that is a member of the module: an extern type or a type alias, see
+         * {@link NamedType}.
          *
          * @param name the simple name of the member
          * @return the type, or empty if the module has no type of this name
          */
         @Nonnull
-        Optional<IType> memberType(@Nonnull final String name) {
+        private Optional<NamedType> memberType(@Nonnull final String name) {
             return Optional.ofNullable(namedTypes.get(name));
         }
 
@@ -1187,6 +1227,36 @@ final class Scope {
         Optional<CalleeBinding> memberFunction(@Nonnull final String name) {
             // the members of a module are types and functions, so its values are functions
             return values.get(name) instanceof CalleeBinding function ? Optional.of(function) : Optional.empty();
+        }
+    }
+
+    /**
+     * What the name of a type stands for in a scope or in a module: an extern type or the type of a type alias without
+     * type parameters, which a use names without type arguments, or a generic type alias, whose use gives its type
+     * arguments.
+     *
+     * @param type the extern type or the type of the alias; for a generic alias, its type in terms of its type
+     *        parameters
+     * @param genericAlias the generic type alias, or {@code null} for the other named types
+     */
+    private record NamedType(@Nonnull IType type, @Nullable ITypeAliasFragment genericAlias) {
+        @Nonnull
+        static NamedType of(@Nonnull final ITypeAliasFragment alias) {
+            return new NamedType(alias.type(), alias.typeParameters().isEmpty() ? null : alias);
+        }
+
+        /**
+         * Returns the type that a use of the name stands for, with the type arguments of the use.
+         *
+         * @throws IllegalArgumentException if the type arguments do not fit the type
+         */
+        @Nonnull
+        IType instantiate(@Nonnull final List<IType> typeArguments) {
+            if (genericAlias != null) {
+                return genericAlias.instantiate(typeArguments);
+            }
+            Preconditions.checkArgument(typeArguments.isEmpty(), TYPE_ARGUMENTS_OF_ALIAS_ONLY);
+            return type;
         }
     }
 

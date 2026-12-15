@@ -20,6 +20,7 @@
 
 package com.apple.foundationdb.record.ir;
 
+import com.apple.foundationdb.record.ir.fragments.IArrayType;
 import com.apple.foundationdb.record.ir.fragments.IExternType;
 import com.apple.foundationdb.record.ir.fragments.IFunctionDeclarationFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionDefinitionFragment;
@@ -138,6 +139,24 @@ class ScopeTest {
         assertThat(inner.lookupType("T")).contains(INT);
         assertThat(inner.lookupTypeParameter("T")).containsSame(T);
         assertThat(inner.exit().lookupType("T")).containsSame(T);
+    }
+
+    @Test
+    void lookupTypeInstantiatesGenericTypeAlias() {
+        final Scope scope = Scope.root();
+        scope.declareTypeAlias(new ITypeAliasFragment("list", ImmutableList.of(T), new IArrayType(false, T), null));
+        // a use gives the type arguments, which take the places of the type parameters, also by a qualified name
+        assertThat(scope.lookupType("list", ImmutableList.of(INT))).contains(new IArrayType(false, INT));
+        assertThat(scope.lookupType(ImmutableList.of("list"), ImmutableList.of(STRING)))
+                .contains(new IArrayType(false, STRING));
+        // a generic alias needs its type arguments, and the other types take none
+        assertThatThrownBy(() -> scope.lookupType("list")).isInstanceOf(IllegalArgumentException.class);
+        scope.declareExternType(RANGE);
+        assertThatThrownBy(() -> scope.lookupType("range", ImmutableList.of(INT)))
+                .isInstanceOf(IllegalArgumentException.class);
+        final Scope function = scope.enterFunction(ImmutableList.of(U));
+        assertThatThrownBy(() -> function.lookupType("U", ImmutableList.of(INT)))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

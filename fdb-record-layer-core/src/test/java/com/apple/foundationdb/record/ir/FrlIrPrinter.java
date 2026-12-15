@@ -276,7 +276,8 @@ public final class FrlIrPrinter {
                     + anImport.alias().map(alias -> " as " + alias).orElse("");
         }
         if (declaration instanceof ITypeAliasFragment typeAlias) {
-            return "typealias " + typeAlias.name() + " = " + typeAlias.type();
+            return "typealias " + typeAlias.name() + typeArguments(typeAlias.typeParameters()) + " = "
+                    + typeAlias.type();
         }
         if (declaration instanceof IFunctionFragment function) {
             return (function instanceof IFunctionDeclarationFragment ? "extern func " : "func ")

@@ -431,7 +431,10 @@ class IFragmentTest {
                     final IResolvedConsumeFragment consume = resolvedConsume();
                     return new IResolvedConsumeFragment(consume.stream(), null, consume.valueCase(), null,
                             consume.stoppedCase(), true);
-                }, 1059157279));
+                }, 1059157279),
+                pinned(() -> new ITypeAliasFragment("row", intType()), 1049354873),
+                pinned(() -> new ITypeAliasFragment("list", ImmutableList.of(new IGenericType("T", false)),
+                        new IArrayType(false, new IGenericType("T", false)), null), -1519759256));
     }
 
     @ParameterizedTest
@@ -923,6 +926,11 @@ class IFragmentTest {
                 Arguments.of(new IModuleFragment("range", ImmutableList.of(), null),
                         new ITypeDeclarationFragment("range", ImmutableList.of(), null)),
                 Arguments.of(new ITypeAliasFragment("x", intType), new IVariableReferenceFragment("x", intType)),
+                // generic type aliases: the type parameters
+                Arguments.of(new ITypeAliasFragment("list", ImmutableList.of(new IGenericType("T", false)),
+                                new IArrayType(false, new IGenericType("T", false)), null),
+                        new ITypeAliasFragment("list", ImmutableList.of(new IGenericType("U", false)),
+                                new IArrayType(false, new IGenericType("U", false)), null)),
                 Arguments.of(new IVariableReferenceFragment("x", intType),
                         new IResolvedCaptureReferenceFragment(intType, 0)),
                 Arguments.of(new IResolvedLocalReferenceFragment(intType, 0, 0),
@@ -934,6 +942,42 @@ class IFragmentTest {
     void equalsDifferentPartIsFalse(@Nonnull final IFragment fragment, @Nonnull final IFragment other) {
         assertThat(fragment).isNotEqualTo(other);
         assertThat(other).isNotEqualTo(fragment);
+    }
+
+    @Test
+    void typeAliasInstantiatesTypeWithTypeArguments() {
+        final IGenericType t = new IGenericType("T", false);
+        final ITypeAliasFragment maybe = new ITypeAliasFragment("maybe", ImmutableList.of(t),
+                new IRecordType(false, ImmutableList.of(IRecordType.Field.of(t.withNullability(true), "value"))), null);
+        // the type argument takes the place of the type parameter, and T? makes it nullable
+        assertThat(maybe.instantiate(ImmutableList.of(intType()))).isEqualTo(new IRecordType(false,
+                ImmutableList.of(IRecordType.Field.of(intType().withNullability(true), "value"))));
+        // the alias needs one type argument for each type parameter, and one that is not nullable where T? occurs
+        assertThatThrownBy(() -> maybe.instantiate(ImmutableList.of())).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> maybe.instantiate(ImmutableList.of(intType(), intType())))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> maybe.instantiate(ImmutableList.of(intType().withNullability(true))))
+                .isInstanceOf(IllegalArgumentException.class);
+        // an alias without type parameters takes no type arguments
+        final ITypeAliasFragment row = new ITypeAliasFragment("row", intType());
+        assertThat(row.instantiate(ImmutableList.of())).isEqualTo(intType());
+        assertThatThrownBy(() -> row.instantiate(ImmutableList.of(intType())))
+                .isInstanceOf(IllegalArgumentException.class);
+        // the text of an alias shows its type parameters only if it has some
+        assertThat(maybe.toString()).contains("typeParameters=[T]");
+        assertThat(row.toString()).doesNotContain("typeParameters");
+    }
+
+    @Test
+    void typeAliasWithInvalidTypeParametersFails() {
+        final IGenericType t = new IGenericType("T", false);
+        // each type parameter occurs in the type, the names are distinct, and a type parameter has no ?
+        assertThatThrownBy(() -> new ITypeAliasFragment("unused", ImmutableList.of(t), intType(), null))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new ITypeAliasFragment("twice", ImmutableList.of(t, t), new IArrayType(false, t),
+                null)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new ITypeAliasFragment("nullable", ImmutableList.of(t.withNullability(true)),
+                new IArrayType(false, t), null)).isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test

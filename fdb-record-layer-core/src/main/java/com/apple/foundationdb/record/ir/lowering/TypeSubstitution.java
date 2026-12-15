@@ -30,10 +30,7 @@ import com.apple.foundationdb.record.ir.fragments.IFunctionType;
 import com.apple.foundationdb.record.ir.fragments.IGenericType;
 import com.apple.foundationdb.record.ir.fragments.ILiteralFragment;
 import com.apple.foundationdb.record.ir.fragments.IMetaConstructorFragment;
-import com.apple.foundationdb.record.ir.fragments.IMetaType;
-import com.apple.foundationdb.record.ir.fragments.IRecordType;
 import com.apple.foundationdb.record.ir.fragments.IStreamBlockFragment;
-import com.apple.foundationdb.record.ir.fragments.IStreamType;
 import com.apple.foundationdb.record.ir.fragments.IType;
 import com.apple.foundationdb.record.ir.fragments.IVariableReferenceFragment;
 import com.apple.foundationdb.record.ir.resolution.FragmentRewriter;
@@ -92,49 +89,7 @@ final class TypeSubstitution extends FragmentRewriter {
      */
     @Nonnull
     IType substitute(@Nonnull final IType type) {
-        if (arguments.isEmpty()) {
-            return type;
-        }
-        if (type instanceof IGenericType genericType) {
-            final IType argument = arguments.get(genericType.name());
-            if (argument == null) {
-                return type;
-            }
-            return genericType.isNullable() ? argument.withNullability(true) : argument;
-        }
-        if (type instanceof IArrayType arrayType) {
-            final IType elementType = substitute(arrayType.elementType());
-            return elementType == arrayType.elementType() ? type : new IArrayType(arrayType.isNullable(), elementType);
-        }
-        if (type instanceof IRecordType recordType) {
-            final ImmutableList<IRecordType.Field> fields = recordType.fields()
-                    .stream()
-                    .map(field -> {
-                        final IType fieldType = substitute(field.type());
-                        return fieldType == field.type()
-                                ? field
-                                : new IRecordType.Field(fieldType, field.name(), field.number());
-                    })
-                    .collect(ImmutableList.toImmutableList());
-            return sameObjects(fields, recordType.fields()) ? type : new IRecordType(recordType.isNullable(), fields);
-        }
-        if (type instanceof IFunctionType functionType) {
-            final ImmutableList<IType> parameterTypes = substitute(functionType.parameterTypes());
-            final IType resultType = substitute(functionType.resultType());
-            return sameObjects(parameterTypes, functionType.parameterTypes()) && resultType == functionType.resultType()
-                    ? type
-                    : new IFunctionType(functionType.isNullable(), parameterTypes, resultType);
-        }
-        if (type instanceof IStreamType streamType) {
-            final IType elementType = substitute(streamType.elementType());
-            return elementType == streamType.elementType() ? type : new IStreamType(elementType);
-        }
-        if (type instanceof IMetaType metaType) {
-            final IType typeArgument = substitute(metaType.type());
-            return typeArgument == metaType.type() ? type : new IMetaType(typeArgument);
-        }
-        // a primitive type, a vector type, an enum type, and an extern type have no type parameters
-        return type;
+        return IGenericType.substitute(arguments, type);
     }
 
     @Nonnull

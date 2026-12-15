@@ -180,8 +180,13 @@ voidType
 // qualified name names the member. The first part of a qualified name is a module or the first part of the name of
 // the package, never a type: a type has no members, so a type of the same name does not hide the module. What a name
 // stands for is decided after parsing: a name that is none of these in scope is not a type.
+//
+// A generic type alias takes one type argument for each of its type parameters, right after its name: `pair<int>`
+// after `typealias pair<T> = record<first: T, second: T>`, and `Try.of<R>` for a member of a module. The name then
+// stands for the type of the alias with the type arguments in place of the type parameters, see `typeAlias`. The
+// other named types take no type arguments.
 namedType
-    : qualifiedName
+    : qualifiedName typeArguments?
     ;
 
 // A stream of values, `stream<record<id: bigint>>`, is a relation. A relation is never null, so a stream type takes no
@@ -288,10 +293,18 @@ typeDeclaration
 // stands for its type wherever a type can be, so a value of type `row` is a value of the record type, and `row?` is the
 // record type made nullable. As with `(int?)?`, a type cannot be made nullable twice, so `row?` is an error if the type
 // is nullable already, and so it is if the type is a stream type. An alias is in scope from the next statement on, so
-// its type cannot refer to it, and it has no type parameters. Extern types and type aliases share their names in a
-// scope.
+// its type cannot refer to it. Extern types and type aliases share their names in a scope.
+//
+// As in Swift, an alias can have type parameters: `typealias pair<T> = record<first: T, second: T>`. They are types in
+// the type of the alias, and each must occur there. A use of the alias gives a type argument for each type parameter,
+// `pair<int>`, see `namedType`, and it stands for the type with the type arguments in place of the type parameters, so
+// `pair<int>` is `record<first: int, second: int>`. A use without the type arguments is an error, because FRL-IR does
+// not infer the type arguments of a type. A type argument cannot be nullable where its type parameter occurs as `T?`,
+// as for a generic function, see `typeArguments`: after `typealias maybe<T> = record<value: T?>`, `maybe<int?>` is an
+// error. The type parameters of an alias in a generic function must not have the names of the type parameters of the
+// function.
 typeAlias
-    : TYPEALIAS NL* declarationName NL* EQUAL NL* type
+    : TYPEALIAS NL* declarationName NL* (typeParameters NL*)? EQUAL NL* type
     ;
 
 // `package com.apple.abc` names the package that a program belongs to. It can only be the first statement of a program,
@@ -387,8 +400,9 @@ annotationArgument
     : (identifier NL* COLON NL*)? STRING_LITERAL
     ;
 
-// The type parameters of a generic function, `<T, U>`. Within the function, and within the functions nested in it, a
-// type parameter is a type: `T`, `[T]`, `T?`.
+// The type parameters of a generic function or a generic type alias, `<T, U>`. Within the function, and within the
+// functions nested in it, a type parameter is a type: `T`, `[T]`, `T?`. The type parameters of an alias are types in
+// the type of the alias only.
 typeParameters
     : LT NL* identifier (NL* COMMA NL* identifier)* NL* GT
     ;

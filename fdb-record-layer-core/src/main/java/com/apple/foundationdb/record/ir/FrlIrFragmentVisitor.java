@@ -752,12 +752,18 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
 
     /**
      * Builds a type alias and declares it in the current scope. The type is read before the alias is declared, so it
-     * cannot refer to the alias.
+     * cannot refer to the alias. The type of a generic alias is read in a scope that declares the type parameters of
+     * the alias, as the types of a generic function are, so that the type parameters are types there only.
      */
     @Nonnull
     private ITypeAliasFragment typeAlias(@Nonnull final FrlIrParser.TypeAliasContext ctx) {
+        final ImmutableList<IGenericType> typeParameters = typeParameters(ctx.typeParameters());
         return declaration(ctx.declarationName(), name -> {
-            final ITypeAliasFragment alias = new ITypeAliasFragment(name, type(ctx.type()), scope.declaringModule());
+            final IType type = typeParameters.isEmpty()
+                    ? type(ctx.type())
+                    : inScope(scope.enterFunction(typeParameters), () -> type(ctx.type()));
+            final ITypeAliasFragment alias =
+                    new ITypeAliasFragment(name, typeParameters, type, scope.declaringModule());
             scope.declareTypeAlias(alias);
             return alias;
         });
@@ -1627,14 +1633,16 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     /**
      * Resolves the name of a type: to the type parameter that the nearest enclosing function declares by that name, or
      * to the extern type or the type alias that the nearest enclosing scope declares by it; a type alias resolves to
-     * the type that it stands for. A name of several parts names a type that is a member of a module, see
-     * {@code Scope.lookupType}. Its nullability is applied by the {@code valueType} around it, which rejects the
-     * {@code ?} after an alias of a nullable type.
+     * the type that it stands for, with the type arguments of the use for a generic alias. A name of several parts
+     * names a type that is a member of a module, see {@code Scope.lookupType}. Its nullability is applied by the
+     * {@code valueType} around it, which rejects the {@code ?} after an alias of a nullable type.
      */
     @Nonnull
     @Override
     public IType visitNamedType(@Nonnull final FrlIrParser.NamedTypeContext ctx) {
-        return scope.lookupType(qualifiedName(ctx.qualifiedName()))
+        final ImmutableList<IType> typeArguments =
+                ctx.typeArguments() == null ? ImmutableList.of() : typeArguments(ctx.typeArguments());
+        return scope.lookupType(qualifiedName(ctx.qualifiedName()), typeArguments)
                 .orElseThrow(() -> new IllegalArgumentException("unknown type"));
     }
 
