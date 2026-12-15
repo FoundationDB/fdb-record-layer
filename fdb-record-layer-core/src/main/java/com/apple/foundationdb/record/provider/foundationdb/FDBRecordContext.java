@@ -1512,7 +1512,7 @@ public class FDBRecordContext extends FDBTransactionContext implements AutoClose
      * Adapter class for accumulating the deprecated "after-commit" hook methods into the new
      * post-commit API's.
      */
-    private static class AfterCommitPostCommit implements PostCommit {
+    private static final class AfterCommitPostCommit implements PostCommit {
         @Nonnull
         private final Queue<AfterCommit> afterCommits = new ArrayDeque<>();
 

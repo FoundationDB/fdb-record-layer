@@ -252,7 +252,7 @@ public class ScalarTranslationVisitor implements KeyExpressionVisitor<ScalarTran
     /**
      * State class.
      */
-    public static class ScalarVisitorState implements KeyExpressionVisitor.State {
+    public static final class ScalarVisitorState implements KeyExpressionVisitor.State {
         /**
          * Correlated input to operators using the current state. This alias usually refers to the global record type
          * input or an exploded field (an iteration) defining this state.

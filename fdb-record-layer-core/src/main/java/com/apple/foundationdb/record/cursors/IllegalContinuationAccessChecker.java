@@ -31,7 +31,7 @@ import com.apple.foundationdb.record.RecordCoreException;
  * <p>The check can be enabled / disabled globally.
  */
 @API(API.Status.EXPERIMENTAL)
-public class IllegalContinuationAccessChecker {
+public final class IllegalContinuationAccessChecker {
     private static boolean shouldCheckContinuationAccess = true;
 
     public static void check(boolean mayGetContinuation) {

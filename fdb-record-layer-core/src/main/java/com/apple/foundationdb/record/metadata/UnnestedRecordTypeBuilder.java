@@ -56,7 +56,7 @@ public final class UnnestedRecordTypeBuilder extends SyntheticRecordTypeBuilder<
     /**
      * Builder variant of {@link UnnestedRecordTypeBuilder.NestedConstituent}.
      */
-    public static class NestedConstituent extends SyntheticRecordTypeBuilder.Constituent {
+    public static final class NestedConstituent extends SyntheticRecordTypeBuilder.Constituent {
         @Nullable
         private final String parentName;
         @Nonnull

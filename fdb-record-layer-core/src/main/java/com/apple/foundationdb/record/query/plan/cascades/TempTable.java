@@ -50,7 +50,7 @@ import java.util.List;
  * bound to the consumer.
  *
  */
-public class TempTable implements ProtoSerializable {
+public final class TempTable implements ProtoSerializable {
 
     @Nonnull
     private final List<QueryResult> underlyingBuffer;

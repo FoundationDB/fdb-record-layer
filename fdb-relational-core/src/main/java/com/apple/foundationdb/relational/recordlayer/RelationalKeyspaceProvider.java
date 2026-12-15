@@ -54,7 +54,7 @@ import java.util.concurrent.CompletableFuture;
  */
 
 @API(API.Status.EXPERIMENTAL)
-public class RelationalKeyspaceProvider {
+public final class RelationalKeyspaceProvider {
 
     public static final String SYS = "__SYS";
     public static final String CATALOG = "CATALOG";

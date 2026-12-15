@@ -48,7 +48,7 @@ import java.util.List;
  * sorted by version.
  */
 @API(API.Status.UNSTABLE)
-public class VersionKeyExpression extends BaseKeyExpression implements AtomKeyExpression, KeyExpressionWithoutChildren, KeyExpressionWithValue {
+public final class VersionKeyExpression extends BaseKeyExpression implements AtomKeyExpression, KeyExpressionWithoutChildren, KeyExpressionWithValue {
     public static final VersionKeyExpression VERSION = new VersionKeyExpression();
     public static final RecordKeyExpressionProto.KeyExpression VERSION_PROTO =
             RecordKeyExpressionProto.KeyExpression.newBuilder().setVersion(VERSION.toProto()).build();
@@ -57,7 +57,6 @@ public class VersionKeyExpression extends BaseKeyExpression implements AtomKeyEx
     private static final GroupingKeyExpression UNGROUPED = new GroupingKeyExpression(new VersionKeyExpression(), 1);
 
     private VersionKeyExpression() {
-        // nothing to initialize
     }
 
     @Nonnull

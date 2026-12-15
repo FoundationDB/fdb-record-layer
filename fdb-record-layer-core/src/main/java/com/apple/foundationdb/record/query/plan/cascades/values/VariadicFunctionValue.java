@@ -70,7 +70,7 @@ import java.util.stream.Collectors;
  * {@code COALESCE()}, to its child expressions.
  */
 @API(API.Status.EXPERIMENTAL)
-public class VariadicFunctionValue extends AbstractValue {
+public final class VariadicFunctionValue extends AbstractValue {
     private static final ObjectPlanHash BASE_HASH = new ObjectPlanHash("Variadic-Function-Value");
 
     @Nonnull

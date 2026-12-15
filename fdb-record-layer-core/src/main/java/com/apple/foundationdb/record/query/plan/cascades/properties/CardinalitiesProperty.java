@@ -123,11 +123,10 @@ import java.util.OptionalLong;
  * using best-effort, e.g. the result may indicate {@link Cardinality#unknownCardinality()} if a cardinality cannot be
  * constrained from the data flow graph given to the property.
  */
-public class CardinalitiesProperty implements ExpressionProperty<CardinalitiesProperty.Cardinalities> {
+public final class CardinalitiesProperty implements ExpressionProperty<CardinalitiesProperty.Cardinalities> {
     private static final CardinalitiesProperty CARDINALITIES = new CardinalitiesProperty();
 
     private CardinalitiesProperty() {
-        // prevent outside instantiation
     }
 
     @Nonnull
@@ -985,7 +984,7 @@ public class CardinalitiesProperty implements ExpressionProperty<CardinalitiesPr
      * cardinality information which each other.
      */
     @SuppressWarnings("OptionalUsedAsFieldOrParameterType")
-    public static class Cardinality {
+    public static final class Cardinality {
         private static final Cardinality unknownCardinality = new Cardinality(OptionalLong.empty());
         private static final Cardinality zero = Cardinality.ofCardinality(0L);
         private static final Cardinality one = Cardinality.ofCardinality(1L);

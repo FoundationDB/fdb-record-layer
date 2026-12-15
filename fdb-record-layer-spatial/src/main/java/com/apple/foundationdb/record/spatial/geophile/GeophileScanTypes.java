@@ -27,7 +27,7 @@ import com.apple.foundationdb.record.IndexScanType;
  * Scan types for (geo-)spatial indexes.
  */
 @API(API.Status.EXPERIMENTAL)
-public class GeophileScanTypes {
+public final class GeophileScanTypes {
     /**
      * Advance Z-order scan to given position.
      *

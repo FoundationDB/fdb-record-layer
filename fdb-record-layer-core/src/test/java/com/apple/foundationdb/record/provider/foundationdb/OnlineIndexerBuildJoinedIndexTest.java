@@ -76,7 +76,7 @@ import static org.junit.jupiter.api.Assertions.fail;
 @SuppressWarnings("try")
 class OnlineIndexerBuildJoinedIndexTest extends OnlineIndexerBuildIndexTest {
 
-    static class OnlineIndexerJoinedRecordHandler implements OnlineIndexerTestRecordHandler<Message> {
+    static final class OnlineIndexerJoinedRecordHandler implements OnlineIndexerTestRecordHandler<Message> {
         private static final OnlineIndexerJoinedRecordHandler INSTANCE = new OnlineIndexerJoinedRecordHandler();
 
         private OnlineIndexerJoinedRecordHandler() {

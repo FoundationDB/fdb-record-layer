@@ -36,10 +36,9 @@ import java.util.stream.StreamSupport;
 /**
  * Helper methods useful for managing dependency sets using {@link CorrelationIdentifier}s.
  */
-public class DependencyUtils {
+public final class DependencyUtils {
 
     private DependencyUtils() {
-        // nothing
     }
 
     /**

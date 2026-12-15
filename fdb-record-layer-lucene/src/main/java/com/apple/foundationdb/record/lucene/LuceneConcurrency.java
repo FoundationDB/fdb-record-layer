@@ -41,7 +41,7 @@ import java.util.concurrent.TimeoutException;
 /**
  * Utility class for methods related to synchronizing Futures.
  */
-public class LuceneConcurrency {
+public final class LuceneConcurrency {
 
     /**
      * An implementation of {@code asyncToSync} that is isolated from external exception injections.

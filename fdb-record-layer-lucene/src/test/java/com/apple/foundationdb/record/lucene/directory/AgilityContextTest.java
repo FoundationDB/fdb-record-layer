@@ -1036,7 +1036,7 @@ class AgilityContextTest extends FDBRecordStoreTestBase {
     }
 
     @SuppressWarnings("serial")
-    private static class FailException extends RuntimeException {
+    private static final class FailException extends RuntimeException {
 
     }
 }

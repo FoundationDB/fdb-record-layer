@@ -37,7 +37,7 @@ import javax.annotation.Nonnull;
  * @see GeospatialRTreeIndexMaintainer for the index layout
  */
 @API(API.Status.EXPERIMENTAL)
-public class GeospatialRTreeIndexHelper {
+public final class GeospatialRTreeIndexHelper {
     /**
      * Number of coordinate columns (latitude, longitude) that follow the grouping columns.
      */

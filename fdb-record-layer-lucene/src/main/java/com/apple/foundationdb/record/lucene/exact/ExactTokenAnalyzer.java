@@ -28,7 +28,7 @@ import org.apache.lucene.analysis.util.CharTokenizer;
  */
 public class ExactTokenAnalyzer extends Analyzer {
 
-    private static class NoOpTokenizer extends CharTokenizer {
+    private static final class NoOpTokenizer extends CharTokenizer {
         @Override
         protected boolean isTokenChar(int inputCharacter) {
             return !Character.isISOControl(inputCharacter);

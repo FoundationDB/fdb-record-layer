@@ -222,7 +222,7 @@ public class FDBJoinIndexTest extends FDBRecordStoreTestBase {
         return data;
     }
 
-    private static class JoinBuilder {
+    private static final class JoinBuilder {
 
         private boolean removeGroupJoin;
         private boolean selfJoin;
@@ -335,7 +335,7 @@ public class FDBJoinIndexTest extends FDBRecordStoreTestBase {
         }
     }
 
-    private static class Data {
+    private static final class Data {
         Map<Tuple, TestRecordsGroupedParentChildProto.MyParentRecord> parents = new HashMap<>();
         Map<Tuple, TestRecordsGroupedParentChildProto.MyChildRecord> children = new HashMap<>();
 

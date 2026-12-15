@@ -126,7 +126,7 @@ public class OnlineIndexScrubber implements AutoCloseable {
     /**
      * A builder for the scrubbing policy.
      */
-    public static class ScrubbingPolicy {
+    public static final class ScrubbingPolicy {
         public static final ScrubbingPolicy DEFAULT = new ScrubbingPolicy(1000, true, 0, 0, false);
         private final int logWarningsLimit;
         private final boolean allowRepair;

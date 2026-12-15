@@ -31,7 +31,7 @@ import javax.annotation.Nullable;
  * This is the structured continuation equivalent of a {@code null} byte array continuation.
  */
 @API(API.Status.INTERNAL)
-public class RecordCursorEndContinuation implements RecordCursorContinuation {
+public final class RecordCursorEndContinuation implements RecordCursorContinuation {
     public static final RecordCursorContinuation END = new RecordCursorEndContinuation();
 
     private RecordCursorEndContinuation() {

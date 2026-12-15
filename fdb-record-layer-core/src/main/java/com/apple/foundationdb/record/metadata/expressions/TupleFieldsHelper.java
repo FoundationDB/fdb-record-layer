@@ -40,7 +40,7 @@ import java.util.UUID;
  * Static methods for dealing with special field types that are messages in protobuf but single items in {@link com.apple.foundationdb.tuple.Tuple}s.
  */
 @API(API.Status.INTERNAL)
-public class TupleFieldsHelper {
+public final class TupleFieldsHelper {
     @Nonnull
     private static final Set<Descriptors.Descriptor> DESCRIPTORS = ImmutableSet.of(
             TupleFieldsProto.UUID.getDescriptor(),

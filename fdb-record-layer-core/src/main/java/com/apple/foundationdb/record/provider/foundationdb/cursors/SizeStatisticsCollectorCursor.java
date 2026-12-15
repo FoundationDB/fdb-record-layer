@@ -68,7 +68,7 @@ import java.util.stream.Collectors;
  * Deprecated, use the {@link SizeStatisticsGroupingCursor} instead.
  */
 @API(API.Status.DEPRECATED)
-public class SizeStatisticsCollectorCursor implements RecordCursor<SizeStatisticsCollectorCursor.SizeStatisticsResults> {
+public final class SizeStatisticsCollectorCursor implements RecordCursor<SizeStatisticsCollectorCursor.SizeStatisticsResults> {
     @Nonnull
     private final SubspaceProvider subspaceProvider;
     @Nonnull
@@ -173,7 +173,7 @@ public class SizeStatisticsCollectorCursor implements RecordCursor<SizeStatistic
 
     //form a continuation that allows us to restart statistics aggregation from where we left off
     // Note that this continuation SHOULD NOT be used to represent an end continuation
-    private static class SizeStatisticsCollectorCursorContinuation implements RecordCursorContinuation {
+    private static final class SizeStatisticsCollectorCursorContinuation implements RecordCursorContinuation {
         @Nonnull
         private final RecordCursorResult<KeyValue> currentKvResult;
         @Nonnull
@@ -317,7 +317,7 @@ public class SizeStatisticsCollectorCursor implements RecordCursor<SizeStatistic
      * This is deprecated. Use the {@link com.apple.foundationdb.record.provider.foundationdb.cursors.SizeStatisticsResults} instead
      */
     @API(API.Status.DEPRECATED)
-    public static class SizeStatisticsResults {
+    public static final class SizeStatisticsResults {
         private long keyCount;
         private long keySize;
         private long maxKeySize;

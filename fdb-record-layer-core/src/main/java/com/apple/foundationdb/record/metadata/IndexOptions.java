@@ -36,7 +36,7 @@ import java.util.Map;
  * @see Index#getOptions
  */
 @API(API.Status.UNSTABLE)
-public class IndexOptions {
+public final class IndexOptions {
 
     /**
      * No options.

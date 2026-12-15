@@ -39,6 +39,5 @@ public final class ExplainLevel {
     public static final int STRUCTURE = 2;
 
     private ExplainLevel() {
-        // nothing
     }
 }

@@ -178,7 +178,7 @@ public class QueryKeyExpression {
     /**
      * Allow comparisons against a member of a multi-valued expression.
      */
-    public class OneOfThem {
+    public final class OneOfThem {
         private OneOfThem() {
         }
 
@@ -396,10 +396,10 @@ public class QueryKeyExpression {
         @Nonnull
         private final Function<Object, Object> conversion;
 
-        protected ConversionParameterComparison(@Nonnull Comparisons.Type type, @Nonnull String parameter,
-                                                @Nullable Bindings.Internal internal,
-                                                @Nonnull ParameterRelationshipGraph parameterRelationshipGraph,
-                                                @Nonnull QueryableKeyExpression keyExpression) {
+        ConversionParameterComparison(@Nonnull Comparisons.Type type, @Nonnull String parameter,
+                                      @Nullable Bindings.Internal internal,
+                                      @Nonnull ParameterRelationshipGraph parameterRelationshipGraph,
+                                      @Nonnull QueryableKeyExpression keyExpression) {
             super(type, parameter, internal, parameterRelationshipGraph);
             this.keyExpression = keyExpression;
             this.conversion = Objects.requireNonNull(keyExpression.getComparandConversionFunction());

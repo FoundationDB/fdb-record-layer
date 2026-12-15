@@ -31,7 +31,7 @@ import javax.annotation.Nullable;
 /**
  * Record handler to use within online index tests to handle {@link com.apple.foundationdb.record.TestRecords1Proto.MySimpleRecord}s.
  */
-class OnlineIndexerTestSimpleRecordHandler implements OnlineIndexerTestRecordHandler<TestRecords1Proto.MySimpleRecord> {
+final class OnlineIndexerTestSimpleRecordHandler implements OnlineIndexerTestRecordHandler<TestRecords1Proto.MySimpleRecord> {
     private static final OnlineIndexerTestSimpleRecordHandler INSTANCE = new OnlineIndexerTestSimpleRecordHandler();
 
     private OnlineIndexerTestSimpleRecordHandler() {

@@ -114,11 +114,10 @@ import static com.apple.foundationdb.record.query.plan.cascades.properties.Cardi
 /**
  * A property used for the ordering(s) of a plan.
  */
-public class OrderingProperty implements ExpressionProperty<Ordering> {
+public final class OrderingProperty implements ExpressionProperty<Ordering> {
     private static final OrderingProperty ORDERING = new OrderingProperty();
 
     private OrderingProperty() {
-        // prevent outside instantiation
     }
 
     @Nonnull

@@ -28,7 +28,7 @@ package com.apple.foundationdb.async.guardiann;
  * {@code testFixtures} so both the fdb-extensions guardiann tests and the record-layer's vector-index tests can share
  * the same dataset locations.
  */
-public class SiftTestHelpers {
+public final class SiftTestHelpers {
     /**
      * Path to the SIFT-small base vectors {@code .fvecs} file (10k × 128). Produced by the gradle
      * {@code extractSiftSmall} task.

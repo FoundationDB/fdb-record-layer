@@ -165,7 +165,7 @@ public final class StoreTimerSnapshot {
      *
      * <p>Contains the number of occurrences and cummulative time spent on an associated event.
      */
-    public static class CounterSnapshot {
+    public static final class CounterSnapshot {
         private final long cumulativeValue;
         private final int count;
 

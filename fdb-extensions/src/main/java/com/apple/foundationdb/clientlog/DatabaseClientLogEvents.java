@@ -44,7 +44,7 @@ import java.util.function.Function;
  * Parse client latency events from system keyspace.
  */
 @API(API.Status.EXPERIMENTAL)
-public class DatabaseClientLogEvents {
+public final class DatabaseClientLogEvents {
     @Nonnull
     private byte[] startKey;
     @Nonnull
@@ -87,7 +87,7 @@ public class DatabaseClientLogEvents {
         return more;
     }
 
-    protected static class EventRunner implements FDBClientLogEvents.EventConsumer {
+    static class EventRunner implements FDBClientLogEvents.EventConsumer {
         @Nonnull
         private final Database database;
         @Nonnull

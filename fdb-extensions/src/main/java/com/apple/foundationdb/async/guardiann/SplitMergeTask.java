@@ -75,7 +75,7 @@ import java.util.function.Predicate;
  * and propagating replication information. If no valid repartitioning exists (e.g., due to duplicate
  * vectors), the task may fall back to enqueuing a {@link CollapseTask} instead.
  */
-class SplitMergeTask extends AbstractDeferredTask {
+final class SplitMergeTask extends AbstractDeferredTask {
     @Nonnull
     private static final Logger logger = LoggerFactory.getLogger(SplitMergeTask.class);
 

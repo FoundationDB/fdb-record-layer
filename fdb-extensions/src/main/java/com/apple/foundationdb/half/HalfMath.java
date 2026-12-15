@@ -24,9 +24,8 @@ package com.apple.foundationdb.half;
  *
  * @author Christian Heina (developer@christianheina.com)
  */
-public class HalfMath {
+public final class HalfMath {
     private HalfMath() {
-        /* Hidden Constructor */
     }
 
     /**

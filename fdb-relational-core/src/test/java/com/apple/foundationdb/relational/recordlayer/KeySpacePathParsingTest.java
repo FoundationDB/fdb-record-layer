@@ -634,7 +634,7 @@ public class KeySpacePathParsingTest {
                 path -> path.add(type.name(), value));
     }
 
-    private static class Parseable {
+    private static final class Parseable {
         private final String uri;
         private final KeySpace keySpace;
         private final KeySpacePath path;
@@ -651,7 +651,7 @@ public class KeySpacePathParsingTest {
         }
     }
 
-    private static class AmbiguousHalf {
+    private static final class AmbiguousHalf {
         private final String name;
         private final Function<Boolean, KeySpaceDirectory> createDirectory;
         private final Function<KeySpace, KeySpacePath> createPath;

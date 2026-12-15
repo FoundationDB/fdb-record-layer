@@ -39,7 +39,7 @@ import java.nio.charset.StandardCharsets;
  */
 @SpotBugsSuppressWarnings(value = "MS_MUTABLE_ARRAY", justification = "array copying is expensive")
 @API(API.Status.INTERNAL)
-public class SystemKeyspace {
+public final class SystemKeyspace {
 
     // Key prefixes for the various system and special key subspaces
 

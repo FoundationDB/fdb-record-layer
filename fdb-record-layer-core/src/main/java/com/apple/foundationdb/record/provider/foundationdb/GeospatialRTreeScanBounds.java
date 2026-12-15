@@ -45,7 +45,7 @@ import java.util.List;
  * </p>
  */
 @API(API.Status.EXPERIMENTAL)
-public class GeospatialRTreeScanBounds implements IndexScanBounds {
+public final class GeospatialRTreeScanBounds implements IndexScanBounds {
     // Mean Earth radius (meters), matching the haversine distance used for the exact filter.
     public static final double EARTH_RADIUS_METERS = 6_371_008.8;
 

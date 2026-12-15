@@ -40,11 +40,10 @@ import java.util.Objects;
  * <p>This property provides some heuristic sense of how much work is being done by type filters, since unnecessary ones
  * are aggressively pruned by the planner.
  */
-public class TypeFilterCountProperty implements ExpressionProperty<Integer> {
+public final class TypeFilterCountProperty implements ExpressionProperty<Integer> {
     private static final TypeFilterCountProperty TYPE_FILTER_COUNT = new TypeFilterCountProperty();
 
     private TypeFilterCountProperty() {
-        // prevent outside instantiation
     }
 
     @Nonnull

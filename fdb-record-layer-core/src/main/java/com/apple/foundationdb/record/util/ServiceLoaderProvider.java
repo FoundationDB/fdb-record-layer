@@ -36,7 +36,6 @@ public final class ServiceLoaderProvider {
     }
 
     private ServiceLoaderProvider() {
-        // Singleton utility class
     }
 
     /**

@@ -85,7 +85,7 @@ import static com.apple.foundationdb.record.query.plan.cascades.properties.UsedT
  * package-private {@link VectorIndexMaintainer#hasOutstandingWork()} and
  * {@link GuardiannVectorIndexEngine#parseConfig(Index)}.
  */
-public class VectorIndexTestSupport {
+public final class VectorIndexTestSupport {
     private static final Logger logger = LoggerFactory.getLogger(VectorIndexTestSupport.class);
 
     // Passes of OnlineIndexer.mergeIndex() allowed before the drain is declared failed. Deliberately tiny, and not a

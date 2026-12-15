@@ -602,7 +602,7 @@ public abstract class QueryPlan extends Plan<RelationalResultSet> implements Typ
     /**
      * This represents a logical query plan that can be executed to produce a {@link java.sql.ResultSet}.
      */
-    public static class LogicalQueryPlan extends QueryPlan {
+    public static final class LogicalQueryPlan extends QueryPlan {
 
         @Nonnull
         private final RelationalExpression relationalExpression;
@@ -749,7 +749,7 @@ public abstract class QueryPlan extends Plan<RelationalResultSet> implements Typ
         }
     }
 
-    public static class MetadataQueryPlan extends QueryPlan {
+    public static final class MetadataQueryPlan extends QueryPlan {
 
         @Nonnull
         private final CheckedFunctional<Transaction, RelationalResultSet> query;

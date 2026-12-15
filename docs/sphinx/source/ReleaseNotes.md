@@ -8,6 +8,49 @@ As the [versioning guide](Versioning.md) details, it cannot always be determined
 
 ## 4.19
 
+{#release-4-19-8-0}
+
+### 4.19.8.0
+
+<h4> New Features </h4>
+
+* Add includeScoreValue to query and planner - [PR #5001](https://github.com/FoundationDB/fdb-record-layer/pull/5001)
+<h4> Dependency Updates </h4>
+
+* Bump babel from 2.18.0 to 2.19.0 in /docs/sphinx - [PR #5015](https://github.com/FoundationDB/fdb-record-layer/pull/5015)
+
+<details>
+<summary>
+
+<h4> Build/Test/Documentation/Style Improvements (click to expand) </h4>
+
+</summary>
+
+* Add the joined and unnested synthetic record type index scenarios - [PR #5013](https://github.com/FoundationDB/fdb-record-layer/pull/5013)
+* Document where FDB is configured in the test-runner skill - [PR #5008](https://github.com/FoundationDB/fdb-record-layer/pull/5008)
+* Make nightly test failures fail the build - [PR #5007](https://github.com/FoundationDB/fdb-record-layer/pull/5007)
+* Bump cqse/teamscale-upload-action from 2.11.1 to 2.11.2 in /actions/teamscale-upload - [PR #5018](https://github.com/FoundationDB/fdb-record-layer/pull/5018)
+* Bump certifi from 2026.10.23 to 2026.11.20 in /docs/sphinx - [PR #5016](https://github.com/FoundationDB/fdb-record-layer/pull/5016)
+* Bump soupsieve from 4.1.2 to 4.1.3 in /docs/sphinx - [PR #5017](https://github.com/FoundationDB/fdb-record-layer/pull/5017)
+* Bump charset-normalizer from 3.5.2 to 3.5.3 in /docs/sphinx - [PR #5019](https://github.com/FoundationDB/fdb-record-layer/pull/5019)
+* Bump packaging from 26.3 to 26.4 in /docs/sphinx - [PR #5020](https://github.com/FoundationDB/fdb-record-layer/pull/5020)
+* Show the cause and location of test failures in the CI job summary - [PR #4956](https://github.com/FoundationDB/fdb-record-layer/pull/4956)
+
+</details>
+
+
+**[Full Changelog (4.19.7.0...4.19.8.0)](https://github.com/FoundationDB/fdb-record-layer/compare/4.19.7.0...4.19.8.0)**
+
+<h4> Mixed Mode Test Results </h4>
+
+Mixed mode testing run against the following previous versions:
+
+✅`4.18.4.0`, ✅`4.18.5.0`, ✅`4.18.7.0`, ✅`4.19.1.0`, ✅`4.19.2.0`, ✅`4.19.3.0`, ✅`4.19.4.0`, ✅`4.19.5.0`, ✅`4.19.6.0`, ✅`4.19.7.0`
+
+[See full test run](https://github.com/FoundationDB/fdb-record-layer/actions/runs/49387750551)
+
+
+
 {#release-4-19-7-0}
 
 ### 4.19.7.0

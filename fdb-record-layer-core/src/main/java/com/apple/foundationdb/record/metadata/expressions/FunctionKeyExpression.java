@@ -384,7 +384,7 @@ public abstract class FunctionKeyExpression extends BaseKeyExpression implements
      * The <code>Registry</code> maintains a mapping from a function name to a <code>Builder</code> capable of
      * producing an instance of the function.
      */
-    public static class Registry {
+    public static final class Registry {
         private static final Registry INSTANCE = new Registry();
 
         @Nullable

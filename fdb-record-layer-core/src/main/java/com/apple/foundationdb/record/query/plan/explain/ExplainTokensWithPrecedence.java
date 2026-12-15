@@ -27,7 +27,7 @@ import javax.annotation.Nonnull;
 /**
  * Holder class for the result of a call to {@link Value#explain()} and derivatives.
  */
-public class ExplainTokensWithPrecedence {
+public final class ExplainTokensWithPrecedence {
     /**
      * Precedence which informs the explain logic whether to put parentheses around explain terms or not.
      */

@@ -1245,7 +1245,7 @@ public class Ordering {
      * For regular {@link Ordering}s and {@link Intersection}s, the bindings are interpreted as a logical conjunction,
      * for {@link Union} the bindings are interpreted as a disjunction.
      */
-    public static class Binding {
+    public static final class Binding {
         @Nonnull
         private final ProvidedSortOrder sortOrder;
 

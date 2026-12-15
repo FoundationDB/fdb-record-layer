@@ -63,7 +63,7 @@ import java.util.stream.Collectors;
  * of {@code Or} and a DNF uses a major of {@code Or} and a minor of {@code And}.
  */
 @API(API.Status.INTERNAL)
-public class BooleanPredicateNormalizer {
+public final class BooleanPredicateNormalizer {
     /**
      * The target normal form.
      */

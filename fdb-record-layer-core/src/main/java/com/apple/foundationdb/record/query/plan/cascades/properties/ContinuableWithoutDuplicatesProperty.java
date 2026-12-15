@@ -48,7 +48,6 @@ public final class ContinuableWithoutDuplicatesProperty implements ExpressionPro
             new ContinuableWithoutDuplicatesProperty();
 
     private ContinuableWithoutDuplicatesProperty() {
-        // prevent outside instantiation
     }
 
     /**

@@ -173,7 +173,7 @@ public class InMemoryCatalog implements StoreCatalog {
         throw new RelationalException("No such Schema <" + schemaName + ">", ErrorCode.UNKNOWN_TYPE);
     }
 
-    private static class InMemorySchema {
+    private static final class InMemorySchema {
         Schema schema;
         private final Map<String, InMemoryTable> tables = new ConcurrentHashMap<>();
 

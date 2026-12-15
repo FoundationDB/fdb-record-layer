@@ -42,12 +42,11 @@ import java.util.Objects;
  * indexes.
  */
 @API(API.Status.EXPERIMENTAL)
-public class FieldWithComparisonCountProperty implements ExpressionProperty<Integer> {
+public final class FieldWithComparisonCountProperty implements ExpressionProperty<Integer> {
     private static final FieldWithComparisonCountProperty FIELD_WITH_COMPARISON_COUNT =
             new FieldWithComparisonCountProperty();
 
     private FieldWithComparisonCountProperty() {
-        // prevent outside instantiation
     }
 
     @Nonnull

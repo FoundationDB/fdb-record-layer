@@ -116,7 +116,7 @@ final class UserDefinedMacroFunctionBuilder implements UserDefinedFunctionBuilde
         Assert.thatUnchecked(parametersQuantifiedObjectValues.size() == parameters.size());
         Assert.thatUnchecked(parameters.size() == parameterDefaults.size());
         final var bodyValue = translateBodyValueParametersCorrelations(parametersQuantifiedObjectValues);
-        if (returnType == null || !PromoteValue.isPromotionNeeded(bodyValue.getResultType(), returnType)) {
+        if (returnType == null) {
             return new UserDefinedMacroFunction(
                     name, parametersQuantifiedObjectValues, parameters.argumentNames(), parameterDefaults, bodyValue);
         }

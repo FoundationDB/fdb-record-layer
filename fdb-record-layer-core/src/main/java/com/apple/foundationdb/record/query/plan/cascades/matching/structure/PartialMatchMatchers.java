@@ -31,9 +31,8 @@ import java.util.stream.Stream;
 /**
  * Matchers of {@link PartialMatch}.
  */
-public class PartialMatchMatchers {
+public final class PartialMatchMatchers {
     private PartialMatchMatchers() {
-        // do not instantiate
     }
 
     /**

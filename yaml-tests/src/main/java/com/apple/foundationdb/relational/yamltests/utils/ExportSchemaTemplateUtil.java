@@ -36,7 +36,7 @@ import java.nio.file.StandardOpenOption;
  * This allows the user to test a schema template that either wouldn't be generated from the DDL or to
  * verify that a certain serialized meta-data will be interpreted as expected at runtime.
  */
-public class ExportSchemaTemplateUtil {
+public final class ExportSchemaTemplateUtil {
     private ExportSchemaTemplateUtil() {
     }
 

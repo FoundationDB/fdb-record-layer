@@ -164,7 +164,7 @@ public class FDBDatabaseRunnerImpl implements FDBDatabaseRunner {
         return transactionalRunner.openContext();
     }
 
-    private class RunRetriable<T> {
+    private final class RunRetriable<T> {
         @Nonnull private final ExponentialDelay delay;
         private int currAttempt = 0;
         @Nullable T retVal = null;

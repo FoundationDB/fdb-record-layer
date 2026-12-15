@@ -706,7 +706,7 @@ class FDBRecordStoreCrudTest extends FDBRecordStoreTestBase {
         return new ReadAndMutateResults<>(readResults, deleteResults);
     }
 
-    private static class TaskState {
+    private static final class TaskState {
         private int taskNumber;
         private int updates;
         private int completed;

@@ -35,6 +35,7 @@ import com.apple.foundationdb.record.planprotos.PPromoteValue;
 import com.apple.foundationdb.record.planprotos.PValue;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStoreBase;
 import com.apple.foundationdb.record.query.plan.cascades.AliasMap;
+import com.apple.foundationdb.record.query.plan.cascades.NullableArrayTypeUtils;
 import com.apple.foundationdb.record.query.plan.explain.ExplainTokens;
 import com.apple.foundationdb.record.query.plan.explain.ExplainTokensWithPrecedence;
 import com.apple.foundationdb.record.query.plan.cascades.SemanticException;
@@ -95,6 +96,7 @@ public class PromoteValue extends AbstractValue implements CreatesDynamicTypesVa
         NULL_TO_BYTES(Type.TypeCode.NULL, Type.TypeCode.BYTES, (descriptor, in) -> null),
         NULL_TO_VECTOR(Type.TypeCode.NULL, Type.TypeCode.VECTOR, (descriptor, in) -> null),
         NULL_TO_VERSION(Type.TypeCode.NULL, Type.TypeCode.VERSION, (descriptor, in) -> null),
+        NULL_TO_UUID(Type.TypeCode.NULL, Type.TypeCode.UUID, (descriptor, in) -> null)
         ;
 
         @Nonnull
@@ -203,10 +205,15 @@ public class PromoteValue extends AbstractValue implements CreatesDynamicTypesVa
     @Nonnull
     private final Type promoteToType;
 
+    /**
+     * The target type to look up in the {@link com.apple.foundationdb.record.query.plan.cascades.typing.TypeRepository}
+     * to retrieve the target {@link com.google.protobuf.Descriptors.Descriptor} for use in coercion.
+     */
+    @Nonnull
+    private final Supplier<Type> targetTypeForDescriptorLookupSupplier;
+
     @Nullable
     private final CoercionTrieNode promotionTrie;
-
-    private final boolean isSimplePromotion;
 
     /**
      * Constructs a new {@link PromoteValue} instance. Note that the actual promotion that is carried out is viewed
@@ -221,10 +228,8 @@ public class PromoteValue extends AbstractValue implements CreatesDynamicTypesVa
     public PromoteValue(@Nonnull final Value inValue, @Nonnull final Type promoteToType, @Nullable final CoercionTrieNode promotionTrie) {
         this.inValue = inValue;
         this.promoteToType = promoteToType;
+        this.targetTypeForDescriptorLookupSupplier = Suppliers.memoize(this::computeTargetTypeForDescriptorLookup);
         this.promotionTrie = promotionTrie;
-        this.isSimplePromotion = promoteToType.isPrimitive() || promoteToType.isUuid() ||
-                (promoteToType instanceof Type.Array &&
-                         Objects.requireNonNull(((Type.Array)promoteToType).getElementType()).isPrimitive());
     }
 
     @Nonnull
@@ -256,22 +261,46 @@ public class PromoteValue extends AbstractValue implements CreatesDynamicTypesVa
             return result;
         }
 
-        final Descriptors.GenericDescriptor genericDescriptor;
-        if (isSimplePromotion) {
-            genericDescriptor = null;
-        } else {
-            if (promoteToType.isEnum()) {
-                genericDescriptor = context.getTypeRepository().getEnumDescriptor(promoteToType);
-            } else {
-                Verify.verify(promoteToType.isRecord());
-                genericDescriptor = context.getTypeRepository().getMessageDescriptor(promoteToType);
-            }
+        return NullableArrayTypeUtils.unwrapIfArray(
+                MessageHelpers.coerceObject(promotionTrie,
+                        promoteToType,
+                        findTargetDescriptor(context),
+                        inValue.getResultType(),
+                        result),
+                promoteToType);
+    }
+
+    @Nonnull
+    private Type computeTargetTypeForDescriptorLookup() {
+        if (!promoteToType.isArray()) {
+            return promoteToType;
         }
-        return MessageHelpers.coerceObject(promotionTrie,
-                promoteToType,
-                genericDescriptor,
-                inValue.getResultType(),
-                result);
+
+        final var elementType = Objects.requireNonNull(((Type.Array)promoteToType).getElementType());
+        // Nested arrays and erased array types are not supported.
+        Verify.verify(!elementType.isArray());
+        if (promoteToType.isNotNullable()) {
+            return elementType;
+        }
+        return NullableArrayTypeUtils.wrapperTypeFor(elementType);
+    }
+
+    @Nullable
+    private Descriptors.GenericDescriptor findTargetDescriptor(@Nonnull final EvaluationContext context) {
+        final Descriptors.GenericDescriptor genericDescriptor;
+        final Type targetType = targetTypeForDescriptorLookupSupplier.get();
+
+        // If the promoteToType is an array, targetTypeForDescriptorLookupSupplier will return the underlying element
+        // type (which can't be an array type) or a wrapper record type if the array type is nullable.
+        if (targetType.isPrimitive() || targetType.isUuid()) {
+            genericDescriptor = null;
+        } else if (targetType.isEnum()) {
+            genericDescriptor = context.getTypeRepository().getEnumDescriptor(targetType);
+        } else {
+            Verify.verify(targetType.isRecord());
+            genericDescriptor = context.getTypeRepository().getMessageDescriptor(targetType);
+        }
+        return genericDescriptor;
     }
 
     @Nonnull
@@ -284,6 +313,18 @@ public class PromoteValue extends AbstractValue implements CreatesDynamicTypesVa
     @Override
     protected Iterable<? extends Value> computeChildren() {
         return ImmutableList.of(getChild());
+    }
+
+    @Override
+    public boolean canResultInType(@Nonnull final Type type) {
+        return isPromotable(inValue.getResultType(), type);
+    }
+
+    @Nonnull
+    @Override
+    public Value with(@Nonnull final Type type) {
+        Verify.verify(canResultInType(type));
+        return PromoteValue.inject(inValue, type);
     }
 
     @Override
@@ -451,8 +492,74 @@ public class PromoteValue extends AbstractValue implements CreatesDynamicTypesVa
         return new PromoteValue(inValue, promoteToType, promotionTrie);
     }
 
+    /**
+     * Whether the provided type can be promoted to another type.
+     *
+     * <p>This function returns {@code true} in cases where a promotion is not actually needed, for example
+     * if both types are equal. Use {@link #isPromotionNeeded} to check if the promotion is actually needed.
+     *
+     * @param inType The source type of the promotion
+     * @param promoteToType The target type of the promotion
+     * @return {@code true} if the types can be promoted (regardless of whether it is needed or not), {@code false} if
+     *         the types are incompatible.
+     */
     public static boolean isPromotable(@Nonnull final Type inType, @Nonnull final Type promoteToType) {
-        return resolvePhysicalOperator(inType, promoteToType) != null || inType.isRecord() && promoteToType.isRecord();
+        if (promoteToType.isAny()) {
+            return true;
+        }
+
+        if (resolvePhysicalOperator(inType, promoteToType) != null) {
+            return true;
+        }
+
+        if (inType.isRecord() && promoteToType.isRecord()) {
+            return isRecordTypePromotable((Type.Record)inType, (Type.Record)promoteToType);
+        }
+
+        if (inType.isArray() && promoteToType.isArray()) {
+            final var inArray = (Type.Array)inType;
+            final var promoteToArray = (Type.Array)promoteToType;
+            if (inArray.isErased() || promoteToArray.isErased()) {
+                return false;
+            }
+            return isPromotable(Verify.verifyNotNull(inArray.getElementType()),
+                    Verify.verifyNotNull(promoteToArray.getElementType()));
+        }
+
+        // There is no specific operator for the input types, so the only allowed promotion is a change in nullability.
+        return inType.nullable().equals(promoteToType.nullable());
+    }
+
+    private static boolean isRecordTypePromotable(@Nonnull final Type.Record inType, @Nonnull final Type.Record promoteToType) {
+        if (inType.isNamed() && promoteToType.isNamed() &&
+                !Objects.equals(inType.getName(), promoteToType.getName())) {
+            return false;
+        }
+        final var inTypeFields = inType.getFields();
+        final var promoteToTypeFields = promoteToType.getFields();
+
+        if (inTypeFields.size() != promoteToTypeFields.size()) {
+            return false;
+        }
+
+        for (int i = 0; i < inTypeFields.size(); i++) {
+            final var inField = inTypeFields.get(i);
+            final var toField = promoteToTypeFields.get(i);
+
+            // If the input field is named, it shouldn't be promoted to a field with a different name, but it is allowed
+            // to remove the name by promoting it to an unnamed field.
+            if (inField.isNamed() && toField.isNamed() && !inField.getFieldName().equals(toField.getFieldName())) {
+                return false;
+            }
+
+            final var inFieldType = inField.getFieldType();
+            final var toFieldType = toField.getFieldType();
+            if (!isPromotable(inFieldType, toFieldType)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     @Nullable
@@ -460,22 +567,41 @@ public class PromoteValue extends AbstractValue implements CreatesDynamicTypesVa
         return PROMOTION_MAP.get(NonnullPair.of(inType.getTypeCode(), promoteToType.getTypeCode()));
     }
 
+    /**
+     * Whether the provided type needs to be promoted to the target type.
+     *
+     * <p>This function assumes that the provided input type can be promoted to the provided target type and throws
+     * an exception otherwise. You can use {@link #isPromotable(Type, Type)} to check this before calling this function.
+     *
+     * @param inType The source type of the promotion
+     * @param promoteToType The target type of the promotion
+     * @return {@code true} if the promotion is needed (i.e. the types are not binary compatible), {@code false}
+     *         otherwise.
+     */
     public static boolean isPromotionNeeded(@Nonnull final Type inType, @Nonnull final Type promoteToType) {
         if (promoteToType.getTypeCode() == Type.TypeCode.ANY) {
             return false;
         }
+
         if (inType.isNull()) {
             return true;
         }
+
         if (inType.isNone()) {
             return true;
         }
+
+        if (inType.equals(promoteToType)) {
+            return false;
+        }
+
         if (inType.isArray() && promoteToType.isArray()) {
             final var inArray = (Type.Array)inType;
             final var promoteToArray = (Type.Array)promoteToType;
             SemanticException.check(!inArray.isErased() && !promoteToArray.isErased(), SemanticException.ErrorCode.INCOMPATIBLE_TYPE);
             return isPromotionNeeded(Verify.verifyNotNull(inArray.getElementType()), Verify.verifyNotNull(promoteToArray.getElementType()));
         }
+
         if (inType.isRecord() && promoteToType.isRecord()) {
             var promotionNeeded = false;
             final List<Type.Record.Field> inTypeFields = Objects.requireNonNull(((Type.Record) inType).getFields());
@@ -494,12 +620,14 @@ public class PromoteValue extends AbstractValue implements CreatesDynamicTypesVa
             }
             return promotionNeeded;
         }
+
         if (inType.isVector() && promoteToType.isVector()) {
             final var inVectorType = (Type.Vector)inType;
             final var promoteToVectorType = (Type.Vector)promoteToType;
             SemanticException.check(inVectorType.nullable().equals(promoteToVectorType.nullable()), SemanticException.ErrorCode.INCOMPATIBLE_TYPE);
             return false;
         }
+
         SemanticException.check((inType.isPrimitive() || inType.isEnum() || inType.isUuid()) &&
                 (promoteToType.isPrimitive() || promoteToType.isEnum() || promoteToType.isUuid()), SemanticException.ErrorCode.INCOMPATIBLE_TYPE);
         return inType.getTypeCode() != promoteToType.getTypeCode();
@@ -508,7 +636,7 @@ public class PromoteValue extends AbstractValue implements CreatesDynamicTypesVa
     /**
      * A coercion function for primitive types.
      */
-    public static class PrimitiveCoercionBiFunction implements MessageHelpers.CoercionBiFunction {
+    public static final class PrimitiveCoercionBiFunction implements MessageHelpers.CoercionBiFunction {
         @Nonnull
         private final PhysicalOperator operator;
 

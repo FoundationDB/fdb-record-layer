@@ -2005,7 +2005,7 @@ public class RTree {
      * intermediate nodes. The traversal state captures the node ids that still have to be processed on each discovered
      * level in order to fulfill the requirements of the scan operation.
      */
-    private static class TraversalState {
+    private static final class TraversalState {
         @Nullable
         private final List<Deque<ChildSlot>> toBeProcessed;
 
@@ -2124,7 +2124,7 @@ public class RTree {
      * This iterator is the async equivalent of
      * {@code Streams.stream(leafIterator).flatMap(leafNode -> leafNode.getItems().stream()).toIterator()}.
      */
-    public static class ItemSlotIterator implements AsyncIterator<ItemSlot> {
+    public static final class ItemSlotIterator implements AsyncIterator<ItemSlot> {
         @Nonnull
         private final AsyncIterator<LeafNode> leafIterator;
         @Nullable
@@ -2180,7 +2180,7 @@ public class RTree {
      * secondary attributes on a higher level in the tree, or an indication that the insert/update/delete path is done
      * with all necessary modifications.
      */
-    private static class NodeOrAdjust {
+    private static final class NodeOrAdjust {
         public static final NodeOrAdjust NONE = new NodeOrAdjust(null, null, false);
         public static final NodeOrAdjust ADJUST = new NodeOrAdjust(null, null, true);
 

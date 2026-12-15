@@ -73,7 +73,7 @@ import java.util.concurrent.Executor;
  * selector is also provided. The relative probability selector takes a list of probabilities (each associated with a plan)
  * and selects a plan at random with relative probability as given by the probability associated with the plan.
  */
-public class RecordQuerySelectorPlan extends RecordQueryChooserPlanBase {
+public final class RecordQuerySelectorPlan extends RecordQueryChooserPlanBase {
     public static final Logger LOGGER = LoggerFactory.getLogger(RecordQuerySelectorPlan.class);
     private static final ObjectPlanHash BASE_HASH = new ObjectPlanHash("Record-Query-Selector-Plan");
 

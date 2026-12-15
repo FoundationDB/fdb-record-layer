@@ -52,7 +52,7 @@ import java.util.Set;
  *
  * @see ImplementTempTableInsertRule for more information.
  */
-public class TempTableInsertExpression extends AbstractRelationalExpressionWithChildren implements PlannerGraphRewritable {
+public final class TempTableInsertExpression extends AbstractRelationalExpressionWithChildren implements PlannerGraphRewritable {
 
     @Nonnull
     private final Quantifier.ForEach inner;

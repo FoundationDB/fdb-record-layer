@@ -23,7 +23,7 @@ package com.apple.foundationdb.record;
 /**
  * A utility class that that specifies what the Protocol buffer version is.
  */
-public class ProtoVersionSupplier {
+public final class ProtoVersionSupplier {
 
     /**
      * {@return the major version of the Protocol buffer version}

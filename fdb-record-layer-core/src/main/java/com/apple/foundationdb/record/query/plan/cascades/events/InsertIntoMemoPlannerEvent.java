@@ -36,7 +36,7 @@ import java.util.List;
  * Events of this class are generated when the planner attempts to insert a new expression into the memoization
  * structures of the planner.
  */
-public class InsertIntoMemoPlannerEvent implements PlannerEvent {
+public final class InsertIntoMemoPlannerEvent implements PlannerEvent {
     @Nullable
     private final RelationalExpression expression;
 

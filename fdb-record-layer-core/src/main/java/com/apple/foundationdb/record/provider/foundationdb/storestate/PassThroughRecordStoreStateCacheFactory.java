@@ -32,7 +32,7 @@ import javax.annotation.Nonnull;
  * {@link FDBDatabaseFactory FDBDatabaseFactory}.
  */
 @API(API.Status.EXPERIMENTAL)
-public class PassThroughRecordStoreStateCacheFactory implements FDBRecordStoreStateCacheFactory {
+public final class PassThroughRecordStoreStateCacheFactory implements FDBRecordStoreStateCacheFactory {
     private static final PassThroughRecordStoreStateCacheFactory INSTANCE = new PassThroughRecordStoreStateCacheFactory();
 
     private PassThroughRecordStoreStateCacheFactory() {

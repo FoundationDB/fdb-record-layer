@@ -1313,7 +1313,7 @@ public abstract class AbstractDataAccessRule extends AbstractCascadesRule<MatchP
         }
     }
 
-    protected static class Vectored<T> {
+    protected static final class Vectored<T> {
         @Nonnull
         private final T element;
         final int position;
@@ -1359,7 +1359,7 @@ public abstract class AbstractDataAccessRule extends AbstractCascadesRule<MatchP
         }
     }
 
-    protected static class IntersectionResult {
+    protected static final class IntersectionResult {
         @Nullable
         private final Ordering.Intersection commonIntersectionOrdering;
         @Nonnull
@@ -1421,7 +1421,7 @@ public abstract class AbstractDataAccessRule extends AbstractCascadesRule<MatchP
         BOTH
     }
 
-    protected static class IntersectionInfo {
+    protected static final class IntersectionInfo {
         @Nonnull
         private final Ordering intersectionOrdering;
         @Nonnull

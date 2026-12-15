@@ -59,7 +59,7 @@ import java.util.function.Function;
  * @param <T> the type of result produced when the result includes a value
  */
 @API(API.Status.UNSTABLE)
-public class RecordCursorResult<T> {
+public final class RecordCursorResult<T> {
 
     @Nonnull
     private static final RecordCursorResult<Object> EXHAUSTED = new RecordCursorResult<>(RecordCursorEndContinuation.END,

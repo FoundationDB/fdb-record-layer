@@ -33,7 +33,7 @@ import java.util.Objects;
  * An invalid index entry including the entry and the reason why it is invalid.
  */
 @API(API.Status.EXPERIMENTAL)
-public class InvalidIndexEntry {
+public final class InvalidIndexEntry {
 
     @Nonnull
     private IndexEntry entry;

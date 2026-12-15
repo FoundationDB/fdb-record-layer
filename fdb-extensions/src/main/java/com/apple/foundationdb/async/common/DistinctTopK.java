@@ -45,7 +45,7 @@ import static com.apple.foundationdb.async.AsyncUtil.forEachRemaining;
  *
  * @param <T> the type of element collected
  */
-public class DistinctTopK<T> {
+public final class DistinctTopK<T> {
     @Nonnull
     private final NavigableSet<T> set;
     @SuppressWarnings("checkstyle:MemberName")

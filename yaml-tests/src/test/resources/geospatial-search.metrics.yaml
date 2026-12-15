@@ -44,29 +44,27 @@ geospatial-filtered-index:
         37.5, -122.0) <= 100000.0
     ref: geospatial-search.yamsql:104
     explain: ISCAN(NORTHERN_GEO_IDX <,>:{WITHIN @c18 OF (promote(@c11 AS DOUBLE),
-        promote(@c13 AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ZONE AS ZONE, _.ID AS
-        ID, _.NAME AS NAME, _.LAT AS LAT, _.LON AS LON) | MAP (_.ID AS ID)
-    task_count: 550
-    task_total_time_ms: 33
-    transform_count: 142
-    transform_time_ms: 13
-    transform_yield_count: 47
-    insert_time_ms: 1
-    insert_new_count: 56
+        promote(@c13 AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ID AS ID)
+    task_count: 393
+    task_total_time_ms: 10
+    transform_count: 113
+    transform_time_ms: 6
+    transform_yield_count: 40
+    insert_time_ms: 0
+    insert_new_count: 41
     insert_reused_count: 2
 -   query: EXPLAIN select id from northern_places where haversine_distance(lat, lon,
         37.3382, -121.8863) <= 10000.0
     ref: geospatial-search.yamsql:110
     explain: ISCAN(NORTHERN_GEO_IDX <,>:{WITHIN @c18 OF (promote(@c11 AS DOUBLE),
-        promote(@c13 AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ZONE AS ZONE, _.ID AS
-        ID, _.NAME AS NAME, _.LAT AS LAT, _.LON AS LON) | MAP (_.ID AS ID)
-    task_count: 550
-    task_total_time_ms: 33
-    transform_count: 142
-    transform_time_ms: 13
-    transform_yield_count: 47
-    insert_time_ms: 1
-    insert_new_count: 56
+        promote(@c13 AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ID AS ID)
+    task_count: 393
+    task_total_time_ms: 10
+    transform_count: 113
+    transform_time_ms: 6
+    transform_yield_count: 40
+    insert_time_ms: 0
+    insert_new_count: 41
     insert_reused_count: 2
 -   query: EXPLAIN select id from places where haversine_distance(lat, lon, 37.3382,
         -121.8863) <= 10000.0

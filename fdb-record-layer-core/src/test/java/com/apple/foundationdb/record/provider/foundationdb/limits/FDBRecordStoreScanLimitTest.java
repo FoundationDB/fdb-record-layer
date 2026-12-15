@@ -440,7 +440,7 @@ public class FDBRecordStoreScanLimitTest extends FDBRecordStoreLimitTestBase {
         return recordStore.scanRecords(TupleRange.ALL, null, new ScanProperties(executeProperties, reverse));
     }
 
-    private static class BaseCursorCountVisitor implements RecordCursorVisitor {
+    private static final class BaseCursorCountVisitor implements RecordCursorVisitor {
         private int keyValueCursorCount = 0;
 
         @Override

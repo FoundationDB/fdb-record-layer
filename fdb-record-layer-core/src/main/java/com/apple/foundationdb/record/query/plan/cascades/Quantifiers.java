@@ -67,10 +67,9 @@ import java.util.stream.StreamSupport;
 /**
  * Auxiliary class containing factory methods and helpers for {@link Quantifier}.
  */
-public class Quantifiers {
+public final class Quantifiers {
 
     private Quantifiers() {
-        // prevent instantiation
     }
 
     @Nonnull

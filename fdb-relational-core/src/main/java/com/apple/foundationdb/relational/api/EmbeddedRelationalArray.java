@@ -42,7 +42,7 @@ public interface EmbeddedRelationalArray extends RelationalArray {
         return new Builder(elementType);
     }
 
-    class Builder implements RelationalArrayBuilder {
+    final class Builder implements RelationalArrayBuilder {
 
         @Nullable private DataType elementType;
         @Nonnull private final List<Object> elements = new ArrayList<>();

@@ -37,7 +37,7 @@ import java.util.concurrent.CompletableFuture;
  * Map from wall-clock time to transaction time.
  */
 @API(API.Status.EXPERIMENTAL)
-public class VersionFromTimestamp {
+public final class VersionFromTimestamp {
 
     /**
      * Get the last version from the timekeeper at or before the given timestamp.

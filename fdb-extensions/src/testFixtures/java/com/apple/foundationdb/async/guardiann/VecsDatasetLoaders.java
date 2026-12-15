@@ -42,7 +42,7 @@ import java.util.Set;
  * the record-layer's vector-index tests can share one copy of the file-parsing wrappers rather than each hand-rolling
  * their own. Pair with the concrete dataset paths in {@link SiftTestHelpers}.
  */
-public class VecsDatasetLoaders {
+public final class VecsDatasetLoaders {
     private VecsDatasetLoaders() {
     }
 

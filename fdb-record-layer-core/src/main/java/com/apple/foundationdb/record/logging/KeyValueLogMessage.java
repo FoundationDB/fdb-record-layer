@@ -36,7 +36,7 @@ import java.util.TreeMap;
  * <p>A {@code KeyValueLogMessage} has an associated set of key-value pairs, which are output after the static portion of the message in {@code key=value} form.
  */
 @API(API.Status.UNSTABLE)
-public class KeyValueLogMessage {
+public final class KeyValueLogMessage {
     @Nonnull
     private final long timestamp;
     @Nonnull

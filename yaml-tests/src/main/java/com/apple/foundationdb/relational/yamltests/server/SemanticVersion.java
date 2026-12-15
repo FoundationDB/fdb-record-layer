@@ -73,7 +73,7 @@ import java.util.stream.Collectors;
  *
  * @see <a href="https://github.com/FoundationDB/fdb-record-layer/blob/main/docs/Versioning.md#semantic-versioning">Versioning</a>
  */
-public class SemanticVersion implements Comparable<SemanticVersion> {
+public final class SemanticVersion implements Comparable<SemanticVersion> {
     private static final String NUMBER_PATTERN = "(?:0|[1-9]\\d*)";
     private static final String ALPHANUMERIC_PATTERN = "\\d*[a-zA-Z-][0-9a-zA-Z-]";
     private static final String PRE_RELEASE_PART = "(?:" + NUMBER_PATTERN + "|" + ALPHANUMERIC_PATTERN + ")";

@@ -42,7 +42,7 @@ import java.util.function.UnaryOperator;
 /**
  * Function key expression representing evaluating arithmetic functions on {@code long}s.
  */
-public class LongArithmethicFunctionKeyExpression extends FunctionKeyExpression implements QueryableKeyExpression {
+public final class LongArithmethicFunctionKeyExpression extends FunctionKeyExpression implements QueryableKeyExpression {
     private static final ObjectPlanHash BASE_HASH = new ObjectPlanHash("Long-Arithmetic-Key-Expression-Function");
 
     @Nonnull
@@ -126,7 +126,7 @@ public class LongArithmethicFunctionKeyExpression extends FunctionKeyExpression 
     /**
      * Builder for {@link LongArithmethicFunctionKeyExpression}s.
      */
-    public static class Builder extends FunctionKeyExpression.Builder {
+    public static final class Builder extends FunctionKeyExpression.Builder {
         private final String valueFunctionName;
         private final int minArguments;
         private final int maxArguments;

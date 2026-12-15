@@ -120,7 +120,7 @@ public class LuceneScaleTest extends FDBRecordStoreTestBase {
     /**
      * A holder of all the config that one might want to change when running the test, all in one place.
      */
-    private static class Config {
+    private static final class Config {
         /**
          * The number of times to loop through the commands.
          */
@@ -471,7 +471,7 @@ public class LuceneScaleTest extends FDBRecordStoreTestBase {
         return printStream;
     }
 
-    private class DataModel {
+    private final class DataModel {
         int maxDocId = 0;
         Random random = new Random();
         private boolean continuing;

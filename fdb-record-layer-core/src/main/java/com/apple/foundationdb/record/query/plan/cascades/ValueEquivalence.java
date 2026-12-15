@@ -255,7 +255,7 @@ public abstract class ValueEquivalence {
         /**
          * Builder.
          */
-        public static class Builder {
+        public static final class Builder {
             @Nonnull
             private final Map<Value, Value> valueEquivalenceMap;
             @Nonnull

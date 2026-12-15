@@ -188,7 +188,7 @@ public class Bindings {
      * Bindings.newBuilder().set("x", x).set("y", y).build()
      * </code></pre>
      */
-    public static class Builder {
+    public static final class Builder {
         @Nonnull
         private final Bindings bindings;
         private boolean built;

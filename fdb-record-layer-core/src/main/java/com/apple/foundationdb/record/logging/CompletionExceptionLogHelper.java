@@ -39,7 +39,7 @@ import java.util.concurrent.ExecutionException;
  * is returned, after remembering the original exception as a suppressed exception.
  */
 @API(API.Status.UNSTABLE)
-public class CompletionExceptionLogHelper {
+public final class CompletionExceptionLogHelper {
 
     private static boolean addSuppressed = true;
     private static int maxSuppressedCount = Integer.MAX_VALUE;
@@ -151,7 +151,7 @@ public class CompletionExceptionLogHelper {
      * A special "exception" to record the number of suppressed exceptions that were not recorded due to the
      * {@link #maxSuppressedCount}.
      */
-    public static class IgnoredSuppressedExceptionCount extends Exception {
+    public static final class IgnoredSuppressedExceptionCount extends Exception {
         private static final long serialVersionUID = 1L;
 
         private int count;

@@ -55,7 +55,7 @@ import java.util.function.Function;
  *
  * @param <T> the type of elements returned by the wrapping cursor
  */
-class ProbableIntersectionCursorState<T> extends KeyedMergeCursorState<T> {
+final class ProbableIntersectionCursorState<T> extends KeyedMergeCursorState<T> {
     @Nonnull
     private final BloomFilter<List<Object>> bloomFilter;
     @Nonnull

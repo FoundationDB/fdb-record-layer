@@ -41,11 +41,10 @@ import java.util.Objects;
  * parent quantifier and are therefore not visible to a property computed on the expression itself; they continue to be
  * checked at rule match time.
  */
-public class SelectMergeableProperty implements ExpressionProperty<Boolean> {
+public final class SelectMergeableProperty implements ExpressionProperty<Boolean> {
     private static final SelectMergeableProperty SELECT_MERGEABLE = new SelectMergeableProperty();
 
     private SelectMergeableProperty() {
-        // prevent outside instantiation
     }
 
     @Nonnull

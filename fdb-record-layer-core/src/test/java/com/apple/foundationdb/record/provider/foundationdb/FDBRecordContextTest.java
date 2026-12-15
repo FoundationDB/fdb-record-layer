@@ -775,7 +775,7 @@ public class FDBRecordContextTest {
         }
     }
 
-    private static class ThreadId {
+    private static final class ThreadId {
         private static final AtomicInteger nextId = new AtomicInteger(0);
 
         private static final ThreadLocal<Integer> threadId =

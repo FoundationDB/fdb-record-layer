@@ -93,11 +93,10 @@ import java.util.Optional;
  * This property is used by e.g. the implementation of set plans (e.g. distinct unions, intersections) to understand
  * if a stream of records originates from the same source (i.e. table) or not.
  */
-public class PrimaryKeyProperty implements ExpressionProperty<Optional<List<Value>>> {
+public final class PrimaryKeyProperty implements ExpressionProperty<Optional<List<Value>>> {
     private static final PrimaryKeyProperty PRIMARY_KEY = new PrimaryKeyProperty();
 
     private PrimaryKeyProperty() {
-        // prevent outside instantiation
     }
 
     @Nonnull

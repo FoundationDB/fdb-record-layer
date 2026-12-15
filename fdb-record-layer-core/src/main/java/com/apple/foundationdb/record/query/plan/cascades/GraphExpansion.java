@@ -63,7 +63,7 @@ import java.util.stream.IntStream;
  * <p>This class also hides some data cleansing process, in particular related to potential duplicity on place holders,
  * which must be corrected (de-duplicated) before the placeholders are used in the predicates of e.g. a match candidate.
  */
-public class GraphExpansion {
+public final class GraphExpansion {
     /**
      * A list of columns, i.e., fields and values representing the result of this expansion, if sealed and built.
      */
@@ -451,7 +451,7 @@ public class GraphExpansion {
     /**
      * Builder for {@code GraphExpansion}.
      */
-    public static class Builder {
+    public static final class Builder {
         /**
          * A list of columns representing the result of this expansion, if sealed and built.
          */

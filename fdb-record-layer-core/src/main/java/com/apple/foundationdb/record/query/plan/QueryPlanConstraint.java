@@ -42,7 +42,7 @@ import java.util.stream.Collectors;
 /**
  * Represents a query plan constraint.
  */
-public class QueryPlanConstraint implements PlanHashable, PlanSerializable {
+public final class QueryPlanConstraint implements PlanHashable, PlanSerializable {
     @Nonnull
     private static final QueryPlanConstraint TAUTOLOGY = new QueryPlanConstraint(ConstantPredicate.TRUE);
 
@@ -153,7 +153,7 @@ public class QueryPlanConstraint implements PlanHashable, PlanSerializable {
     /**
      * Visits a plan and collects all the {@link QueryPlanConstraint}s from it.
      */
-    private static class QueryPlanConstraintsVisitor implements RecordQueryPlanVisitorWithDefaults<QueryPlanConstraint> {
+    private static final class QueryPlanConstraintsVisitor implements RecordQueryPlanVisitorWithDefaults<QueryPlanConstraint> {
         @Nonnull
         @Override
         public QueryPlanConstraint visitCoveringIndexPlan(@Nonnull final RecordQueryCoveringIndexPlan element) {

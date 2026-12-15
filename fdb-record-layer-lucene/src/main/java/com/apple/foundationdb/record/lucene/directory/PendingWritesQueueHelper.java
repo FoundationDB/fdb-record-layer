@@ -162,7 +162,6 @@ public final class PendingWritesQueueHelper {
         return fields;
     }
 
-    // No constructor for utility class
     private PendingWritesQueueHelper() {
     }
 }
