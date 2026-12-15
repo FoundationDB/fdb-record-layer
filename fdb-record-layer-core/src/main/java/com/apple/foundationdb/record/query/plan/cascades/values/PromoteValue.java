@@ -205,6 +205,13 @@ public class PromoteValue extends AbstractValue implements CreatesDynamicTypesVa
     @Nonnull
     private final Type promoteToType;
 
+    /**
+     * The target type to look up in the {@link com.apple.foundationdb.record.query.plan.cascades.typing.TypeRepository}
+     * to retrieve the target {@link com.google.protobuf.Descriptors.Descriptor} for use in coercion.
+     */
+    @Nonnull
+    private final Supplier<Type> targetTypeForDescriptorLookupSupplier;
+
     @Nullable
     private final CoercionTrieNode promotionTrie;
 
@@ -221,6 +228,7 @@ public class PromoteValue extends AbstractValue implements CreatesDynamicTypesVa
     public PromoteValue(@Nonnull final Value inValue, @Nonnull final Type promoteToType, @Nullable final CoercionTrieNode promotionTrie) {
         this.inValue = inValue;
         this.promoteToType = promoteToType;
+        this.targetTypeForDescriptorLookupSupplier = Suppliers.memoize(this::computeTargetTypeForDescriptorLookup);
         this.promotionTrie = promotionTrie;
     }
 
@@ -256,29 +264,41 @@ public class PromoteValue extends AbstractValue implements CreatesDynamicTypesVa
         return NullableArrayTypeUtils.unwrapIfArray(
                 MessageHelpers.coerceObject(promotionTrie,
                         promoteToType,
-                        findTargetDescriptor(promoteToType, context),
+                        findTargetDescriptor(context),
                         inValue.getResultType(),
                         result),
                 promoteToType);
     }
 
+    @Nonnull
+    private Type computeTargetTypeForDescriptorLookup() {
+        if (!promoteToType.isArray()) {
+            return promoteToType;
+        }
+
+        final var elementType = Objects.requireNonNull(((Type.Array)promoteToType).getElementType());
+        // Nested arrays and erased array types are not supported.
+        Verify.verify(!elementType.isArray());
+        if (promoteToType.isNotNullable()) {
+            return elementType;
+        }
+        return NullableArrayTypeUtils.wrapperTypeFor(elementType);
+    }
+
     @Nullable
-    private static Descriptors.GenericDescriptor findTargetDescriptor(@Nonnull Type promoteToType,
-                                                                      @Nonnull final EvaluationContext context) {
+    private Descriptors.GenericDescriptor findTargetDescriptor(@Nonnull final EvaluationContext context) {
         final Descriptors.GenericDescriptor genericDescriptor;
-        if (promoteToType.isPrimitive() || promoteToType.isUuid()) {
+        final Type targetType = targetTypeForDescriptorLookupSupplier.get();
+
+        // If the promoteToType is an array, targetTypeForDescriptorLookupSupplier will return the underlying element
+        // type (which can't be an array type) or a wrapper record type if the array type is nullable.
+        if (targetType.isPrimitive() || targetType.isUuid()) {
             genericDescriptor = null;
-        } else if (promoteToType.isEnum()) {
-            genericDescriptor = context.getTypeRepository().getEnumDescriptor(promoteToType);
-        } else if (promoteToType.isRecord()) {
-            genericDescriptor = context.getTypeRepository().getMessageDescriptor(promoteToType);
+        } else if (targetType.isEnum()) {
+            genericDescriptor = context.getTypeRepository().getEnumDescriptor(targetType);
         } else {
-            Verify.verify(promoteToType.isArray());
-            final var elementType = ((Type.Array)promoteToType).getElementType();
-            Verify.verify(elementType != null);
-            final var actualElementType = promoteToType.isNotNullable() ? elementType :
-                                          NullableArrayTypeUtils.wrapperTypeFor(elementType);
-            genericDescriptor = findTargetDescriptor(actualElementType, context);
+            Verify.verify(targetType.isRecord());
+            genericDescriptor = context.getTypeRepository().getMessageDescriptor(targetType);
         }
         return genericDescriptor;
     }
