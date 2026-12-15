@@ -1,0 +1,71 @@
+//
+// Try.frlir
+//
+// This source file is part of the FoundationDB open source project
+//
+// Copyright 2015-2026 Apple Inc. and the FoundationDB project authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+
+// The Java side of the module is the class com.apple.foundationdb.record.runtime.frlir.Try.
+@java("com.apple.foundationdb.record.runtime.frlir")
+package com.apple.foundationdb.record.runtime.frlir
+
+import com.apple.foundationdb.record.runtime.frlir.Streams
+
+// The outcomes of computations that can fail for each element, such as the fetch of a record whose primary key has no
+// record. An outcome is a value or a failure, as Try of Scala and Result of Swift are. The computation reports the
+// failure, and the code that uses the outcome decides what the failure means: values fails the run, and successes
+// drops the failure.
+module Try {
+    // A failure: a static message and log information, as a LoggableException of the record layer has them.
+    typealias failure = record<message: string, info: [record<key: string, value: string>]>
+
+    // A value of T, or a failure. The failure decides: an outcome is a success exactly if its failure is null, and then
+    // value holds the value. T cannot be nullable, because the field value is a T?.
+    typealias of<T> = record<value: T?, failure: failure?>
+
+    // The value of a success. A failure fails the run with an exception that holds the message and the log
+    // information of the failure.
+    extern func get<T>(_ outcome: of<T>) -> T
+
+    // The values of the outcomes of the upstream. The first failure fails the run, as the fetch of an index entry
+    // whose record is missing does in a Cascades plan. A value keeps the other parts of its outcome, see
+    // Streams.withComputed, such as the queried record that a fetch gives.
+    func values<T>(upstream: stream<of<T>>) -> stream<T> {
+        stream {
+            consume upstream {
+                case .value(next):
+                    yield Streams.withComputed(next, get(next))
+                case .stopped(reason):
+                    yield break reason
+            }
+        }
+    }
+
+    // The values of the successes of the upstream. A failure is dropped, as RecordQueryLoadByKeysPlan drops a primary
+    // key that has no record.
+    func successes<T>(upstream: stream<of<T>>) -> stream<T> {
+        stream {
+            consume upstream {
+                case .value(next):
+                    if let value = next.value {
+                        yield Streams.withComputed(next, value)
+                    }
+                case .stopped(reason):
+                    yield break reason
+            }
+        }
+    }
+}

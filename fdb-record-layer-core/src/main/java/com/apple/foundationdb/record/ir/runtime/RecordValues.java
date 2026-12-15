@@ -24,10 +24,13 @@ import com.apple.foundationdb.annotation.API;
 import com.apple.foundationdb.record.ir.fragments.IRecordType;
 import com.apple.foundationdb.record.ir.fragments.IType;
 import com.apple.foundationdb.record.query.plan.plans.QueryResult;
+import com.apple.foundationdb.tuple.Tuple;
 import com.google.protobuf.Message;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
+import java.util.List;
+import java.util.Objects;
 
 /**
  * The two forms of a record at run time. A record is a protobuf message. A record that comes from a stream can also
@@ -45,10 +48,77 @@ import javax.annotation.Nullable;
  * function {@code withComputed} of the runtime library gives a computed value the parts of the element that it was
  * computed from, see {@link #withComputed}. Its value is a query result whatever the type of the value is, so the
  * runtime library uses it only as the value of a {@code yield}.</p>
+ *
+ * <p>The Java side of an extern function also builds and reads records of the types of the program: from the values
+ * of their fields, see {@link #record}, and from the tuples of the record layer, see {@link #fromTuple}. A record of a
+ * key, such as a primary key, gives its tuple, see {@link #toTuple}. A record maps to a tuple field by field, in the
+ * order of the fields, as in the tuple form of the values of FRL-IR that a continuation holds.</p>
  */
 @API(API.Status.EXPERIMENTAL)
 public final class RecordValues {
     private RecordValues() {
+    }
+
+    /**
+     * Builds a record of a record type of a program from the values of its fields, as a record constructor does.
+     *
+     * @param program the program, whose type repository has a descriptor for the type
+     * @param type the record type
+     * @param fieldValues the values of the fields, in the order of the fields, in a list that accepts {@code null} for
+     *        a nullable field; a record can be in either of its forms
+     * @return the message of the record
+     */
+    @Nonnull
+    public static Message record(@Nonnull final ExecutableProgram program, @Nonnull final IRecordType type,
+                                 @Nonnull final List<Object> fieldValues) {
+        return MessageValues.record(program.typeRepository(), program.cascadesRecordType(type), fieldValues);
+    }
+
+    /**
+     * Reads a field of a record of a record type of a program, as a field access does.
+     *
+     * @param program the program
+     * @param type the record type
+     * @param record the record, in either of its forms
+     * @param ordinal the position of the field in the fields of the type
+     * @return the value of the field, or {@code null} if a nullable field is not set
+     */
+    @Nullable
+    public static Object field(@Nonnull final ExecutableProgram program, @Nonnull final IRecordType type,
+                               @Nonnull final Object record, final int ordinal) {
+        return MessageValues.field(message(record), program.cascadesRecordType(type), ordinal);
+    }
+
+    /**
+     * Returns the record whose fields are the items of a tuple of the record layer, in order, such as the key or the
+     * value of an index entry. A nested tuple is a nested record or an array, and a versionstamp is a version.
+     *
+     * @param program the program, whose type repository has descriptors for the record types
+     * @param type the record type, with one field for each item of the tuple
+     * @param tuple the tuple
+     * @return the message of the record
+     * @throws IllegalArgumentException if the tuple does not have one item for each field
+     */
+    @Nonnull
+    public static Message fromTuple(@Nonnull final ExecutableProgram program, @Nonnull final IRecordType type,
+                                    @Nonnull final Tuple tuple) {
+        return (Message)Objects.requireNonNull(TupleValues.decode(type, tuple, program));
+    }
+
+    /**
+     * Returns the tuple of the record layer for a key, such as a primary key: the items of a record in the order of
+     * its fields, or the single item of a value of another type. A nested record is a nested tuple.
+     *
+     * @param program the program
+     * @param type the type of the key, which has a tuple form
+     * @param key the key, which is not {@code null}
+     * @return the tuple
+     */
+    @Nonnull
+    public static Tuple toTuple(@Nonnull final ExecutableProgram program, @Nonnull final IType type,
+                                @Nonnull final Object key) {
+        final Object item = TupleValues.encode(type, key, program);
+        return type instanceof IRecordType ? (Tuple)Objects.requireNonNull(item) : Tuple.from(item);
     }
 
     /**

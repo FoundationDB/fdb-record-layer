@@ -68,9 +68,10 @@ class FrlIrRuntimeLibraryTest {
     void loadChecksRuntimeLibrary() throws IOException {
         final FrlIrLibrary library = FrlIrResources.runtimeLibrary();
         assertThat(library.programs()).containsKeys(Path.of(RUNTIME + "Aggregates.frlir"),
-                Path.of(RUNTIME + "Comparisons.frlir"), Path.of(RUNTIME + "Functions.frlir"),
-                Path.of(RUNTIME + "Logic.frlir"), Path.of(RUNTIME + "Scan.frlir"), Path.of(RUNTIME + "Sets.frlir"),
-                Path.of(RUNTIME + "Streams.frlir"));
+                Path.of(RUNTIME + "Comparisons.frlir"), Path.of(RUNTIME + "Fetch.frlir"),
+                Path.of(RUNTIME + "Functions.frlir"), Path.of(RUNTIME + "Logic.frlir"), Path.of(RUNTIME + "Scan.frlir"),
+                Path.of(RUNTIME + "Sets.frlir"), Path.of(RUNTIME + "Streams.frlir"), Path.of(RUNTIME + "Try.frlir"),
+                Path.of(RUNTIME + "ValueIndex.frlir"));
     }
 
     @Test
@@ -84,6 +85,12 @@ class FrlIrRuntimeLibraryTest {
         assertThat(resultType(scripts, RATINGS_BY_RESTAURANT))
                 .isEqualTo(parseType("stream<record<record<id: int>, record<bigint, double?>>>"));
         assertThat(resultType(scripts, COUNT_RESTAURANTS)).isEqualTo(parseType("stream<record<bigint>>"));
+        // the scans of the index on the names: the covering scan gives the ids and the names of its entries, and the
+        // scan with the fetch gives the name of each restaurant with the rating of each of its bad reviews
+        assertThat(resultType(scripts, RUNTIME + "examples/namesByIndex.frlir"))
+                .isEqualTo(parseType("stream<record<id: int, name: string?>>"));
+        assertThat(resultType(scripts, RUNTIME + "examples/badReviewsByName.frlir"))
+                .isEqualTo(parseType("stream<record<string?, int>>"));
         assertThat(resultType(scripts, RESTAURANT_SETS)).isEqualTo(parseType(
                 "stream<record<id: int, name: string?, reviews: array<record<rating: int, opinion: string>>>>"));
         // the multi-intersection gives the RETURN value, here the id from one leg and the name from the other one

@@ -28,6 +28,8 @@ import com.apple.foundationdb.record.ir.fragments.IType;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordVersion;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
 import com.apple.foundationdb.tuple.Tuple;
+import com.apple.foundationdb.tuple.Versionstamp;
+import com.google.common.base.Preconditions;
 import com.google.protobuf.ByteString;
 import com.google.protobuf.Descriptors;
 import com.google.protobuf.Message;
@@ -157,7 +159,10 @@ final class TupleValues {
                 case BYTES:
                     return ByteString.copyFrom((byte[])element);
                 case VERSION:
-                    return FDBRecordVersion.fromBytes((byte[])element, false);
+                    // a key of the record layer, such as the key of a version index, holds a version as a versionstamp
+                    return element instanceof Versionstamp versionstamp
+                            ? FDBRecordVersion.fromVersionstamp(versionstamp)
+                            : FDBRecordVersion.fromBytes((byte[])element, false);
                 default:
                     return element;
             }
@@ -181,6 +186,8 @@ final class TupleValues {
         }
         if (type instanceof IRecordType recordType) {
             final List<?> items = items(element);
+            Preconditions.checkArgument(items.size() == recordType.fields().size(),
+                    "the tuple form of a record has one item for each field of the record");
             final List<Object> fieldValues = new ArrayList<>(items.size());
             for (int i = 0; i < items.size(); i++) {
                 fieldValues.add(decode(recordType.fields().get(i).type(), items.get(i), program));
