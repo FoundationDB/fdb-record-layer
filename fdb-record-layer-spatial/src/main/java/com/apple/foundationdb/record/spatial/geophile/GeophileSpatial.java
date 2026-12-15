@@ -46,7 +46,7 @@ import javax.annotation.Nonnull;
  */
 @API(API.Status.EXPERIMENTAL)
 @SuppressWarnings("checkstyle:abbreviationaswordinname")    // Allow WKB, WKT
-class GeophileSpatial {
+final class GeophileSpatial {
     /*
       The lat/lon coordinate system is
 
@@ -170,7 +170,7 @@ class GeophileSpatial {
             }
         };
 
-    private static class IO {
+    private static final class IO {
         private final GeometryFactory factory = new GeometryFactory();
         private GeoJsonReader geoJsonReader;
         private GeoJsonWriter geoJsonWriter;
@@ -236,7 +236,7 @@ class GeophileSpatial {
         return geometry;
     }
 
-    private static class SwappingFilter implements CoordinateSequenceFilter {
+    private static final class SwappingFilter implements CoordinateSequenceFilter {
         @Override
         public void filter(CoordinateSequence seq, int i) {
             double x = seq.getCoordinate(i).x;

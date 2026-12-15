@@ -55,11 +55,10 @@ import java.util.Objects;
  * The {@code UnmatchedFieldsCountProperty} on such a planner expression is 2.
  */
 @API(API.Status.EXPERIMENTAL)
-public class UnmatchedFieldsCountProperty implements ExpressionProperty<Integer> {
+public final class UnmatchedFieldsCountProperty implements ExpressionProperty<Integer> {
     private static final UnmatchedFieldsCountProperty UNMATCHED_FIELDS_COUNT = new UnmatchedFieldsCountProperty();
 
     private UnmatchedFieldsCountProperty() {
-        // prevent outside instantiation
     }
 
     @Nonnull

@@ -73,7 +73,7 @@ import java.util.function.Supplier;
  * particularly with vector similarity indexes (such as HNSW indexes).
  */
 @API(API.Status.EXPERIMENTAL)
-public class DistanceValue extends AbstractValue {
+public final class DistanceValue extends AbstractValue {
     private static final ObjectPlanHash BASE_HASH = new ObjectPlanHash("Distance-Value");
 
     @Nonnull

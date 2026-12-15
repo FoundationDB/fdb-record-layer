@@ -30,7 +30,7 @@ import java.util.Set;
 /**
  * Case class to represent a partition of partial matches.
  */
-public class MatchPartition {
+public final class MatchPartition {
     /**
      * A set of partial matches.
      */

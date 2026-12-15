@@ -56,12 +56,11 @@ public interface EnumeratingIterable<T> extends Iterable<List<T>> {
      *
      * @param <T> type
      */
-    class EmptyIterable<T> implements EnumeratingIterable<T> {
+    final class EmptyIterable<T> implements EnumeratingIterable<T> {
         private EmptyIterable() {
-            // use the static factory method
         }
 
-        private class EmptyIterator extends AbstractIterator<List<T>> implements EnumeratingIterator<T> {
+        private final class EmptyIterator extends AbstractIterator<List<T>> implements EnumeratingIterator<T> {
             @Override
             public void skip(final int level) {
                 throw new UnsupportedOperationException("cannot skip on empty iterator");
@@ -88,7 +87,7 @@ public interface EnumeratingIterable<T> extends Iterable<List<T>> {
      *
      * @param <T> type
      */
-    class SingleIterable<T> implements EnumeratingIterable<T> {
+    final class SingleIterable<T> implements EnumeratingIterable<T> {
         @Nullable
         private final T singleElement;
 
@@ -112,7 +111,7 @@ public interface EnumeratingIterable<T> extends Iterable<List<T>> {
      *
      * @param <T> type of the element
      */
-    class SingleIterator<T> extends AbstractIterator<List<T>> implements EnumeratingIterator<T> {
+    final class SingleIterator<T> extends AbstractIterator<List<T>> implements EnumeratingIterator<T> {
         @Nullable
         private final T singleElement;
 

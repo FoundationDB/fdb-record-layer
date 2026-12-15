@@ -1012,7 +1012,7 @@ public class OnlineIndexer implements AutoCloseable {
     /**
      * A builder for the indexing policy.
      */
-    public static class IndexingPolicy {
+    public static final class IndexingPolicy {
         public static final IndexingPolicy DEFAULT = IndexingPolicy.newBuilder().build();
 
         @Nullable private final String sourceIndex;

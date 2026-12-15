@@ -38,7 +38,7 @@ import static com.apple.foundationdb.record.metadata.Key.Expressions.recordType;
 /**
  * Utility functions and constants for tests involving full text queries.
  */
-public class TextIndexTestUtils {
+public final class TextIndexTestUtils {
     public static final String SIMPLE_DOC = "SimpleDocument";
     public static final String COMPLEX_DOC = "ComplexDocument";
     public static final String MAP_DOC = "MapDocument";
@@ -72,6 +72,5 @@ public class TextIndexTestUtils {
     }
 
     private TextIndexTestUtils() {
-        // Container class that should not be instantiated.
     }
 }

@@ -89,7 +89,7 @@ import java.util.stream.Collectors;
  * in our documentation for more details on what changes may be safely made to the meta-data and why.
  */
 @API(API.Status.EXPERIMENTAL)
-public class MetaDataEvolutionValidator {
+public final class MetaDataEvolutionValidator {
     @Nonnull
     private static final MetaDataEvolutionValidator DEFAULT_INSTANCE = new MetaDataEvolutionValidator();
 
@@ -1042,7 +1042,7 @@ public class MetaDataEvolutionValidator {
      * strict it is when evaluating the changes that have been applied to the new meta-data. This builder
      * allows the user to set those options.
      */
-    public static class Builder {
+    public static final class Builder {
         @Nonnull
         private IndexValidatorRegistry indexValidatorRegistry;
         private boolean allowNoVersionChange;

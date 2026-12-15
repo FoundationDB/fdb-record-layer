@@ -62,7 +62,7 @@ import java.util.stream.Collectors;
  * Class to hold a graph for explain, optimization, and rewrite purposes.
  */
 @SuppressWarnings({"UnstableApiUsage"})
-public class PlannerGraphVisitor implements SimpleExpressionVisitor<PlannerGraph> {
+public final class PlannerGraphVisitor implements SimpleExpressionVisitor<PlannerGraph> {
 
     public static final int EMPTY_FLAGS                    = 0x0000;
 
@@ -87,7 +87,7 @@ public class PlannerGraphVisitor implements SimpleExpressionVisitor<PlannerGraph
      *
      * @param <T> the class of the component the {@code apply} method generates an identifier for.
      */
-    private static class CountingIdProvider<T> implements ComponentIdProvider<T> {
+    private static final class CountingIdProvider<T> implements ComponentIdProvider<T> {
         int counter = 0;
 
         @Override

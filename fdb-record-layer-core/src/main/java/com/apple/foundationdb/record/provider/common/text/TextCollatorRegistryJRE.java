@@ -37,7 +37,7 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 @API(API.Status.EXPERIMENTAL)
 @SuppressWarnings("checkstyle:abbreviationaswordinname") // Allow JRE here.
-public class TextCollatorRegistryJRE implements TextCollatorRegistry {
+public final class TextCollatorRegistryJRE implements TextCollatorRegistry {
     public static final TextCollatorRegistryJRE INSTANCE = new TextCollatorRegistryJRE();
 
     private static final String DEFAULT_LOCALE = "";
@@ -82,7 +82,7 @@ public class TextCollatorRegistryJRE implements TextCollatorRegistry {
         });
     }
 
-    protected static class TextCollatorJRE implements TextCollator {
+    static class TextCollatorJRE implements TextCollator {
         @Nonnull
         private final Collator collator;
         

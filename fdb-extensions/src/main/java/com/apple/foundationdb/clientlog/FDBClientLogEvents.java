@@ -51,7 +51,7 @@ import java.util.concurrent.CompletableFuture;
  */
 @API(API.Status.EXPERIMENTAL)
 @SpotBugsSuppressWarnings("EI_EXPOSE_REP2")
-public class FDBClientLogEvents {
+public final class FDBClientLogEvents {
     public static final int GET_VERSION_LATENCY = 0;
     public static final int GET_LATENCY = 1;
     public static final int GET_RANGE_LATENCY = 2;
@@ -747,7 +747,7 @@ public class FDBClientLogEvents {
     }
 
     @Nonnull
-    protected static byte[] deserializeByteArray(@Nonnull ByteBuffer buffer) {
+    static byte[] deserializeByteArray(@Nonnull ByteBuffer buffer) {
         final int length = buffer.getInt();
         final byte[] result = new byte[length];
         buffer.get(result);
@@ -761,7 +761,7 @@ public class FDBClientLogEvents {
      * @return the range
      */
     @Nonnull
-    protected static Range deserializeRange(@Nonnull ByteBuffer buffer) {
+    static Range deserializeRange(@Nonnull ByteBuffer buffer) {
         return new Range(deserializeByteArray(buffer), deserializeByteArray(buffer));
     }
 
@@ -774,7 +774,7 @@ public class FDBClientLogEvents {
      * @return the range
      */
     @Nonnull
-    protected static Range deserializeConflictRange(@Nonnull ByteBuffer buffer) {
+    static Range deserializeConflictRange(@Nonnull ByteBuffer buffer) {
         final byte[] begin = deserializeByteArray(buffer);
         final byte[] end = deserializeByteArray(buffer);
         if (end.length == 0 && begin.length > 0) {
@@ -792,7 +792,7 @@ public class FDBClientLogEvents {
     }
 
     @Nonnull
-    protected static Range[] deserializeRangeArray(@Nonnull ByteBuffer buffer) {
+    static Range[] deserializeRangeArray(@Nonnull ByteBuffer buffer) {
         final int length = buffer.getInt();
         final Range[] result = new Range[length];
         for (int i = 0; i < length; i++) {
@@ -802,7 +802,7 @@ public class FDBClientLogEvents {
     }
 
     @Nonnull
-    protected static Mutation deserializeMutation(long protocolVersion, @Nonnull ByteBuffer buffer) {
+    static Mutation deserializeMutation(long protocolVersion, @Nonnull ByteBuffer buffer) {
         int type = buffer.get() & 0xFF;
         byte[] key = deserializeByteArray(buffer);
         byte[] param = deserializeByteArray(buffer);
@@ -841,7 +841,7 @@ public class FDBClientLogEvents {
     }
 
     @Nonnull
-    protected static Mutation[] deserializeMutationArray(long protocolVersion, @Nonnull ByteBuffer buffer) {
+    static Mutation[] deserializeMutationArray(long protocolVersion, @Nonnull ByteBuffer buffer) {
         final int length = buffer.getInt();
         final Mutation[] result = new Mutation[length];
         for (int i = 0; i < length; i++) {
@@ -851,7 +851,7 @@ public class FDBClientLogEvents {
     }
 
     @Nonnull
-    protected static CommitRequest deserializeCommit(long protocolVersion, @Nonnull ByteBuffer buffer) {
+    static CommitRequest deserializeCommit(long protocolVersion, @Nonnull ByteBuffer buffer) {
         final Range[] readConflictRanges = deserializeRangeArray(buffer);
         final Range[] writeConflictRanges = deserializeRangeArray(buffer);
         final Mutation[] mutations = deserializeMutationArray(protocolVersion, buffer);
@@ -879,7 +879,7 @@ public class FDBClientLogEvents {
                 spanContext);
     }
 
-    protected static class Uid {
+    static class Uid {
         private final long part1;
         private final long part2;
 
@@ -896,7 +896,7 @@ public class FDBClientLogEvents {
         }
     }
 
-    protected static class SpanContext {
+    static class SpanContext {
         private final Uid traceID;
         private final long spanID;
         private final byte flags;
@@ -929,7 +929,7 @@ public class FDBClientLogEvents {
         }
     }
 
-    protected static class EventDeserializer implements AsyncConsumer<KeyValue> {
+    static class EventDeserializer implements AsyncConsumer<KeyValue> {
         @Nonnull
         private final AsyncConsumer<Event> callback;
         @Nullable
@@ -1000,7 +1000,6 @@ public class FDBClientLogEvents {
          * @return the processed key
          */
         @Nullable
-        @SpotBugsSuppressWarnings("EI_EXPOSE_REP")
         public byte[] getLastProcessedKey() {
             return lastProcessedKey;
         }

@@ -35,7 +35,7 @@ import javax.annotation.Nullable;
  * @param <R> the type of the right element in the pair
  */
 @API(API.Status.INTERNAL)
-public class ComparablePair<L extends Comparable<? super L>, R extends Comparable<? super R>> implements Pair<L, R>, Comparable<ComparablePair<L, R>> {
+public final class ComparablePair<L extends Comparable<? super L>, R extends Comparable<? super R>> implements Pair<L, R>, Comparable<ComparablePair<L, R>> {
     @Nonnull
     private final NonnullPair<L, R> pair;
 

@@ -161,7 +161,7 @@ import java.util.function.Function;
  * <p>This class is immutable, all perceived "mutations" cause a new object to be created.
  *
  */
-public class AliasMap {
+public final class AliasMap {
     @Nonnull
     private static final AliasMap EMPTY = new AliasMap(ImmutableBiMap.of(), true);
 
@@ -674,7 +674,7 @@ public class AliasMap {
     /**
      * Builder class for the {@link AliasMap}.
      */
-    public static class Builder {
+    public static final class Builder {
         private final HashBiMap<CorrelationIdentifier, CorrelationIdentifier> map;
 
         private Builder() {

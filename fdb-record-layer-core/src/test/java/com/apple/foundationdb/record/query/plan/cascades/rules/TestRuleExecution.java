@@ -40,7 +40,7 @@ import java.util.Iterator;
  * A helper class for executing a rule during a unit test, without using one of the tasks from the
  * {@link com.apple.foundationdb.record.query.plan.cascades.CascadesPlanner}.
  */
-public class TestRuleExecution {
+public final class TestRuleExecution {
     private final int ruleMatchedCount;
     private final boolean hasYielded;
     @Nonnull

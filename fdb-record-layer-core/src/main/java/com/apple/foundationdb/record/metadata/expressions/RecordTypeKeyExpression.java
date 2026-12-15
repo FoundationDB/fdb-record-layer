@@ -57,7 +57,7 @@ import java.util.List;
  * @see com.apple.foundationdb.record.RecordMetaData#primaryKeyHasRecordTypePrefix
  */
 @API(API.Status.UNSTABLE)
-public class RecordTypeKeyExpression extends BaseKeyExpression implements AtomKeyExpression, KeyExpressionWithoutChildren, KeyExpressionWithValue {
+public final class RecordTypeKeyExpression extends BaseKeyExpression implements AtomKeyExpression, KeyExpressionWithoutChildren, KeyExpressionWithValue {
     private static final ObjectPlanHash BASE_HASH = new ObjectPlanHash("Record-Type-Key-Expression");
     public static final RecordTypeKeyExpression RECORD_TYPE_KEY = new RecordTypeKeyExpression();
     public static final RecordKeyExpressionProto.KeyExpression RECORD_TYPE_KEY_PROTO =
@@ -66,7 +66,6 @@ public class RecordTypeKeyExpression extends BaseKeyExpression implements AtomKe
     private static final GroupingKeyExpression UNGROUPED = new GroupingKeyExpression(new RecordTypeKeyExpression(), 0);
 
     private RecordTypeKeyExpression() {
-        // nothing to initialize
     }
 
     @Nonnull

@@ -406,7 +406,7 @@ public class AggregateIndexExpansionVisitor extends KeyExpressionExpansionVisito
         return mapBuilder.build();
     }
 
-    private static class ConstructSelectHavingResult {
+    private static final class ConstructSelectHavingResult {
         @Nonnull
         private final SelectExpression selectExpression;
         @Nonnull

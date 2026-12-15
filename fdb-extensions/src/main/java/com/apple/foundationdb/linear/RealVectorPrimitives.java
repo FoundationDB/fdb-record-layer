@@ -67,7 +67,6 @@ public final class RealVectorPrimitives {
     private static final Backend scalarBackend = new ScalarBackend();
 
     private RealVectorPrimitives() {
-        // nothing
     }
 
     @Nonnull

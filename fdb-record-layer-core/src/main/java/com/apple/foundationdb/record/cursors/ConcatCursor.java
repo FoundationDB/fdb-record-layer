@@ -192,7 +192,7 @@ public class ConcatCursor<T> implements RecordCursor<T> {
     }
 
     //form a continuation that allows us to restart with the current cursor at its next position
-    private class ConcatCursorContinuation implements RecordCursorContinuation {
+    private final class ConcatCursorContinuation implements RecordCursorContinuation {
         @Nonnull
         private final RecordCursorResult<T> nextResult;
         @Nonnull

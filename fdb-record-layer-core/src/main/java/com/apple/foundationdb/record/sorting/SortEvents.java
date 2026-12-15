@@ -30,7 +30,7 @@ import javax.annotation.Nonnull;
  */
 @API(API.Status.EXPERIMENTAL)
 @SuppressWarnings("PMD.MissingStaticMethodInNonInstantiatableClass")
-public class SortEvents {
+public final class SortEvents {
     private SortEvents() {
     }
 

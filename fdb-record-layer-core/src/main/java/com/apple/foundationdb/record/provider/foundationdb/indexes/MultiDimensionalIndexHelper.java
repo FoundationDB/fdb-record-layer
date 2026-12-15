@@ -32,7 +32,7 @@ import javax.annotation.Nonnull;
  * Helper functions for index maintainers that use a {@link RTree}.
  */
 @API(API.Status.EXPERIMENTAL)
-public class MultiDimensionalIndexHelper {
+public final class MultiDimensionalIndexHelper {
     private MultiDimensionalIndexHelper() {
     }
 

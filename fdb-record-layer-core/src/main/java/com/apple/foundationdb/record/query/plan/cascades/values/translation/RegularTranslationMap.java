@@ -122,7 +122,7 @@ public class RegularTranslationMap implements TranslationMap {
         return builder.build();
     }
 
-    private static class AliasMapBasedTranslationMap extends RegularTranslationMap {
+    private static final class AliasMapBasedTranslationMap extends RegularTranslationMap {
         @Nonnull
         private final AliasMap aliasMap;
 
@@ -142,7 +142,7 @@ public class RegularTranslationMap implements TranslationMap {
     /**
      * Builder class for a translation map.
      */
-    public static class Builder {
+    public static final class Builder {
         @Nonnull
         private final Map<CorrelationIdentifier, TranslationFunction> aliasToFunctionMap;
         @Nonnull

@@ -39,7 +39,7 @@ import javax.annotation.Nonnull;
  * designed to preserve order, which is unnecessary for values.
  */
 @API(API.Status.EXPERIMENTAL)
-public class BunchedTupleSerializer implements BunchedSerializer<Tuple, Tuple> {
+public final class BunchedTupleSerializer implements BunchedSerializer<Tuple, Tuple> {
     @Nonnull
     static final byte[] PREFIX = { 0x10 };
     private static final BunchedTupleSerializer INSTANCE = new BunchedTupleSerializer();

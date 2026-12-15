@@ -58,7 +58,7 @@ import java.util.function.Supplier;
  * <p>For tri-valued logic, if the child evaluates to unknown / {@code null}, {@code NOT} is still unknown.
  */
 @API(API.Status.EXPERIMENTAL)
-public class NotPredicate extends AbstractQueryPredicate implements QueryPredicateWithChild {
+public final class NotPredicate extends AbstractQueryPredicate implements QueryPredicateWithChild {
     private static final ObjectPlanHash BASE_HASH = new ObjectPlanHash("Not-Predicate");
 
     @Nonnull

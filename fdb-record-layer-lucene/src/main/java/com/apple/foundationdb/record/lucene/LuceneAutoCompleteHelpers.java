@@ -243,7 +243,7 @@ public class LuceneAutoCompleteHelpers {
         }
     }
 
-    private static class PhraseAcceptor {
+    private static final class PhraseAcceptor {
 
         private enum AcceptState {
             NOT_ACCEPTED,

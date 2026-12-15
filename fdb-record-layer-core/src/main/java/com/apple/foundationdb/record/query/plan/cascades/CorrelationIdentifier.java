@@ -39,7 +39,7 @@ import java.util.UUID;
  * A correlation identifier is an immutable object that is created with a string uniquely identifying it.
  */
 @API(API.Status.EXPERIMENTAL)
-public class CorrelationIdentifier {
+public final class CorrelationIdentifier {
 
     @Nonnull
     private final String id;

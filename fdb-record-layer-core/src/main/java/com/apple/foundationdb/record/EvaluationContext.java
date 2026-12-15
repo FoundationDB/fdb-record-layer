@@ -39,7 +39,7 @@ import java.util.Set;
  * @see com.apple.foundationdb.record.query.plan.plans.RecordQueryPlan#execute
  */
 @API(API.Status.UNSTABLE)
-public class EvaluationContext {
+public final class EvaluationContext {
     @Nonnull
     private final Bindings bindings;
 

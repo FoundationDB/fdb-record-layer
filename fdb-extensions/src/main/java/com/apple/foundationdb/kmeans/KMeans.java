@@ -67,7 +67,6 @@ import java.util.function.Predicate;
 @API(API.Status.INTERNAL)
 public final class KMeans {
     private KMeans() {
-        // nothing
     }
 
     /**

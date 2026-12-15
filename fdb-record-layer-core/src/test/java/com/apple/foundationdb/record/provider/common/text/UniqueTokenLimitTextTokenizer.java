@@ -30,7 +30,7 @@ import java.util.Map;
 /**
  * A {@link TextTokenizer} that limits the number of unique tokens.
  */
-public class UniqueTokenLimitTextTokenizer implements TextTokenizer {
+public final class UniqueTokenLimitTextTokenizer implements TextTokenizer {
     @Nonnull
     private static final UniqueTokenLimitTextTokenizer INSTANCE = new UniqueTokenLimitTextTokenizer();
     @Nonnull

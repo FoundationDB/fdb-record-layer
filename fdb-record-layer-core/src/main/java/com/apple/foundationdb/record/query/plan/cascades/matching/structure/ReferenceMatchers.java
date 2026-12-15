@@ -34,7 +34,7 @@ import static com.apple.foundationdb.record.query.plan.cascades.matching.structu
  * Matchers for {@link Reference}s.
  */
 @API(API.Status.EXPERIMENTAL)
-public class ReferenceMatchers {
+public final class ReferenceMatchers {
     @Nonnull
     private static final BindingMatcher<Reference> topReferenceMatcher = BindingMatcher.instance();
     @Nonnull
@@ -42,7 +42,6 @@ public class ReferenceMatchers {
 
 
     private ReferenceMatchers() {
-        // do not instantiate
     }
 
 

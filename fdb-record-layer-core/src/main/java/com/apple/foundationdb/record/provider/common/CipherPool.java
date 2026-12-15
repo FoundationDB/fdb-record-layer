@@ -27,7 +27,7 @@ import java.security.GeneralSecurityException;
 /**
  * Helper class for pooling {@link Cipher}.
  */
-public class CipherPool {
+public final class CipherPool {
     // AES with 128 bits key
     public static final String DEFAULT_CIPHER = "AES/CBC/PKCS5Padding";
     public static final int IV_SIZE = 16;

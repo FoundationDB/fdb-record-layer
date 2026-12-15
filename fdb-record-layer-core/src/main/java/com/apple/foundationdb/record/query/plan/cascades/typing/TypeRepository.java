@@ -62,7 +62,7 @@ import java.util.stream.Collectors;
  * <p>The generation cost is amortized, i.e. if two {@link Type}s are equal, then only a single Protobuf message descriptor will be
  * generated.
  */
-public class TypeRepository {
+public final class TypeRepository {
     @Nonnull
     public static final TypeRepository EMPTY_SCHEMA = empty();
 
@@ -459,7 +459,7 @@ public class TypeRepository {
     /**
      * A builder that builds a {@link TypeRepository} object.
      */
-    public static class Builder {
+    public static final class Builder {
         private @Nonnull final FileDescriptorProto.Builder fileDescProtoBuilder;
         private @Nonnull final FileDescriptorSet.Builder fileDescSetBuilder;
         private @Nonnull final BiMap<Type, String> typeToNameMap;
@@ -499,7 +499,7 @@ public class TypeRepository {
         public Builder addTypeIfNeeded(@Nonnull final Type type) {
             final Type canonicalType = canonicalizeNullability(type);
             if (!typeToNameMap.containsKey(canonicalType)) {
-                type.defineProtoType(this);
+                canonicalType.defineProtoType(this);
             }
             return this;
         }

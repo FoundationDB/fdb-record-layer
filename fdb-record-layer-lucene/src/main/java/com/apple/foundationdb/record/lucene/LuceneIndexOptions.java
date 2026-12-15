@@ -33,7 +33,7 @@ import java.util.Set;
  * Options for use with Lucene indexes.
  */
 @API(API.Status.EXPERIMENTAL)
-public class LuceneIndexOptions {
+public final class LuceneIndexOptions {
     /**
      * The delimiter by which the key and value of one key-value pair within the option's value is split.
      */

@@ -40,10 +40,9 @@ import java.util.stream.IntStream;
  *
  */
 @API(API.Status.EXPERIMENTAL)
-public class ChooseK {
+public final class ChooseK {
 
     private ChooseK() {
-        // prevent instantiation
     }
 
     /**
@@ -52,7 +51,7 @@ public class ChooseK {
      *
      * @param <T> type
      */
-    private static class ComplexIterable<T> implements EnumeratingIterable<T> {
+    private static final class ComplexIterable<T> implements EnumeratingIterable<T> {
         @Nonnull
         private final List<T> elements;
         private final int numberOfElementsToChoose;
@@ -94,7 +93,7 @@ public class ChooseK {
             }
         }
 
-        private class ComplexIterator extends AbstractIterator<List<T>> implements EnumeratingIterator<T> {
+        private final class ComplexIterator extends AbstractIterator<List<T>> implements EnumeratingIterator<T> {
             // state
             private int bound;
             private final List<LevelState> state;
@@ -252,7 +251,7 @@ public class ChooseK {
      *
      * @param <T> type
      */
-    private static class SingleIterable<T> implements EnumeratingIterable<T> {
+    private static final class SingleIterable<T> implements EnumeratingIterable<T> {
         @Nonnull
         private final List<T> singleElement;
 
@@ -260,7 +259,7 @@ public class ChooseK {
             this.singleElement = singleElement;
         }
 
-        private class SingleIterator extends AbstractIterator<List<T>> implements EnumeratingIterator<T> {
+        private final class SingleIterator extends AbstractIterator<List<T>> implements EnumeratingIterator<T> {
             boolean atFirst = true;
 
             @Override

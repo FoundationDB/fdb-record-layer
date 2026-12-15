@@ -47,7 +47,6 @@ public final class GitMetricsFileFinder {
     private static final Logger logger = LoggerFactory.getLogger(GitMetricsFileFinder.class);
 
     private GitMetricsFileFinder() {
-        // Utility class
     }
 
     /**

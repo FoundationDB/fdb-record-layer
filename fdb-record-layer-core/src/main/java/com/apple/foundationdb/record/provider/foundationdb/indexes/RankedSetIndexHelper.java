@@ -53,7 +53,7 @@ import java.util.concurrent.CompletableFuture;
  * Helper functions for index maintainers that use a {@link RankedSet}.
  */
 @API(API.Status.INTERNAL)
-public class RankedSetIndexHelper {
+public final class RankedSetIndexHelper {
     public static final Tuple COMPARISON_SKIPPED_SCORE = Tuple.from(Comparisons.COMPARISON_SKIPPED_BINDING);
 
     /**

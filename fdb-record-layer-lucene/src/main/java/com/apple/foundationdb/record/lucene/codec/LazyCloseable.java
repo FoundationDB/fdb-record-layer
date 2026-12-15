@@ -33,7 +33,7 @@ import java.io.IOException;
  *
  * @param <T> the value opened
  */
-public class LazyCloseable<T extends Closeable> implements Closeable {
+public final class LazyCloseable<T extends Closeable> implements Closeable {
     private final LazyOpener<T> lazyOpener;
     private boolean initialized;
 

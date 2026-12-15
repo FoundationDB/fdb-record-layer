@@ -83,7 +83,7 @@ import java.util.stream.Collectors;
  * @see GeospatialRTreeIndexMaintainer
  */
 @API(API.Status.EXPERIMENTAL)
-public class RTreeIndexHelper {
+public final class RTreeIndexHelper {
     private static final byte NODE_SLOT_INDEX_SUBSPACE_INDICATOR = 0x00;
 
     private RTreeIndexHelper() {

@@ -71,7 +71,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Model for creating a lucene appropriate dataset with various configurations.
  */
-public class LuceneIndexTestDataModel {
+public final class LuceneIndexTestDataModel {
     public static final String PARENT_SEARCH_TERM = "text_value:about";
     public static final String CHILD_SEARCH_TERM = "child_str_value:forth";
 
@@ -606,7 +606,7 @@ public class LuceneIndexTestDataModel {
         Tuple getPartitioningKey();
     }
 
-    private class ParentRecord implements RecordUnderTest {
+    private final class ParentRecord implements RecordUnderTest {
         @Nonnull
         final Tuple groupingKey;
         @Nonnull
@@ -649,7 +649,7 @@ public class LuceneIndexTestDataModel {
         }
     }
 
-    private class SyntheticRecord implements RecordUnderTest {
+    private final class SyntheticRecord implements RecordUnderTest {
         @Nonnull
         final Tuple groupingKey;
         @Nonnull

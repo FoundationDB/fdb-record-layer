@@ -38,7 +38,7 @@ import javax.annotation.Nullable;
  * {@link org.apache.lucene.search.IndexSearcher#searchAfter(ScoreDoc, org.apache.lucene.search.Query, int) searchAfter}
  * feature to resume a query.
  */
-class LuceneCursorContinuation implements RecordCursorContinuation {
+final class LuceneCursorContinuation implements RecordCursorContinuation {
     @Nonnull
     private final LuceneContinuationProto.LuceneIndexContinuation protoContinuation;
 

@@ -62,7 +62,6 @@ public final class LuceneIndexMaintainerHelper {
     private static final Logger LOG = LoggerFactory.getLogger(LuceneIndexMaintainerHelper.class);
 
     private LuceneIndexMaintainerHelper() {
-        // Private - use static functions
     }
 
     @SuppressWarnings({"PMD.CloseResource", "java:S2095"})

@@ -1346,7 +1346,7 @@ public abstract class RelOpValue extends AbstractValue implements BooleanValue {
     /**
      * Binary rel ops.
      */
-    public static class BinaryRelOpValue extends RelOpValue {
+    public static final class BinaryRelOpValue extends RelOpValue {
         @Nonnull
         private final BinaryPhysicalOperator operator;
 
@@ -1452,7 +1452,7 @@ public abstract class RelOpValue extends AbstractValue implements BooleanValue {
     /**
      * Unary rel ops.
      */
-    public static class UnaryRelOpValue extends RelOpValue {
+    public static final class UnaryRelOpValue extends RelOpValue {
         @Nonnull
         private final UnaryPhysicalOperator operator;
 

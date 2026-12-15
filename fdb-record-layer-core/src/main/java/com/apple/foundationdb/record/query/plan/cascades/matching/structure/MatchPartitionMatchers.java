@@ -36,9 +36,8 @@ import static com.apple.foundationdb.record.query.plan.cascades.matching.structu
 /**
  * Matchers for {@link MatchPartition}.
  */
-public class MatchPartitionMatchers {
+public final class MatchPartitionMatchers {
     private MatchPartitionMatchers() {
-        // do not instantiate
     }
 
     @Nonnull

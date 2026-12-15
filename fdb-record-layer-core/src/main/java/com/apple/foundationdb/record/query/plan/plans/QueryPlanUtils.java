@@ -32,7 +32,7 @@ import javax.annotation.Nonnull;
  * Utility class for query planning.
  */
 @API(API.Status.INTERNAL)
-public class QueryPlanUtils {
+public final class QueryPlanUtils {
     private QueryPlanUtils() {
     }
 

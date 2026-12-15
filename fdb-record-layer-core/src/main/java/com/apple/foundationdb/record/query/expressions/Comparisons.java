@@ -115,7 +115,7 @@ import java.util.stream.Collectors;
  * Helper methods for building {@link Comparison}s.
  */
 @API(API.Status.UNSTABLE)
-public class Comparisons {
+public final class Comparisons {
     public static final Comparison LIST_EMPTY = new ListComparison(Type.EQUALS, Collections.emptyList());
 
     private Comparisons() {
@@ -150,7 +150,7 @@ public class Comparisons {
 
     // Java built-in UUID does signed compare, making it incompatible with the order of toString() and with the FDB Tuple encoding
     // and with almost every other language's implementation (https://bugs.openjdk.java.net/browse/JDK-7025832).
-    private static class UnsignedUUID implements Comparable<UnsignedUUID> {
+    private static final class UnsignedUUID implements Comparable<UnsignedUUID> {
         private final long mostSignificantBits;
         private final long leastSignificantBits;
 
@@ -1228,7 +1228,7 @@ public class Comparisons {
      * Exception thrown when comparison evaluation needs the query context, but none was supplied.
      */
     @SuppressWarnings("serial")
-    public static class EvaluationContextRequiredException extends RecordCoreException {
+    public static final class EvaluationContextRequiredException extends RecordCoreException {
         private static final Supplier<EvaluationContextRequiredException> INSTANCE_SUPPLIER =
                 Suppliers.memoize(() -> new EvaluationContextRequiredException("unable to evaluate comparison without context and/or store"));
 
@@ -3465,7 +3465,7 @@ public class Comparisons {
      * some planner operations may create this in internal structures.
      */
     @API(API.Status.INTERNAL)
-    public static class InvertedFunctionComparison implements Comparison {
+    public static final class InvertedFunctionComparison implements Comparison {
         @Nonnull
         private final InvertibleFunctionKeyExpression function;
         @Nonnull

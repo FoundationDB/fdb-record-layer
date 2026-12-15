@@ -40,10 +40,9 @@ import java.util.List;
  *
  */
 @API(API.Status.EXPERIMENTAL)
-public class CrossProduct {
+public final class CrossProduct {
 
     private CrossProduct() {
-        // prevent instantiation
     }
 
     /**
@@ -52,11 +51,11 @@ public class CrossProduct {
      *
      * @param <T> type
      */
-    private static class ComplexIterable<T> implements EnumeratingIterable<T> {
+    private static final class ComplexIterable<T> implements EnumeratingIterable<T> {
         @Nonnull
         private final List<Iterable<T>> sources;
 
-        private class ComplexIterator extends AbstractIterator<List<T>> implements EnumeratingIterator<T> {
+        private final class ComplexIterator extends AbstractIterator<List<T>> implements EnumeratingIterator<T> {
             // state
             private int bound;
             private final List<PeekingIterator<T>> state;
@@ -197,7 +196,7 @@ public class CrossProduct {
      *
      * @param <T> type
      */
-    private static class SingleIterable<T> implements EnumeratingIterable<T> {
+    private static final class SingleIterable<T> implements EnumeratingIterable<T> {
         @Nonnull
         private final Iterable<T> singleCollection;
 
@@ -205,7 +204,7 @@ public class CrossProduct {
             this.singleCollection = singleCollection;
         }
 
-        private class SingleIterator extends AbstractIterator<List<T>> implements EnumeratingIterator<T> {
+        private final class SingleIterator extends AbstractIterator<List<T>> implements EnumeratingIterator<T> {
             boolean atFirst = true;
             final Iterator<T> nestedIterator = singleCollection.iterator();
 

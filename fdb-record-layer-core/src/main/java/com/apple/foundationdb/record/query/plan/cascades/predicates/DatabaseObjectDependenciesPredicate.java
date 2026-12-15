@@ -61,7 +61,7 @@ import java.util.function.Supplier;
  * which can determine if a given plan can be executed under the currently available database objects.
  */
 @API(API.Status.EXPERIMENTAL)
-public class DatabaseObjectDependenciesPredicate extends AbstractQueryPredicate implements LeafQueryPredicate {
+public final class DatabaseObjectDependenciesPredicate extends AbstractQueryPredicate implements LeafQueryPredicate {
     private static final ObjectPlanHash BASE_HASH = new ObjectPlanHash("Database-Object-Dependencies-Predicate");
 
     @Nonnull

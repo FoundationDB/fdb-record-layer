@@ -44,7 +44,7 @@ import static com.apple.foundationdb.record.query.plan.cascades.matching.structu
  * @param <T> the type that this matcher binds to
  */
 @API(API.Status.EXPERIMENTAL)
-public class AllOfMatcher<T> implements BindingMatcher<T> {
+public final class AllOfMatcher<T> implements BindingMatcher<T> {
     @Nonnull
     private final Class<T> staticClassOfT;
     @Nonnull

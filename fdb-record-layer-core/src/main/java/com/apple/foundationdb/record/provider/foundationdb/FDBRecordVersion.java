@@ -47,7 +47,7 @@ import java.util.Arrays;
  * across all records.
  */
 @API(API.Status.UNSTABLE)
-public class FDBRecordVersion implements Comparable<FDBRecordVersion> {
+public final class FDBRecordVersion implements Comparable<FDBRecordVersion> {
 
     private static final byte[] INCOMPLETE_GLOBAL_VERSION = {(byte)0xff, (byte)0xff, (byte)0xff, (byte)0xff, (byte)0xff,
                                                              (byte)0xff, (byte)0xff, (byte)0xff, (byte)0xff, (byte)0xff };

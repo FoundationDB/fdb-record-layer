@@ -32,7 +32,7 @@ import java.util.function.Supplier;
 /**
  * This represents a location in a YAMSQL file.
  */
-public class YamlReference implements Comparable<YamlReference> {
+public final class YamlReference implements Comparable<YamlReference> {
     @Nonnull
     private final YamlResource resource;
     private final int lineNumber;
@@ -107,7 +107,7 @@ public class YamlReference implements Comparable<YamlReference> {
      * parent {@link YamlReference}s that (recursively) provides information about the calling stack that has lead to
      * this file being executed.
      */
-    public static class YamlResource {
+    public static final class YamlResource {
         @Nullable
         private final YamlReference parentRef;
         @Nonnull

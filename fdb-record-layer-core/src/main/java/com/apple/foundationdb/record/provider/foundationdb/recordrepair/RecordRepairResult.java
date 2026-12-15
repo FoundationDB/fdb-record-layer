@@ -41,7 +41,7 @@ import java.util.Objects;
  * </ul>
  */
 @API(API.Status.EXPERIMENTAL)
-public class RecordRepairResult {
+public final class RecordRepairResult {
     /** (error code) Validation did not find any issue with the record. */
     public static final String CODE_VALID = "Valid";
     /** (error code) Record splits issue (missing split/out of order). */

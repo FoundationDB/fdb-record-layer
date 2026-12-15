@@ -26,7 +26,7 @@ import java.util.Iterator;
 /**
  * A {@link TextTokenizer} that converts long tokens to a prefix.
  */
-public class PrefixTextTokenizer implements TextTokenizer {
+public final class PrefixTextTokenizer implements TextTokenizer {
     public static final String NAME = "prefix";
     private static PrefixTextTokenizer INSTANCE = new PrefixTextTokenizer();
     private DefaultTextTokenizer underlying = DefaultTextTokenizer.instance();

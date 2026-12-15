@@ -77,7 +77,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * other vector-index tests can share them.
  */
 @SuppressWarnings("checkstyle:AbbreviationAsWordInName")
-public class GuardiannTestHelpers {
+public final class GuardiannTestHelpers {
     private static final Logger logger = LoggerFactory.getLogger(GuardiannTestHelpers.class);
 
     /** Salt mixed into the seed to drive the random insert/delete schedule independently of sampling. */

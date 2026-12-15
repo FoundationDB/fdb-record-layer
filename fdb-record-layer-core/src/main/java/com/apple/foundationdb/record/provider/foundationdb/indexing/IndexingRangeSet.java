@@ -47,7 +47,7 @@ import java.util.concurrent.CompletableFuture;
  * this methods are instrumented using the {@link FDBRecordContext}'s {@link FDBStoreTimer}.
  */
 @API(API.Status.INTERNAL)
-public class IndexingRangeSet {
+public final class IndexingRangeSet {
     @Nonnull
     private final FDBRecordContext context;
     @Nonnull

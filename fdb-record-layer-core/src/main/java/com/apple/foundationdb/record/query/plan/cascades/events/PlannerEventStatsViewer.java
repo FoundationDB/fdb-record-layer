@@ -46,7 +46,6 @@ import java.util.concurrent.TimeUnit;
 @SuppressWarnings("unused")
 final class PlannerEventStatsViewer {
     private PlannerEventStatsViewer() {
-        // prevent outside instantiation
     }
 
     public static String showStats(@Nonnull final PlannerEventStatsCollector plannerEventStatsCollector) {

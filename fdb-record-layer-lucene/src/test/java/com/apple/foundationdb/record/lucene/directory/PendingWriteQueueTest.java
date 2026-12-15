@@ -1060,7 +1060,7 @@ class PendingWriteQueueTest extends FDBRecordStoreTestBase {
                 stored, sorted, fieldConfigs);
     }
 
-    private static class TestDocument {
+    private static final class TestDocument {
         private final Tuple primaKey;
         private final List<LuceneDocumentFromRecord.DocumentField> fields;
 

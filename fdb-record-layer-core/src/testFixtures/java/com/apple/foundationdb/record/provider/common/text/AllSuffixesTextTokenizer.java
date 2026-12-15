@@ -29,7 +29,7 @@ import java.util.Iterator;
  * suffixes for all tokens that it finds. This is essentially how one would
  * implement something like an n-gram text index given the machinery available.
  */
-public class AllSuffixesTextTokenizer implements TextTokenizer {
+public final class AllSuffixesTextTokenizer implements TextTokenizer {
 
     @Nonnull
     private static final AllSuffixesTextTokenizer INSTANCE = new AllSuffixesTextTokenizer();

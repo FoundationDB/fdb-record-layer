@@ -31,7 +31,7 @@ import java.util.List;
  * Helper methods in the spirit of {@link ByteArrayUtil}.
  */
 @API(API.Status.UNSTABLE)
-public class ByteArrayUtil2 {
+public final class ByteArrayUtil2 {
 
     private static final byte EQUALS_CHARACTER = (byte)'=';
     private static final byte DOUBLE_QUOTE_CHARACTER = (byte)'"';

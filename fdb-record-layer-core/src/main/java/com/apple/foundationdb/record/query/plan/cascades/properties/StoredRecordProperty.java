@@ -86,11 +86,10 @@ import java.util.List;
  * represent records that reside stored on disk and were retrieved by this query. This is opposite of truly computed
  * records which do not such data associated with them (such as primary key information and/or similar).
  */
-public class StoredRecordProperty implements ExpressionProperty<Boolean> {
+public final class StoredRecordProperty implements ExpressionProperty<Boolean> {
     private static final StoredRecordProperty STORED_RECORD = new StoredRecordProperty();
 
     private StoredRecordProperty() {
-        // prevent outside instantiation
     }
 
     @Nonnull

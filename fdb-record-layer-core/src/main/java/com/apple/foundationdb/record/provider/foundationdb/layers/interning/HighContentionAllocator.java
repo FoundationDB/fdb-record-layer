@@ -207,7 +207,7 @@ public class HighContentionAllocator {
     /**
      * A range of possible values to try.
      */
-    public static class AllocationWindow {
+    public static final class AllocationWindow {
         private static Random random = new Random();
         private final long start;
         private final long end;

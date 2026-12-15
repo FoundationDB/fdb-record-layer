@@ -35,12 +35,8 @@ import java.util.function.Supplier;
  * matrix R such that {@code A = QR}.
  */
 @SuppressWarnings("checkstyle:AbbreviationAsWordInName")
-public class QRDecomposition {
-    /**
-     * Private constructor to prevent instantiation of this utility class.
-     */
+public final class QRDecomposition {
     private QRDecomposition() {
-        // nothing
     }
 
     /**

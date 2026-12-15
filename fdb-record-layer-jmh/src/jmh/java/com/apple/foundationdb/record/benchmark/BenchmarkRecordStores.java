@@ -28,7 +28,7 @@ import org.openjdk.jmh.annotations.State;
 /**
  * Specific store configurations.
  */
-public class BenchmarkRecordStores {
+public final class BenchmarkRecordStores {
     private BenchmarkRecordStores() {
     }
 

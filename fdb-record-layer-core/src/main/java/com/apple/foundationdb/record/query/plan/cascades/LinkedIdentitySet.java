@@ -159,7 +159,7 @@ public class LinkedIdentitySet<T> extends AbstractSet<T> {
      *
      * @param <T> the type of elements to be collected
      */
-    private static class SetCollector<T> implements Collector<T, LinkedIdentitySet<T>, Set<T>> {
+    private static final class SetCollector<T> implements Collector<T, LinkedIdentitySet<T>, Set<T>> {
         private final Set<Characteristics> characteristics;
 
         private SetCollector(@Nonnull final Set<Characteristics> characteristics) {

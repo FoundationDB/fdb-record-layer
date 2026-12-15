@@ -996,7 +996,7 @@ public class KeySpaceDirectory {
     /**
      * A singleton class representing that this directory can contain any value of the associated type.
      */
-    private static class AnyValue {
+    private static final class AnyValue {
         /**
          * Do not call this constuctor, reference the constant {@link #ANY_VALUE}.
          */

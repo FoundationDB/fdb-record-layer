@@ -62,7 +62,7 @@ import static com.apple.foundationdb.record.planprotos.LuceneRecordQueryPlanProt
 /**
  * A utility class to build a partial record for an auto-complete suggestion value, with grouping keys if there exist.
  */
-public class LuceneIndexKeyValueToPartialRecordUtils {
+public final class LuceneIndexKeyValueToPartialRecordUtils {
     private LuceneIndexKeyValueToPartialRecordUtils() {
     }
 

@@ -331,7 +331,7 @@ public class RecordCursorTest {
         assertEquals(Arrays.asList(2, 4, 6), newInts);
     }
 
-    private static class PrefixAddingContinuationConvertor implements RecordCursor.ContinuationConvertor {
+    private static final class PrefixAddingContinuationConvertor implements RecordCursor.ContinuationConvertor {
         private final ByteString prefix;
 
         private PrefixAddingContinuationConvertor(ByteString prefix) {

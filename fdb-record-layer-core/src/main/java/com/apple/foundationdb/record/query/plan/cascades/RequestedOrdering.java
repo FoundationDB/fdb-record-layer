@@ -61,7 +61,7 @@ import java.util.stream.Collectors;
  *
  * <p>An {@link Ordering} satisfies a {@link RequestedOrdering} iff it adheres to the constraints given in the request.
  */
-public class RequestedOrdering {
+public final class RequestedOrdering {
     /**
      * A list of {@link KeyExpression}s where none of the contained expressions is equality-bound. This list
      * defines the actual order of records.

@@ -34,9 +34,9 @@ import java.util.Set;
  */
 @API(API.Status.EXPERIMENTAL)
 @SuppressWarnings("java:S1452")
-public class RequestedOrderingValueSimplificationRuleSet extends AbstractValueRuleSet<Value, ValueSimplificationRuleCall> {
+public final class RequestedOrderingValueSimplificationRuleSet extends AbstractValueRuleSet<Value, ValueSimplificationRuleCall> {
     @Nonnull
-    protected static final ValueSimplificationRule<? extends Value> elminateArithmeticValueWithConstantRule =
+    static final ValueSimplificationRule<? extends Value> elminateArithmeticValueWithConstantRule =
             new EliminateArithmeticValueWithConstantRule();
 
     private static final Set<ValueSimplificationRule<? extends Value>> ORDERING_SIMPLIFICATION_RULES =

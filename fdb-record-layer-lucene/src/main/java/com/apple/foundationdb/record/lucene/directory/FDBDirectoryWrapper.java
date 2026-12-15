@@ -370,7 +370,7 @@ public class FDBDirectoryWrapper implements AutoCloseable {
         return pendingWriteQueue.getUnchecked();
     }
 
-    private static class FDBDirectorySerialMergeScheduler extends MergeScheduler {
+    private static final class FDBDirectorySerialMergeScheduler extends MergeScheduler {
         /**
          * This class is temporarily duplicating FDBDirectoryMergeScheduler.
          * TODO: After verified, either delete FDBDirectoryMergeScheduler or delete FDBDirectorySerialMergeScheduler.
@@ -445,7 +445,7 @@ public class FDBDirectoryWrapper implements AutoCloseable {
         }
     }
 
-    private static class FDBDirectoryMergeScheduler extends ConcurrentMergeScheduler {
+    private static final class FDBDirectoryMergeScheduler extends ConcurrentMergeScheduler {
         @Nonnull
         private final IndexMaintainerState state;
         private final int mergeDirectoryCount;

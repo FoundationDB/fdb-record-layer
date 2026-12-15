@@ -52,7 +52,7 @@ import java.util.Set;
  * does exactly that.
  */
 @API(API.Status.EXPERIMENTAL)
-public class TempTableScanExpression extends AbstractRelationalExpressionWithoutChildren implements PlannerGraphRewritable {
+public final class TempTableScanExpression extends AbstractRelationalExpressionWithoutChildren implements PlannerGraphRewritable {
     @Nonnull
     private final Value tempTableReferenceValue;
     @Nonnull

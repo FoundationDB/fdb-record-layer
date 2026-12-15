@@ -37,10 +37,9 @@ import java.util.Objects;
 /**
  * Helper class to interface with the system browser.
  */
-public class BrowserHelper {
+public final class BrowserHelper {
 
     private BrowserHelper() {
-        // shut up intellij
     }
 
     /**

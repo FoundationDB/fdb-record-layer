@@ -98,7 +98,7 @@ import java.util.stream.StreamSupport;
  * </ul>
  */
 @API(API.Status.EXPERIMENTAL)
-public class Reference implements Correlated<Reference>, Typed {
+public final class Reference implements Correlated<Reference>, Typed {
     /**
      * The current planner stage. This is initially set through the constructor but is mutable through
      * {@link #advancePlannerStage(PlannerStage)}.

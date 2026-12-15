@@ -35,7 +35,7 @@ import java.util.Set;
  * of this configuration object can be passed to {@link FDBDatabase#openContext(FDBRecordContextConfig)}
  * to create a new transaction with various parameters set according to the values specified here.
  */
-public class FDBRecordContextConfig {
+public final class FDBRecordContextConfig {
     @Nullable
     private final Map<String, String> mdcContext;
     @Nullable
@@ -259,7 +259,7 @@ public class FDBRecordContextConfig {
     /**
      * A builder of {@link FDBRecordContextConfig}s using the standard builder pattern.
      */
-    public static class Builder {
+    public static final class Builder {
         @Nullable
         private Map<String, String> mdcContext = null;
         @Nullable

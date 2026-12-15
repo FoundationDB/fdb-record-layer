@@ -446,7 +446,7 @@ public class PredicateMultiMap {
      * Mapping class.
      */
     @SuppressWarnings("OptionalUsedAsFieldOrParameterType")
-    public static class PredicateMapping {
+    public static final class PredicateMapping {
 
         /**
          * Kind of mapping.

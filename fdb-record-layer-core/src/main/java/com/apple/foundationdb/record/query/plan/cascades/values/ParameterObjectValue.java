@@ -53,7 +53,7 @@ import java.util.function.Supplier;
  * A value representing the quantifier as an object. For example, this is used to represent non-nested repeated fields.
  */
 @API(API.Status.EXPERIMENTAL)
-public class ParameterObjectValue extends AbstractValue implements LeafValue {
+public final class ParameterObjectValue extends AbstractValue implements LeafValue {
     private static final ObjectPlanHash BASE_HASH = new ObjectPlanHash("Parameter-Object-Value");
 
     @Nonnull

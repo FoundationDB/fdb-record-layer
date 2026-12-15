@@ -39,7 +39,7 @@ import java.util.function.Supplier;
  * an {@link com.google.auto.service.AutoService} annotation (at most 1 such implementation can be marked). If no
  * implementation is marked as {@link com.google.auto.service.AutoService} then a default implementation will be selected.
  */
-public class LuceneQueryParserFactoryProvider {
+public final class LuceneQueryParserFactoryProvider {
     // The singleton instance that gets initialized on the first call to instance()
     private static final Supplier<LuceneQueryParserFactoryProvider> INSTANCE = Suppliers.memoize(LuceneQueryParserFactoryProvider::new);
 

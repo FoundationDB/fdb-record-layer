@@ -98,7 +98,7 @@ class OnlineIndexerBuildUnnestedIndexTest extends OnlineIndexerBuildIndexTest {
     @Nonnull
     private static final List<String> KEYS = List.of("foo", "bar", "baz", "qux", "zop", "zork");
 
-    public static class OnlineIndexerTestUnnestedRecordHandler implements OnlineIndexerTestRecordHandler<Message> {
+    public static final class OnlineIndexerTestUnnestedRecordHandler implements OnlineIndexerTestRecordHandler<Message> {
         @Nonnull
         private static OnlineIndexerTestUnnestedRecordHandler INSTANCE = new OnlineIndexerTestUnnestedRecordHandler();
 

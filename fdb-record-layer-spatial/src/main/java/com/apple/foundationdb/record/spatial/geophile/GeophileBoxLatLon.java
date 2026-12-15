@@ -29,7 +29,7 @@ import com.geophile.z.spatialobject.d2.Box;
  * Spatial objects for boxes with possible wraparound.
  */
 @API(API.Status.EXPERIMENTAL)
-public class GeophileBoxLatLon {
+public final class GeophileBoxLatLon {
     private static final double CIRCLE = 360;
 
     private GeophileBoxLatLon() {

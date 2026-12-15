@@ -43,7 +43,7 @@ import static com.apple.foundationdb.async.AsyncUtil.forEachRemaining;
  *
  * @param <T> the type of element collected
  */
-public class TopK<T> {
+public final class TopK<T> {
     @Nonnull
     private final PriorityQueue<T> queue;
     @SuppressWarnings("checkstyle:MemberName")

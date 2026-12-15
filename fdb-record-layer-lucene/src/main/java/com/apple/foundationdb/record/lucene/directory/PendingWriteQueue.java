@@ -527,7 +527,7 @@ public class PendingWriteQueue {
 
     @SuppressWarnings("serial")
     public static final class TooManyPendingWritesException extends RecordCoreException {
-        protected TooManyPendingWritesException(final String message, int itemCount) {
+        TooManyPendingWritesException(final String message, int itemCount) {
             super(message);
             addLogInfo(LuceneLogMessageKeys.MAX_ENTRIES_TO_REPLAY, itemCount);
         }
@@ -535,7 +535,7 @@ public class PendingWriteQueue {
 
     @SuppressWarnings("serial")
     public static final class PendingWritesQueueTooLargeException extends RecordCoreException {
-        protected PendingWritesQueueTooLargeException(final String message, long itemCount) {
+        PendingWritesQueueTooLargeException(final String message, long itemCount) {
             super(message);
             addLogInfo(LuceneLogMessageKeys.MAX_QUEUE_SIZE, itemCount);
         }

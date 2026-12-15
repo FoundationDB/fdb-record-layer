@@ -58,7 +58,7 @@ import java.util.function.Function;
  * @param <T> the type of elements returned by the cursor
  */
 @API(API.Status.UNSTABLE)
-public class UnionCursor<T> extends UnionCursorBase<T, KeyedMergeCursorState<T>> {
+public final class UnionCursor<T> extends UnionCursorBase<T, KeyedMergeCursorState<T>> {
     private final boolean reverse;
 
     private UnionCursor(boolean reverse, @Nonnull List<KeyedMergeCursorState<T>> cursorStates,
@@ -145,10 +145,10 @@ public class UnionCursor<T> extends UnionCursorBase<T, KeyedMergeCursorState<T>>
     }
 
     @Nonnull
-    protected static <T> List<KeyedMergeCursorState<T>> createCursorStates(@Nonnull Function<byte[], RecordCursor<T>> left,
-                                                                           @Nonnull Function<byte[], RecordCursor<T>> right,
-                                                                           @Nullable byte[] byteContinuation,
-                                                                           @Nonnull Function<? super T, ? extends List<Object>> comparisonKeyFunction) {
+    static <T> List<KeyedMergeCursorState<T>> createCursorStates(@Nonnull Function<byte[], RecordCursor<T>> left,
+                                                                 @Nonnull Function<byte[], RecordCursor<T>> right,
+                                                                 @Nullable byte[] byteContinuation,
+                                                                 @Nonnull Function<? super T, ? extends List<Object>> comparisonKeyFunction) {
         final UnionCursorContinuation continuation = UnionCursorContinuation.from(byteContinuation, 2);
         return ImmutableList.of(
                 KeyedMergeCursorState.from(left, continuation.getContinuations().get(0), comparisonKeyFunction),
@@ -156,9 +156,9 @@ public class UnionCursor<T> extends UnionCursorBase<T, KeyedMergeCursorState<T>>
     }
 
     @Nonnull
-    protected static <T> List<KeyedMergeCursorState<T>> createCursorStates(@Nonnull List<Function<byte[], RecordCursor<T>>> cursorFunctions,
-                                                                           @Nullable byte[] byteContinuation,
-                                                                           @Nonnull Function<? super T, ? extends List<Object>> comparisonKeyFunction) {
+    static <T> List<KeyedMergeCursorState<T>> createCursorStates(@Nonnull List<Function<byte[], RecordCursor<T>>> cursorFunctions,
+                                                                 @Nullable byte[] byteContinuation,
+                                                                 @Nonnull Function<? super T, ? extends List<Object>> comparisonKeyFunction) {
         final List<KeyedMergeCursorState<T>> cursorStates = new ArrayList<>(cursorFunctions.size());
         final UnionCursorContinuation continuation = UnionCursorContinuation.from(byteContinuation, cursorFunctions.size());
         int i = 0;

@@ -33,7 +33,7 @@ import java.util.concurrent.CompletableFuture;
 /**
  * A mocked implementation of the {@link FDBLocalityProvider} interface.
  */
-public class MockedLocalityUtil implements FDBLocalityProvider {
+public final class MockedLocalityUtil implements FDBLocalityProvider {
 
     private static class KeyRange {
         @Nonnull

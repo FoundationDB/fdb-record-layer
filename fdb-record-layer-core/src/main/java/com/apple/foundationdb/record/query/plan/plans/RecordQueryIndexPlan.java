@@ -825,7 +825,7 @@ public class RecordQueryIndexPlan extends AbstractRelationalExpressionWithoutChi
             }
         }
 
-        private static class PrefixRemovingContinuation implements RecordCursorContinuation {
+        private static final class PrefixRemovingContinuation implements RecordCursorContinuation {
             private final RecordCursorContinuation baseContinuation;
             private final int prefixLength;
 

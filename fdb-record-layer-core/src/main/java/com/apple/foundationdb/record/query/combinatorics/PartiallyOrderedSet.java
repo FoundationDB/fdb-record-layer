@@ -66,7 +66,7 @@ import java.util.stream.Collectors;
  *
  * @param <T> the type of elements
  */
-public class PartiallyOrderedSet<T> {
+public final class PartiallyOrderedSet<T> {
     @Nonnull
     private final ImmutableSet<T> set;
     @Nonnull
@@ -355,7 +355,7 @@ public class PartiallyOrderedSet<T> {
      *
      * @param <T> type
      */
-    public static class EligibleSet<T> {
+    public static final class EligibleSet<T> {
         @Nonnull
         private final PartiallyOrderedSet<T> partiallyOrderedSet;
 
@@ -502,7 +502,7 @@ public class PartiallyOrderedSet<T> {
      *
      * @param <T> the type of elements
      */
-    public static class Builder<T> {
+    public static final class Builder<T> {
         @Nonnull
         private final ImmutableSet.Builder<T> setBuilder;
         @Nonnull

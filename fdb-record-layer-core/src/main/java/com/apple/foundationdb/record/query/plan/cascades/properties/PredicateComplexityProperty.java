@@ -40,7 +40,7 @@ import java.util.function.Function;
  * This property traverses a {@link RelationalExpression} to find the maximum diameter of any {@link QueryPredicate}
  * associated with {@link RelationalExpressionWithPredicates} implementations.
  */
-public class PredicateComplexityProperty implements ExpressionProperty<Integer> {
+public final class PredicateComplexityProperty implements ExpressionProperty<Integer> {
     @Nonnull
     private static final PredicateComplexityProperty PREDICATE_COMPLEXITY = newInstance();
 
@@ -72,7 +72,7 @@ public class PredicateComplexityProperty implements ExpressionProperty<Integer> 
         return PREDICATE_COMPLEXITY;
     }
 
-    public static class PredicateComplexityVisitor implements RelationalExpressionVisitorWithDefaults<Integer> {
+    public static final class PredicateComplexityVisitor implements RelationalExpressionVisitorWithDefaults<Integer> {
         @Nonnull
         private final Function<? super RelationalExpression, Integer> filter;
         @Nonnull

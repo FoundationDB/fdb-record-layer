@@ -66,7 +66,7 @@ import java.util.stream.Collectors;
  * Results from child plans are assumed to all be with a compatible sort order.
  */
 @API(API.Status.INTERNAL)
-public class RecordQueryComparatorPlan extends RecordQueryChooserPlanBase {
+public final class RecordQueryComparatorPlan extends RecordQueryChooserPlanBase {
     private static final ObjectPlanHash BASE_HASH = new ObjectPlanHash("Record-Query-Comparator-Plan");
 
     @Nonnull

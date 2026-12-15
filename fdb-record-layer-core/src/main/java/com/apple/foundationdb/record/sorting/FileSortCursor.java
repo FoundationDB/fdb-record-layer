@@ -48,7 +48,7 @@ import java.util.function.Function;
  * @param <V> type of value
  */
 @API(API.Status.EXPERIMENTAL)
-public class FileSortCursor<K, V> implements RecordCursor<V> {
+public final class FileSortCursor<K, V> implements RecordCursor<V> {
     @Nonnull
     private final RecordCursor<V> inputCursor;
     @Nonnull

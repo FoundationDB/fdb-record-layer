@@ -69,7 +69,7 @@ import static com.apple.foundationdb.record.query.plan.cascades.properties.Refer
  * <p><b>Instances of this debugger should only be enabled in test cases, never in deployments</b>.
  */
 @SuppressWarnings("PMD.SystemPrintln")
-public class DebuggerWithSymbolTables implements Debugger {
+public final class DebuggerWithSymbolTables implements Debugger {
     private static final Logger logger = LoggerFactory.getLogger(DebuggerWithSymbolTables.class);
 
     private final boolean isSane;

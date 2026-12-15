@@ -606,7 +606,7 @@ class CommandsTest {
         );
     }
 
-    private static class DummyCascadesTask implements CascadesPlanner.Task {
+    private static final class DummyCascadesTask implements CascadesPlanner.Task {
         @Nonnull
         @Override
         public PlannerPhase getPlannerPhase() {
@@ -624,7 +624,7 @@ class CommandsTest {
         }
     }
 
-    private static class DummyMatchInfo implements MatchInfo {
+    private static final class DummyMatchInfo implements MatchInfo {
         @Nonnull
         @Override
         public List<OrderingPart.MatchedOrderingPart> getMatchedOrderingParts() {

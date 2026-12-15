@@ -47,7 +47,6 @@ import static com.apple.foundationdb.relational.api.exceptions.ErrorCode.INTERNA
 @API(API.Status.EXPERIMENTAL)
 public final class LiteralsUtils {
     private LiteralsUtils() {
-        // prevent instantiation
     }
 
     // This is not sufficient, as we should try to coercion struct types rather than checking for them being

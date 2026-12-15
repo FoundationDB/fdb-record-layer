@@ -58,9 +58,8 @@ import java.util.function.BiFunction;
  * A utility class for extracting data and meta-data from Protocol Buffer {@link Message}s, as used in the Record Layer.
  */
 @API(API.Status.EXPERIMENTAL)
-public class MessageHelpers {
+public final class MessageHelpers {
     private MessageHelpers() {
-        // shut up compiler
     }
 
     /**

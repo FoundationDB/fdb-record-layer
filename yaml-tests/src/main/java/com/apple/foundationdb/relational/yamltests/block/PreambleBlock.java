@@ -38,7 +38,7 @@ import java.util.Map;
  * A block that collects all file-wide options. It does <li>not</li> have an execution, but merely acts as a placeholder
  * for global options set in the preamble of the test file.
  */
-public class PreambleBlock extends SupportBlock {
+public final class PreambleBlock extends SupportBlock {
 
     public static final String OPTIONS = "options";
     public static final String PREAMBLE_BLOCK_SUPPORTED_VERSION = "supported_version";

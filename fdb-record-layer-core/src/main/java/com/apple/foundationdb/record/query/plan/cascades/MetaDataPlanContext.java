@@ -54,7 +54,7 @@ import static com.apple.foundationdb.record.query.plan.cascades.properties.Recor
  */
 @SuppressWarnings("OptionalUsedAsFieldOrParameterType")
 @API(API.Status.EXPERIMENTAL)
-public class MetaDataPlanContext implements PlanContext {
+public final class MetaDataPlanContext implements PlanContext {
     @Nonnull
     private final RecordQueryPlannerConfiguration plannerConfiguration;
 

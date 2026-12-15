@@ -50,7 +50,7 @@ import java.util.Objects;
  * @see com.apple.foundationdb.record.query.plan.RecordQueryPlanner#plan(RecordQuery)
  */
 @API(API.Status.UNSTABLE)
-public class RecordQuery {
+public final class RecordQuery {
     public static final Collection<String> ALL_TYPES = Collections.emptyList();
 
     @Nonnull

@@ -28,6 +28,8 @@ schema_template:
     create table t5(id bigint, a string, b string, primary key(id))
     create table t6(id bigint, col1 bigint, col2 bigint, primary key(id))
     create table t7(id bigint, col1 bigint, col2 bigint, primary key(id))
+    create type as struct s1(a bigint, b bigint) 
+    create table t8(id bigint, arr_st s1 array, arr_bigint bigint array, primary key(id))
     create index mv11 as select count(*) from t6
     create index mv12 as select count(*) from t7
 ---
@@ -52,6 +54,11 @@ setup:
         VALUES (1, 1.0f, 2)
     - query: INSERT INTO T4(ID, A, B)
         VALUES (10, 10, 20.0f)
+    - query: INSERT INTO T8 
+        VALUES (1, [(1, 2)], [1, 2]), 
+               (2, [(2, 3)], [2, 3]), 
+               (6, [(6, 7)], null), 
+               (7, [(7, 8)], [7, 8])
 ---
 test_block:
   name: union-tests
@@ -152,8 +159,16 @@ test_block:
                           {W: 7, X: 20, Y: 7}]
     -
       - query: select a, b from t3 union all select a, b from t4
+      - explain: "SCAN([IS T3]) | MAP (_.A AS A, _.B AS B) | MAP (_.A AS A, promote(_.B AS DOUBLE) AS B) ⊎ SCAN([IS T4]) | MAP (_.A AS A, _.B AS B) | MAP (promote(_.A AS DOUBLE) AS A, _.B AS B)"
       - unorderedResult: [{A: 1.0, B: 2.0},
                           {A: 10.0, B: 20.0}]
+    -
+      # For this query, the planner was not promoting the integer A column coming from T4 leading to
+      # serialization errors in RPC tests.
+      - query: select a from t3 union all select a from t4
+      - supported_version: !current_version
+      - explain: "SCAN([IS T3]) | MAP (_.A AS A) ⊎ SCAN([IS T4]) | MAP (_.A AS A) | MAP (promote(_.A AS DOUBLE) AS A)"
+      - unorderedResult: [{A: 1.0}, {A: 10.0}]
     -
       - query: select sum(Y) as S from (select count(*) as Y from t3 where a < 10 group by a union all select count(*) from t4) as X
       - explain: "AISCAN(MV10 [[LESS_THAN promote(@c21 AS DOUBLE)]] BY_GROUP -> [_0: KEY:[0], _1: VALUE:[0]]) | MAP (_._1 AS Y) ⊎ SCAN([IS T4]) | MAP (_ AS _0) | AGG (count_star(*) AS _0) GROUP BY () | ON EMPTY NULL | MAP (promote(coalesce_long(_._0._0, 0l) AS LONG) AS _0) | MAP (_ AS _0) | AGG (sum_l(_._0.Y) AS _0) GROUP BY () | ON EMPTY NULL | MAP (_._0._0 AS S)"
@@ -178,4 +193,10 @@ test_block:
       - query: select sum(Y) as S from (select count(*) as Y from t6 union all select count(*) from t7) as X
       - explain: "AISCAN(MV11 <,> BY_GROUP -> [_0: VALUE:[0]]) | MAP (_ AS _0) | ON EMPTY NULL | MAP (coalesce_long(_._0._0, 0l) AS Y) ⊎ AISCAN(MV12 <,> BY_GROUP -> [_0: VALUE:[0]]) | MAP (_ AS _0) | ON EMPTY NULL | MAP (coalesce_long(_._0._0, 0l) AS _0) | MAP (_ AS _0) | AGG (sum_l(_._0.Y) AS _0) GROUP BY () | ON EMPTY NULL | MAP (_._0._0 AS S)"
       - result: [{0}]
+    -
+      - query: select arr_st, arr_bigint from t8 union all select [(100, 101)], [100] from range(1, 2)
+      - supported_version: !current_version
+      - explain: "SCAN([IS T8]) | MAP (_.ARR_ST AS ARR_ST, _.ARR_BIGINT AS ARR_BIGINT) ⊎ TF range(promote(@c23 AS LONG), promote(@c25 AS LONG), STEP 1l) | MAP (array((@c11 AS _0, @c13 AS _1)) AS _0, array(@c11) AS _1) | MAP (promote(_._0 AS ARRAY(LONG AS A, LONG AS B)) AS _0, promote(_._1 AS ARRAY(LONG)) AS _1)"
+      - resultMetadata: [{ARR_ST: {array: [S1, {A: BIGINT}, {B: BIGINT}]}}, {ARR_BIGINT: {array: BIGINT}}]
+      - unorderedResult: [{[{1, 2}], [1, 2]}, {[{2, 3}], [2, 3]}, {[{6, 7}], !null _}, {[{7, 8}], [7, 8]}, {[{100, 101}], [100]}]
 ...

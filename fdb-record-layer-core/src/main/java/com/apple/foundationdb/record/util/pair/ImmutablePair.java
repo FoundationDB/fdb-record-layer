@@ -33,7 +33,7 @@ import java.util.Objects;
  * @param <R> the type of the right element of the pair
  */
 @API(API.Status.INTERNAL)
-public class ImmutablePair<L, R> implements Pair<L, R> {
+public final class ImmutablePair<L, R> implements Pair<L, R> {
     @Nullable
     private final L left;
     @Nullable

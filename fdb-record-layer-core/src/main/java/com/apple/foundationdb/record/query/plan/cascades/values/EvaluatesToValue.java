@@ -44,7 +44,7 @@ import javax.annotation.Nullable;
 import java.util.Objects;
 import java.util.function.Supplier;
 
-public class EvaluatesToValue extends AbstractValue implements Value.RangeMatchableValue, ValueWithChild {
+public final class EvaluatesToValue extends AbstractValue implements Value.RangeMatchableValue, ValueWithChild {
     private static final ObjectPlanHash BASE_HASH = new ObjectPlanHash("Evaluates-To-Value");
 
     public enum Evaluation {

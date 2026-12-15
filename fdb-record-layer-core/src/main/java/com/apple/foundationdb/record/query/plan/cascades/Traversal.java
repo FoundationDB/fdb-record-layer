@@ -52,7 +52,7 @@ import java.util.function.BiConsumer;
  */
 @SuppressWarnings("UnstableApiUsage")
 @API(API.Status.EXPERIMENTAL)
-public class Traversal {
+public final class Traversal {
     @Nonnull
     private final Reference rootReference;
     @Nonnull

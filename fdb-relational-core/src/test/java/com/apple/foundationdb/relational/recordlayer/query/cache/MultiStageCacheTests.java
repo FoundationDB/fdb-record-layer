@@ -568,7 +568,7 @@ public class MultiStageCacheTests {
         Assertions.assertThat(metricCollector.countEvents(RelationalMetric.RelationalCount.PLAN_CACHE_SECONDARY_LRU_EVICTION)).isEqualTo(1);
     }
 
-    private static class CountMetricCollector implements MetricCollector {
+    private static final class CountMetricCollector implements MetricCollector {
         private final Map<RelationalMetric.RelationalCount, Integer> counts = new EnumMap<>(RelationalMetric.RelationalCount.class);
 
         @Override

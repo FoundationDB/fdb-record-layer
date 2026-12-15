@@ -29,12 +29,11 @@ import java.util.concurrent.atomic.AtomicLong;
  * A factory that produces implementations of {@link ByteScanLimiter}s.
  */
 @API(API.Status.INTERNAL)
-public class ByteScanLimiterFactory
+public final class ByteScanLimiterFactory
 {
     private static final Untracked UNTRACKED = new Untracked();
 
     private ByteScanLimiterFactory() {
-        // Cannot instantiate the factory
     }
 
     /**
@@ -68,7 +67,7 @@ public class ByteScanLimiterFactory
     /**
      * An implementation of {@link ByteScanLimiter} that tracks and enforces byte scan resource consumption.
      */
-    private static class Enforcing implements ByteScanLimiter {
+    private static final class Enforcing implements ByteScanLimiter {
 
         private final long originalLimit;
         private final AtomicLong bytesRemaining;
@@ -118,7 +117,7 @@ public class ByteScanLimiterFactory
     /**
      * An implementation of {@link ByteScanLimiter} that tracks but does not enforce any limit.
      */
-    private static class Tracking implements ByteScanLimiter {
+    private static final class Tracking implements ByteScanLimiter {
 
         private final AtomicLong bytesScanned = new AtomicLong();
 
@@ -162,7 +161,7 @@ public class ByteScanLimiterFactory
     /**
      * An implementation of {@link ByteScanLimiter} that tracks but does not enforce any limit.
      */
-    private static class Untracked implements ByteScanLimiter {
+    private static final class Untracked implements ByteScanLimiter {
         @Override
         @Nonnull
         public ByteScanLimiter reset() {

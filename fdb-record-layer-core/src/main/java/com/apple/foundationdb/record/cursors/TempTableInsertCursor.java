@@ -49,7 +49,7 @@ import java.util.function.Function;
  * {@link TempTable}.
  */
 @API(API.Status.EXPERIMENTAL)
-public class TempTableInsertCursor implements RecordCursor<QueryResult> {
+public final class TempTableInsertCursor implements RecordCursor<QueryResult> {
 
     @Nonnull
     private final RecordCursor<QueryResult> childCursor;
@@ -123,7 +123,7 @@ public class TempTableInsertCursor implements RecordCursor<QueryResult> {
         return new TempTableInsertCursor(childCursor, continuation.getTempTable());
     }
 
-    private static class Continuation implements RecordCursorContinuation {
+    private static final class Continuation implements RecordCursorContinuation {
 
         @Nonnull
         private final TempTable tempTable;

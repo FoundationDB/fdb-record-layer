@@ -49,7 +49,7 @@ import java.util.stream.Collectors;
  *     {@code [NULL, [INT64_OR_NULL, UUID_AS_STRING], [NONE, UUID_AS_STRING]]}
  * </pre>
  */
-public class RecordIdFormatParser {
+public final class RecordIdFormatParser {
 
     public static final String BEGIN_TUPLE_STR = "[";
     public static final String END_TUPLE_STR = "]";
