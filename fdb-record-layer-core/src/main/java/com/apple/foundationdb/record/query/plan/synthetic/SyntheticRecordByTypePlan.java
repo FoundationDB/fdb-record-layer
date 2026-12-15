@@ -20,7 +20,6 @@
 
 package com.apple.foundationdb.record.query.plan.synthetic;
 
-import com.apple.foundationdb.annotation.API;
 import com.apple.foundationdb.record.ExecuteProperties;
 import com.apple.foundationdb.record.ObjectPlanHash;
 import com.apple.foundationdb.record.PlanHashable;
@@ -41,8 +40,7 @@ import java.util.Set;
  * Select a synthetic record sub-plan based on the record type of the given record and then execute
  * that sub-plan.
  */
-@API(API.Status.INTERNAL)
-public class SyntheticRecordByTypePlan implements SyntheticRecordFromStoredRecordPlan  {
+class SyntheticRecordByTypePlan implements SyntheticRecordFromStoredRecordPlan  {
     private static final ObjectPlanHash BASE_HASH = new ObjectPlanHash("Synthetic-Record-By-Type-Plan");
 
     @Nonnull

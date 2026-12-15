@@ -533,7 +533,7 @@ class CompositeSyntheticRecordTypeTest extends FDBRecordStoreQueryTestBase {
         assertThat(plan).isNotNull();
         return plan.steps().stream()
                 .map(step -> step.recordType().getName() + (step.maintained() ? "*" : "")
-                        + step.sourceRecordTypes().stream().sorted().collect(Collectors.toList()))
+                        + "[" + step.sourceRecordType() + "]")
                 .collect(Collectors.toList());
     }
 

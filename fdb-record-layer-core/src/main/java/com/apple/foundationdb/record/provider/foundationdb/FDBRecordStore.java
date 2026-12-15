@@ -138,7 +138,6 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.LinkedList;
@@ -896,8 +895,8 @@ public class FDBRecordStore extends FDBStoreBase implements FDBRecordStoreBase<M
     @API(API.Status.EXPERIMENTAL)
     @SuppressWarnings("PMD.CompareObjectsWithEquals")
     private <M extends Message> void updateSyntheticIndexes(@Nullable FDBStoredRecord<M> oldRecord,
-                                                              @Nullable FDBStoredRecord<M> newRecord,
-                                                              @Nonnull final List<CompletableFuture<Void>> futures) {
+                                                            @Nullable FDBStoredRecord<M> newRecord,
+                                                            @Nonnull final List<CompletableFuture<Void>> futures) {
         final SyntheticRecordPlanner planner = new SyntheticRecordPlanner(this);
         final SyntheticRecordMultiStepPlan oldPlan = oldRecord == null ? null : planner.fromStoredType(oldRecord.getRecordType());
         final SyntheticRecordMultiStepPlan newPlan;
@@ -952,33 +951,24 @@ public class FDBRecordStore extends FDBStoreBase implements FDBRecordStoreBase<M
     private CompletableFuture<Void> generateSyntheticRecords(@Nonnull SyntheticRecordMultiStepPlan plan,
                                                              @Nonnull FDBStoredRecord<? extends Message> storedRecord,
                                                              @Nonnull Function<FDBSyntheticRecord, CompletableFuture<Void>> consumer) {
-        final Set<String> sourceTypes = plan.steps().stream()
-                .flatMap(step -> step.sourceRecordTypes().stream())
+        final Set<String> stepSourceTypes = plan.steps().stream()
+                .map(SyntheticRecordMultiStepPlan.Step::sourceRecordType)
                 .collect(Collectors.toSet());
         final Map<String, List<FDBSyntheticRecord>> recordsBySourceType = new ConcurrentHashMap<>();
         CompletableFuture<Void> future = AsyncUtil.DONE;
         for (final SyntheticRecordMultiStepPlan.Step step : plan.steps()) {
             future = future.thenCompose(vignore -> {
-                final List<FDBIndexableRecord<? extends Message>> seeds = new ArrayList<>();
-                for (String sourceRecordType : step.sourceRecordTypes()) {
-                    if (sourceRecordType.equals(storedRecord.getRecordType().getName())) {
-                        seeds.add(storedRecord);
-                    } else {
-                        seeds.addAll(recordsBySourceType.getOrDefault(sourceRecordType, Collections.emptyList()));
-                    }
-                }
-                RecordCursor<FDBSyntheticRecord> cursor = RecordCursor.flatMapPipelined(
+                // Each generated record has one constituent of the source type, so it is generated from one seed.
+                final List<? extends FDBIndexableRecord<? extends Message>> seeds = step.sourceRecordType().equals(storedRecord.getRecordType().getName())
+                        ? List.of(storedRecord)
+                        : recordsBySourceType.getOrDefault(step.sourceRecordType(), Collections.emptyList());
+                final RecordCursor<FDBSyntheticRecord> cursor = RecordCursor.flatMapPipelined(
                         continuation -> RecordCursor.fromList(getExecutor(), seeds, continuation),
                         (seed, continuation) -> step.plan().execute(this, seed, continuation, ExecuteProperties.SERIAL_EXECUTE),
                         null,
                         getPipelineSize(PipelineOperation.SYNTHETIC_RECORD_JOIN));
-                if (seeds.size() > 1) {
-                    // Several records of earlier steps can generate the same record, as for a self-join of their type.
-                    final Set<Tuple> seen = new HashSet<>();
-                    cursor = cursor.filter(syntheticRecord -> seen.add(syntheticRecord.getPrimaryKey()));
-                }
                 final List<FDBSyntheticRecord> kept;
-                if (sourceTypes.contains(step.recordType().getName())) {
+                if (stepSourceTypes.contains(step.recordType().getName())) {
                     kept = new ArrayList<>();
                     recordsBySourceType.put(step.recordType().getName(), kept);
                 } else {

@@ -24,6 +24,7 @@ import com.apple.foundationdb.annotation.API;
 import com.apple.foundationdb.record.RecordCoreArgumentException;
 import com.apple.foundationdb.record.RecordCoreException;
 import com.apple.foundationdb.record.RecordMetaData;
+import com.apple.foundationdb.record.logging.LogMessageKeys;
 import com.apple.foundationdb.record.metadata.Index;
 import com.apple.foundationdb.record.metadata.JoinedRecordType;
 import com.apple.foundationdb.record.metadata.RecordType;
@@ -52,6 +53,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -158,7 +160,7 @@ public class SyntheticRecordPlanner {
             for (JoinedRecordType.JoinConstituent joinConstituent : seedConstituents) {
                 addToByType(byType, joinedRecordType, joinConstituent);
             }
-            return createByType(byType, false);
+            return createByType(byType);
         }
     }
 
@@ -280,16 +282,28 @@ public class SyntheticRecordPlanner {
             if (timer != null) {
                 timer.increment(FDBStoreTimer.Counts.PLAN_SYNTHETIC_TYPE);
             }
-            final Multimap<String, SyntheticRecordFromStoredRecordPlan> byType = ArrayListMultimap.create();
+            // The metadata validator requires the constituents of a joined type with a synthetic constituent to share no
+            // stored type, so the affected constituents are all of one type: the stored type itself, in a stored join, or
+            // the synthetic type of one earlier step.
+            String sourceRecordType = null;
+            final List<SyntheticRecordFromStoredRecordPlan> plans = new ArrayList<>();
             for (final SyntheticRecordType.Constituent constituent : syntheticRecordType.getConstituents()) {
                 final RecordType constituentType = constituent.getRecordType();
                 if (constituentType == storedRecordType || neededTypes.contains(constituentType.getName())) {
-                    byType.put(constituentType.getName(), forConstituent(syntheticRecordType, constituent));
+                    if (sourceRecordType != null && !sourceRecordType.equals(constituentType.getName())) {
+                        throw new RecordCoreException("affected constituents of synthetic record type have different types")
+                                .addLogInfo(LogMessageKeys.RECORD_TYPE, syntheticRecordTypeName)
+                                .addLogInfo(LogMessageKeys.EXPECTED_TYPE, sourceRecordType)
+                                .addLogInfo(LogMessageKeys.ACTUAL_TYPE, constituentType.getName());
+                    }
+                    sourceRecordType = constituentType.getName();
+                    plans.add(forConstituent(syntheticRecordType, constituent));
                 }
             }
             // Several constituents of the same type, as in a self-join, can generate the same record from one record.
+            final SyntheticRecordFromStoredRecordPlan plan = plans.size() == 1 ? plans.get(0) : new SyntheticRecordConcatPlan(plans, true);
             steps.add(new SyntheticRecordMultiStepPlan.Step(syntheticRecordType, !allIndexesDisabled(syntheticRecordType),
-                    createByType(byType, true)));
+                    Objects.requireNonNull(sourceRecordType), plan));
         }
         return steps.isEmpty() ? null : new SyntheticRecordMultiStepPlan(steps);
     }
@@ -422,7 +436,7 @@ public class SyntheticRecordPlanner {
                 addToByType(byType, joinedRecordType, joinConstituent);
             }
         }
-        return createByType(byType, false);
+        return createByType(byType);
     }
 
     /**
@@ -475,13 +489,12 @@ public class SyntheticRecordPlanner {
     }
 
     @Nonnull
-    private SyntheticRecordByTypePlan createByType(@Nonnull Multimap<String, SyntheticRecordFromStoredRecordPlan> byType,
-                                                   boolean needDistinct) {
+    private SyntheticRecordByTypePlan createByType(@Nonnull Multimap<String, SyntheticRecordFromStoredRecordPlan> byType) {
         Map<String, SyntheticRecordFromStoredRecordPlan> map = new HashMap<>();
         for (Map.Entry<String, Collection<SyntheticRecordFromStoredRecordPlan>> entry : byType.asMap().entrySet()) {
             map.put(entry.getKey(), entry.getValue().size() == 1 ?
                                     entry.getValue().iterator().next() :
-                                    new SyntheticRecordConcatPlan(new ArrayList<>(entry.getValue()), needDistinct));
+                                    new SyntheticRecordConcatPlan(new ArrayList<>(entry.getValue()), false));
         }
         return new SyntheticRecordByTypePlan(map);
     }
