@@ -1129,7 +1129,7 @@ test_block:
     -
       # Reading the view itself.
       - query: SELECT "pname", "dock", "weight" FROM "crate_view" ORDER BY "pname", "dock", "weight"
-      - explain: "COVERING(crate_view_idx <,> -> [__positions: [unnesting_0: KEY:[5, 0]], parent: [crate_no: KEY:[4, 1], dock: KEY:[1]], unnesting_0: [pname: KEY:[0], weight: KEY:[2]]]) | MAP (_.unnesting_0.pname AS pname, _.parent.dock AS dock, _.unnesting_0.weight AS weight) | MAP (_.pname AS pname, _.dock AS dock, _.weight AS weight)"
+      - explain: "COVERING(crate_view_idx <,> -> [__positions: [unnesting_0: KEY:[5, 0]], parent: [crate_no: KEY:[4, 1], dock: KEY:[1]], unnesting_0: [pname: KEY:[0], weight: KEY:[2]]]) | MAP (_.unnesting_0.pname AS pname, _.parent.dock AS dock, _.unnesting_0.weight AS weight)"
       - result: [
           {pname: 'bolt', dock: 'east', weight: 2},
           {pname: 'bolt', dock: 'west', weight: 3},
