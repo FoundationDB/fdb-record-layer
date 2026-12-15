@@ -27,13 +27,13 @@ jobs:
     steps:
       - name: Checkout sources
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Install JDK 21, matching the toolchain declared in `build.gradle`. We deliberately don’t use the setup-base-env
+      # Install the JDK, matching the toolchain declared in `build.gradle`. We deliberately don’t use the setup-base-env
       # action, since the `dependency-submission` action performs the `setup-gradle` action (for provisioning Gradle and
       # its caches) itself and runs Gradle itself, so this job needs neither Python nor a separate Gradle build step.
       - name: Setup JDK
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
-          java-version: '21'
+          java-version: '25'
           distribution: 'temurin'
       # Resolve the Gradle build and submit the resulting dependency graph. Pin the action to the same gradle/actions
       # commit as the `setup-gradle` step in `actions/setup-base-env`, and use the same cache provider.

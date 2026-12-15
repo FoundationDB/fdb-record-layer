@@ -8,7 +8,7 @@ description: Coding standards for all Java code in fdb-record-layer. Apply when 
 
 All Java, Gradle, and property files MUST end with a newline character.
 
-Target Java 17 language level, compiled with JDK 21.
+The Java code targets Java 17 language compatibility.
 
 ## Exceptions
 

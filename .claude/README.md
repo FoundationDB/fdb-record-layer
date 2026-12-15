@@ -1,29 +1,16 @@
 # Setting up Claude Code with fdb-record-layer
 
-## Java
+## Project setup
 
-Claude Code (and Gradle) require Java 21. Make sure `JAVA_HOME` points to JDK 21 in your
-shell's non-interactive startup file. For zsh, add to `~/.zshenv`:
-
-```
-export JAVA_HOME=$(/usr/libexec/java_home -v 21)
-```
-
-You can verify the setup is correct by running:
+Follow the [Building the Record Layer guide](../docs/sphinx/source/Building.md) to get started. In particular, make sure that `JAVA_HOME` is set in the non-interactive startup file of your shell, since
+Claude Code runs Gradle from a non-interactive shell. You can verify that the setup is correct by running:
 
 ```
 claude
-Can you run `./gradlew :fdb-relational-core:compileJava` and show me the output?
+Run `./gradlew :fdb-relational-core:compileJava` and show me the output.
 ```
 
-If `JAVA_HOME` is not set correctly, Claude will try to fix it but will likely fail due to
-its security settings.
-
-## FDB
-
-Some tests require a running FoundationDB instance. Before running those tests, check whether
-`fdb-environment.yaml` exists in the repo root. If it does not, ask the user whether FDB is
-installed and whether they need help with setup.
+Some tests require a running FoundationDB cluster. See [Running the tests](../docs/sphinx/source/Building.md#running-the-tests) for how to install and configure one.
 
 ## Tooling overview
 

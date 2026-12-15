@@ -349,11 +349,10 @@ public final class QueryCommand extends Command {
     /**
      * Enables internal Cascades debugger which, among other things, sets plan identifiers in a stable fashion making
      * it easier to view plans and reproduce planning steps.
-     *
-     * @implNote
-     * This is copied from fdb-relational-core:test subproject to avoid having a dependency just for getting access to it.
      */
     private static void enableCascadesDebugger() {
+        // Note: This is copied from the `fdb-relational-core:test` subproject to avoid having a dependency just for
+        // getting access to it.
         if (Debugger.getDebugger() == null && Environment.isDebug()) {
             Debugger.setDebugger(DebuggerWithSymbolTables.withoutSanityChecks());
         }

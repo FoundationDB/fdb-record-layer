@@ -14,11 +14,7 @@ repository contains two main layers:
   (`RelationalDirectAccessStatement`) that bypasses the SQL planner for lower-overhead reads;
   this API is expected to be deprecated in the future as the SQL layer matures.
 
-## General Guidelines
-
-All Java, Gradle, and property files MUST end with a newline character.
-
-JDK 21 is required to build. The code targets Java 17 language compatibility.
+See `docs/sphinx/source/Building.md` for the required setup to build the project.
 
 ## PR Workflow
 
@@ -51,8 +47,9 @@ the yamsql format (schema templates, setup blocks, result matchers, parameteriza
 
 Use JUnit 5 for things that operate below the SQL layer, or that cannot be easily expressed in
 the yamsql framework (e.g., specific JDBC interactions, record layer API behavior, async edge
-cases). Some JUnit tests require a running FDB instance — configure `fdb-environment.yaml` in
-the repo root before running them.
+cases).
+
+Some JUnit tests require a running FoundationDB cluster, which the user sets up as described in [Running the tests](docs/sphinx/source/Building.md#running-the-tests). Use the setup that is in place, and do not attempt to install FDB, start a cluster, or create or change `fdb-environment.yaml` yourself.
 
 ## Agent Routing Rules
 
