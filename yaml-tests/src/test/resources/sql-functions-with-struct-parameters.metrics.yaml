@@ -56,11 +56,11 @@ sql-functions-with-struct-parameters:
     ref: sql-functions-with-struct-parameters.yamsql:74
     explain: SCAN([IS COLORFUL]) | FILTER _.X IS_DISTINCT_FROM promote('green' AS
         ENUM<red(0), green(1), blue(2)>) | MAP (_.Y AS Y)
-    task_count: 251
-    task_total_time_ms: 114
-    transform_count: 67
-    transform_time_ms: 91
-    transform_yield_count: 18
-    insert_time_ms: 2
-    insert_new_count: 21
+    task_count: 227
+    task_total_time_ms: 13
+    transform_count: 64
+    transform_time_ms: 5
+    transform_yield_count: 17
+    insert_time_ms: 0
+    insert_new_count: 22
     insert_reused_count: 2

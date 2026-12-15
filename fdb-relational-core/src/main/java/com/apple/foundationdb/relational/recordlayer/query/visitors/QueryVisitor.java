@@ -129,10 +129,12 @@ public final class QueryVisitor extends DelegatingVisitor<BaseVisitor> {
     public LogicalOperator visitQuery(@Nonnull RelationalParser.QueryContext ctx) {
         if (ctx.ctes() != null) {
             getDelegate().pushPlanFragment();
+            // checked inside the CTE's own fragment, as for a SELECT block: a WITH nested in a view or CTE is not top-level.
+            final boolean isTopLevel = getDelegate().isTopLevel();
             visitCtes(ctx.ctes());
             final var result = Assert.castUnchecked(ctx.queryExpressionBody().accept(this), LogicalOperator.class);
             getDelegate().popPlanFragment();
-            return getDelegate().isTopLevel() ? LogicalOperator.generateSort(result, ImmutableList.of(), ImmutableSet.of(), Optional.empty()) : result;
+            return isTopLevel ? LogicalOperator.generateSort(result, ImmutableList.of(), ImmutableSet.of(), Optional.empty()) : result;
         }
         return Assert.castUnchecked(ctx.queryExpressionBody().accept(this), LogicalOperator.class);
     }

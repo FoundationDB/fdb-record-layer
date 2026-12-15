@@ -586,6 +586,11 @@ public class YamlIntegrationTests {
     }
 
     @TestTemplate
+    public void viewOrderPushdown(YamlTest.Runner runner) throws Exception {
+        runner.runYamsql("view-order-pushdown.yamsql");
+    }
+
+    @TestTemplate
     public void whereBooleanOperand(YamlTest.Runner runner) throws Exception {
         runner.runYamsql("where-boolean-operand.yamsql");
     }
