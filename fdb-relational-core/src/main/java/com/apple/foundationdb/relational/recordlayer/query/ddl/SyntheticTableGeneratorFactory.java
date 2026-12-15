@@ -65,7 +65,7 @@ final class SyntheticTableGeneratorFactory {
             generator = RecordLayerUnnestedSyntheticTableGenerator.initIfNeeded(spec, indexName, quantifierValues).orElse(null);
         }
         return generator == null
-               ? Optional.empty()
-               : Optional.of(generator.rebaseOnExistingIfPossible(schemaTemplateBuilder));
+                ? Optional.empty()
+                : Optional.of(generator.rebaseOnExistingIfPossible(schemaTemplateBuilder));
     }
 }
