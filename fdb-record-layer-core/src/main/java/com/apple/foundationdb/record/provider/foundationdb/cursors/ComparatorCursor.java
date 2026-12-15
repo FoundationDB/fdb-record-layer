@@ -389,7 +389,7 @@ public final class ComparatorCursor<T> extends MergeCursor<T, T, KeyedMergeCurso
      * An internal class that is never equal to anything (other than itself).
      */
     @SuppressWarnings("PMD.CompareObjectsWithEquals")
-    private static class Unequal implements Comparable<Object> {
+    private static final class Unequal implements Comparable<Object> {
         @Override
         public int compareTo(@Nonnull final Object o) {
             if (this == o) {

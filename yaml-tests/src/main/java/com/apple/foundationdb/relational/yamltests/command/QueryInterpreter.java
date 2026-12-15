@@ -152,7 +152,7 @@ public final class QueryInterpreter {
         /**
          * Constructor for Random unbound parameters.
          */
-        private class ConstructRandom extends AbstractConstruct {
+        private final class ConstructRandom extends AbstractConstruct {
 
             @Override
             public Object construct(Node node) {
@@ -172,7 +172,7 @@ public final class QueryInterpreter {
             }
         }
 
-        private static class ConstructRandomString extends AbstractConstruct {
+        private static final class ConstructRandomString extends AbstractConstruct {
 
             @Override
             public Object construct(Node node) {
@@ -183,7 +183,7 @@ public final class QueryInterpreter {
         /**
          * Constructor for Array Generator unbound parameters.
          */
-        private class ConstructArrayGenerator extends AbstractConstruct {
+        private final class ConstructArrayGenerator extends AbstractConstruct {
 
             @Override
             public Object construct(Node node) {
@@ -207,7 +207,7 @@ public final class QueryInterpreter {
         /**
          * Constructor for {@link InListParameter}.
          */
-        private class ConstructInList extends AbstractConstruct {
+        private final class ConstructInList extends AbstractConstruct {
 
             @Override
             public Object construct(Node node) {
@@ -220,7 +220,7 @@ public final class QueryInterpreter {
         /**
          * Constructor for NULL literal value.
          */
-        private static class ConstructNull extends AbstractConstruct {
+        private static final class ConstructNull extends AbstractConstruct {
 
             @Override
             public Object construct(Node node) {
@@ -231,7 +231,7 @@ public final class QueryInterpreter {
         /**
          * Constructor for UUID literal value.
          */
-        private static class ConstructUuid extends AbstractConstruct {
+        private static final class ConstructUuid extends AbstractConstruct {
 
             @Override
             public Object construct(Node node) {
@@ -243,7 +243,7 @@ public final class QueryInterpreter {
         /**
          * Constructor for Vector16 (HalfVector) literal value.
          */
-        private static class ConstructVector16 extends AbstractConstruct {
+        private static final class ConstructVector16 extends AbstractConstruct {
 
             @Override
             public Object construct(Node node) {
@@ -254,7 +254,7 @@ public final class QueryInterpreter {
         /**
          * Constructor for Vector32 (FloatVector) literal value.
          */
-        private static class ConstructVector32 extends AbstractConstruct {
+        private static final class ConstructVector32 extends AbstractConstruct {
 
             @Override
             public Object construct(Node node) {
@@ -265,7 +265,7 @@ public final class QueryInterpreter {
         /**
          * Constructor for Vector64 (DoubleVector) literal value.
          */
-        private static class ConstructVector64 extends AbstractConstruct {
+        private static final class ConstructVector64 extends AbstractConstruct {
 
             @Override
             public Object construct(Node node) {

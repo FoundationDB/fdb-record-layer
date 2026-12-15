@@ -135,7 +135,7 @@ public class ExplodePlanTest {
         }
     }
 
-    private static class ArgumentProvider implements ArgumentsProvider {
+    private static final class ArgumentProvider implements ArgumentsProvider {
         @Override
         public Stream<? extends Arguments> provideArguments(final ParameterDeclarations parameterDeclarations,
                                                             final ExtensionContext context) {

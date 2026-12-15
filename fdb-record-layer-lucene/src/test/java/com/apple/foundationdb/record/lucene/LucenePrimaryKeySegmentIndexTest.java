@@ -384,6 +384,6 @@ public class LucenePrimaryKeySegmentIndexTest extends FDBRecordStoreTestBase {
     }
 
     @SuppressWarnings("serial")
-    private static class FailedLuceneCommit extends RuntimeException {
+    private static final class FailedLuceneCommit extends RuntimeException {
     }
 }

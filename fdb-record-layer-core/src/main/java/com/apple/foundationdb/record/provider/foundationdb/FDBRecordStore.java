@@ -5659,7 +5659,7 @@ public class FDBRecordStore extends FDBStoreBase implements FDBRecordStoreBase<M
                 .filter(closure::pred);
     }
 
-    private static class DistinctFilterCursorClosure {
+    private static final class DistinctFilterCursorClosure {
         private Tuple previousKey = null;
 
         boolean pred(Tuple key) {

@@ -155,7 +155,7 @@ class CloseableUtilsTest {
     }
 
     @SuppressWarnings("try")
-    private static class InterruptingCloseable implements AutoCloseable {
+    private static final class InterruptingCloseable implements AutoCloseable {
         private boolean closed = false;
 
         @Override

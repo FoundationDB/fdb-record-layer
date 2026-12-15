@@ -170,7 +170,7 @@ final class GeophileSpatial {
             }
         };
 
-    private static class IO {
+    private static final class IO {
         private final GeometryFactory factory = new GeometryFactory();
         private GeoJsonReader geoJsonReader;
         private GeoJsonWriter geoJsonWriter;
@@ -236,7 +236,7 @@ final class GeophileSpatial {
         return geometry;
     }
 
-    private static class SwappingFilter implements CoordinateSequenceFilter {
+    private static final class SwappingFilter implements CoordinateSequenceFilter {
         @Override
         public void filter(CoordinateSequence seq, int i) {
             double x = seq.getCoordinate(i).x;

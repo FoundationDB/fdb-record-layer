@@ -1551,7 +1551,7 @@ public class LucenePartitioner {
      * <p>This currently has a lot of metrics to be conservative, but once there is a bit more usage, we can probably
      *     remove some of these and focus on the operations that could reasonably take a while.
      */
-    private static class RepartitionTimings {
+    private static final class RepartitionTimings {
         long initializationNanos;
         long clearInfoNanos;
         long startNanos;

@@ -89,7 +89,7 @@ public final class NoOpMetadataOperationsFactory implements MetadataOperationsFa
         return NoOpConstantAction.INSTANCE;
     }
 
-    private static class NoOpConstantAction implements ConstantAction {
+    private static final class NoOpConstantAction implements ConstantAction {
         private static final NoOpConstantAction INSTANCE = new NoOpConstantAction();
 
         @Override

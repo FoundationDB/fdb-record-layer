@@ -117,7 +117,7 @@ public final class ByteScanLimiterFactory
     /**
      * An implementation of {@link ByteScanLimiter} that tracks but does not enforce any limit.
      */
-    private static class Tracking implements ByteScanLimiter {
+    private static final class Tracking implements ByteScanLimiter {
 
         private final AtomicLong bytesScanned = new AtomicLong();
 
@@ -161,7 +161,7 @@ public final class ByteScanLimiterFactory
     /**
      * An implementation of {@link ByteScanLimiter} that tracks but does not enforce any limit.
      */
-    private static class Untracked implements ByteScanLimiter {
+    private static final class Untracked implements ByteScanLimiter {
         @Override
         @Nonnull
         public ByteScanLimiter reset() {

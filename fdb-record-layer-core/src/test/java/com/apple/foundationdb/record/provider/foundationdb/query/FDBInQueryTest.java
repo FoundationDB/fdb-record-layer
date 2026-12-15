@@ -2507,7 +2507,7 @@ class FDBInQueryTest extends FDBRecordStoreQueryTestBase {
      * Mutable single-value container used to capture continuations across lambda boundaries
      * in the tests above.
      */
-    private static class Holder<T> {
+    private static final class Holder<T> {
         public T value;
     }
 }

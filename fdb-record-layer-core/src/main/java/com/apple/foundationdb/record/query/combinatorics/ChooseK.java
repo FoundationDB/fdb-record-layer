@@ -259,7 +259,7 @@ public final class ChooseK {
             this.singleElement = singleElement;
         }
 
-        private class SingleIterator extends AbstractIterator<List<T>> implements EnumeratingIterator<T> {
+        private final class SingleIterator extends AbstractIterator<List<T>> implements EnumeratingIterator<T> {
             boolean atFirst = true;
 
             @Override
