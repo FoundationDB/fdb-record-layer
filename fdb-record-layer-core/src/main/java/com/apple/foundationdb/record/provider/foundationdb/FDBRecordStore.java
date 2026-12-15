@@ -957,20 +957,22 @@ public class FDBRecordStore extends FDBStoreBase implements FDBRecordStoreBase<M
         final Map<String, List<FDBSyntheticRecord>> recordsBySourceType = new ConcurrentHashMap<>();
         CompletableFuture<Void> future = AsyncUtil.DONE;
         for (final SyntheticRecordMultiStepPlan.Step step : plan.steps()) {
+            final String stepSourceType = step.sourceRecordType();
+            final String stepType = step.recordType().getName();
             future = future.thenCompose(vignore -> {
                 // Each generated record has one constituent of the source type, so it is generated from one seed.
-                final List<? extends FDBIndexableRecord<? extends Message>> seeds = step.sourceRecordType().equals(storedRecord.getRecordType().getName())
+                final List<? extends FDBIndexableRecord<? extends Message>> seeds = stepSourceType.equals(storedRecord.getRecordType().getName())
                         ? List.of(storedRecord)
-                        : recordsBySourceType.getOrDefault(step.sourceRecordType(), Collections.emptyList());
+                        : recordsBySourceType.getOrDefault(stepSourceType, Collections.emptyList());
                 final RecordCursor<FDBSyntheticRecord> cursor = RecordCursor.flatMapPipelined(
                         continuation -> RecordCursor.fromList(getExecutor(), seeds, continuation),
                         (seed, continuation) -> step.plan().execute(this, seed, continuation, ExecuteProperties.SERIAL_EXECUTE),
                         null,
                         getPipelineSize(PipelineOperation.SYNTHETIC_RECORD_JOIN));
                 final List<FDBSyntheticRecord> kept;
-                if (stepSourceTypes.contains(step.recordType().getName())) {
+                if (stepSourceTypes.contains(stepType)) {
                     kept = new ArrayList<>();
-                    recordsBySourceType.put(step.recordType().getName(), kept);
+                    recordsBySourceType.put(stepType, kept);
                 } else {
                     kept = null;
                 }

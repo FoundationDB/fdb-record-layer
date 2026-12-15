@@ -300,6 +300,13 @@ public class SyntheticRecordPlanner {
                     plans.add(forConstituent(syntheticRecordType, constituent));
                 }
             }
+            if (plans.size() > 1 && !storedRecordType.getName().equals(sourceRecordType)) {
+                // A self-join of a synthetic type: records of both constituents can be built from the same stored record,
+                // and generating the old records would read the new one. The metadata validator rejects such types.
+                throw new RecordCoreException("constituents of synthetic record type share a synthetic record type")
+                        .addLogInfo(LogMessageKeys.RECORD_TYPE, syntheticRecordTypeName)
+                        .addLogInfo(LogMessageKeys.EXPECTED_TYPE, sourceRecordType);
+            }
             // Several constituents of the same type, as in a self-join, can generate the same record from one record.
             final SyntheticRecordFromStoredRecordPlan plan = plans.size() == 1 ? plans.get(0) : new SyntheticRecordConcatPlan(plans, true);
             steps.add(new SyntheticRecordMultiStepPlan.Step(syntheticRecordType, !allIndexesDisabled(syntheticRecordType),
