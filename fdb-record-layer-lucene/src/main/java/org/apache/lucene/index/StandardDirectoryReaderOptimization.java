@@ -36,7 +36,7 @@ import java.util.concurrent.RejectedExecutionException;
  * An optimization to open the segment readers in parallel when opening a directory.
  *
  */
-public class StandardDirectoryReaderOptimization {
+public final class StandardDirectoryReaderOptimization {
 
     private StandardDirectoryReaderOptimization() {
     }

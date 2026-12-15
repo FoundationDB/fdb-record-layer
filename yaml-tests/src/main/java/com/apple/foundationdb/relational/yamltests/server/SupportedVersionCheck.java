@@ -30,7 +30,7 @@ import java.util.Set;
 /**
  * Class to support the various places in a yaml file where you can have supported_version.
  */
-public class SupportedVersionCheck {
+public final class SupportedVersionCheck {
     public static final String SUPPORTED_VERSION_OPTION = PreambleBlock.PREAMBLE_BLOCK_SUPPORTED_VERSION;
     public static final SupportedVersionCheck SUPPORTED = new SupportedVersionCheck(true, "");
 

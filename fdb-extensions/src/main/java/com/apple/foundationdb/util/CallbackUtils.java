@@ -34,7 +34,7 @@ import java.util.function.Supplier;
 /**
  * A utility to invoke a collection of callbacks with an effort to ensure all are called when facing errors.
  */
-public class CallbackUtils {
+public final class CallbackUtils {
     /**
      * A utility to invoke multiple callbacks and return their results.
      * This method guarantees that each of the callbacks is invoked (regardless of whether previous calls threw an

@@ -42,7 +42,7 @@ import java.util.Objects;
 import java.util.function.IntUnaryOperator;
 
 @SuppressWarnings("PMD.SystemPrintln")
-public class RegisteredEntities {
+public final class RegisteredEntities {
     @Nonnull
     private final Map<Class<?>, Integer> classToIndexMap;
     @Nonnull

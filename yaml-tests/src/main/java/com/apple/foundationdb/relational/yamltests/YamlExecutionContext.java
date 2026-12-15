@@ -522,7 +522,7 @@ public final class YamlExecutionContext {
         throw new IllegalArgumentException("Expected numeric value for key: " + key + ", got: " + value);
     }
 
-    public static class ContextOptions {
+    public static final class ContextOptions {
         public static final ContextOptions EMPTY_OPTIONS = new ContextOptions(Map.of());
 
         @Nonnull

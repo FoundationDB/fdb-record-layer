@@ -49,7 +49,7 @@ public interface DdlQuery extends DdlPreparedAction<RelationalResultSet> {
                                 Optional.of(i))).collect(Collectors.toList()));
     }
 
-    class NoOpDdlQuery implements DdlQuery {
+    final class NoOpDdlQuery implements DdlQuery {
 
         public static final NoOpDdlQuery INSTANCE = new NoOpDdlQuery();
 

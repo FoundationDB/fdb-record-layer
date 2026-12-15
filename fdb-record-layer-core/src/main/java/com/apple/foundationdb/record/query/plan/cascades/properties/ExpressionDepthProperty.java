@@ -43,7 +43,7 @@ import java.util.Set;
  * planner expression: that is, the smallest integer such that one of those types is exactly that many relational
  * planner expressions away from the root expression.
  */
-public class ExpressionDepthProperty implements ExpressionProperty<Integer> {
+public final class ExpressionDepthProperty implements ExpressionProperty<Integer> {
     private static final ExpressionDepthProperty TYPE_FILTER_DEPTH = new ExpressionDepthProperty(
             ImmutableSet.of(LogicalTypeFilterExpression.class, RecordQueryTypeFilterPlan.class));
     private static final ExpressionDepthProperty DISTINCT_DEPTH = new ExpressionDepthProperty(

@@ -44,7 +44,7 @@ import java.util.List;
  * Holder class for creating querying expressions.
  */
 @API(API.Status.UNSTABLE)
-public class Query {
+public final class Query {
 
     /**
      * Creates a new Field context. This has a variety of methods for asserting about the value of the associated field.

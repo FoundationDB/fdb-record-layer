@@ -26,7 +26,7 @@ import java.util.function.Function;
 /**
  * Utility functions for manipulating maps.
  */
-public class MapUtils {
+public final class MapUtils {
 
     private MapUtils() {
     }

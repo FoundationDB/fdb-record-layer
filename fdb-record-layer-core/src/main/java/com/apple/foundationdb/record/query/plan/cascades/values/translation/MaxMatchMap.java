@@ -1069,7 +1069,7 @@ public class MaxMatchMap {
     /**
      * Helper class to capture the result of matching one variant on the query side to the candidate side.
      */
-    private static class MatchResult {
+    private static final class MatchResult {
         private static final MatchResult NOT_MATCHED =
                 new MatchResult(ImmutableMap.of(), Integer.MAX_VALUE, QueryPlanConstraint.noConstraint());
 

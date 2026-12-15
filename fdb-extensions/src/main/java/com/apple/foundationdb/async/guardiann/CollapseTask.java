@@ -82,7 +82,7 @@ import java.util.concurrent.CompletableFuture;
  * <p>The task is a benign no-op if the target cluster no longer exists or is no longer marked for collapse; both can
  * occur naturally when the cluster was merged away or otherwise re-tasked between this task being enqueued and run.
  */
-class CollapseTask extends AbstractDeferredTask {
+final class CollapseTask extends AbstractDeferredTask {
     @Nonnull
     private static final Logger logger = LoggerFactory.getLogger(CollapseTask.class);
 

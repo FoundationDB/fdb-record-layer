@@ -25,7 +25,7 @@ import com.apple.foundationdb.record.query.plan.cascades.events.PlannerEventStat
 /**
  * Container for {@link QueryPlanInfo.QueryPlanInfoKey} static instances used in the planner.
  */
-public class QueryPlanInfoKeys {
+public final class QueryPlanInfoKeys {
     public static final QueryPlanInfo.QueryPlanInfoKey<Integer> TOTAL_TASK_COUNT =
             new QueryPlanInfo.QueryPlanInfoKey<>("totalTaskCount");
     public static final QueryPlanInfo.QueryPlanInfoKey<Integer> MAX_TASK_QUEUE_SIZE =

@@ -47,7 +47,7 @@ import java.util.Map;
 /**
  * Registry for {@link SynonymMap}s.
  */
-public class SynonymMapRegistryImpl implements SynonymMapRegistry {
+public final class SynonymMapRegistryImpl implements SynonymMapRegistry {
     @Nonnull
     private static final Logger LOGGER = LoggerFactory.getLogger(SynonymMapRegistryImpl.class);
     private static final SynonymMapRegistryImpl INSTANCE = new SynonymMapRegistryImpl();

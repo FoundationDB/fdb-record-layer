@@ -30,7 +30,7 @@ import javax.annotation.Nonnull;
  * An implementation of the {@link FDBLocalityProvider} interface that uses foundationDB's {@link LocalityUtil} API to
  * discover the storage locations of keys within a cluster.
  */
-public class FDBLocalityUtil implements FDBLocalityProvider {
+public final class FDBLocalityUtil implements FDBLocalityProvider {
     private static final FDBLocalityUtil INSTANCE = new FDBLocalityUtil();
 
     private FDBLocalityUtil() {

@@ -168,7 +168,7 @@ public class DedupCursor<T> implements RecordCursor<T> {
      * Form a continuation that allows us to restart with the current cursor at its next position.
      * The continuation holds on to the state of the internal cursor as well as the last item seen (if any).
      */
-    private class DedupCursorContinuation implements RecordCursorContinuation {
+    private final class DedupCursorContinuation implements RecordCursorContinuation {
         @Nonnull
         private final RecordCursorContinuation innerContinuation;
         @Nullable

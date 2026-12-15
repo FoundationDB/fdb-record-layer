@@ -65,7 +65,7 @@ public class RelativeProbabilityPlanSelectorTest {
         Assertions.assertThrows(RecordCoreArgumentException.class, () -> new RelativeProbabilityPlanSelector(Collections.emptyList(), new MockRandom(50)));
     }
 
-    private static class MockRandom extends Random {
+    private static final class MockRandom extends Random {
         static final long serialVersionUID = 3905348978240129618L;
         private final int mockValue;
 

@@ -31,7 +31,7 @@ import java.io.IOException;
  * clusters, but they can be used for a few tests which test how things operate when the database is
  * inaccessible.
  */
-public class FakeClusterFileUtil {
+public final class FakeClusterFileUtil {
     private FakeClusterFileUtil() {
     }
 

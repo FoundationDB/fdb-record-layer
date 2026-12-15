@@ -33,7 +33,7 @@ import java.nio.ByteBuffer;
  * A shim to wrap old-style byte array continuations.
  */
 @API(API.Status.EXPERIMENTAL)
-public class ByteArrayContinuation implements RecordCursorContinuation {
+public final class ByteArrayContinuation implements RecordCursorContinuation {
     @Nonnull
     private final byte[] bytes;
     @Nullable

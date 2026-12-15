@@ -45,13 +45,13 @@ import java.util.Objects;
 /**
  * Helper class for converting {@link FDBRecord}s to Lucene documents.
  */
-public class LuceneDocumentFromRecord {
+public final class LuceneDocumentFromRecord {
     private LuceneDocumentFromRecord() {
     }
 
     @Nonnull
-    protected static <M extends Message> Map<Tuple, List<DocumentField>> getRecordFields(@Nonnull KeyExpression root,
-                                                                                         @Nullable FDBRecord<M> rec) {
+    static <M extends Message> Map<Tuple, List<DocumentField>> getRecordFields(@Nonnull KeyExpression root,
+                                                                               @Nullable FDBRecord<M> rec) {
         Map<Tuple, List<DocumentField>> result = new HashMap<>();
         if (rec != null) {
             // Grouping expression
@@ -69,11 +69,11 @@ public class LuceneDocumentFromRecord {
     // Grouping keys are evaluated more or less normally, turning into multiple groups.
     // Each group corresponds to a single document in a separate index / directory.
     // Within that document, the grouped fields are merged.
-    protected static <M extends Message> void getGroupedFields(@Nonnull List<KeyExpression> keys, int keyIndex, int keyPosition,
-                                                               int groupingCount, @Nonnull Tuple groupPrefix,
-                                                               @Nonnull FDBRecord<M> rec, @Nonnull Message message,
-                                                               @Nonnull Map<Tuple, List<DocumentField>> result,
-                                                               @Nullable String fieldNamePrefix) {
+    static <M extends Message> void getGroupedFields(@Nonnull List<KeyExpression> keys, int keyIndex, int keyPosition,
+                                                     int groupingCount, @Nonnull Tuple groupPrefix,
+                                                     @Nonnull FDBRecord<M> rec, @Nonnull Message message,
+                                                     @Nonnull Map<Tuple, List<DocumentField>> result,
+                                                     @Nullable String fieldNamePrefix) {
         if (keyIndex >= keys.size()) {
             return;
         }
@@ -182,7 +182,7 @@ public class LuceneDocumentFromRecord {
         }
     }
 
-    protected static class DocumentFieldList<T extends LuceneIndexExpressions.RecordSource<T>> implements LuceneIndexExpressions.DocumentDestination<T> {
+    static class DocumentFieldList<T extends LuceneIndexExpressions.RecordSource<T>> implements LuceneIndexExpressions.DocumentDestination<T> {
         private final List<DocumentField> fields = new ArrayList<>();
 
         public List<DocumentField> getFields() {

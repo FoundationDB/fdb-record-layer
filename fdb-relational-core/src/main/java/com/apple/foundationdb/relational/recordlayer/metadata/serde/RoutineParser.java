@@ -47,7 +47,7 @@ public interface RoutineParser {
     @Nonnull
     LogicalOperator parseView(@Nonnull String viewName, @Nonnull String viewDefinition, boolean isCaseSensitive);
 
-    class DefaultSqlFunctionParser implements RoutineParser {
+    final class DefaultSqlFunctionParser implements RoutineParser {
 
         @Nonnull
         private final RecordLayerSchemaTemplate metaData;

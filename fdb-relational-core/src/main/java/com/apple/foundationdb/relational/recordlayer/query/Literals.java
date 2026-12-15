@@ -49,7 +49,7 @@ import java.util.Stack;
 import java.util.UUID;
 import java.util.function.Supplier;
 
-public class Literals {
+public final class Literals {
 
     @Nonnull
     private static final Literals EMPTY = new Literals(ImmutableList.of());

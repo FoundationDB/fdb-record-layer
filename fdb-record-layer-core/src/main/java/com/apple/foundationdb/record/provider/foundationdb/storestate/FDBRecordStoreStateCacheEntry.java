@@ -47,7 +47,7 @@ import java.util.concurrent.CompletableFuture;
  * initialization checks multiple times.
  */
 @API(API.Status.INTERNAL)
-public class FDBRecordStoreStateCacheEntry {
+public final class FDBRecordStoreStateCacheEntry {
     @Nonnull
     private final SubspaceProvider subspaceProvider;
     @Nonnull

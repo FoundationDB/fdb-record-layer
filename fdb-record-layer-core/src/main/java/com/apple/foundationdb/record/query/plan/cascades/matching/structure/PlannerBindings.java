@@ -38,7 +38,7 @@ import java.util.NoSuchElementException;
  * set of bindings incrementally. Additionally, bindings can be combined using {@link #mergedWith(PlannerBindings)}.
  */
 @API(API.Status.EXPERIMENTAL)
-public class PlannerBindings {
+public final class PlannerBindings {
     @Nonnull
     private static final PlannerBindings EMPTY = new PlannerBindings(ImmutableListMultimap.of());
 

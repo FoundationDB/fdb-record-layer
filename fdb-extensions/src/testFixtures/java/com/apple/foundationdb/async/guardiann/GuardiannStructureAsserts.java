@@ -51,7 +51,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@code describeStructure} checkpoint summary; the individual quiescence/snapshot/invariant helpers are exposed
  * package-privately for tests that want finer control.
  */
-public class GuardiannStructureAsserts {
+public final class GuardiannStructureAsserts {
     private static final Logger logger = LoggerFactory.getLogger(GuardiannStructureAsserts.class);
 
     private GuardiannStructureAsserts() {

@@ -63,7 +63,7 @@ import java.util.function.Supplier;
  * A {@link Value} that applies conjunction/disjunction on its boolean children, and if possible, simplifies its boolean children.
  */
 @API(API.Status.EXPERIMENTAL)
-public class AndOrValue extends AbstractValue implements BooleanValue {
+public final class AndOrValue extends AbstractValue implements BooleanValue {
     private static final ObjectPlanHash BASE_HASH = new ObjectPlanHash("And-Or-Value");
     @Nonnull
     private final String functionName;

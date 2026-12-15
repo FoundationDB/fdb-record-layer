@@ -864,7 +864,7 @@ public interface Compensation {
     /**
      * Regular compensation class for matches based on query predicates.
      */
-    class ForMatch implements WithSelectCompensation {
+    final class ForMatch implements WithSelectCompensation {
         final boolean isImpossible;
 
         @Nonnull

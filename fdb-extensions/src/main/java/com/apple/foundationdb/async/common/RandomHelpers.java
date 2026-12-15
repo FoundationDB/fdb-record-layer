@@ -35,7 +35,6 @@ import java.util.function.BiFunction;
 
 public final class RandomHelpers {
     private RandomHelpers() {
-        // nothing
     }
 
     /**

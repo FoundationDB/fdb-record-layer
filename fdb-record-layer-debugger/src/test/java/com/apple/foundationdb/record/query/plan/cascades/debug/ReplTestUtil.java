@@ -28,7 +28,6 @@ import org.jline.utils.AttributedStyle;
  */
 final class ReplTestUtil {
     private ReplTestUtil() {
-        // prevent instantiation
     }
 
     /**

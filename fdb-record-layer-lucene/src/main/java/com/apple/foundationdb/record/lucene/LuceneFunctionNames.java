@@ -26,7 +26,7 @@ import com.apple.foundationdb.annotation.API;
  * Key function names for Lucene indexes.
  */
 @API(API.Status.EXPERIMENTAL)
-public class LuceneFunctionNames {
+public final class LuceneFunctionNames {
     public static final String LUCENE_FIELD_NAME = "lucene_field_name";
     public static final String LUCENE_SORTED = "lucene_sorted";
     public static final String LUCENE_STORED = "lucene_stored";

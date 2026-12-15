@@ -33,7 +33,7 @@ import java.util.function.Predicate;
 /**
  * A plan partition used for matching.
  */
-public class PlanPartition extends ExpressionPartition<RecordQueryPlan> {
+public final class PlanPartition extends ExpressionPartition<RecordQueryPlan> {
     private PlanPartition(@Nonnull final Map<ExpressionProperty<?>, ?> propertyValuesMap,
                           @Nonnull final Map<RecordQueryPlan, Map<ExpressionProperty<?>, ?>> planPropertyMap) {
         super(propertyValuesMap, planPropertyMap);

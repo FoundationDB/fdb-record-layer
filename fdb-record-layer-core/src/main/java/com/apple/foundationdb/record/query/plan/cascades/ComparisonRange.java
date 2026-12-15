@@ -75,7 +75,7 @@ import java.util.stream.Collectors;
  * current one and some {@link Comparisons.Comparison} objects.
  */
 @API(API.Status.EXPERIMENTAL)
-public class ComparisonRange implements PlanHashable, Correlated<ComparisonRange> {
+public final class ComparisonRange implements PlanHashable, Correlated<ComparisonRange> {
     public static final ComparisonRange EMPTY = new ComparisonRange();
 
     /**
@@ -483,7 +483,7 @@ public class ComparisonRange implements PlanHashable, Correlated<ComparisonRange
      * @see ComparisonRange#merge(Comparisons.Comparison)
      * @see ComparisonRange#mergeAll(Collection)
      */
-    public static class MergeResult {
+    public static final class MergeResult {
         @Nonnull
         private static final MergeResult EMPTY = new MergeResult(ComparisonRange.EMPTY, ImmutableList.of());
 

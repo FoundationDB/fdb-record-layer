@@ -33,7 +33,7 @@ import java.util.Collections;
 /**
  * Methods for generating benchmark {@link RecordMetaData}.
  */
-public class BenchmarkMetaData {
+public final class BenchmarkMetaData {
     private BenchmarkMetaData() {
     }
 

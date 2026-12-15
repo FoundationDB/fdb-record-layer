@@ -471,7 +471,7 @@ public class LuceneScaleTest extends FDBRecordStoreTestBase {
         return printStream;
     }
 
-    private class DataModel {
+    private final class DataModel {
         int maxDocId = 0;
         Random random = new Random();
         private boolean continuing;

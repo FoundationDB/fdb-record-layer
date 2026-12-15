@@ -35,7 +35,7 @@ import java.util.Set;
  * impacting its structure. This info can be added during planning to help reason about the plan and the planning process.
  */
 @API(API.Status.UNSTABLE)
-public class QueryPlanInfo {
+public final class QueryPlanInfo {
     private final Map<QueryPlanInfoKey<?>, Object> info;
 
     private static final QueryPlanInfo EMPTY = new QueryPlanInfo(Collections.emptyMap());
@@ -153,7 +153,7 @@ public class QueryPlanInfo {
      * A Builder for the {@link QueryPlanInfo} class. Since the plan info is immutable, this builder is used to populate
      * the map with content. Once built, the {@link QueryPlanInfo} cannot be modified.
      */
-    public static class Builder {
+    public static final class Builder {
         private final Map<QueryPlanInfoKey<?>, Object> infoMap;
 
         private Builder() {

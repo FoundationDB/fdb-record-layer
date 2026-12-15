@@ -40,7 +40,7 @@ import java.util.regex.Pattern;
 /**
  * Utility functions for interacting with protobuf.
  */
-public class ProtoUtils {
+public final class ProtoUtils {
 
     private static final String DOUBLE_UNDERSCORE_ESCAPE = "__0";
     private static final String DOLLAR_ESCAPE = "__1";

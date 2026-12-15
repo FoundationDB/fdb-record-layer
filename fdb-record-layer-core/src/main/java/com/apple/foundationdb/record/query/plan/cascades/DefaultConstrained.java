@@ -30,7 +30,7 @@ import java.util.Objects;
  *
  * @param <T> type parameter of the type of object this container wraps.
  */
-public class DefaultConstrained<T> implements Constrained<T> {
+public final class DefaultConstrained<T> implements Constrained<T> {
     /**
      * The wrapped object.
      */

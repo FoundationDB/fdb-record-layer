@@ -66,7 +66,7 @@ import java.util.Map;
  *         data into chunks and executes a separate import for each.</li>
  * </ol>
  */
-public class CopyBlock extends ReferencedBlock implements Block {
+public final class CopyBlock extends ReferencedBlock implements Block {
 
     private static final Logger logger = LogManager.getLogger(CopyBlock.class);
 

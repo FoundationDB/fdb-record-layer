@@ -67,7 +67,7 @@ import java.util.function.Function;
  * Helper classes for splitting records across multiple key-value pairs.
  */
 @API(API.Status.INTERNAL)
-public class SplitHelper {
+public final class SplitHelper {
     @Nonnull
     private static final Logger LOGGER = LoggerFactory.getLogger(SplitHelper.class);
 

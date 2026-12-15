@@ -30,7 +30,7 @@ import java.util.List;
  * {@link Comparator}s for key expressions.
  */
 @API(API.Status.UNSTABLE)
-public class KeyComparisons {
+public final class KeyComparisons {
     @SuppressWarnings("unchecked")
     public static final Comparator<Object> FIELD_COMPARATOR = (o1, o2) ->  {
         if (o1 == null) {

@@ -1035,7 +1035,7 @@ public interface Type extends Narrowable<Type>, PlanSerializable {
     /**
      * A primitive type.
      */
-    class Primitive implements Type {
+    final class Primitive implements Type {
         private final boolean isNullable;
         @Nonnull
         private final TypeCode typeCode;
@@ -2183,7 +2183,7 @@ public interface Type extends Narrowable<Type>, PlanSerializable {
          * @param isNullable True if the record type is nullable, otherwise false.
          * @param normalizedFields The list of {@link Record} {@link Field}s.
          */
-        protected Record(final boolean isNullable, @Nullable final List<Field> normalizedFields) {
+        Record(final boolean isNullable, @Nullable final List<Field> normalizedFields) {
             this(null, null, isNullable, normalizedFields);
         }
 
@@ -2194,7 +2194,7 @@ public interface Type extends Narrowable<Type>, PlanSerializable {
          * @param isNullable True if the record type is nullable, otherwise false.
          * @param normalizedFields The list of {@link Record} {@link Field}s.
          */
-        protected Record(@Nullable final String name, @Nullable final String storageName, final boolean isNullable, @Nullable final List<Field> normalizedFields) {
+        Record(@Nullable final String name, @Nullable final String storageName, final boolean isNullable, @Nullable final List<Field> normalizedFields) {
             this.name = name;
             this.storageName = storageName;
             this.isNullable = isNullable;
@@ -2741,7 +2741,7 @@ public interface Type extends Narrowable<Type>, PlanSerializable {
              * @param fieldNameOptional The field name.
              * @param fieldIndexOptional The field index.
              */
-            protected Field(@Nonnull final Type fieldType, @Nonnull final Optional<String> fieldNameOptional, @Nonnull Optional<Integer> fieldIndexOptional, @Nonnull Optional<String> fieldStorageNameOptional) {
+            Field(@Nonnull final Type fieldType, @Nonnull final Optional<String> fieldNameOptional, @Nonnull Optional<Integer> fieldIndexOptional, @Nonnull Optional<String> fieldStorageNameOptional) {
                 this.fieldType = fieldType;
                 this.fieldNameOptional = fieldNameOptional;
                 this.fieldIndexOptional = fieldIndexOptional;
@@ -3493,7 +3493,7 @@ public interface Type extends Narrowable<Type>, PlanSerializable {
         }
     }
 
-    class Uuid implements Type {
+    final class Uuid implements Type {
 
         public static final String MESSAGE_NAME = TupleFieldsProto.UUID.getDescriptor().getName();
 

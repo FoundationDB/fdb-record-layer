@@ -35,7 +35,7 @@ import java.util.Objects;
  * @param <R> the type of the right element
  */
 @API(API.Status.INTERNAL)
-public class NonnullPair<L, R> implements Pair<L, R> {
+public final class NonnullPair<L, R> implements Pair<L, R> {
     @Nonnull
     private final Pair<L, R> pair;
 

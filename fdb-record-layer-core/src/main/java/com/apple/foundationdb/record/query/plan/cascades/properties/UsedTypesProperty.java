@@ -38,11 +38,10 @@ import java.util.Set;
  * A property that computes the set of complex (dynamic) types that is used by the graph passed in.
  */
 @API(API.Status.EXPERIMENTAL)
-public class UsedTypesProperty implements ExpressionProperty<Set<Type>> {
+public final class UsedTypesProperty implements ExpressionProperty<Set<Type>> {
     private static final UsedTypesProperty USED_TYPES = new UsedTypesProperty();
 
     private UsedTypesProperty() {
-        // prevent outside instantiation
     }
 
     @Nonnull

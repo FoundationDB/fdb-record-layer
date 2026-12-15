@@ -79,7 +79,7 @@ import java.util.concurrent.Executor;
  * authentication and authorization in place that ensures data integrity.
  */
 @API(API.Status.EXPERIMENTAL)
-public class SizeStatisticsGroupingCursor implements RecordCursor<SizeStatisticsGroupedResults> {
+public final class SizeStatisticsGroupingCursor implements RecordCursor<SizeStatisticsGroupedResults> {
 
     @Nonnull
     private final SubspaceProvider subspaceProvider;

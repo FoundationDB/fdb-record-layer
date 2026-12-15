@@ -87,7 +87,7 @@ import java.util.function.BiFunction;
  * </UL>
  */
 @API(API.Status.INTERNAL)
-public class RecordQueryStreamingAggregationPlan extends AbstractRelationalExpressionWithChildren implements RecordQueryPlanWithChild {
+public final class RecordQueryStreamingAggregationPlan extends AbstractRelationalExpressionWithChildren implements RecordQueryPlanWithChild {
     private static final ObjectPlanHash BASE_HASH = new ObjectPlanHash("Record-Query-Streaming-Aggregator-Plan");
     public static final Logger LOGGER = LoggerFactory.getLogger(RecordQueryStreamingAggregationPlan.class);
 

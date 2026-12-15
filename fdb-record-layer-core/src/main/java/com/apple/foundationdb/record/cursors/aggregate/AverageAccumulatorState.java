@@ -32,7 +32,7 @@ import javax.annotation.Nullable;
  *
  * @param <T> the type of values that are being accumulated by this state
  */
-public class AverageAccumulatorState<T extends Number> implements AccumulatorState<T, Double> {
+public final class AverageAccumulatorState<T extends Number> implements AccumulatorState<T, Double> {
     private AccumulatorState<T, T> total;
     private long count;
 

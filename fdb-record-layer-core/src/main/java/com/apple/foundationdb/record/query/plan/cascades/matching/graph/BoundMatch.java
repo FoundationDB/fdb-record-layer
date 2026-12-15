@@ -34,7 +34,7 @@ import java.util.Optional;
  * @param <R> result type
  */
 @SuppressWarnings("OptionalUsedAsFieldOrParameterType")
-public class BoundMatch<R> {
+public final class BoundMatch<R> {
     /**
      * The alias map for this match containing <em>all</em> mappings necessary to describe this match (even bindings
      * coming from external (deep) correlations.

@@ -47,7 +47,7 @@ import java.util.stream.Collector;
  * @param <K> key type
  * @param <V> value type
  */
-public class IdentityBiMap<K, V> implements BiMap<Wrapper<K>, Wrapper<V>> {
+public final class IdentityBiMap<K, V> implements BiMap<Wrapper<K>, Wrapper<V>> {
 
     private static final Equivalence<Object> identity = Equivalence.identity();
 
@@ -59,7 +59,7 @@ public class IdentityBiMap<K, V> implements BiMap<Wrapper<K>, Wrapper<V>> {
         this.delegate = delegate;
     }
 
-    protected BiMap<Wrapper<K>, Wrapper<V>> getDelegate() {
+    BiMap<Wrapper<K>, Wrapper<V>> getDelegate() {
         return delegate;
     }
 

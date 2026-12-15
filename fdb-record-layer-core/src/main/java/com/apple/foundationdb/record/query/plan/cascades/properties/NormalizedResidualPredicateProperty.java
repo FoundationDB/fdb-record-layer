@@ -49,13 +49,12 @@ import java.util.Objects;
  * filter factor. Note that such a number can always be computed without actually materializing the CNF.
  */
 @API(API.Status.EXPERIMENTAL)
-public class NormalizedResidualPredicateProperty implements ExpressionProperty<QueryPredicate> {
+public final class NormalizedResidualPredicateProperty implements ExpressionProperty<QueryPredicate> {
     @Nonnull
     private static final NormalizedResidualPredicateProperty NORMALIZED_RESIDUAL_PREDICATE =
             new NormalizedResidualPredicateProperty();
 
     private NormalizedResidualPredicateProperty() {
-        // prevent outside instantiation
     }
 
     @Nonnull

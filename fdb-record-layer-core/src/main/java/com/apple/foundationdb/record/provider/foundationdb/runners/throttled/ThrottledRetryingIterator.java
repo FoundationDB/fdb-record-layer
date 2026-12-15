@@ -422,7 +422,7 @@ public class ThrottledRetryingIterator<T> implements AutoCloseable {
      *
      * @param <T> the item type being iterated on.
      */
-    public static class Builder<T> {
+    public static final class Builder<T> {
         // Fields constructed during build()
         private TransactionalRunner transactionalRunner;
         private Executor executor;

@@ -49,7 +49,6 @@ import java.util.concurrent.CompletableFuture;
  */
 public final class StorageHelpers {
     private StorageHelpers() {
-        // nothing
     }
 
     /**

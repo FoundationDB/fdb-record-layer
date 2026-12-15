@@ -32,7 +32,7 @@ import java.util.List;
  * Helper methods for working with {@link Tuple}s.
  */
 @API(API.Status.UNSTABLE)
-public class TupleHelpers {
+public final class TupleHelpers {
 
     @Nonnull
     public static final Tuple EMPTY = Tuple.from();

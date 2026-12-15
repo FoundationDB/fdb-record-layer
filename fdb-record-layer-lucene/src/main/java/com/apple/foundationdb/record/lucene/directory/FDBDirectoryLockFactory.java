@@ -75,7 +75,7 @@ public final class FDBDirectoryLockFactory extends LockFactory {
         return new FDBDirectoryLock(agilityContext, lockName, fileLockKey, timeWindowMilliseconds);
     }
 
-    protected static class FDBDirectoryLock extends Lock {
+    static final class FDBDirectoryLock extends Lock {
 
         private static final Logger LOGGER = LoggerFactory.getLogger(FDBDirectoryLock.class);
         private final AgilityContext agilityContext;
@@ -250,7 +250,7 @@ public final class FDBDirectoryLockFactory extends LockFactory {
             }
         }
 
-        protected void fileLockClearIfLocked() {
+        void fileLockClearIfLocked() {
             if (closed) {
                 // Here: the lock was already cleared and closed.
                 return;

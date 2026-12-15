@@ -57,7 +57,7 @@ public final class MetricsStatistics {
     /**
      * Statistics for a single metrics field across all queries.
      */
-    public static class FieldStatistics {
+    public static final class FieldStatistics {
         @Nonnull
         public static final FieldStatistics EMPTY = new FieldStatistics(ImmutableList.of(), ImmutableList.of(), 0.0, 0.0);
 

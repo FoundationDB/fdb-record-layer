@@ -28,7 +28,7 @@ import java.util.function.Supplier;
 /**
  * A formatter for tokens.
  */
-public class PrettyExplainFormatter extends DefaultExplainFormatter {
+public final class PrettyExplainFormatter extends DefaultExplainFormatter {
     private static final int TAB_SIZE = 4;
 
     private final boolean useOptionalLineBreaks;

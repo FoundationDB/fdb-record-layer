@@ -27,7 +27,7 @@ import java.util.function.BiPredicate;
 /**
  * A {@link TextTokenizer} that filters tokens from another tokenizer with a supplied predicate.
  */
-public class FilteringTextTokenizer implements TextTokenizer {
+public final class FilteringTextTokenizer implements TextTokenizer {
     private final String name;
     private final TextTokenizerFactory tokenizerFactory;
     private final BiPredicate<? super CharSequence, ? super Integer> filter;

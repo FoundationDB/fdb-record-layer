@@ -53,9 +53,8 @@ import static com.apple.foundationdb.record.query.plan.cascades.matching.structu
  */
 @API(API.Status.EXPERIMENTAL)
 @SuppressWarnings("PMD.TooManyStaticImports")
-public class ValueMatchers {
+public final class ValueMatchers {
     private ValueMatchers() {
-        // do not instantiate
     }
 
     @Nonnull

@@ -38,7 +38,7 @@ import java.util.function.Supplier;
  * Adopters can populate {@link RecordLayerPropertyValue} and put them into this storage.
  */
 @API(API.Status.EXPERIMENTAL)
-public class RecordLayerPropertyStorage {
+public final class RecordLayerPropertyStorage {
     private static final RecordLayerPropertyStorage EMPTY_PROPERTY_STORAGE = new RecordLayerPropertyStorage(ImmutableMap.of());
 
     @Nonnull
@@ -85,7 +85,7 @@ public class RecordLayerPropertyStorage {
     /**
      * Builder for {@code RecordLayerPropertyStorage}.
      */
-    public static class Builder {
+    public static final class Builder {
         private final Map<RecordLayerPropertyKey<?>, RecordLayerPropertyValue<?>> propertyMap;
 
         private Builder() {

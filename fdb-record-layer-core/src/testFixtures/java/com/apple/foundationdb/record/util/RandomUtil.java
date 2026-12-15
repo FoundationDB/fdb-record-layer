@@ -29,7 +29,7 @@ import java.util.function.Function;
 /**
  * Utilities for working with randomness within tests.
  */
-public class RandomUtil {
+public final class RandomUtil {
     private RandomUtil() {
     }
 

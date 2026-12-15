@@ -38,7 +38,7 @@ import javax.annotation.Nullable;
 import java.util.Collections;
 import java.util.List;
 
-class IntersectionCursorContinuation extends MergeCursorContinuation<RecordCursorProto.IntersectionContinuation.Builder, RecordCursorContinuation> {
+final class IntersectionCursorContinuation extends MergeCursorContinuation<RecordCursorProto.IntersectionContinuation.Builder, RecordCursorContinuation> {
     @Nonnull
     private static final RecordCursorProto.IntersectionContinuation.CursorState EXHAUSTED_PROTO = RecordCursorProto.IntersectionContinuation.CursorState.newBuilder()
             .setStarted(true)

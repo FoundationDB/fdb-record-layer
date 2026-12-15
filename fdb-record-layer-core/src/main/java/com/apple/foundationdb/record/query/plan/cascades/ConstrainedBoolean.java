@@ -48,7 +48,7 @@ import java.util.function.Predicate;
  * <p>This class is a monad which conceptually wraps around a boolean and a {@link QueryPlanConstraint}. There are two
  * combinators {@link #composeWithOther(ConstrainedBoolean)} and {@link #filter(Predicate)}.
  */
-public class ConstrainedBoolean implements Constrained<Boolean> {
+public final class ConstrainedBoolean implements Constrained<Boolean> {
     private static final ConstrainedBoolean FALSE = new ConstrainedBoolean(false, QueryPlanConstraint.noConstraint());
     private static final ConstrainedBoolean ALWAYS_TRUE = new ConstrainedBoolean(true, QueryPlanConstraint.noConstraint());
 

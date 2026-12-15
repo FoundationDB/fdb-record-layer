@@ -34,9 +34,8 @@ import java.util.function.Predicate;
 
 import static com.apple.foundationdb.record.query.plan.cascades.matching.structure.TypedMatcher.typed;
 
-public class PlanPartitionMatchers {
+public final class PlanPartitionMatchers {
     private PlanPartitionMatchers() {
-        // do not instantiate
     }
 
     @Nonnull

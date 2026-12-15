@@ -46,7 +46,7 @@ import static com.apple.foundationdb.record.query.expressions.BooleanComponent.g
  */
 @API(API.Status.INTERNAL)
 @SuppressWarnings("UnstableApiUsage")
-public class ParameterRelationshipGraph {
+public final class ParameterRelationshipGraph {
     private static final ParameterRelationshipGraph UNBOUND = empty();
 
     /**

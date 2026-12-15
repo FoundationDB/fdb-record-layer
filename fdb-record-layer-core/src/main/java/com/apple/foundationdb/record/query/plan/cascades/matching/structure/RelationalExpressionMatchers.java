@@ -60,9 +60,8 @@ import static com.apple.foundationdb.record.query.plan.cascades.matching.structu
  */
 @API(API.Status.EXPERIMENTAL)
 @SuppressWarnings("PMD.TooManyStaticImports")
-public class RelationalExpressionMatchers {
+public final class RelationalExpressionMatchers {
     private RelationalExpressionMatchers() {
-        // do not instantiate
     }
 
     public static BindingMatcher<RelationalExpression> anyExpression() {

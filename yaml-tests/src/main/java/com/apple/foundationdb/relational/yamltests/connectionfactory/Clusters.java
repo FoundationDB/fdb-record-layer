@@ -34,7 +34,7 @@ import java.util.stream.Collectors;
  *
  * @param <T> the type of server or driver held by each entry
  */
-public class Clusters<T extends Clusters.BoundToCluster> implements Iterable<T> {
+public final class Clusters<T extends Clusters.BoundToCluster> implements Iterable<T> {
     @Nonnull
     private final List<T> entries;
 

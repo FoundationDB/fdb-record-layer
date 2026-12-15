@@ -392,7 +392,7 @@ public class CompatibleTypeEvolutionPredicate extends AbstractQueryPredicate imp
     /**
      * Trie to capture the paths this value needs to check for compatible type evolution.
      */
-    public static class FieldAccessTrieNode extends TrieNode.AbstractTrieNode<FieldValue.ResolvedAccessor, Type, FieldAccessTrieNode> implements PlanHashable, PlanSerializable {
+    public static final class FieldAccessTrieNode extends TrieNode.AbstractTrieNode<FieldValue.ResolvedAccessor, Type, FieldAccessTrieNode> implements PlanHashable, PlanSerializable {
         private static final ObjectPlanHash BASE_HASH = new ObjectPlanHash("Field-Access-Trie-Node");
 
         private FieldAccessTrieNode(@Nullable final Type type,

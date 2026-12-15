@@ -76,7 +76,7 @@ import java.util.function.BiFunction;
  * @see com.apple.foundationdb.map.BunchedMap BunchedMap
  */
 @API(API.Status.EXPERIMENTAL)
-public class TextIndexBunchedSerializer implements BunchedSerializer<Tuple, List<Integer>> {
+public final class TextIndexBunchedSerializer implements BunchedSerializer<Tuple, List<Integer>> {
     private static final byte[] PREFIX = { 0x20 };
     private static final TextIndexBunchedSerializer INSTANCE = new TextIndexBunchedSerializer();
 

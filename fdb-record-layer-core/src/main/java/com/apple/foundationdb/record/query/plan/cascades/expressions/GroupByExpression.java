@@ -869,7 +869,7 @@ public class GroupByExpression extends AbstractRelationalExpressionWithChildren 
         }
     }
 
-    private static class SubsumedGroupingsResult {
+    private static final class SubsumedGroupingsResult {
         @Nonnull
         private final ConstrainedBoolean subsumedGroups;
         @Nonnull

@@ -879,7 +879,7 @@ public class FDBRecordStoreUniqueIndexTest extends FDBRecordStoreTestBase {
         dropUniquenessConstraint.openWithNonUnique(false, false);
     }
 
-    private class DropUniquenessConstraint {
+    private final class DropUniquenessConstraint {
         private static final String TYPE_NAME = "MySimpleRecord";
         private static final int nonUniqueNumValue = 42;
         private final List<Long> recordNumbers;

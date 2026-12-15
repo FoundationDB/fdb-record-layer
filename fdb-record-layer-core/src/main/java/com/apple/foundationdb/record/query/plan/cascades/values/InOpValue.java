@@ -62,7 +62,7 @@ import java.util.function.Supplier;
  * A {@link Value} that checks if the left child is in the list of values.
  */
 @API(API.Status.EXPERIMENTAL)
-public class InOpValue extends AbstractValue implements BooleanValue {
+public final class InOpValue extends AbstractValue implements BooleanValue {
     private static final ObjectPlanHash BASE_HASH = new ObjectPlanHash("In-Op-Value");
 
     @Nonnull

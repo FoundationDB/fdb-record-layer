@@ -62,7 +62,7 @@ import java.util.stream.Stream;
  * just service loading all annotation processors in the class path.
  */
 @SuppressWarnings("PMD.GuardLogStatement") // confused by error invocation
-class GenerateVisitorAnnotationHelper {
+final class GenerateVisitorAnnotationHelper {
     private static final String parameterName = "element";
 
     private GenerateVisitorAnnotationHelper() {

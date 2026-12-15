@@ -319,7 +319,7 @@ public class MatchIntermediateRule extends AbstractCascadesRule<RelationalExpres
     /**
      * Partial match with a quantifier pulled up along with the partial match during matching.
      */
-    public static class PartialMatchWithQuantifier {
+    public static final class PartialMatchWithQuantifier {
         @Nonnull
         private final PartialMatch partialMatch;
         @Nonnull

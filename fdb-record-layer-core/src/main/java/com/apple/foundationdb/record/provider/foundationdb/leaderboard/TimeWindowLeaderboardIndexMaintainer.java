@@ -531,7 +531,7 @@ public class TimeWindowLeaderboardIndexMaintainer extends StandardIndexMaintaine
     /**
      * Struct containing both the time window leaderboard entry and the rank.
      */
-    public static class TimeWindowRankAndEntry {
+    public static final class TimeWindowRankAndEntry {
         @Nullable
         private final Long rank;
         @Nonnull

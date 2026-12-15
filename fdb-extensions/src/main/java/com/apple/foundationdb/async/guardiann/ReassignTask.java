@@ -107,7 +107,7 @@ import java.util.concurrent.Executor;
  * neighboring clusters (not just the ones in the cause cluster id set).
  *
  */
-class ReassignTask extends AbstractDeferredTask {
+final class ReassignTask extends AbstractDeferredTask {
     @Nonnull
     private static final Logger logger = LoggerFactory.getLogger(ReassignTask.class);
 

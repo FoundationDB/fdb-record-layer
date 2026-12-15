@@ -56,7 +56,6 @@ import static com.apple.foundationdb.record.query.plan.cascades.matching.structu
 @API(API.Status.EXPERIMENTAL)
 public final class QuantifierMatchers {
     private QuantifierMatchers() {
-        // do not instantiate
     }
 
     /**

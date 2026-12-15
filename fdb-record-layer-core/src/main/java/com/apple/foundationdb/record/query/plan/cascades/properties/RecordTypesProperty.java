@@ -57,11 +57,10 @@ import java.util.Set;
  */
 @API(API.Status.EXPERIMENTAL)
 @SuppressWarnings("OptionalUsedAsFieldOrParameterType")
-public class RecordTypesProperty implements ExpressionProperty<Set<String>> {
+public final class RecordTypesProperty implements ExpressionProperty<Set<String>> {
     private static final RecordTypesProperty RECORD_TYPES = new RecordTypesProperty();
 
     private RecordTypesProperty() {
-        // prevent outside instantiation
     }
 
     @Nonnull

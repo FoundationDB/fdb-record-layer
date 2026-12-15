@@ -57,7 +57,7 @@ import java.util.Optional;
  * responsibility of the planner to ensure that these casts cannot fail during the execution time of a query.
  */
 @API(API.Status.EXPERIMENTAL)
-public class QueryResult implements ProtoSerializable {
+public final class QueryResult implements ProtoSerializable {
     @Nullable
     private final Object datum;
 

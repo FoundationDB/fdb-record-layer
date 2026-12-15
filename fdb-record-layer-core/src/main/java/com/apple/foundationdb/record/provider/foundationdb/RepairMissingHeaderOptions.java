@@ -30,7 +30,7 @@ import java.util.Objects;
  * Options for {@link FDBRecordStore.Builder#repairMissingHeader(int, FormatVersion, RepairMissingHeaderOptions)}.
  */
 @API(API.Status.EXPERIMENTAL)
-public class RepairMissingHeaderOptions {
+public final class RepairMissingHeaderOptions {
 
     public static final RepairMissingHeaderOptions DEFAULT = new RepairMissingHeaderOptions(false, null);
 

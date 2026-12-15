@@ -40,7 +40,7 @@ import java.util.List;
  */
 @API(API.Status.UNSTABLE)
 @SuppressWarnings("PMD.MissingSerialVersionUID") // this appears to be a false positive
-public class EmptyKeyExpression extends BaseKeyExpression implements KeyExpression, KeyExpressionWithoutChildren {
+public final class EmptyKeyExpression extends BaseKeyExpression implements KeyExpression, KeyExpressionWithoutChildren {
     private static final ObjectPlanHash BASE_HASH = new ObjectPlanHash("Empty-Key-Expression");
 
     public static final EmptyKeyExpression EMPTY = new EmptyKeyExpression();
@@ -48,7 +48,6 @@ public class EmptyKeyExpression extends BaseKeyExpression implements KeyExpressi
             RecordKeyExpressionProto.KeyExpression.newBuilder().setEmpty(EMPTY.toProto()).build();
 
     private EmptyKeyExpression() {
-        // nothing to initialize
     }
 
     @Nonnull

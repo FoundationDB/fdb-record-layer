@@ -74,7 +74,7 @@ import java.util.function.Supplier;
  * Construct a record from a covering index.
  */
 @API(API.Status.INTERNAL)
-public class IndexKeyValueToPartialRecord implements PlanHashable, PlanSerializable {
+public final class IndexKeyValueToPartialRecord implements PlanHashable, PlanSerializable {
     private static final ObjectPlanHash BASE_HASH = new ObjectPlanHash("Index-Key-Value-To-Partial-Record");
     @Nonnull
     private final List<Copier> copiers;
@@ -245,7 +245,7 @@ public class IndexKeyValueToPartialRecord implements PlanHashable, PlanSerializa
     /**
      * Copier for basic fields.
      */
-    public static class FieldCopier implements Copier {
+    public static final class FieldCopier implements Copier {
         private static final ObjectPlanHash BASE_HASH = new ObjectPlanHash("Field-Copier");
 
         @Nonnull
@@ -416,7 +416,7 @@ public class IndexKeyValueToPartialRecord implements PlanHashable, PlanSerializa
      * to express the entire {@link IndexKeyValueToPartialRecord} as a {@link Value} whose result is the partial
      * record. TODO https://github.com/FoundationDB/fdb-record-layer/issues/2907
      */
-    public static class FieldWithValueCopier implements Copier {
+    public static final class FieldWithValueCopier implements Copier {
         private static final ObjectPlanHash BASE_HASH = new ObjectPlanHash("Field-With-Value-Copier");
 
         @Nonnull
@@ -569,7 +569,7 @@ public class IndexKeyValueToPartialRecord implements PlanHashable, PlanSerializa
     /**
      * Copier for nested messages.
      */
-    public static class MessageCopier implements Copier {
+    public static final class MessageCopier implements Copier {
         private static final ObjectPlanHash BASE_HASH = new ObjectPlanHash("Message-Copier");
 
         // This might be simpler with Message.Builder.getFieldBuilder(), where the message Builder
@@ -688,7 +688,7 @@ public class IndexKeyValueToPartialRecord implements PlanHashable, PlanSerializa
     /**
      * A builder for {@link IndexKeyValueToPartialRecord}.
      */
-    public static class Builder {
+    public static final class Builder {
         @Nonnull
         private final Descriptors.Descriptor recordDescriptor;
         @Nonnull

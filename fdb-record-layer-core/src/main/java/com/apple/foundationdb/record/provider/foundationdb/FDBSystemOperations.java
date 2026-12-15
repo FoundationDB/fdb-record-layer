@@ -37,7 +37,7 @@ import java.util.concurrent.CompletableFuture;
  * configuration, or other information available through another API.
  */
 @API(API.Status.EXPERIMENTAL)
-public class FDBSystemOperations {
+public final class FDBSystemOperations {
 
     @Nullable
     private static String nullableUtf8(@Nullable byte[] bytes) {

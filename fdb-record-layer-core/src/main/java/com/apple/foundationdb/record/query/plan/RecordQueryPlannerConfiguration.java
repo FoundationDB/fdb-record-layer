@@ -45,7 +45,7 @@ import java.util.Set;
  * A set of configuration options for the {@link RecordQueryPlanner}.
  */
 @API(API.Status.UNSTABLE)
-public class RecordQueryPlannerConfiguration {
+public final class RecordQueryPlannerConfiguration {
     @Nonnull
     private static final BiMap<QueryPlanner.IndexScanPreference, RecordPlannerConfigurationProto.PlannerConfiguration.IndexScanPreference> SCAN_PREFERENCE_BI_MAP =
             PlanSerialization.protoEnumBiMap(QueryPlanner.IndexScanPreference.class, RecordPlannerConfigurationProto.PlannerConfiguration.IndexScanPreference.class);

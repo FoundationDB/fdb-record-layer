@@ -43,7 +43,7 @@ import java.util.regex.Pattern;
  * to indicate word boundaries.
  */
 @API(API.Status.EXPERIMENTAL)
-public class DefaultTextTokenizer implements TextTokenizer {
+public final class DefaultTextTokenizer implements TextTokenizer {
     @Nonnull
     private static final DefaultTextTokenizer INSTANCE = new DefaultTextTokenizer();
 
@@ -77,7 +77,7 @@ public class DefaultTextTokenizer implements TextTokenizer {
     }
 
     // Turn an iterator that
-    private static class BreakIteratorWrapper implements Iterator<String> {
+    private static final class BreakIteratorWrapper implements Iterator<String> {
         @Nonnull
         private final BreakIterator underlying;
         @Nonnull

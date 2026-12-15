@@ -34,7 +34,7 @@ import java.util.Set;
 /**
  * Predicate map that enforces a constraint that a predicate can only be mapped to at most one candidate.
  */
-public class PredicateMap extends PredicateMultiMap {
+public final class PredicateMap extends PredicateMultiMap {
     private PredicateMap(@Nonnull final SetMultimap<QueryPredicate, PredicateMapping> map) {
         super(map);
     }

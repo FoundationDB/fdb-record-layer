@@ -323,7 +323,7 @@ public final class ParseHelpers {
         return allPatterns.build();
     }
 
-    public static class ParseTreeLikeAdapter implements TreeLike<ParseTreeLikeAdapter> {
+    public static final class ParseTreeLikeAdapter implements TreeLike<ParseTreeLikeAdapter> {
 
         @Nonnull
         private final ParseTree parseTree;

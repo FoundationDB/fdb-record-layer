@@ -35,7 +35,7 @@ import java.util.concurrent.atomic.AtomicLong;
 /**
  * Some helper methods for {@link Node}s.
  */
-public class NodeHelpers {
+public final class NodeHelpers {
     private static final int nodeIdLength = 16;
     private static final char[] hexArray = "0123456789ABCDEF".toCharArray();
 
@@ -45,7 +45,6 @@ public class NodeHelpers {
     private static final AtomicLong nodeIdState = new AtomicLong(1); // skip the root which is always 0
 
     private NodeHelpers() {
-        // nothing
     }
 
     /**

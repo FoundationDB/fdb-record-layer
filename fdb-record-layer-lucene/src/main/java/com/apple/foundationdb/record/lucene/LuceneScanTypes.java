@@ -27,7 +27,7 @@ import com.apple.foundationdb.record.IndexScanType;
  * {@link IndexScanType}s for Lucene.
  */
 @API(API.Status.EXPERIMENTAL)
-public class LuceneScanTypes {
+public final class LuceneScanTypes {
     public static final IndexScanType BY_LUCENE = new IndexScanType("BY_LUCENE");
     public static final IndexScanType BY_LUCENE_SPELL_CHECK = new IndexScanType("BY_LUCENE_SPELL_CHECK");
 

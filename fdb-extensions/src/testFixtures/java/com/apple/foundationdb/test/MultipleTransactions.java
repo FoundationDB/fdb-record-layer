@@ -46,7 +46,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * be {@linkplain #create(Database, int) created}, and then {@linkplain #commit(Set) committed}, with the option
  * to specify a subset that are expected to fail due to transaction conflicts.
  */
-public class MultipleTransactions implements AutoCloseable, Iterable<Transaction> {
+public final class MultipleTransactions implements AutoCloseable, Iterable<Transaction> {
     // Dummy key used to add a write conflict to ensure otherwise read-only transactions commit
     private static final byte[] DEADC0DE = new byte[]{(byte)0xde, (byte)0xad, (byte)0xc0, (byte)0xde};
 

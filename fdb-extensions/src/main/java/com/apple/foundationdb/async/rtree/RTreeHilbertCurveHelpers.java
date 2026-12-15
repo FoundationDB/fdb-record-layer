@@ -32,11 +32,10 @@ import java.util.Arrays;
  * {@link Long} or a {@link Double}.
  */
 @API(API.Status.EXPERIMENTAL)
-public class RTreeHilbertCurveHelpers {
+public final class RTreeHilbertCurveHelpers {
     private static final long nullReplacement = Long.MIN_VALUE;
 
     private RTreeHilbertCurveHelpers() {
-        // do not instantiate
     }
 
     public static BigInteger hilbertValue(@Nonnull final RTree.Point point) {

@@ -121,11 +121,10 @@ import java.util.Set;
  * <p>In particular, a {@link Value}-tree that somewhere appears in a plan as part of a {@link QueryPredicate}, or other
  * expression, is guaranteed to be part of a derivation which is not correlated.
  */
-public class DerivationsProperty implements ExpressionProperty<DerivationsProperty.Derivations> {
+public final class DerivationsProperty implements ExpressionProperty<DerivationsProperty.Derivations> {
     private static final DerivationsProperty DERIVATIONS = new DerivationsProperty();
 
     private DerivationsProperty() {
-        // prevent outside instantiation
     }
 
     @Nonnull

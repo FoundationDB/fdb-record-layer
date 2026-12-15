@@ -33,9 +33,8 @@ import java.util.stream.StreamSupport;
  * Helper methods for {@link Iterable}s.
  */
 @API(API.Status.EXPERIMENTAL)
-public class IterableHelpers {
+public final class IterableHelpers {
     private IterableHelpers() {
-        // prevent instantiation
     }
 
     /**

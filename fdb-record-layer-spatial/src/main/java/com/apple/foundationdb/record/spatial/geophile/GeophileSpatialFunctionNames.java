@@ -26,7 +26,7 @@ import com.apple.foundationdb.annotation.API;
  * Key function names for Geophile indexes.
  */
 @API(API.Status.EXPERIMENTAL)
-public class GeophileSpatialFunctionNames {
+public final class GeophileSpatialFunctionNames {
     /**
      * Index a geospatial point.
      *
