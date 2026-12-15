@@ -108,7 +108,7 @@ public class RecordScanLimiterFactory {
     /**
      * Implementation of a {@link RecordScanLimiter} that tracks records scanned but does not enforce a limit.
      */
-    private static class Tracking implements RecordScanLimiter {
+    private static final class Tracking implements RecordScanLimiter {
         private final AtomicInteger recordsScanned = new AtomicInteger();
 
         @Override
@@ -147,7 +147,7 @@ public class RecordScanLimiterFactory {
     /**
      * Implementation of a {@link RecordScanLimiter} that does not track or enforce any limits.
      */
-    private static class Untracked implements RecordScanLimiter {
+    private static final class Untracked implements RecordScanLimiter {
         @Override
         @Nonnull
         public RecordScanLimiter reset() {

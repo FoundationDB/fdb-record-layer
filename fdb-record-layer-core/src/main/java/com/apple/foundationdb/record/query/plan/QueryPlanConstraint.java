@@ -153,7 +153,7 @@ public final class QueryPlanConstraint implements PlanHashable, PlanSerializable
     /**
      * Visits a plan and collects all the {@link QueryPlanConstraint}s from it.
      */
-    private static class QueryPlanConstraintsVisitor implements RecordQueryPlanVisitorWithDefaults<QueryPlanConstraint> {
+    private static final class QueryPlanConstraintsVisitor implements RecordQueryPlanVisitorWithDefaults<QueryPlanConstraint> {
         @Nonnull
         @Override
         public QueryPlanConstraint visitCoveringIndexPlan(@Nonnull final RecordQueryCoveringIndexPlan element) {

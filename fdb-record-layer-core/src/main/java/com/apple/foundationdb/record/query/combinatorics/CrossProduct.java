@@ -204,7 +204,7 @@ public final class CrossProduct {
             this.singleCollection = singleCollection;
         }
 
-        private class SingleIterator extends AbstractIterator<List<T>> implements EnumeratingIterator<T> {
+        private final class SingleIterator extends AbstractIterator<List<T>> implements EnumeratingIterator<T> {
             boolean atFirst = true;
             final Iterator<T> nestedIterator = singleCollection.iterator();
 

@@ -87,7 +87,7 @@ public class ReplRunner {
         return resultBuilder.build();
     }
 
-    private static class DebugListener implements TestExecutionListener {
+    private static final class DebugListener implements TestExecutionListener {
         @Override
         public void executionFinished(TestIdentifier testIdentifier, TestExecutionResult testExecutionResult) {
             if (testExecutionResult.getStatus() == TestExecutionResult.Status.FAILED) {

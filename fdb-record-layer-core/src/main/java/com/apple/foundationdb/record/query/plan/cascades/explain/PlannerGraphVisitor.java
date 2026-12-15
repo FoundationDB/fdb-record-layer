@@ -87,7 +87,7 @@ public final class PlannerGraphVisitor implements SimpleExpressionVisitor<Planne
      *
      * @param <T> the class of the component the {@code apply} method generates an identifier for.
      */
-    private static class CountingIdProvider<T> implements ComponentIdProvider<T> {
+    private static final class CountingIdProvider<T> implements ComponentIdProvider<T> {
         int counter = 0;
 
         @Override

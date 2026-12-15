@@ -618,7 +618,7 @@ public class FDBStoreTimerTest {
         }
     }
 
-    private static class TestTransactionListener implements TransactionListener {
+    private static final class TestTransactionListener implements TransactionListener {
         int transactions;
         int reads;
         int writes;

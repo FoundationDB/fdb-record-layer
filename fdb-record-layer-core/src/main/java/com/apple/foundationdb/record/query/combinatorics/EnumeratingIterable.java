@@ -60,7 +60,7 @@ public interface EnumeratingIterable<T> extends Iterable<List<T>> {
         private EmptyIterable() {
         }
 
-        private class EmptyIterator extends AbstractIterator<List<T>> implements EnumeratingIterator<T> {
+        private final class EmptyIterator extends AbstractIterator<List<T>> implements EnumeratingIterator<T> {
             @Override
             public void skip(final int level) {
                 throw new UnsupportedOperationException("cannot skip on empty iterator");

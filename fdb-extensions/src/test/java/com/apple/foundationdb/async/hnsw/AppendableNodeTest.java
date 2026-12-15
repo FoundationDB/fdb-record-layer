@@ -772,7 +772,7 @@ class AppendableNodeTest {
         return listener.bytesWritten();
     }
 
-    private static class CountingOnWriteListener implements OnWriteListener {
+    private static final class CountingOnWriteListener implements OnWriteListener {
         private final AtomicLong keyBytesWritten = new AtomicLong();
         private final AtomicLong valueBytesWritten = new AtomicLong();
 

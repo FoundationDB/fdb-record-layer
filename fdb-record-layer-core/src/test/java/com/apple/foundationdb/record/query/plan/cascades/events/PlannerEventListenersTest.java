@@ -141,6 +141,6 @@ class PlannerEventListenersTest {
         }
     }
 
-    private static class SecondDummyEventListener extends DummyEventListener {
+    private static final class SecondDummyEventListener extends DummyEventListener {
     }
 }
