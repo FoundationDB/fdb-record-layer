@@ -83,9 +83,17 @@ publishing {
     }
 }
 
+// The jmh plugin does not read the benchmark filter or result format from the command line, so
+// expose them as project properties:
+//   ./gradlew :fdb-relational-core:jmh -PjmhIncludes='IndexScanVsQueryBenchmark.lookupByCode_.*'
+//   ./gradlew :fdb-relational-core:jmh -PjmhResultFormat=JSON
+// jmhIncludes is a comma-separated list of regular expressions; with no value every benchmark runs.
 jmh {
     environment = rootProject.ext.fdbEnvironment
-    resultFormat = 'text'
+    resultFormat = project.findProperty('jmhResultFormat') ?: 'text'
+    if (project.hasProperty('jmhIncludes')) {
+        includes = project.property('jmhIncludes').toString().split(',').collect { it.trim() }
+    }
 }
 
 project.tasks.named("processJmhResources") {

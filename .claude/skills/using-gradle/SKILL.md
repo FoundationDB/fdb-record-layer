@@ -81,10 +81,18 @@ Jars land in `~/.m2/repository/org/foundationdb/`.
 ./gradlew :fdb-relational-core:jmh
 ```
 
-Benchmark sources live in `fdb-relational-core/src/jmh/java/`. The active benchmarks are
-controlled by the `includes` list in the `jmh {}` block of `fdb-relational-core.gradle`.
-Useful JMH options (pass as Gradle properties or edit the block):
+Benchmark sources live in `fdb-relational-core/src/jmh/java/`. With no options every benchmark
+runs, which takes hours. The jmh plugin ignores `-Pjmh.include`, `-Pjmh.includes` and `-Pjmh=`;
+use the project properties defined in the `jmh {}` block of `fdb-relational-core.gradle`:
 
 ```
-./gradlew :fdb-relational-core:jmh -Pjmh.include=DirectAccessVsQueryBenchmark
+# One benchmark class (comma-separated list of regexes)
+./gradlew :fdb-relational-core:jmh -PjmhIncludes=DirectAccessVsQueryBenchmark
+
+# One method, with JSON output (keeps the full sample histogram; default is text)
+./gradlew :fdb-relational-core:jmh \
+  -PjmhIncludes='IndexScanVsQueryBenchmark.lookupByCode_.*' \
+  -PjmhResultFormat=JSON
 ```
+
+Results are written to `fdb-relational-core/.out/results/jmh/results.{txt,json}`.

@@ -65,13 +65,16 @@ import java.util.concurrent.TimeUnit;
  * <ol>
  *   <li>Single-row equality lookup via a unique secondary index ({@code idx_label})</li>
  *   <li>Prefix range scan via a non-unique secondary index ({@code idx_category})</li>
+ *   <li>Single-row equality lookup via a declared unique index ({@code idx_code}) that is not the
+ *       primary key; the SQL query selects only {@code id}, so it is a covering index query</li>
  * </ol>
  *
  * <p>Table schema:
  * <pre>
- *   IndexBenchTable(id BIGINT PRIMARY KEY, category BIGINT, label STRING)
+ *   IndexBenchTable(id BIGINT PRIMARY KEY, category BIGINT, label STRING, code BIGINT)
  *   INDEX idx_label    ON (label)     -- unique per row
  *   INDEX idx_category ON (category)  -- NUM_CATEGORIES distinct values, rowsPerGroup rows each
+ *   UNIQUE INDEX idx_code ON (code)   -- unique per row
  * </pre>
  *
  * <p>The SQL benchmarks run with a warm plan cache so any measured overhead is
@@ -94,9 +97,11 @@ public class IndexScanVsQueryBenchmark extends EmbeddedRelationalBenchmark {
             "\"id\" bigint, " +
             "\"category\" bigint, " +
             "\"label\" string, " +
+            "\"code\" bigint, " +
             "PRIMARY KEY(\"id\")) " +
             "CREATE INDEX \"idx_label\" ON \"IndexBenchTable\"(\"label\") " +
-            "CREATE INDEX \"idx_category\" ON \"IndexBenchTable\"(\"category\")";
+            "CREATE INDEX \"idx_category\" ON \"IndexBenchTable\"(\"category\") " +
+            "CREATE UNIQUE INDEX \"idx_code\" ON \"IndexBenchTable\"(\"code\")";
 
     static final URI dbUri = URI.create("/BENCHMARKS/IndexScanVsQuery");
 
@@ -104,6 +109,8 @@ public class IndexScanVsQueryBenchmark extends EmbeddedRelationalBenchmark {
     // Fixed lookup targets — always category 2, row 1
     private static final long LOOKUP_CATEGORY = 2L;
     private static final String LOOKUP_LABEL = "lbl-2-1";  // requires rowsPerGroup >= 2
+    // Offset so that "code" is unique per row but distinct from the primary key "id"
+    private static final long CODE_BASE = 100_000L;
 
     /** Number of rows per category; controls prefix-scan result size. */
     @Param({"10", "100"})
@@ -112,11 +119,13 @@ public class IndexScanVsQueryBenchmark extends EmbeddedRelationalBenchmark {
     Driver driver = new Driver(templateName, templateDefinition, RelationalPlanCache.buildWithDefaults());
     Options indexHintLabel;
     Options indexHintCategory;
+    Options indexHintCode;
 
     @Setup(Level.Trial)
     public void trialUp() throws SQLException, RelationalException {
         indexHintLabel = Options.builder().withOption(Options.Name.INDEX_HINT, "idx_label").build();
         indexHintCategory = Options.builder().withOption(Options.Name.INDEX_HINT, "idx_category").build();
+        indexHintCode = Options.builder().withOption(Options.Name.INDEX_HINT, "idx_code").build();
         driver.up();
         EmbeddedRelationalBenchmark.createDatabase(dbUri, templateName, schema);
         insertData();
@@ -143,6 +152,7 @@ public class IndexScanVsQueryBenchmark extends EmbeddedRelationalBenchmark {
                                 .addLong("id", (long) g * rowsPerGroup + r)
                                 .addLong("category", g)
                                 .addString("label", "lbl-" + g + "-" + r)
+                                .addLong("code", codeFor((long) g * rowsPerGroup + r))
                                 .build());
                     }
                 }
@@ -223,6 +233,52 @@ public class IndexScanVsQueryBenchmark extends EmbeddedRelationalBenchmark {
                 bh.consume(rs.getLong("category"));
             }
         }
+    }
+
+    // ── Equality lookup via unique index on a non-primary-key column (idx_code) ──
+
+    /**
+     * Direct API: index scan on {@code idx_code} for the matching code value. As with the other
+     * secondary-index scans, only the declared index column ({@code code}) is returned.
+     */
+    @Benchmark
+    public void lookupByCode_directAccess(Blackhole bh, ConnHolder connHolder) throws SQLException {
+        try (Statement rawStmt = connHolder.connection.createStatement()) {
+            RelationalStatement stmt = rawStmt.unwrap(RelationalStatement.class);
+            try (ResultSet rs = stmt.executeScan("IndexBenchTable",
+                    new KeySet().setKeyColumn("code", lookupCode()),
+                    indexHintCode)) {
+                if (rs.next()) {
+                    bh.consume(rs.getLong("code"));
+                }
+            }
+        }
+    }
+
+    /**
+     * SQL: {@code SELECT "id" WHERE code = ?} — equality on a unique, non-primary-key column that
+     * returns exactly one row. The primary key is stored in every index entry, so selecting only
+     * {@code id} should be a covering query: {@code ISCAN(idx_code [EQUALS ?])} with no record fetch.
+     */
+    @Benchmark
+    public void lookupByCode_sqlQuery(Blackhole bh, ConnHolder connHolder) throws SQLException {
+        try (Statement stmt = connHolder.connection.createStatement();
+                ResultSet rs = stmt.executeQuery(
+                        "SELECT \"id\" FROM \"IndexBenchTable\" WHERE \"code\" = " + lookupCode())) {
+            if (rs.next()) {
+                bh.consume(rs.getLong("id"));
+            }
+        }
+    }
+
+    /** Unique code assigned to the row with the given id. */
+    private static long codeFor(long id) {
+        return CODE_BASE + id;
+    }
+
+    /** Code of the row with category {@link #LOOKUP_CATEGORY} and label {@link #LOOKUP_LABEL}. */
+    private long lookupCode() {
+        return codeFor(LOOKUP_CATEGORY * rowsPerGroup + 1);
     }
 
     @State(Scope.Thread)
