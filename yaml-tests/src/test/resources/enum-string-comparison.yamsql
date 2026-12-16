@@ -1,0 +1,102 @@
+#
+# enum-string-comparison.yamsql
+#
+# This source file is part of the FoundationDB open source project
+#
+# Copyright 2021-2026 Apple Inc. and the FoundationDB project authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+#
+# ---------------------------------------------------------------------------------------------------
+# Comparisons between an ENUM and a STRING, evaluated as values in the select list. In a WHERE clause
+# the comparison becomes a predicate over promote(... AS ENUM<...>) and is evaluated as an ENUM-to-ENUM
+# comparison (see enum.yamsql). In the select list it stays a comparison value whose operands are an
+# ENUM and a STRING, and it is evaluated by one of the ENUM-STRING or STRING-ENUM operators.
+# ---------------------------------------------------------------------------------------------------
+---
+options:
+  supported_version: 4.1.6.0
+---
+schema_template:
+    CREATE TYPE AS ENUM MOOD ('JOYFUL', 'HAPPY', 'SAD')
+    CREATE TABLE T (ID BIGINT, M MOOD, PRIMARY KEY(ID))
+---
+setup:
+  steps:
+    - query: INSERT INTO T VALUES (1, 'JOYFUL'), (2, 'HAPPY'), (3, 'SAD')
+    - query: INSERT INTO T(ID) VALUES (4)
+---
+test_block:
+  name: enum-string-comparison-enum-on-left
+  tests:
+    -
+      - query: SELECT ID, M = 'HAPPY' FROM T
+      - unorderedResult: [{1, FALSE}, {2, TRUE}, {3, FALSE}, {4, !null }]
+    -
+      - query: SELECT ID, M <> 'HAPPY' FROM T
+      - unorderedResult: [{1, TRUE}, {2, FALSE}, {3, TRUE}, {4, !null }]
+    -
+      - query: SELECT ID, M < 'HAPPY' FROM T
+      - unorderedResult: [{1, TRUE}, {2, FALSE}, {3, FALSE}, {4, !null }]
+    -
+      # Older servers evaluate this as M < 'HAPPY'.
+      - query: SELECT ID, M <= 'HAPPY' FROM T
+      - supported_version: !current_version
+      - unorderedResult: [{1, TRUE}, {2, TRUE}, {3, FALSE}, {4, !null }]
+    -
+      - query: SELECT ID, M > 'HAPPY' FROM T
+      - unorderedResult: [{1, FALSE}, {2, FALSE}, {3, TRUE}, {4, !null }]
+    -
+      - query: SELECT ID, M >= 'HAPPY' FROM T
+      - unorderedResult: [{1, FALSE}, {2, TRUE}, {3, TRUE}, {4, !null }]
+    -
+      - query: SELECT ID, M IS DISTINCT FROM 'HAPPY' FROM T
+      - unorderedResult: [{1, TRUE}, {2, FALSE}, {3, TRUE}, {4, TRUE}]
+    -
+      - query: SELECT ID, M IS NOT DISTINCT FROM 'HAPPY' FROM T
+      - unorderedResult: [{1, FALSE}, {2, TRUE}, {3, FALSE}, {4, FALSE}]
+---
+test_block:
+  name: enum-string-comparison-enum-on-right
+  tests:
+    -
+      - query: SELECT ID, 'HAPPY' = M FROM T
+      - unorderedResult: [{1, FALSE}, {2, TRUE}, {3, FALSE}, {4, !null }]
+    -
+      # Older servers evaluate this as 'HAPPY' = M.
+      - query: SELECT ID, 'HAPPY' <> M FROM T
+      - supported_version: !current_version
+      - unorderedResult: [{1, TRUE}, {2, FALSE}, {3, TRUE}, {4, !null }]
+    -
+      - query: SELECT ID, 'HAPPY' < M FROM T
+      - unorderedResult: [{1, FALSE}, {2, FALSE}, {3, TRUE}, {4, !null }]
+    -
+      # Older servers evaluate this as 'HAPPY' < M.
+      - query: SELECT ID, 'HAPPY' <= M FROM T
+      - supported_version: !current_version
+      - unorderedResult: [{1, FALSE}, {2, TRUE}, {3, TRUE}, {4, !null }]
+    -
+      - query: SELECT ID, 'HAPPY' > M FROM T
+      - unorderedResult: [{1, TRUE}, {2, FALSE}, {3, FALSE}, {4, !null }]
+    -
+      - query: SELECT ID, 'HAPPY' >= M FROM T
+      - unorderedResult: [{1, TRUE}, {2, TRUE}, {3, FALSE}, {4, !null }]
+    -
+      # Older servers evaluate this as 'HAPPY' = M when M is set.
+      - query: SELECT ID, 'HAPPY' IS DISTINCT FROM M FROM T
+      - supported_version: !current_version
+      - unorderedResult: [{1, TRUE}, {2, FALSE}, {3, TRUE}, {4, TRUE}]
+    -
+      - query: SELECT ID, 'HAPPY' IS NOT DISTINCT FROM M FROM T
+      - unorderedResult: [{1, FALSE}, {2, TRUE}, {3, FALSE}, {4, FALSE}]
+...
