@@ -418,6 +418,13 @@ test_block:
       - result: [{k: 'b', v: !null _, n: 1}, {k: 'b', v: 2, n: 1}, {k: 'a', v: 1, n: 1}, {k: 'a', v: 3, n: 1},
                  {k: !null _, v: 2, n: 1}]
     -
+      # A repeated sort key does not change the order: the elements are grouped by it as by its first occurrence.
+      - query: SELECT K.v, K.n
+               FROM (SELECT ARRAY_SORT(entries ORDER BY value, value DESC) AS s FROM T1 WHERE id = 1) AS G,
+                    (SELECT x.value AS v, COUNT(*) AS n FROM G.s AS x GROUP BY x.value) AS K
+      - explain: "SCAN([IS T1, EQUALS promote(@c28 AS LONG)]) | FLATMAP q0 -> { TF explode(array_sort(q0.entries ORDER BY .value ASC_NULLS_FIRST, .value DESC_NULLS_LAST)) | MAP (_ AS _0) | AGG (count_star(*) AS _0) GROUP BY (_._0._0.value AS _0) AS q0 RETURN (q0._0._0 AS v, q0._1._0 AS n) }"
+      - result: [{v: !null _, n: 1}, {v: 1, n: 1}, {v: 2, n: 2}, {v: 3, n: 1}]
+    -
       # An ORDER BY on the sort key, in the sort's direction, needs no sort.
       - query: SELECT x.value AS v
                FROM (SELECT ARRAY_SORT(entries ORDER BY value DESC) AS s FROM T1 WHERE id = 1) AS G, G.s AS x

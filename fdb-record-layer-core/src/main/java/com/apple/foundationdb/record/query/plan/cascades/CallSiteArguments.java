@@ -115,11 +115,11 @@ public sealed interface CallSiteArguments {
     }
 
     default boolean isSimplePositional() {
-        return this instanceof PositionalArguments && !isWindowed() && !isOrdered() && getOptions().isEmpty();
+        return this instanceof PositionalArguments && !isWindowed() && !hasOrderingParts() && getOptions().isEmpty();
     }
 
     default boolean isSimpleNamed() {
-        return isNamed() && !isWindowed() && !isOrdered() && getOptions().isEmpty();
+        return isNamed() && !isWindowed() && !hasOrderingParts() && getOptions().isEmpty();
     }
 
     default boolean isNamed() {
@@ -130,16 +130,17 @@ public sealed interface CallSiteArguments {
         return !getWindowSpecification().isNone();
     }
 
-    default boolean isOrdered() {
-        return !getOrderingParts().isEmpty();
-    }
 
     default boolean hasOptions() {
         return !getOptions().isEmpty();
     }
 
+    default boolean hasOrderingParts() {
+        return !getOrderingParts().isEmpty();
+    }
+
     default boolean isEmpty() {
-        return Iterables.isEmpty(getArguments()) && getOptions().isEmpty() && !isWindowed() && !isOrdered();
+        return Iterables.isEmpty(getArguments()) && getOptions().isEmpty() && !isWindowed() && !hasOrderingParts();
     }
 
     default int arity() {
@@ -688,10 +689,7 @@ public sealed interface CallSiteArguments {
     /**
      * Bundles the window-specific components of a call site that are not already modeled by the ordinary call-site
      * arguments: the {@code PARTITION BY} columns and the {@code ORDER BY} columns of the window (as
-     * {@link CallSiteOrderingPart}s, which pair each ordering value with its sort direction). Carrying these here lets
-     * a windowed function receive its partitioning and ordering columns directly, rather than encoded positionally as
-     * an array of arrays. Use {@link #NONE} for non-windowed call sites. The in-call {@code ORDER BY} of a function is
-     * not part of it, see {@link CallSiteArguments#getOrderingParts()}.
+     * {@link CallSiteOrderingPart}s, which pair each ordering value with its sort direction).
      *
      * <p>A {@code WindowFrameSpecification} component is intentionally omitted for now and can be added later without
      * disturbing existing call sites.
@@ -712,6 +710,10 @@ public sealed interface CallSiteArguments {
                                @Nonnull Options options,
                                @Nonnull WindowSpecification windowSpecification,
                                @Nonnull List<CallSiteOrderingPart> orderingParts) implements CallSiteArguments {
+        public PositionalArguments {
+            orderingParts = ImmutableList.copyOf(orderingParts);
+        }
+
         @Nonnull
         @Override
         public Iterable<Value> getArguments() {
@@ -763,8 +765,7 @@ public sealed interface CallSiteArguments {
         @Nonnull
         @Override
         public CallSiteArguments withOrderingParts(@Nonnull final List<CallSiteOrderingPart> newOrderingParts) {
-            return new PositionalArguments(values, options, windowSpecification,
-                    ImmutableList.copyOf(newOrderingParts));
+            return new PositionalArguments(values, options, windowSpecification, newOrderingParts);
         }
     }
 
@@ -772,6 +773,10 @@ public sealed interface CallSiteArguments {
                           @Nonnull Options options,
                           @Nonnull WindowSpecification windowSpecification,
                           @Nonnull List<CallSiteOrderingPart> orderingParts) implements CallSiteArguments {
+        public NamedArguments {
+            orderingParts = ImmutableList.copyOf(orderingParts);
+        }
+
         @Nonnull
         @Override
         public List<Value> getArguments() {
@@ -823,8 +828,7 @@ public sealed interface CallSiteArguments {
         @Nonnull
         @Override
         public CallSiteArguments withOrderingParts(@Nonnull final List<CallSiteOrderingPart> newOrderingParts) {
-            return new NamedArguments(namedArguments, options, windowSpecification,
-                    ImmutableList.copyOf(newOrderingParts));
+            return new NamedArguments(namedArguments, options, windowSpecification, newOrderingParts);
         }
     }
 }

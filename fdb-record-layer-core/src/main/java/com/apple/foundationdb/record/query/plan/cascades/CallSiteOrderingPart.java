@@ -29,15 +29,8 @@ import java.util.Set;
 import java.util.function.Supplier;
 
 /**
- * An {@code ORDER BY} column of a function call site: a {@link Value} paired with its requested sort direction. It is
- * used for the {@code ORDER BY} of a window, in {@link CallSiteArguments.WindowSpecification}, and for the in-call
- * {@code ORDER BY} of a function, in {@link CallSiteArguments#getOrderingParts()}, such as that of
- * {@code ARRAY_SORT(«array» ORDER BY «field»)}.
- *
- * <p>Unlike {@link OrderingPart.RequestedOrderingPart}, whose value may only refer to {@link Quantifier#current()},
- * the value may refer to any quantifier: what it ranges over is up to the function. The columns of a window refer to
- * the quantifiers of the query, whereas the sort keys of {@code ARRAY_SORT()} refer to the current element of its
- * array.
+ * An {@code ORDER BY} column of a call site, of its window or its own: a {@link Value} and its requested sort order.
+ * Unlike that of {@link OrderingPart.RequestedOrderingPart}, the value may refer to any quantifier.
  */
 public class CallSiteOrderingPart {
     @Nonnull

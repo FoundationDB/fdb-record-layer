@@ -56,6 +56,7 @@ import javax.annotation.Nullable;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Supplier;
 
 /**
@@ -243,9 +244,8 @@ public class ArraySortValue extends AbstractValue implements ValueWithChild {
     }
 
     /**
-     * The {@code ARRAY_SORT(«array» [ORDER BY «field» [«direction»], …])} function. Its one argument is the array; the
-     * sort keys are the call site's {@linkplain CallSiteArguments#getOrderingParts() ordering parts}, each a field of
-     * the current element of the array, as {@link #sortKeyValue} makes them.
+     * The {@code ARRAY_SORT(«array» [ORDER BY «field» [«direction»], …])} function. The sort keys are the call
+     * site's ordering parts, made by {@link #sortKeyValue}.
      */
     @AutoService(BuiltInFunction.class)
     public static class ArraySortFn extends BuiltInFunction<Value> {
@@ -261,14 +261,13 @@ public class ArraySortValue extends AbstractValue implements ValueWithChild {
     }
 
     /**
-     * Returns the value a sort key of {@code ARRAY_SORT()} is passed as, in the call site's ordering parts: the field
-     * of the current element of the array that the names lead to.
+     * Returns a sort key as a field of {@link Quantifier#current()}, an element of the array.
      *
      * @param arrayType the type of the array to sort
      * @param fieldNames the names along the field path of the sort key
-     * @return the sort key as a field of {@link Quantifier#current()}
-     * @throws SemanticException if the array is not an array of structs, or the names do not lead to a field of a
-     *         primitive type
+     * @return the sort key
+     * @throws SemanticException if the array is not an array of structs, or the field is not one of its elements'
+     *         primitive fields
      */
     @Nonnull
     public static Value sortKeyValue(@Nonnull final Type arrayType, @Nonnull final List<String> fieldNames) {
@@ -281,7 +280,7 @@ public class ArraySortValue extends AbstractValue implements ValueWithChild {
     private static Value fromArguments(@Nonnull final CallSiteArguments arguments) {
         final Value array = Iterables.getOnlyElement(arguments.getArgumentsList());
         final Type type = array.getResultType();
-        if (!arguments.isOrdered()) {
+        if (!arguments.hasOrderingParts()) {
             final Type elementType = elementType(type);
             checkArgument(isOrderable(elementType), "ARRAY_SORT() without ORDER BY requires an array of a primitive type",
                     LogMessageKeys.ACTUAL_TYPE, type);
@@ -290,11 +289,12 @@ public class ArraySortValue extends AbstractValue implements ValueWithChild {
         final Type elementType = recordElementType(type);
         final ImmutableList.Builder<SortKey> sortKeys = ImmutableList.builder();
         for (final CallSiteOrderingPart orderingPart : arguments.getOrderingParts()) {
-            // Resolved again against the array as it is passed, which is the one the sort keys apply to.
-            Verify.verify(orderingPart.getValue() instanceof FieldValue, "sort key must be a field of the element");
-            final List<String> fieldNames = ((FieldValue)orderingPart.getValue()).getFieldPath().getFieldAccessors().stream()
-                    .map(FieldValue.ResolvedAccessor::getName)
-                    .collect(ImmutableList.toImmutableList());
+            Verify.verify(orderingPart.getValue() instanceof final FieldValue key &&
+                    key.getChild().getCorrelatedTo().equals(Set.of(Quantifier.current())),
+                    "sort key must be a field of the current element");
+            // The argument may have been flattened since the key was made, so the key is resolved against it again.
+            final List<String> fieldNames = ((FieldValue)orderingPart.getValue()).getFieldPath().getFieldAccessors()
+                    .stream().map(FieldValue.ResolvedAccessor::getName).collect(ImmutableList.toImmutableList());
             sortKeys.add(new SortKey(resolveFieldPath(elementType, fieldNames),
                     orderingPart.getSortOrder().getTupleDirection()));
         }
@@ -335,8 +335,7 @@ public class ArraySortValue extends AbstractValue implements ValueWithChild {
     }
 
     /**
-     * Returns whether values of the given type can be sorted, which is the case for the primitive types other than
-     * vectors.
+     * Whether values of a type can be sort keys: the primitive types other than vectors.
      */
     private static boolean isOrderable(@Nonnull final Type type) {
         return type.isPrimitive() && !type.isVector();

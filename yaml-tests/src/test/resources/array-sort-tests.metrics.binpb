@@ -623,6 +623,32 @@ B
     rankDir=LR;
     2 -> 4 [ color="red" style="invis" ];
   }
+}ë"
+€
+array-sort-ordered-unnestΩEXPLAIN SELECT K.v, K.n FROM (SELECT ARRAY_SORT(entries ORDER BY value, value DESC) AS s FROM T1 WHERE id = 1) AS G, (SELECT x.value AS v, COUNT(*) AS n FROM G.s AS x GROUP BY x.value) AS K∞ 
+≥·¨’ñ ´éŒ(*0ç≠G8G@ëSCAN([IS T1, EQUALS promote(@c28 AS LONG)]) | FLATMAP q0 -> { TF explode(array_sort(q0.entries ORDER BY .value ASC_NULLS_FIRST, .value DESC_NULLS_LAST)) | MAP (_ AS _0) | AGG (count_star(*) AS _0) GROUP BY (_._0._0.value AS _0) AS q0 RETURN (q0._0._0 AS v, q0._1._0 AS n) }˝digraph G {
+  fontname=courier;
+  rankdir=BT;
+  splines=line;
+  1 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Nested Loop Join</td></tr><tr><td align="left">FLATMAP (q10._0._0 AS v, q10._1._0 AS n)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS v, LONG AS n)" ];
+  2 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Scan</td></tr><tr><td align="left">comparisons: [IS T1, EQUALS promote(@c28 AS LONG)]</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, ARRAY(LONG) AS ints, ARRAY(STRING) AS strs, ARRAY(BOOLEAN) AS bools, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, ARRAY(STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries) AS holders)" ];
+  3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Primary Storage</td></tr><tr><td align="left">record types: [keywords, T1]</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS id, LONG AS grp, ARRAY(LONG) AS ints, ARRAY(STRING) AS strs, ARRAY(BOOLEAN) AS bools, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries, ARRAY(STRING AS label, ARRAY(STRING AS reference_type, STRING AS string_value AS key, LONG AS value) AS entries) AS holders)" ];
+  4 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Streaming Aggregate</td></tr><tr><td align="left">COLLECT (count_star(*) AS _0)</td></tr><tr><td align="left">GROUP BY (q42._0._0.value AS _0)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS _0 AS _0, LONG AS _0 AS _1)" ];
+  5 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">MAP (q6 AS _0)</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(STRING AS reference_type, STRING AS string_value AS key, LONG AS value AS _0, INT AS _1 AS _0)" ];
+  6 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Value Computation</td></tr><tr><td align="left">TFUNC explode(array_sort(q2.entries ORDER BY .value ASC_NULLS_FIRST, .value DESC_NULLS_LAST))</td></tr></table>> color="black" shape="plain" style="solid" fillcolor="black" fontname="courier" fontsize="8" tooltip="RELATION(STRING AS reference_type, STRING AS string_value AS key, LONG AS value AS _0, INT AS _1)" ];
+  3 -> 2 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  2 -> 1 [ label=<&nbsp;q2> label="q2" color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  5 -> 4 [ label=<&nbsp;q42> label="q42" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  6 -> 5 [ label=<&nbsp;q6> label="q6" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  4 -> 1 [ label=<&nbsp;q10> label="q10" color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
+  {
+    6 -> 1 [ color="blue" style="dotted" arrowhead="none" tailport="nw" headport="s" constraint="false" ];
+  }
+  {
+    rank=same;
+    rankDir=LR;
+    2 -> 4 [ color="red" style="invis" ];
+  }
 }Ù
 Æ
 array-sort-ordered-unnestêEXPLAIN SELECT x.value AS v FROM (SELECT ARRAY_SORT(entries ORDER BY value DESC) AS s FROM T1 WHERE id = 1) AS G, G.s AS x ORDER BY x.value DESC¿

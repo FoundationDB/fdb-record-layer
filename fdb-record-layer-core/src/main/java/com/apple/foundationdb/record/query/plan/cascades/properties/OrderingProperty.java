@@ -106,7 +106,9 @@ import com.google.common.collect.Sets;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Stream;
@@ -351,9 +353,8 @@ public final class OrderingProperty implements ExpressionProperty<Ordering> {
         }
 
         /**
-         * Returns the ordering of the elements an explode produces. An explode of an {@code ARRAY_SORT()} produces its
-         * elements in the order of the sort keys, which compare in tuple order in their directions, just as the keys of
-         * an index do. Any other explode is not known to be ordered.
+         * An explode of an {@code ARRAY_SORT()} that does not sort by itself is ordered by the sort keys; any other
+         * explode is unordered.
          */
         @Nonnull
         private static Ordering orderingOfExplode(@Nonnull final ExplodeValue explodeValue) {
@@ -363,22 +364,18 @@ public final class OrderingProperty implements ExpressionProperty<Ordering> {
             }
             final Value elementValue =
                     ExplodeValue.elementValue(QuantifiedObjectValue.of(Quantifier.current(), explodeValue.getResultType()));
-            final var bindingMapBuilder = ImmutableSetMultimap.<Value, Binding>builder();
-            final var orderingValuesBuilder = ImmutableList.<Value>builder();
+            // A repeated key does not change the order, so only its first occurrence counts.
+            final Map<Value, ProvidedSortOrder> keys = new LinkedHashMap<>();
             if (arraySortValue.getSortKeys().isEmpty()) {
-                // An array of a primitive type is sorted by its elements, ascending.
-                bindingMapBuilder.put(elementValue, Binding.sorted(ProvidedSortOrder.ASCENDING));
-                orderingValuesBuilder.add(elementValue);
-            } else {
-                for (final ArraySortValue.SortKey sortKey : arraySortValue.getSortKeys()) {
-                    final Value keyValue = FieldValue.ofFieldsAndFuseIfPossible(elementValue, sortKey.fieldPath());
-                    bindingMapBuilder.put(keyValue, Binding.sorted(ProvidedSortOrder.fromDirection(sortKey.direction())));
-                    orderingValuesBuilder.add(keyValue);
-                }
+                keys.put(elementValue, ProvidedSortOrder.ASCENDING);
             }
-            return Ordering.ofOrderingSet(bindingMapBuilder.build(),
-                    PartiallyOrderedSet.<Value>builder().addListWithDependencies(orderingValuesBuilder.build()).build(),
-                    false);
+            for (final ArraySortValue.SortKey sortKey : arraySortValue.getSortKeys()) {
+                keys.putIfAbsent(FieldValue.ofFieldsAndFuseIfPossible(elementValue, sortKey.fieldPath()),
+                        ProvidedSortOrder.fromDirection(sortKey.direction()));
+            }
+            final var bindingMap = ImmutableSetMultimap.<Value, Binding>builder();
+            keys.forEach((key, sortOrder) -> bindingMap.put(key, Binding.sorted(sortOrder)));
+            return Ordering.ofOrderingSequence(bindingMap.build(), ImmutableList.copyOf(keys.keySet()), false);
         }
 
         @Nonnull

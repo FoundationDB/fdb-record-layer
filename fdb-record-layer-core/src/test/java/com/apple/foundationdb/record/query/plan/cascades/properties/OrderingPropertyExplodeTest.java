@@ -152,6 +152,23 @@ class OrderingPropertyExplodeTest {
     }
 
     /**
+     * A sort key that repeats an earlier one does not change the order, so only its first occurrence counts.
+     */
+    @Test
+    void evaluateExplodeOfArraySortWithRepeatedKeyIsOrderedByFirstOccurrence() {
+        final ExplodeValue explodeValue = new ExplodeValue(new ArraySortValue(records(), List.of(
+                sortKey("k", Direction.ASC_NULLS_FIRST), sortKey("v", Direction.DESC_NULLS_LAST),
+                sortKey("k", Direction.DESC_NULLS_LAST))));
+        final Ordering ordering = orderingOf(explodeValue);
+        final Value k = field(explodeValue, "k");
+        final Value v = field(explodeValue, "v");
+
+        assertThat(sortOrderOf(ordering, k)).isEqualTo(ProvidedSortOrder.ASCENDING);
+        assertThat(ordering.satisfiesGroupingValues(Set.of(k, v))).isTrue();
+        assertThat(ordering.satisfiesGroupingValues(Set.of(v))).isFalse();
+    }
+
+    /**
      * An explode of an array that is not the direct result of {@code ARRAY_SORT()} is not known to be ordered, even if
      * the sort is further down: the explode's collection is what decides.
      */

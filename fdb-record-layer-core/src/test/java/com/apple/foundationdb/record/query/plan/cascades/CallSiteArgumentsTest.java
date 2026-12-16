@@ -59,7 +59,7 @@ class CallSiteArgumentsTest {
         Assertions.assertEquals(0, empty.size());
         Assertions.assertFalse(empty.isNamed(), "an empty call site uses the positional convention");
         Assertions.assertFalse(empty.isWindowed());
-        Assertions.assertFalse(empty.isOrdered());
+        Assertions.assertFalse(empty.hasOrderingParts());
         Assertions.assertTrue(empty.getOrderingParts().isEmpty());
         Assertions.assertFalse(empty.hasOptions());
         Assertions.assertTrue(empty.isSimple(), "a call site without options or a window specification is simple");
@@ -305,7 +305,7 @@ class CallSiteArgumentsTest {
     @Test
     void orderingPartsMakeACallSiteNonSimpleAndNonEmpty() {
         final var positional = CallSiteArguments.ofPositional(ONE).withOrderingParts(orderingParts());
-        Assertions.assertTrue(positional.isOrdered());
+        Assertions.assertTrue(positional.hasOrderingParts());
         Assertions.assertFalse(positional.isSimple(), "an in-call ORDER BY makes a call site non-simple");
         Assertions.assertFalse(positional.isSimplePositional());
         Assertions.assertFalse(positional.isWindowed(), "an in-call ORDER BY is not a window");
@@ -339,25 +339,6 @@ class CallSiteArgumentsTest {
     }
 
     @Test
-    void windowOrderingAndInCallOrderingAreIndependent() {
-        final var arguments = CallSiteArguments.ofPositional(ONE)
-                .withWindowSpecification(windowSpecification())
-                .withOrderingParts(orderingParts());
-
-        Assertions.assertEquals(windowSpecification().orderingParts(),
-                arguments.getWindowSpecification().orderingParts(),
-                "the window keeps its own ORDER BY");
-        Assertions.assertEquals(orderingParts(), arguments.getOrderingParts(), "the call keeps its own ORDER BY");
-        Assertions.assertNotEquals(arguments.getWindowSpecification().orderingParts(), arguments.getOrderingParts());
-        Assertions.assertEquals(windowSpecification(),
-                arguments.withOrderingParts(ImmutableList.of()).getWindowSpecification(),
-                "clearing the in-call ORDER BY leaves the window alone");
-        Assertions.assertEquals(orderingParts(),
-                arguments.withWindowSpecification(CallSiteArguments.WindowSpecification.NONE).getOrderingParts(),
-                "unwinding the call site leaves the in-call ORDER BY alone");
-    }
-
-    @Test
     void everyDerivationKeepsTheOrderingParts() {
         final var positional = CallSiteArguments.ofPositional(ONE).withOrderingParts(orderingParts());
         final var named = CallSiteArguments.ofNamed("a", ONE).withOrderingParts(orderingParts());
@@ -380,10 +361,15 @@ class CallSiteArgumentsTest {
 
         final var unordered = arguments.withOrderingParts(ImmutableList.of());
 
-        Assertions.assertFalse(unordered.isOrdered());
+        Assertions.assertFalse(unordered.hasOrderingParts());
         Assertions.assertTrue(unordered.isSimplePositional());
         Assertions.assertEquals(CallSiteArguments.ofPositional(ONE), unordered);
-        Assertions.assertTrue(arguments.isOrdered(), "the original call site should be unchanged");
+        Assertions.assertTrue(arguments.hasOrderingParts(), "the original call site should be unchanged");
+
+        final var windowed = arguments.withWindowSpecification(windowSpecification());
+        Assertions.assertEquals(windowSpecification(),
+                windowed.withOrderingParts(ImmutableList.of()).getWindowSpecification(),
+                "clearing the call's ORDER BY should leave the window's alone");
     }
 
     @Test

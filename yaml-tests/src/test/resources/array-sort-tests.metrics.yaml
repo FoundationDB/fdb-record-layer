@@ -81,7 +81,7 @@ array-sort-struct-tests:
     insert_reused_count: 2
 -   query: EXPLAIN SELECT ARRAY_SORT(entries ORDER BY key.reference_type NULLS LAST)
         AS e FROM T1 WHERE id = 1
-    ref: array-sort-tests.yamsql:123
+    ref: array-sort-tests.yamsql:124
     explain: SCAN([IS T1, EQUALS promote(@c19 AS LONG)]) | MAP (array_sort(_.entries
         ORDER BY .key.reference_type ASC_NULLS_LAST) AS e)
     task_count: 417
@@ -94,7 +94,7 @@ array-sort-struct-tests:
     insert_reused_count: 2
 -   query: EXPLAIN SELECT ARRAY_SORT(entries ORDER BY key.string_value, value) AS
         e FROM T1 WHERE id = 1
-    ref: array-sort-tests.yamsql:132
+    ref: array-sort-tests.yamsql:133
     explain: SCAN([IS T1, EQUALS promote(@c19 AS LONG)]) | MAP (array_sort(_.entries
         ORDER BY .key.string_value ASC_NULLS_FIRST, .value ASC_NULLS_FIRST) AS e)
     task_count: 417
@@ -107,7 +107,7 @@ array-sort-struct-tests:
     insert_reused_count: 2
 -   query: EXPLAIN SELECT ARRAY_SORT(entries ORDER BY key.string_value DESC, value
         DESC) AS e FROM T1 WHERE id = 1
-    ref: array-sort-tests.yamsql:139
+    ref: array-sort-tests.yamsql:141
     explain: SCAN([IS T1, EQUALS promote(@c21 AS LONG)]) | MAP (array_sort(_.entries
         ORDER BY .key.string_value DESC_NULLS_LAST, .value DESC_NULLS_LAST) AS e)
     task_count: 417
@@ -120,7 +120,7 @@ array-sort-struct-tests:
     insert_reused_count: 2
 -   query: EXPLAIN SELECT ARRAY_SORT(entries ORDER BY "key"."string_value" DESC, "value"
         DESC) AS e FROM T1 WHERE id = 1
-    ref: array-sort-tests.yamsql:147
+    ref: array-sort-tests.yamsql:150
     explain: SCAN([IS T1, EQUALS promote(@c21 AS LONG)]) | MAP (array_sort(_.entries
         ORDER BY .key.string_value DESC_NULLS_LAST, .value DESC_NULLS_LAST) AS e)
     task_count: 417
@@ -133,7 +133,7 @@ array-sort-struct-tests:
     insert_reused_count: 2
 -   query: EXPLAIN SELECT id, ARRAY_SORT(entries ORDER BY value) AS e FROM T1 WHERE
         id IN (2, 3)
-    ref: array-sort-tests.yamsql:155
+    ref: array-sort-tests.yamsql:159
     explain: '[IN arrayDistinct(promote(@c17 AS ARRAY(LONG)))] | INJOIN q0 -> { SCAN([IS
         T1, EQUALS q0._0]) | MAP (_.id AS id, array_sort(_.entries ORDER BY .value
         ASC_NULLS_FIRST) AS e) }'
@@ -147,7 +147,7 @@ array-sort-struct-tests:
     insert_reused_count: 4
 -   query: EXPLAIN SELECT x.value AS v FROM (SELECT ARRAY_SORT(entries ORDER BY value
         DESC) AS s FROM T1 WHERE id = 1) AS G, G.s AS x
-    ref: array-sort-tests.yamsql:160
+    ref: array-sort-tests.yamsql:164
     explain: SCAN([IS T1, EQUALS promote(@c24 AS LONG)]) | FLATMAP q0 -> { TF explode(array_sort(q0.entries
         ORDER BY .value DESC_NULLS_LAST)) AS q1 RETURN (q1._0.value AS v) }
     task_count: 462
@@ -161,7 +161,7 @@ array-sort-struct-tests:
 -   query: EXPLAIN SELECT K.v, K.n FROM (SELECT ARRAY_SORT(entries ORDER BY value)
         AS s FROM T1 WHERE id = 1) AS G, (SELECT x.value AS v, COUNT(*) AS n FROM
         G.s AS x GROUP BY x.value) AS K
-    ref: array-sort-tests.yamsql:168
+    ref: array-sort-tests.yamsql:172
     explain: SCAN([IS T1, EQUALS promote(@c25 AS LONG)]) | FLATMAP q0 -> { TF explode(array_sort(q0.entries
         ORDER BY .value ASC_NULLS_FIRST)) | MAP (_ AS _0) | AGG (count_star(*) AS
         _0) GROUP BY (_._0._0.value AS _0) AS q0 RETURN (q0._0._0 AS v, q0._1._0 AS
@@ -176,7 +176,7 @@ array-sort-struct-tests:
     insert_reused_count: 3
 -   query: EXPLAIN SELECT K.i, K.n FROM (SELECT ARRAY_SORT(ints) AS s FROM T1 WHERE
         id = 1) AS G, (SELECT x AS i, COUNT(*) AS n FROM G.s AS x GROUP BY x) AS K
-    ref: array-sort-tests.yamsql:175
+    ref: array-sort-tests.yamsql:179
     explain: SCAN([IS T1, EQUALS promote(@c22 AS LONG)]) | FLATMAP q0 -> { TF explode(array_sort(q0.ints))
         | MAP (_ AS _0) | AGG (count_star(*) AS _0) GROUP BY (_._0._0 AS _0) AS q0
         RETURN (q0._0._0 AS i, q0._1._0 AS n) }
@@ -190,7 +190,7 @@ array-sort-struct-tests:
     insert_reused_count: 3
 -   query: EXPLAIN SELECT x AS s FROM (SELECT ARRAY_SORT(strs) AS s FROM T1 WHERE
         id = 1) AS G, G.s AS x ORDER BY x
-    ref: array-sort-tests.yamsql:180
+    ref: array-sort-tests.yamsql:184
     explain: SCAN([IS T1, EQUALS promote(@c18 AS LONG)]) | FLATMAP q0 -> { TF explode(array_sort(q0.strs))
         AS q1 RETURN (q1._0 AS s) }
     task_count: 389
@@ -202,7 +202,7 @@ array-sort-struct-tests:
     insert_new_count: 45
     insert_reused_count: 3
 -   query: EXPLAIN SELECT array_sort FROM keywords
-    ref: array-sort-tests.yamsql:202
+    ref: array-sort-tests.yamsql:207
     explain: SCAN([IS keywords])
     task_count: 158
     task_total_time_ms: 5
@@ -215,7 +215,7 @@ array-sort-struct-tests:
 array-sort-array-concat-agg:
 -   query: EXPLAIN SELECT grp, ARRAY_SORT(ARRAY_CONCAT_AGG(entries) ORDER BY value
         DESC) AS e FROM T1 GROUP BY grp
-    ref: array-sort-tests.yamsql:213
+    ref: array-sort-tests.yamsql:218
     explain: ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.entries)
         AS _0) GROUP BY (_._0.grp AS _0) | MAP (_._0._0 AS grp, array_sort(_._1._0
         ORDER BY .value DESC_NULLS_LAST) AS e)
@@ -229,7 +229,7 @@ array-sort-array-concat-agg:
     insert_reused_count: 2
 -   query: EXPLAIN SELECT grp, ARRAY_SORT(ARRAY_CONCAT_AGG(entries) ORDER BY key.string_value,
         value) AS e FROM T1 GROUP BY grp
-    ref: array-sort-tests.yamsql:227
+    ref: array-sort-tests.yamsql:232
     explain: ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.entries)
         AS _0) GROUP BY (_._0.grp AS _0) | MAP (_._0._0 AS grp, array_sort(_._1._0
         ORDER BY .key.string_value ASC_NULLS_FIRST, .value ASC_NULLS_FIRST) AS e)
@@ -243,7 +243,7 @@ array-sort-array-concat-agg:
     insert_reused_count: 2
 -   query: EXPLAIN SELECT grp, ARRAY_SORT(ARRAY_CONCAT_AGG(entries) ORDER BY value
         DESC) AS e FROM T1 WHERE grp >= 2 GROUP BY grp
-    ref: array-sort-tests.yamsql:241
+    ref: array-sort-tests.yamsql:247
     explain: ISCAN(T1_grp [[GREATER_THAN_OR_EQUALS promote(@c22 AS LONG)]]) | MAP
         (_ AS _0) | AGG (array_concat_agg(_._0.entries) AS _0) GROUP BY (_._0.grp
         AS _0) | MAP (_._0._0 AS grp, array_sort(_._1._0 ORDER BY .value DESC_NULLS_LAST)
@@ -260,7 +260,7 @@ array-sort-array-concat-agg:
         BY key.string_value) AS s FROM T1 GROUP BY grp) SELECT Q.grp, D.* FROM P AS
         Q, (SELECT e.key.string_value AS k, MAX(e.value) AS v FROM Q.s AS e GROUP
         BY e.key.string_value) AS D
-    ref: array-sort-tests.yamsql:256
+    ref: array-sort-tests.yamsql:262
     explain: ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.entries)
         AS _0) GROUP BY (_._0.grp AS _0) | FLATMAP q0 -> { TF explode(array_sort(q0._1._0
         ORDER BY .key.string_value ASC_NULLS_FIRST)) | MAP (_ AS _0) | AGG (max_l(_._0._0.value)
@@ -278,7 +278,7 @@ array-sort-array-concat-agg:
         BY grp) SELECT Q.grp, D.* FROM P AS Q, (SELECT ARRAY_SORT(Q.s ORDER BY key.string_value)
         AS s) AS S, (SELECT e.key.string_value AS k, MAX(e.value) AS v FROM S.s AS
         e GROUP BY e.key.string_value) AS D
-    ref: array-sort-tests.yamsql:264
+    ref: array-sort-tests.yamsql:270
     explain: ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.entries)
         AS _0) GROUP BY (_._0.grp AS _0) | FLATMAP q0 -> { TF explode(array_sort(q0._1._0
         ORDER BY .key.string_value ASC_NULLS_FIRST)) | MAP (_ AS _0) | AGG (max_l(_._0._0.value)
@@ -297,7 +297,7 @@ array-sort-array-concat-agg:
         BY key.string_value DESC) AS s FROM T1 GROUP BY grp) SELECT Q.grp, D.* FROM
         P AS Q, (SELECT e.key.string_value AS k, MAX(e.value) AS v FROM Q.s AS e GROUP
         BY e.key.string_value) AS D
-    ref: array-sort-tests.yamsql:272
+    ref: array-sort-tests.yamsql:278
     explain: ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.entries)
         AS _0) GROUP BY (_._0.grp AS _0) | FLATMAP q0 -> { TF explode(array_sort(q0._1._0
         ORDER BY .key.string_value DESC_NULLS_LAST)) | MAP (_ AS _0) | AGG (max_l(_._0._0.value)
@@ -315,7 +315,7 @@ array-sort-array-concat-agg:
         BY key.string_value, value DESC) AS s FROM T1 GROUP BY grp) SELECT Q.grp,
         D.* FROM P AS Q, (SELECT e.key.string_value AS k, MIN(e.value) AS v FROM Q.s
         AS e GROUP BY e.key.string_value) AS D
-    ref: array-sort-tests.yamsql:280
+    ref: array-sort-tests.yamsql:286
     explain: ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.entries)
         AS _0) GROUP BY (_._0.grp AS _0) | FLATMAP q0 -> { TF explode(array_sort(q0._1._0
         ORDER BY .key.string_value ASC_NULLS_FIRST, .value DESC_NULLS_LAST)) | MAP
@@ -333,7 +333,7 @@ array-sort-array-concat-agg:
         BY key.string_value, value DESC) AS s FROM T1 GROUP BY grp) SELECT Q.grp,
         D.* FROM P AS Q, (SELECT e.key.string_value AS k, e.value AS v, COUNT(*) AS
         n FROM Q.s AS e GROUP BY e.key.string_value, e.value) AS D
-    ref: array-sort-tests.yamsql:288
+    ref: array-sort-tests.yamsql:294
     explain: ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.entries)
         AS _0) GROUP BY (_._0.grp AS _0) | FLATMAP q0 -> { TF explode(array_sort(q0._1._0
         ORDER BY .key.string_value ASC_NULLS_FIRST, .value DESC_NULLS_LAST)) | MAP
@@ -352,14 +352,14 @@ array-sort-array-concat-agg:
         BY key.string_value) AS s FROM T1 GROUP BY grp) SELECT Q.grp, D.* FROM P AS
         Q, (SELECT e.key.string_value AS k, MAX(e.value) AS v FROM Q.s AS e GROUP
         BY e.key.string_value) AS D
-    ref: array-sort-tests.yamsql:301
+    ref: array-sort-tests.yamsql:310
     explain: ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.entries)
         AS _0) GROUP BY (_._0.grp AS _0) | FLATMAP q0 -> { TF explode(array_sort(q0._1._0
         ORDER BY .key.string_value ASC_NULLS_FIRST)) | MAP (_ AS _0) | AGG (max_l(_._0._0.value)
         AS _0) GROUP BY (_._0._0.key.string_value AS _0) AS q0 RETURN (q0._0._0 AS
         grp, q0._0._0 AS k, q0._1._0 AS v) }
     task_count: 411
-    task_total_time_ms: 14
+    task_total_time_ms: 15
     transform_count: 111
     transform_time_ms: 6
     transform_yield_count: 33
@@ -371,7 +371,7 @@ array-sort-array-concat-agg-continuation-1:
         BY key.string_value) AS s FROM T1 GROUP BY grp) SELECT Q.grp, D.* FROM P AS
         Q, (SELECT e.key.string_value AS k, MAX(e.value) AS v FROM Q.s AS e GROUP
         BY e.key.string_value) AS D
-    ref: array-sort-tests.yamsql:320
+    ref: array-sort-tests.yamsql:330
     explain: ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.entries)
         AS _0) GROUP BY (_._0.grp AS _0) | FLATMAP q0 -> { TF explode(array_sort(q0._1._0
         ORDER BY .key.string_value ASC_NULLS_FIRST)) | MAP (_ AS _0) | AGG (max_l(_._0._0.value)
@@ -387,7 +387,7 @@ array-sort-array-concat-agg-continuation-1:
     insert_reused_count: 2
 -   query: EXPLAIN SELECT grp, ARRAY_SORT(ARRAY_CONCAT_AGG(entries) ORDER BY value
         DESC) AS e FROM T1 GROUP BY grp
-    ref: array-sort-tests.yamsql:332
+    ref: array-sort-tests.yamsql:341
     explain: ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.entries)
         AS _0) GROUP BY (_._0.grp AS _0) | MAP (_._0._0 AS grp, array_sort(_._1._0
         ORDER BY .value DESC_NULLS_LAST) AS e)
@@ -404,7 +404,7 @@ array-sort-array-concat-agg-continuation-2:
         BY key.string_value) AS s FROM T1 GROUP BY grp) SELECT Q.grp, D.* FROM P AS
         Q, (SELECT e.key.string_value AS k, MAX(e.value) AS v FROM Q.s AS e GROUP
         BY e.key.string_value) AS D
-    ref: array-sort-tests.yamsql:358
+    ref: array-sort-tests.yamsql:370
     explain: ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.entries)
         AS _0) GROUP BY (_._0.grp AS _0) | FLATMAP q0 -> { TF explode(array_sort(q0._1._0
         ORDER BY .key.string_value ASC_NULLS_FIRST)) | MAP (_ AS _0) | AGG (max_l(_._0._0.value)
@@ -420,7 +420,7 @@ array-sort-array-concat-agg-continuation-2:
     insert_reused_count: 2
 -   query: EXPLAIN SELECT grp, ARRAY_SORT(ARRAY_CONCAT_AGG(entries) ORDER BY key.string_value,
         value) AS e FROM T1 GROUP BY grp
-    ref: array-sort-tests.yamsql:366
+    ref: array-sort-tests.yamsql:377
     explain: ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.entries)
         AS _0) GROUP BY (_._0.grp AS _0) | MAP (_._0._0 AS grp, array_sort(_._1._0
         ORDER BY .key.string_value ASC_NULLS_FIRST, .value ASC_NULLS_FIRST) AS e)
@@ -436,7 +436,7 @@ array-sort-ordered-unnest:
 -   query: EXPLAIN SELECT K.v, K.n FROM (SELECT ARRAY_SORT(entries ORDER BY value
         ASC NULLS LAST) AS s FROM T1 WHERE id = 1) AS G, (SELECT x.value AS v, COUNT(*)
         AS n FROM G.s AS x GROUP BY x.value) AS K
-    ref: array-sort-tests.yamsql:387
+    ref: array-sort-tests.yamsql:401
     explain: SCAN([IS T1, EQUALS promote(@c28 AS LONG)]) | FLATMAP q0 -> { TF explode(array_sort(q0.entries
         ORDER BY .value ASC_NULLS_LAST)) | MAP (_ AS _0) | AGG (count_star(*) AS _0)
         GROUP BY (_._0._0.value AS _0) AS q0 RETURN (q0._0._0 AS v, q0._1._0 AS n)
@@ -452,7 +452,7 @@ array-sort-ordered-unnest:
 -   query: EXPLAIN SELECT K.v, K.n FROM (SELECT ARRAY_SORT(entries ORDER BY value
         DESC NULLS FIRST) AS s FROM T1 WHERE id = 1) AS G, (SELECT x.value AS v, COUNT(*)
         AS n FROM G.s AS x GROUP BY x.value) AS K
-    ref: array-sort-tests.yamsql:393
+    ref: array-sort-tests.yamsql:408
     explain: SCAN([IS T1, EQUALS promote(@c28 AS LONG)]) | FLATMAP q0 -> { TF explode(array_sort(q0.entries
         ORDER BY .value DESC_NULLS_FIRST)) | MAP (_ AS _0) | AGG (count_star(*) AS
         _0) GROUP BY (_._0._0.value AS _0) AS q0 RETURN (q0._0._0 AS v, q0._1._0 AS
@@ -469,7 +469,7 @@ array-sort-ordered-unnest:
         DESC NULLS LAST, value ASC) AS s FROM T1 WHERE id = 1) AS G, (SELECT x.key.string_value
         AS k, x.value AS v, COUNT(*) AS n FROM G.s AS x GROUP BY x.key.string_value,
         x.value) AS K
-    ref: array-sort-tests.yamsql:400
+    ref: array-sort-tests.yamsql:417
     explain: SCAN([IS T1, EQUALS promote(@c37 AS LONG)]) | FLATMAP q0 -> { TF explode(array_sort(q0.entries
         ORDER BY .key.string_value DESC_NULLS_LAST, .value ASC_NULLS_FIRST)) | MAP
         (_ AS _0) | AGG (count_star(*) AS _0) GROUP BY (_._0._0.key.string_value AS
@@ -483,9 +483,25 @@ array-sort-ordered-unnest:
     insert_time_ms: 0
     insert_new_count: 71
     insert_reused_count: 3
+-   query: EXPLAIN SELECT K.v, K.n FROM (SELECT ARRAY_SORT(entries ORDER BY value,
+        value DESC) AS s FROM T1 WHERE id = 1) AS G, (SELECT x.value AS v, COUNT(*)
+        AS n FROM G.s AS x GROUP BY x.value) AS K
+    ref: array-sort-tests.yamsql:422
+    explain: SCAN([IS T1, EQUALS promote(@c28 AS LONG)]) | FLATMAP q0 -> { TF explode(array_sort(q0.entries
+        ORDER BY .value ASC_NULLS_FIRST, .value DESC_NULLS_LAST)) | MAP (_ AS _0)
+        | AGG (count_star(*) AS _0) GROUP BY (_._0._0.value AS _0) AS q0 RETURN (q0._0._0
+        AS v, q0._1._0 AS n) }
+    task_count: 563
+    task_total_time_ms: 26
+    transform_count: 150
+    transform_time_ms: 11
+    transform_yield_count: 42
+    insert_time_ms: 1
+    insert_new_count: 71
+    insert_reused_count: 3
 -   query: EXPLAIN SELECT x.value AS v FROM (SELECT ARRAY_SORT(entries ORDER BY value
         DESC) AS s FROM T1 WHERE id = 1) AS G, G.s AS x ORDER BY x.value DESC
-    ref: array-sort-tests.yamsql:408
+    ref: array-sort-tests.yamsql:431
     explain: SCAN([IS T1, EQUALS promote(@c24 AS LONG)]) | FLATMAP q0 -> { TF explode(array_sort(q0.entries
         ORDER BY .value DESC_NULLS_LAST)) AS q1 RETURN (q1._0.value AS v) }
     task_count: 389
@@ -500,7 +516,7 @@ array-sort-ordered-unnest:
         ORDER BY key.string_value) AS s FROM T1 AS I WHERE I.grp = O.grp) AS A, (SELECT
         e.key.string_value AS k, MAX(e.value) AS v FROM A.s AS e GROUP BY e.key.string_value)
         AS D WHERE O.id IN (1, 4)
-    ref: array-sort-tests.yamsql:425
+    ref: array-sort-tests.yamsql:452
     explain: '[IN arrayDistinct(promote(@c86 AS ARRAY(LONG)))] | INJOIN q0 -> { SCAN([IS
         T1, EQUALS q0._0]) } | FLATMAP q1 -> { ISCAN(T1_grp [EQUALS q1.grp]) | MAP
         (_ AS _0) | AGG (array_concat_agg(_._0.entries) AS _0) GROUP BY () | ON EMPTY
@@ -520,7 +536,7 @@ array-sort-ordered-unnest-continuation:
 -   query: EXPLAIN SELECT K.v, K.n FROM (SELECT ARRAY_SORT(entries ORDER BY value)
         AS s FROM T1 WHERE id = 1) AS G, (SELECT x.value AS v, COUNT(*) AS n FROM
         G.s AS x GROUP BY x.value) AS K
-    ref: array-sort-tests.yamsql:453
+    ref: array-sort-tests.yamsql:478
     explain: SCAN([IS T1, EQUALS promote(@c25 AS LONG)]) | FLATMAP q0 -> { TF explode(array_sort(q0.entries
         ORDER BY .value ASC_NULLS_FIRST)) | MAP (_ AS _0) | AGG (count_star(*) AS
         _0) GROUP BY (_._0._0.value AS _0) AS q0 RETURN (q0._0._0 AS v, q0._1._0 AS

@@ -142,7 +142,7 @@ The elements of a sorted array come out of an unnest in the order of the sort ke
       - :json:`"ruth"`
       - :json:`13`
 
-Shelf ``s2`` has no ratings, so it has no rows. Without ``ARRAY_SORT()``, the same query fails with an ``UNABLE_TO_PLAN`` error: the elements of an array are not known to be in any order, and a ``GROUP BY`` over them cannot be evaluated.
+Shelf ``s2`` has no ratings, so it has no rows. Without ``ARRAY_SORT()``, the query raises an ``UNABLE_TO_PLAN`` error, since the elements of an array are not known to be in any order.
 
 Important notes
 ===============
@@ -150,5 +150,5 @@ Important notes
 * **Sort order**: Values compare as they do in an index: numbers by value, ``FALSE`` before ``TRUE``, strings by their Unicode code points (so ``'B'`` sorts before ``'a'``), and bytes as unsigned bytes.
 * **Sort keys**: Only fields can be sorted by. An ``ORDER BY`` item that is any other expression, such as ``score + 1``, raises an ``UNSUPPORTED_QUERY`` error. A field that the elements do not have, or that is a struct or an array, raises an ``INVALID_ARGUMENT_FOR_FUNCTION`` error.
 * **Argument types**: An argument that is not an array, an array of structs without an ``ORDER BY`` clause, and an array of a primitive type with one raise an ``INVALID_ARGUMENT_FOR_FUNCTION`` error.
-* **Unnesting a sorted array**: When the array that a ``FROM`` clause unnests is the result of ``ARRAY_SORT()``, its elements are known to be ordered by the sort keys, in their directions and with their ``NULL`` placement. A ``GROUP BY`` on the first key, or on the first few keys, and an ``ORDER BY`` that matches the sort, are then evaluated without sorting. A ``GROUP BY`` or ``ORDER BY`` that needs any other order raises an ``UNABLE_TO_PLAN`` error: grouping by fields that are not such a prefix, ordering in another direction or with the other ``NULL`` placement, or grouping the elements of a sorted array that reaches the unnest through a ``UNION ALL``.
+* **Unnesting a sorted array**: The elements of an unnested ``ARRAY_SORT()`` are known to be ordered by its sort keys, so a ``GROUP BY`` on a prefix of the keys, or an ``ORDER BY`` that matches the sort, needs no sort. Any other grouping or order raises an ``UNABLE_TO_PLAN`` error.
 * **NULL elements**: An array cannot currently hold ``NULL`` elements (`Issue #3646 <https://github.com/FoundationDB/fdb-record-layer/issues/3646>`_). The ``NULL`` fields of struct elements sort according to ``NULLS FIRST`` or ``NULLS LAST``.

@@ -181,34 +181,25 @@ public abstract class CatalogedFunction {
     }
 
     /**
-     * Returns whether this function takes an in-call {@code ORDER BY}, see {@link CallSiteArguments#getOrderingParts()}.
-     * The default is not to, which means a call site with one is rejected rather than having its ordering silently
-     * ignored.
+     * Whether this function takes an in-call {@code ORDER BY} ({@link CallSiteArguments#getOrderingParts()}).
      *
-     * @return {@code true} if this function understands an in-call {@code ORDER BY}
+     * @return {@code false} unless overridden
      */
     public boolean supportsOrderingParts() {
         return false;
     }
 
     /**
-     * Rejects a call site with an in-call {@code ORDER BY} unless this function {@linkplain #supportsOrderingParts()
-     * supports} one. Implementors of {@link #encapsulate(CallSiteArguments)} must pass the arguments through this
-     * method before encapsulating them.
+     * Rejects an in-call {@code ORDER BY} that this function does not {@linkplain #supportsOrderingParts() take}.
+     * Every implementation of {@link #encapsulate(CallSiteArguments)} must call it.
      *
      * @param arguments the call-site arguments
-     * @return {@code arguments}, unchanged
      */
-    @Nonnull
-    protected final CallSiteArguments validateOrderingParts(@Nonnull final CallSiteArguments arguments) {
-        if (arguments.isOrdered() && !supportsOrderingParts()) {
-            final var semanticException = SemanticException.newException(
-                    SemanticException.ErrorCode.FUNCTION_UNDEFINED_FOR_GIVEN_ARGUMENT_TYPES,
-                    "function does not support an ORDER BY clause");
-            semanticException.addLogInfo(LogMessageKeys.FUNCTION, functionName);
-            throw semanticException;
+    protected final void validateOrderingParts(@Nonnull final CallSiteArguments arguments) {
+        if (arguments.hasOrderingParts() && !supportsOrderingParts()) {
+            throw SemanticException.newException(SemanticException.ErrorCode.FUNCTION_UNDEFINED_FOR_GIVEN_ARGUMENT_TYPES,
+                    "function does not support an ORDER BY clause").addLogInfo(LogMessageKeys.FUNCTION, functionName);
         }
-        return arguments;
     }
 
     /**

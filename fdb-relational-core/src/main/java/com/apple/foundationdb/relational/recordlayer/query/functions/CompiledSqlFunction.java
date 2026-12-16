@@ -111,6 +111,7 @@ public class CompiledSqlFunction extends UserDefinedFunction implements WithPlan
     @Nonnull
     @Override
     public RelationalExpression encapsulate(@Nonnull final CallSiteArguments arguments) {
+        validateOrderingParts(arguments);
         if (parametersCorrelation.isEmpty()) {
             // this should never happen.
             Assert.thatUnchecked(arguments.isEmpty(), ErrorCode.INTERNAL_ERROR,

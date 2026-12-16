@@ -553,22 +553,20 @@ public final class ExpressionVisitor extends DelegatingVisitor<BaseVisitor> {
     @Override
     public Expression visitArraySortFunctionCall(@Nonnull RelationalParser.ArraySortFunctionCallContext ctx) {
         final Expression array = visitFunctionArg(ctx.functionArg());
-        CallSiteArguments arguments = Expressions.ofSingle(array).toCallSiteArguments(true);
-        // The sort keys are fields of the array elements, not of the tables in scope, so each is resolved against the
-        // element type of the array, and passed as an ordering part of the call site.
-        final RelationalParser.OrderByClauseContext orderByClause = ctx.orderByClause();
-        if (orderByClause != null) {
-            final ImmutableList.Builder<CallSiteOrderingPart> orderingParts = ImmutableList.builder();
-            for (final RelationalParser.OrderByExpressionContext orderByExpression : orderByClause.orderByExpression()) {
+        // The sort keys are fields of the array elements, not of the tables in scope.
+        final ImmutableList.Builder<CallSiteOrderingPart> orderingParts = ImmutableList.builder();
+        if (ctx.orderByClause() != null) {
+            for (final RelationalParser.OrderByExpressionContext orderBy : ctx.orderByClause().orderByExpression()) {
                 final Expression sortKey = Expression.ofUnnamed(ArraySortValue.sortKeyValue(
-                        array.getUnderlying().getResultType(), visitArraySortKey(orderByExpression.expression())));
-                final boolean descending = ParseHelpers.isDescending(orderByExpression.orderClause());
-                final boolean nullsLast = ParseHelpers.isNullsLast(orderByExpression.orderClause(), descending);
+                        array.getUnderlying().getResultType(), visitArraySortKey(orderBy.expression())));
+                final boolean descending = ParseHelpers.isDescending(orderBy.orderClause());
+                final boolean nullsLast = ParseHelpers.isNullsLast(orderBy.orderClause(), descending);
                 orderingParts.add(new CallSiteOrderingPart(sortKey.getUnderlying(),
                         OrderByExpression.of(sortKey, descending, nullsLast).toSortOrder()));
             }
-            arguments = arguments.withOrderingParts(orderingParts.build());
         }
+        final CallSiteArguments arguments =
+                Expressions.ofSingle(array).toCallSiteArguments(true).withOrderingParts(orderingParts.build());
         return getDelegate().getSemanticAnalyzer().resolveFunction(ctx.ARRAY_SORT().getText(), arguments, true);
     }
 

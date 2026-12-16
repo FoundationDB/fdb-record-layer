@@ -88,10 +88,9 @@ public abstract class BuiltInFunction<T extends Typed> extends CatalogedFunction
         }
         //
         // This is the single funnel through which all built-in functions are encapsulated, so it is where a call site's
-        // options are checked against the options this function declares, and its in-call ORDER BY against whether this
-        // function takes one.
+        // options and in-call ORDER BY are checked against what this function takes.
         //
-        return Verify.verifyNotNull(encapsulationFunction)
-                .encapsulate(this, validateAndNormalizeOptions(validateOrderingParts(arguments)));
+        validateOrderingParts(arguments);
+        return Verify.verifyNotNull(encapsulationFunction).encapsulate(this, validateAndNormalizeOptions(arguments));
     }
 }
