@@ -1669,6 +1669,16 @@ class TypeTest {
         }
     }
 
+    @Test
+    void recordIsNamedOnlyForUserGivenNames() {
+        final var fields = ImmutableList.of(Type.Record.Field.of(Type.primitiveType(Type.TypeCode.INT), Optional.of("a")));
+        final var unnamed = Type.Record.fromFields(false, fields);
+        assertThat(unnamed.isNamed()).isFalse();
+        assertThat(unnamed.withName(ProtoUtils.uniqueTypeName()).isNamed()).isFalse();
+        assertThat(unnamed.withName("R1").isNamed()).isTrue();
+        assertThat(Type.Record.fromFieldsWithName("R1", false, fields).isNamed()).isTrue();
+    }
+
     @ParameterizedTest
     @ArgumentsSource(MaximumTypeTestCasesProvider.class)
     void testMaximumType(@Nonnull final Type t1, @Nonnull final Type t2, @Nullable final Type expected) {

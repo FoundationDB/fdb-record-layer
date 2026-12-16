@@ -32,6 +32,7 @@ import com.apple.foundationdb.record.planprotos.PValue;
 import com.apple.foundationdb.record.planprotos.PVariadicFunctionValue;
 import com.apple.foundationdb.record.planprotos.PVariadicFunctionValue.PPhysicalOperator;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStoreBase;
+import com.apple.foundationdb.record.query.expressions.Comparisons;
 import com.apple.foundationdb.record.query.plan.cascades.AliasMap;
 import com.apple.foundationdb.record.query.plan.cascades.BuiltInFunction;
 import com.apple.foundationdb.record.query.plan.cascades.CallSiteArguments;
@@ -413,7 +414,7 @@ public final class VariadicFunctionValue extends AbstractValue {
             String max = (String) args.get(0);
             for (Object s : args) {
                 if (s == null) return null;
-                if (((String) s).compareTo(max) > 0) max = (String) s;
+                if (Comparisons.compareStrings((String) s, max) > 0) max = (String) s;
             }
             return max;
         }),
@@ -462,7 +463,7 @@ public final class VariadicFunctionValue extends AbstractValue {
             String min = (String) args.get(0);
             for (Object s : args) {
                 if (s == null) return null;
-                if (((String) s).compareTo(min) < 0) min = (String) s;
+                if (Comparisons.compareStrings((String) s, min) < 0) min = (String) s;
             }
             return min;
         }),

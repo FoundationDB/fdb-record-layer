@@ -1,0 +1,151 @@
+string-order:
+-   query: EXPLAIN select id from t where a = 1 and c = 1 order by v
+    ref: string-order.yamsql:45
+    explain: 'COVERING(T_C [EQUALS promote(@c7 AS LONG)] -> [C: KEY:[0], ID: KEY:[3],
+        V: KEY:[1]]) ∩ COVERING(T_A [EQUALS promote(@c7 AS LONG)] -> [A: KEY:[0],
+        ID: KEY:[3], V: KEY:[1]]) COMPARE BY (_.V, _.ID) | MAP (_.ID AS ID, _.V AS
+        V) | MAP (_.ID AS ID)'
+    task_count: 542
+    task_total_time_ms: 149
+    transform_count: 140
+    transform_time_ms: 97
+    transform_yield_count: 46
+    insert_time_ms: 6
+    insert_new_count: 56
+    insert_reused_count: 3
+-   query: EXPLAIN select id from t where a = 1 or c = 1 order by v
+    ref: string-order.yamsql:49
+    explain: 'COVERING(T_A [EQUALS promote(@c7 AS LONG)] -> [A: KEY:[0], ID: KEY:[3],
+        V: KEY:[1]]) ∪ COVERING(T_C [EQUALS promote(@c7 AS LONG)] -> [C: KEY:[0],
+        ID: KEY:[3], V: KEY:[1]]) COMPARE BY (_.V, _.ID) | MAP (_.ID AS ID, _.V AS
+        V) | MAP (_.ID AS ID)'
+    task_count: 1086
+    task_total_time_ms: 103
+    transform_count: 264
+    transform_time_ms: 49
+    transform_yield_count: 85
+    insert_time_ms: 6
+    insert_new_count: 124
+    insert_reused_count: 14
+-   query: EXPLAIN select id from t where v = 'ｱ' or v = '😀' order by v
+    ref: string-order.yamsql:53
+    explain: 'COVERING(T_V [EQUALS promote(@c7 AS STRING)] -> [ID: KEY:[2], V: KEY:[0]])
+        ∪ COVERING(T_V [EQUALS promote(@c11 AS STRING)] -> [ID: KEY:[2], V: KEY:[0]])
+        COMPARE BY (_.V, _.ID) | MAP (_.ID AS ID, _.V AS V) | MAP (_.ID AS ID)'
+    task_count: 3881
+    task_total_time_ms: 172
+    transform_count: 638
+    transform_time_ms: 54
+    transform_yield_count: 181
+    insert_time_ms: 16
+    insert_new_count: 446
+    insert_reused_count: 38
+-   query: EXPLAIN select id from t where v in ('😀', 'ｱ') order by v
+    ref: string-order.yamsql:57
+    explain: '[IN arrayDistinct(@c7) SORTED] | INJOIN q0 -> { COVERING(T_V [EQUALS
+        q0._0] -> [ID: KEY:[2], V: KEY:[0]]) | MAP (_.ID AS ID, _.V AS V) } | MAP
+        (_.ID AS ID)'
+    task_count: 1505
+    task_total_time_ms: 83
+    transform_count: 391
+    transform_time_ms: 37
+    transform_yield_count: 111
+    insert_time_ms: 4
+    insert_new_count: 179
+    insert_reused_count: 4
+-   query: EXPLAIN select id from t where a in (1, 2) order by v
+    ref: string-order.yamsql:61
+    explain: '[IN arrayDistinct(promote(@c7 AS ARRAY(LONG)))] INUNION q0 -> { COVERING(T_A
+        [EQUALS q0._0] -> [A: KEY:[0], ID: KEY:[3], V: KEY:[1]]) | MAP (_.ID AS ID,
+        _.V AS V) } COMPARE BY (_.V, _.ID) | MAP (_.ID AS ID)'
+    task_count: 922
+    task_total_time_ms: 48
+    transform_count: 293
+    transform_time_ms: 23
+    transform_yield_count: 81
+    insert_time_ms: 2
+    insert_new_count: 96
+    insert_reused_count: 3
+-   query: EXPLAIN select id from t where v > 'ｱ'
+    ref: string-order.yamsql:65
+    explain: 'COVERING(T_V [[GREATER_THAN promote(@c7 AS STRING)]] -> [ID: KEY:[2],
+        V: KEY:[0]]) | MAP (_.ID AS ID)'
+    task_count: 939
+    task_total_time_ms: 35
+    transform_count: 217
+    transform_time_ms: 14
+    transform_yield_count: 72
+    insert_time_ms: 2
+    insert_new_count: 111
+    insert_reused_count: 10
+-   query: EXPLAIN select id from t_noidx where v > 'ｱ'
+    ref: string-order.yamsql:69
+    explain: SCAN([IS T_NOIDX]) | FILTER _.V GREATER_THAN promote(@c7 AS STRING) |
+        MAP (_.ID AS ID)
+    task_count: 218
+    task_total_time_ms: 7
+    transform_count: 64
+    transform_time_ms: 3
+    transform_yield_count: 17
+    insert_time_ms: 0
+    insert_new_count: 22
+    insert_reused_count: 2
+-   query: EXPLAIN select id from t where v < '😀'
+    ref: string-order.yamsql:73
+    explain: 'COVERING(T_V [[LESS_THAN promote(@c7 AS STRING)]] -> [ID: KEY:[2], V:
+        KEY:[0]]) | MAP (_.ID AS ID)'
+    task_count: 939
+    task_total_time_ms: 32
+    transform_count: 217
+    transform_time_ms: 13
+    transform_yield_count: 72
+    insert_time_ms: 2
+    insert_new_count: 111
+    insert_reused_count: 10
+-   query: EXPLAIN select id from t_noidx where v < '😀'
+    ref: string-order.yamsql:77
+    explain: SCAN([IS T_NOIDX]) | FILTER _.V LESS_THAN promote(@c7 AS STRING) | MAP
+        (_.ID AS ID)
+    task_count: 218
+    task_total_time_ms: 8
+    transform_count: 64
+    transform_time_ms: 4
+    transform_yield_count: 17
+    insert_time_ms: 0
+    insert_new_count: 22
+    insert_reused_count: 2
+-   query: EXPLAIN select id, v > 'ｱ' from t_noidx
+    ref: string-order.yamsql:81
+    explain: SCAN([IS T_NOIDX]) | MAP (_.ID AS ID, _.V gt @c5 AS _1)
+    task_count: 144
+    task_total_time_ms: 5
+    transform_count: 40
+    transform_time_ms: 3
+    transform_yield_count: 13
+    insert_time_ms: 0
+    insert_new_count: 12
+    insert_reused_count: 2
+-   query: EXPLAIN select id from t where v > '😀' and v > 'ｱ'
+    ref: string-order.yamsql:85
+    explain: 'COVERING(T_V [[GREATER_THAN promote(@c11 AS STRING) && GREATER_THAN
+        promote(@c7 AS STRING)]] -> [ID: KEY:[2], V: KEY:[0]]) | MAP (_.ID AS ID)'
+    task_count: 939
+    task_total_time_ms: 30
+    transform_count: 217
+    transform_time_ms: 13
+    transform_yield_count: 72
+    insert_time_ms: 2
+    insert_new_count: 111
+    insert_reused_count: 10
+-   query: EXPLAIN select id from t where v < 'ｱ' and v < '😀'
+    ref: string-order.yamsql:89
+    explain: 'COVERING(T_V [[LESS_THAN promote(@c11 AS STRING) && LESS_THAN promote(@c7
+        AS STRING)]] -> [ID: KEY:[2], V: KEY:[0]]) | MAP (_.ID AS ID)'
+    task_count: 939
+    task_total_time_ms: 25
+    transform_count: 217
+    transform_time_ms: 11
+    transform_yield_count: 72
+    insert_time_ms: 1
+    insert_new_count: 111
+    insert_reused_count: 10

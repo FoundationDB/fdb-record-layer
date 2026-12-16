@@ -1,0 +1,93 @@
+#
+# string-order.yamsql
+#
+# This source file is part of the FoundationDB open source project
+#
+# Copyright 2026 Apple Inc. and the FoundationDB project authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Strings compare by code point, the order in which an index returns them, wherever they are compared at run time:
+# merges, sorted IN-lists, combined scan ranges, filters, comparisons and GREATEST/LEAST. By code point
+# 'ｱ' (U+FF71, half-width katakana A) < 'ｱｱ' < '😀' (U+1F600); String.compareTo (UTF-16 code units) puts '😀' first.
+---
+options:
+    supported_version: !current_version
+---
+schema_template:
+    create table t(id bigint, a bigint, c bigint, v string, primary key(id))
+    create index t_v on t(v)
+    create index t_a on t(a, v)
+    create index t_c on t(c, v)
+    create table t_noidx(id bigint, a bigint, c bigint, v string, primary key(id))
+---
+setup:
+  steps:
+    - query: insert into t values (1, 1, 2, 'ｱ'), (2, 1, 1, '😀'), (3, 2, 3, 'ｱｱ')
+    - query: insert into t_noidx values (1, 1, 2, 'ｱ'), (2, 1, 1, '😀'), (3, 2, 3, 'ｱｱ')
+---
+test_block:
+  name: string-order
+  preset: single_repetition_ordered
+  tests:
+    -
+      - query: select id from t where a = 1 and c = 1 order by v
+      - explain: "COVERING(T_C [EQUALS promote(@c7 AS LONG)] -> [C: KEY:[0], ID: KEY:[3], V: KEY:[1]]) ∩ COVERING(T_A [EQUALS promote(@c7 AS LONG)] -> [A: KEY:[0], ID: KEY:[3], V: KEY:[1]]) COMPARE BY (_.V, _.ID) | MAP (_.ID AS ID, _.V AS V) | MAP (_.ID AS ID)"
+      - result: [{2}]
+    -
+      - query: select id from t where a = 1 or c = 1 order by v
+      - explain: "COVERING(T_A [EQUALS promote(@c7 AS LONG)] -> [A: KEY:[0], ID: KEY:[3], V: KEY:[1]]) ∪ COVERING(T_C [EQUALS promote(@c7 AS LONG)] -> [C: KEY:[0], ID: KEY:[3], V: KEY:[1]]) COMPARE BY (_.V, _.ID) | MAP (_.ID AS ID, _.V AS V) | MAP (_.ID AS ID)"
+      - result: [{1}, {2}]
+    -
+      - query: select id from t where v = 'ｱ' or v = '😀' order by v
+      - explain: "COVERING(T_V [EQUALS promote(@c7 AS STRING)] -> [ID: KEY:[2], V: KEY:[0]]) ∪ COVERING(T_V [EQUALS promote(@c11 AS STRING)] -> [ID: KEY:[2], V: KEY:[0]]) COMPARE BY (_.V, _.ID) | MAP (_.ID AS ID, _.V AS V) | MAP (_.ID AS ID)"
+      - result: [{1}, {2}]
+    -
+      - query: select id from t where v in ('😀', 'ｱ') order by v
+      - explain: "[IN arrayDistinct(@c7) SORTED] | INJOIN q0 -> { COVERING(T_V [EQUALS q0._0] -> [ID: KEY:[2], V: KEY:[0]]) | MAP (_.ID AS ID, _.V AS V) } | MAP (_.ID AS ID)"
+      - result: [{1}, {2}]
+    -
+      - query: select id from t where a in (1, 2) order by v
+      - explain: "[IN arrayDistinct(promote(@c7 AS ARRAY(LONG)))] INUNION q0 -> { COVERING(T_A [EQUALS q0._0] -> [A: KEY:[0], ID: KEY:[3], V: KEY:[1]]) | MAP (_.ID AS ID, _.V AS V) } COMPARE BY (_.V, _.ID) | MAP (_.ID AS ID)"
+      - result: [{1}, {3}, {2}]
+    -
+      - query: select id from t where v > 'ｱ'
+      - explain: "COVERING(T_V [[GREATER_THAN promote(@c7 AS STRING)]] -> [ID: KEY:[2], V: KEY:[0]]) | MAP (_.ID AS ID)"
+      - result: [{3}, {2}]
+    -
+      - query: select id from t_noidx where v > 'ｱ'
+      - explain: "SCAN([IS T_NOIDX]) | FILTER _.V GREATER_THAN promote(@c7 AS STRING) | MAP (_.ID AS ID)"
+      - unorderedResult: [{2}, {3}]
+    -
+      - query: select id from t where v < '😀'
+      - explain: "COVERING(T_V [[LESS_THAN promote(@c7 AS STRING)]] -> [ID: KEY:[2], V: KEY:[0]]) | MAP (_.ID AS ID)"
+      - result: [{1}, {3}]
+    -
+      - query: select id from t_noidx where v < '😀'
+      - explain: "SCAN([IS T_NOIDX]) | FILTER _.V LESS_THAN promote(@c7 AS STRING) | MAP (_.ID AS ID)"
+      - unorderedResult: [{1}, {3}]
+    -
+      - query: select id, v > 'ｱ' from t_noidx
+      - explain: "SCAN([IS T_NOIDX]) | MAP (_.ID AS ID, _.V gt @c5 AS _1)"
+      - unorderedResult: [{1, false}, {2, true}, {3, true}]
+    -
+      - query: select id from t where v > '😀' and v > 'ｱ'
+      - explain: "COVERING(T_V [[GREATER_THAN promote(@c11 AS STRING) && GREATER_THAN promote(@c7 AS STRING)]] -> [ID: KEY:[2], V: KEY:[0]]) | MAP (_.ID AS ID)"
+      - result: []
+    -
+      - query: select id from t where v < 'ｱ' and v < '😀'
+      - explain: "COVERING(T_V [[LESS_THAN promote(@c11 AS STRING) && LESS_THAN promote(@c7 AS STRING)]] -> [ID: KEY:[2], V: KEY:[0]]) | MAP (_.ID AS ID)"
+      - result: []
+    -
+      - query: select id, greatest(v, 'ｱｱ') as g, least(v, 'ｱｱ') as l from t_noidx
+      - unorderedResult: [{ID: 1, G: 'ｱｱ', L: 'ｱ'}, {ID: 2, G: '😀', L: 'ｱｱ'}, {ID: 3, G: 'ｱｱ', L: 'ｱｱ'}]
