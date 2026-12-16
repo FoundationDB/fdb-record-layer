@@ -22,6 +22,7 @@ package com.apple.foundationdb.record.provider.foundationdb;
 
 import com.apple.foundationdb.record.IndexEntry;
 import com.apple.foundationdb.record.IndexScanType;
+import com.apple.foundationdb.record.IndexState;
 import com.apple.foundationdb.record.ScanProperties;
 import com.apple.foundationdb.record.TestRecords1Proto;
 import com.apple.foundationdb.record.TupleRange;
@@ -30,9 +31,9 @@ import com.apple.foundationdb.record.metadata.IndexOptions;
 import com.apple.foundationdb.record.metadata.IndexTypes;
 import com.apple.foundationdb.record.metadata.expressions.EmptyKeyExpression;
 import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
-import com.apple.foundationdb.record.provider.foundationdb.indexing.IndexingRangeSet;
 import com.apple.foundationdb.tuple.Tuple;
 import com.google.protobuf.Descriptors;
+import com.google.protobuf.Message;
 import com.google.protobuf.MessageOrBuilder;
 import org.junit.jupiter.api.Test;
 
@@ -84,19 +85,20 @@ class OnlineIndexScrubberAutoQATest extends OnlineIndexerTest {
         return index;
     }
 
+    private Index setUpIndex(Index index, FDBRecordStoreTestBase.RecordMetaDataHook hook, List<? extends Message> records) {
+        openSimpleMetaData(hook);
+        try (FDBRecordContext context = openContext()) {
+            records.forEach(recordStore::saveRecord);
+            context.commit();
+        }
+        buildIndexClean(index);
+        return index;
+    }
+
     private void clearIndexKeys(Index index, List<Tuple> keys) {
         try (FDBRecordContext context = openContext()) {
             for (Tuple key : keys) {
                 context.ensureActive().clear(recordStore.indexSubspace(index).pack(key));
-            }
-            context.commit();
-        }
-    }
-
-    private void clearRecordsOnly(List<Long> recNos) {
-        try (FDBRecordContext context = openContext()) {
-            for (Long recNo : recNos) {
-                context.ensureActive().clear(recordStore.recordsSubspace().subspace(Tuple.from(recNo)).range());
             }
             context.commit();
         }
@@ -119,15 +121,6 @@ class OnlineIndexScrubberAutoQATest extends OnlineIndexerTest {
         try (FDBRecordContext context = openContext()) {
             return context.asyncToSync(FDBStoreTimer.Waits.WAIT_SCAN_INDEX_RECORDS,
                     recordStore.scanIndex(index, IndexScanType.BY_VALUE, TupleRange.ALL, null, ScanProperties.FORWARD_SCAN).asList());
-        }
-    }
-
-    private boolean isScrubRangeSetEmpty(Index index, boolean missing) {
-        try (FDBRecordContext context = openContext()) {
-            final IndexingRangeSet rangeSet = missing ?
-                                              IndexingRangeSet.forScrubbingRecords(recordStore, index, 0) :
-                                              IndexingRangeSet.forScrubbingIndex(recordStore, index, 0);
-            return context.asyncToSync(FDBStoreTimer.Waits.WAIT_ONLINE_BUILD_INDEX, rangeSet.isEmptyAsync());
         }
     }
 
@@ -167,5 +160,37 @@ class OnlineIndexScrubberAutoQATest extends OnlineIndexerTest {
         assertThat(filter.armed.get()).as("hook should have fired").isFalse();
         assertThat(res).isEqualTo(1);
         assertThat(timer.getCount(FDBStoreTimer.Counts.INDEX_SCRUBBER_MISSING_ENTRIES)).isEqualTo(1);
+    }
+
+    @Test
+    void scrubMissingIndexEntriesRepairsUniquePendingDuplicate() {
+        // BUG AQA-44: repairing a missing entry of a READABLE_UNIQUE_PENDING index (which IndexScrubbing explicitly
+        // accepts) throws RecordIndexUniquenessViolation when the record is one of the already-known duplicates, which
+        // aborts the whole scrub. Spec: ScrubbingPolicy.Builder.setAllowRepair "if true (default), report errors up to
+        // requested limits, but always repair"; IndexScrubbing "scrubbing only scannable index (in readable or
+        // readable-unique-pending state)".
+        // The missing entry of a duplicate record in a unique-pending index is reported and restored.
+        final Index index = new Index("tgt_index", field("num_value_2"), EmptyKeyExpression.EMPTY, IndexTypes.VALUE, IndexOptions.UNIQUE_OPTIONS);
+        openSimpleMetaData(allIndexesHook(List.of(index)));
+        try (FDBRecordContext context = openContext()) {
+            recordStore.markIndexDisabled(index).join();
+            // records 3 and 9 share num_value_2 == 3
+            IntStream.range(0, 10).forEach(i -> recordStore.saveRecord(TestRecords1Proto.MySimpleRecord.newBuilder()
+                    .setRecNo(i).setNumValue2(i == 9 ? 3 : i).build()));
+            context.commit();
+        }
+        try (OnlineIndexer indexer = newIndexerBuilder(index)
+                .setIndexingPolicy(OnlineIndexer.IndexingPolicy.newBuilder().allowUniquePendingState())
+                .build()) {
+            indexer.buildIndex(true);
+        }
+        try (FDBRecordContext context = openContext()) {
+            assertThat(recordStore.getIndexState(index)).isEqualTo(IndexState.READABLE_UNIQUE_PENDING);
+            context.commit();
+        }
+        clearIndexKeys(index, List.of(Tuple.from(3, 9L)));
+
+        assertThat(scrub(index, new FDBStoreTimer(), true, 100, policy -> { })).isEqualTo(1);
+        assertThat(scanIndex(index)).hasSize(10);
     }
 }

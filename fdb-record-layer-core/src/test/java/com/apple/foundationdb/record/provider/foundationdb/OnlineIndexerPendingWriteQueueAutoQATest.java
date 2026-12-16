@@ -22,12 +22,10 @@ package com.apple.foundationdb.record.provider.foundationdb;
 
 import com.apple.foundationdb.record.ExecuteProperties;
 import com.apple.foundationdb.record.IndexBuildProto;
-import com.apple.foundationdb.record.IndexScanType;
 import com.apple.foundationdb.record.IndexState;
 import com.apple.foundationdb.record.RecordCoreException;
 import com.apple.foundationdb.record.ScanProperties;
 import com.apple.foundationdb.record.TestRecords1Proto;
-import com.apple.foundationdb.record.TupleRange;
 import com.apple.foundationdb.record.metadata.Index;
 import com.apple.foundationdb.record.provider.foundationdb.indexes.ValueIndexMaintainerWithQueue;
 import com.apple.foundationdb.record.provider.foundationdb.queue.PendingWritesQueueEntry;
@@ -37,14 +35,7 @@ import com.google.protobuf.Message;
 import org.junit.jupiter.api.Test;
 
 import javax.annotation.Nonnull;
-import javax.annotation.Nullable;
 import java.util.List;
-import java.util.Map;
-import java.util.TreeMap;
-import java.util.concurrent.Semaphore;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Consumer;
 
 import static com.apple.foundationdb.record.metadata.Key.Expressions.field;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -65,18 +56,6 @@ class OnlineIndexerPendingWriteQueueAutoQATest extends OnlineIndexerTest {
         enqueueRecords(List.of(1, 3, 5, 7, 9));
         final ScanProperties skipTwo = new ScanProperties(ExecuteProperties.newBuilder().setSkip(2).build());
         assertThat(queuedRecNos(skipTwo)).containsExactly(5L, 7L, 9L);
-    }
-
-    @Nonnull
-    private static TestRecords1Proto.MySimpleRecord largeRecord(final int recNo, final int numValue2) {
-        final TestRecords1Proto.MySimpleRecord.Builder builder = TestRecords1Proto.MySimpleRecord.newBuilder()
-                .setRecNo(recNo)
-                .setNumValue2(numValue2)
-                .setNumValueUnique(recNo * 1139);
-        for (int i = 0; i < 70_000; i++) {
-            builder.addRepeater(1);
-        }
-        return builder.build();
     }
 
     private void enqueueRecords(@Nonnull final List<Integer> recNos) {
@@ -119,80 +98,11 @@ class OnlineIndexerPendingWriteQueueAutoQATest extends OnlineIndexerTest {
         return (Long)rec.getField(rec.getDescriptorForType().findFieldByName("rec_no"));
     }
 
-    private void runInStore(@Nonnull final Consumer<FDBRecordStore> action) {
-        try (FDBRecordContext context = fdb.openContext()) {
-            final FDBRecordStore store = createStoreBuilder().setContext(context)
-                    .createOrOpen(FDBRecordStoreBase.StoreExistenceCheck.NONE);
-            action.accept(store);
-            context.commit();
-        }
-    }
-
-    @Nonnull
-    private Map<Long, Long> indexContents(@Nonnull final Index index) {
-        try (FDBRecordContext context = openContext()) {
-            final Map<Long, Long> contents = new TreeMap<>();
-            recordStore.scanIndex(index, IndexScanType.BY_VALUE, TupleRange.ALL, null, ScanProperties.FORWARD_SCAN)
-                    .forEach(entry -> {
-                        final Long previous = contents.put(entry.getKey().getLong(1), entry.getKey().getLong(0));
-                        assertThat(previous).as("duplicate index entry for record %s", entry.getKey().getLong(1)).isNull();
-                    }).join();
-            context.commit();
-            return contents;
-        }
-    }
-
-    private void populateEvenRecords(final int numRecords) {
-        openSimpleMetaData();
-        try (FDBRecordContext context = openContext()) {
-            for (int i = 0; i < numRecords; i++) {
-                final int recNo = 2 * i;
-                saveSimpleRecord(recordStore, recNo, recNo * 19);
-            }
-            context.commit();
-        }
-    }
-
     private void saveSimpleRecord(@Nonnull final FDBRecordStore store, final int recNo, final int numValue2) {
         store.saveRecord(TestRecords1Proto.MySimpleRecord.newBuilder()
                 .setRecNo(recNo)
                 .setNumValue2(numValue2)
                 .setNumValueUnique(recNo * 1139)
                 .build());
-    }
-
-    private void buildIndexPausingOnceForWrites(@Nonnull final OnlineIndexer.Builder indexerBuilder,
-                                                @Nonnull final Runnable whilePaused) throws InterruptedException {
-        final Semaphore pauseSemaphore = new Semaphore(1);
-        final Semaphore startBuildingSemaphore = new Semaphore(1);
-        pauseSemaphore.acquire();
-        startBuildingSemaphore.acquire();
-        final AtomicBoolean passed = new AtomicBoolean(false);
-        final AtomicReference<Throwable> buildFailure = new AtomicReference<>();
-
-        final Thread indexerThread = new Thread(() -> {
-            try (OnlineIndexer indexer = indexerBuilder
-                    .setConfigLoader(old -> pauseAfterOnePass(old, passed, startBuildingSemaphore, pauseSemaphore))
-                    .build()) {
-                indexer.buildIndex(true);
-            } catch (Throwable t) {
-                buildFailure.set(t);
-            }
-        });
-        indexerThread.start();
-        startBuildingSemaphore.acquire();
-        startBuildingSemaphore.release();
-
-        @Nullable Throwable writeFailure = null;
-        try {
-            whilePaused.run();
-        } catch (Throwable t) {
-            writeFailure = t;
-        }
-
-        pauseSemaphore.release();
-        indexerThread.join();
-        assertThat(writeFailure).as("the concurrent writes failed").isNull();
-        assertThat(buildFailure.get()).as("the build failed").isNull();
     }
 }

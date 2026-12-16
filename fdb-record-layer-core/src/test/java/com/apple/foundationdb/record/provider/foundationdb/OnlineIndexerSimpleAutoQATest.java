@@ -26,9 +26,6 @@ import com.apple.foundationdb.record.ScanProperties;
 import com.apple.foundationdb.record.TestRecords1Proto;
 import com.apple.foundationdb.record.TupleRange;
 import com.apple.foundationdb.record.metadata.Index;
-import com.apple.foundationdb.record.metadata.IndexTypes;
-import com.apple.foundationdb.record.metadata.expressions.EmptyKeyExpression;
-import com.apple.foundationdb.record.metadata.expressions.GroupingKeyExpression;
 import com.apple.foundationdb.record.provider.foundationdb.indexes.ValueIndexMaintainerWithQueue;
 import com.apple.foundationdb.tuple.Tuple;
 import org.junit.jupiter.api.Test;
@@ -43,7 +40,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 class OnlineIndexerSimpleAutoQATest extends OnlineIndexerTest {
 
     private final Index queueIndex = new Index("simple$num_value_2_queue", field("num_value_2"), ValueIndexMaintainerWithQueue.Factory.INDEX_TYPE);
-    private final Index countIndex = new Index("simple$count_aqa", new GroupingKeyExpression(EmptyKeyExpression.EMPTY, 0), IndexTypes.COUNT);
 
     private void saveSimple(final long recNo, final int numValue2) {
         recordStore.saveRecord(TestRecords1Proto.MySimpleRecord.newBuilder()
