@@ -24,6 +24,7 @@ import com.apple.foundationdb.record.EvaluationContext;
 import com.apple.foundationdb.record.query.expressions.Comparisons;
 import com.apple.foundationdb.record.query.plan.cascades.AliasMap;
 import com.apple.foundationdb.record.query.plan.cascades.CorrelationIdentifier;
+import com.apple.foundationdb.record.query.plan.cascades.ValueEquivalence;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
 import com.apple.foundationdb.record.query.plan.cascades.values.LiteralValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.QuantifiedObjectValue;
@@ -34,6 +35,7 @@ import org.junit.jupiter.api.Test;
 import javax.annotation.Nonnull;
 
 import static com.apple.foundationdb.record.query.plan.cascades.values.ValueTestHelpers.field;
+import static com.apple.foundationdb.record.query.plan.cascades.values.ValueTestHelpers.qov;
 import static com.apple.foundationdb.record.query.plan.cascades.values.ValueTestHelpers.rcv;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -109,5 +111,23 @@ class QueryPredicateAutoQATest {
         final RangeConstraints second = range(simple(Comparisons.Type.GREATER_THAN, 5));
         assertThat(first.semanticEquals(second, AliasMap.emptyMap())).isTrue();
         assertThat(first.semanticHashCode()).isEqualTo(second.semanticHashCode());
+    }
+
+    @Test
+    void isNullDoesNotImplyLessThanCandidate() {
+        // BUG AQA-49: RangeConstraints uses tuple order (NULL lowest), so Range.lessThan encloses singleton(NULL) and
+        // x IS NULL is said to imply a filtered-index predicate x < c; Cascades can then answer IS NULL from a sparse
+        // index that has no NULL entries (0 rows). Spec: QueryPredicate.impliesCandidatePredicateMaybe @return; SQL
+        // three-valued logic (NULL < c is not TRUE).
+        // x IS NULL does not imply x < 'm' (NULL < 'm' is not TRUE), so the query predicate must not map to a filtered
+        // index whose filter is x < 'm': that index has no entries for rows where x is NULL.
+        final Value value = field(qov(), "a");
+        final PredicateWithValueAndRanges query = PredicateWithValueAndRanges.sargable(value,
+                range(new Comparisons.NullComparison(Comparisons.Type.IS_NULL)));
+        final PredicateWithValueAndRanges candidate = PredicateWithValueAndRanges.sargable(value,
+                range(simple(Comparisons.Type.LESS_THAN, "m")));
+
+        assertThat(query.impliesCandidatePredicateMaybe(ValueEquivalence.empty(), query, candidate, EvaluationContext.empty()))
+                .isEmpty();
     }
 }

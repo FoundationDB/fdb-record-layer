@@ -20,29 +20,15 @@
 
 package com.apple.foundationdb.relational.recordlayer.query.cache;
 
-import com.apple.foundationdb.record.IndexState;
-import com.apple.foundationdb.record.RecordStoreState;
-import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStoreBase;
-import com.apple.foundationdb.record.util.pair.Pair;
 import com.apple.foundationdb.relational.api.Options;
 import com.apple.foundationdb.relational.api.exceptions.RelationalException;
 import com.apple.foundationdb.relational.api.metrics.MetricCollector;
 import com.apple.foundationdb.relational.api.metrics.RelationalMetric;
-import com.apple.foundationdb.relational.recordlayer.AbstractDatabase;
-import com.apple.foundationdb.relational.recordlayer.EmbeddedRelationalConnection;
 import com.apple.foundationdb.relational.recordlayer.EmbeddedRelationalExtension;
 import com.apple.foundationdb.relational.recordlayer.RelationalConnectionRule;
-import com.apple.foundationdb.relational.recordlayer.metadata.RecordLayerSchemaTemplate;
-import com.apple.foundationdb.relational.recordlayer.query.Plan;
-import com.apple.foundationdb.relational.recordlayer.query.PlanContext;
-import com.apple.foundationdb.relational.recordlayer.query.PlanGenerator;
-import com.apple.foundationdb.relational.recordlayer.query.PlannerConfiguration;
-import com.apple.foundationdb.relational.recordlayer.query.QueryPlan;
-import com.apple.foundationdb.relational.util.Assert;
 import com.apple.foundationdb.relational.utils.DatabaseRule;
 import com.apple.foundationdb.relational.utils.SimpleDatabaseRule;
 import com.apple.foundationdb.relational.utils.TestSchemas;
-import com.google.common.testing.FakeTicker;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -52,9 +38,6 @@ import java.net.URI;
 import java.sql.DriverManager;
 import java.util.EnumMap;
 import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
-import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -81,15 +64,6 @@ public class RelationalPlanCacheAutoQATest {
     public final DatabaseRule secondDatabase = new DatabaseRule(
             URI.create("/TEST/" + RelationalPlanCacheAutoQATest.class.getSimpleName() + "_SECOND"), Options.none());
 
-    @Nonnull
-    private static final String i1970 = "IDX_1970";
-
-    @Nonnull
-    private static final String i1980 = "IDX_1980";
-
-    @Nonnull
-    private static final String Scan = "SCAN";
-
     private static final class CountingMetricCollector implements MetricCollector {
         @Nonnull
         private final Map<RelationalMetric.RelationalCount, Integer> counts = new EnumMap<>(RelationalMetric.RelationalCount.class);
@@ -108,102 +82,6 @@ public class RelationalPlanCacheAutoQATest {
         int count(@Nonnull final RelationalMetric.RelationalCount count) {
             return counts.getOrDefault(count, 0);
         }
-    }
-
-    @Nonnull
-    private RelationalPlanCache getCache(@Nonnull final FakeTicker ticker) {
-        return RelationalPlanCache.newRelationalCacheBuilder()
-                .setSize(2)
-                .setSecondarySize(2)
-                .setTertiarySize(2)
-                .setTtl(20)
-                .setSecondaryTtl(10)
-                .setTertiaryTtl(5)
-                .setExecutor(Runnable::run)
-                .setSecondaryExecutor(Runnable::run)
-                .setTertiaryExecutor(Runnable::run)
-                .setTicker(ticker)
-                .build();
-    }
-
-    @Nonnull
-    private PlanGenerator getPlanGenerator(@Nonnull final RelationalPlanCache cache,
-                                           @Nonnull final String schemaTemplateName,
-                                           int schemaTemplateVersion,
-                                           @Nonnull final Set<String> readableIndexes,
-                                           @Nonnull final Options options,
-                                           @Nonnull final MetricCollector metricCollector) throws Exception {
-        final var schemaName = connection.getSchema();
-        final var embeddedConnection = Assert.castUnchecked(connection.getUnderlyingEmbeddedConnection(), EmbeddedRelationalConnection.class);
-        final var schemaTemplate = embeddedConnection.getSchemaTemplate().unwrap(RecordLayerSchemaTemplate.class).toBuilder()
-                .setVersion(schemaTemplateVersion).setName(schemaTemplateName).build();
-        final AbstractDatabase recordLayerDatabase = embeddedConnection.getRecordLayerDatabase();
-        final var storeState = new RecordStoreState(null, readableIndexes.stream()
-                .map(index -> Pair.of(index, IndexState.READABLE))
-                .collect(Collectors.toMap(Pair::getKey, Pair::getValue)));
-        final FDBRecordStoreBase<?> store = recordLayerDatabase.loadSchema(schemaName).loadStore().unwrap(FDBRecordStoreBase.class);
-        final PlanContext planContext = PlanContext.Builder
-                .create()
-                .fromDatabase(recordLayerDatabase)
-                .fromRecordStore(store, options)
-                .withSchemaTemplate(schemaTemplate)
-                .withMetricsCollector(metricCollector)
-                .withPlannerConfiguration(PlannerConfiguration.of(Optional.of(readableIndexes), options))
-                .build();
-        return PlanGenerator.create(Optional.of(cache), planContext, store.getRecordMetaData(), storeState,
-                store.getIndexMaintainerRegistry(), options);
-    }
-
-    @Nonnull
-    private String planQuery(@Nonnull final RelationalPlanCache cache,
-                             @Nonnull final String query,
-                             @Nonnull final String schemaTemplateName,
-                             int schemaTemplateVersion,
-                             @Nonnull final Options options,
-                             @Nonnull final MetricCollector metricCollector) throws Exception {
-        connection.setAutoCommit(false);
-        connection.getUnderlyingEmbeddedConnection().createNewTransaction();
-        final Plan<?> plan;
-        try {
-            final var planGenerator = getPlanGenerator(cache, schemaTemplateName, schemaTemplateVersion,
-                    Set.of(i1970, i1980), options, metricCollector);
-            plan = planGenerator.getPlan(query);
-        } finally {
-            connection.rollback();
-            connection.setAutoCommit(true);
-        }
-        return inferScanType(plan);
-    }
-
-    @Nonnull
-    private static String inferScanType(@Nonnull final Plan<?> plan) {
-        assertThat(plan).isInstanceOf(QueryPlan.PhysicalQueryPlan.class);
-        final var desc = ((QueryPlan.PhysicalQueryPlan) plan).getRecordQueryPlan().toString();
-        if (desc.contains(i1970)) {
-            return i1970;
-        } else if (desc.contains(i1980)) {
-            return i1980;
-        } else {
-            return Scan;
-        }
-    }
-
-    private static int numTertiaryEntries(@Nonnull final RelationalPlanCache cache) {
-        int result = 0;
-        for (final var key : Set.copyOf(cache.getStats().getAllKeys())) {
-            for (final var secondaryKey : Set.copyOf(cache.getStats().getAllSecondaryKeys(key))) {
-                result += cache.getStats().getAllTertiaryMappings(key, secondaryKey).size();
-            }
-        }
-        return result;
-    }
-
-    private static int numSecondaryEntries(@Nonnull final RelationalPlanCache cache) {
-        int result = 0;
-        for (final var key : Set.copyOf(cache.getStats().getAllKeys())) {
-            result += cache.getStats().getAllSecondaryKeys(key).size();
-        }
-        return result;
     }
 
     @Test

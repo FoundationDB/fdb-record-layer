@@ -29,6 +29,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -76,5 +77,4 @@ public class KeySpaceDirectoryAutoQATest {
         }
         assertThat(dir.isValueValid(5)).isTrue();
     }
-
 }

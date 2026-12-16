@@ -42,17 +42,41 @@ setup:
                (4, 30, 'w')
 ---
 test_block:
-  name: left-then-inner-join-auto-qa
+  name: left-outer-join-auto-qa
   preset: single_repetition_ordered
   tests:
     -
-      # LEFT JOIN followed by an INNER JOIN on the null-supplying side: the inner join discards the null-padded rows.
-      # BUG AQA-20: the Cascades planner fails with an internal IllegalArgumentException ("Node ... is not an element
-      # of this graph", Traversal.pruneUnreferencedRefs) instead of planning this query. Spec: JOIN.rst lists INNER and
-      # LEFT OUTER JOIN as supported, with no restriction on chaining them.
-      - query: SELECT "l"."id", "r2"."w" FROM "l" LEFT JOIN "r" ON "l"."k" = "r"."k" JOIN "r" "r2" ON "r2"."id" = "r"."id";
+      # Second LEFT JOIN correlated to the null-supplying side of the first: null-padded rows stay null-padded.
+      # BUG AQA-35: a second outer join whose ON applies arithmetic to a column of the first LEFT JOIN's
+      # null-supplying side gets the wrong value, so r2.w is NULL on every row (regression since 71430039d).
+      # Spec: JOIN.rst (LEFT OUTER JOIN null-pads only preserved rows with no match).
+      - query: SELECT "l"."id", "r"."w", "r2"."w" FROM "l" LEFT JOIN "r" ON "l"."k" = "r"."k" LEFT JOIN "r" "r2" ON "r2"."id" = "r"."id" + 2;
       - unorderedResult: [
-          {!l 1, 'x'},
-          {!l 1, 'y'},
-          {!l 4, 'x'},
-          {!l 4, 'y'}]
+          {!l 1, 'x', 'z'},
+          {!l 1, 'y', 'w'},
+          {!l 2, !pos 2: !null _, !pos 3: !null _},
+          {!l 3, !pos 2: !null _, !pos 3: !null _},
+          {!l 4, 'x', 'z'},
+          {!l 4, 'y', 'w'}]
+---
+test_block:
+  name: left-join-on-exists-auto-qa
+  preset: single_repetition_ordered
+  tests:
+    -
+      # An EXISTS subquery in the ON clause must restrict matching: l.id = 4 has no r.id = 5, so it is null-padded.
+      # BUG AQA-42: the EXISTS predicate is dropped (plan: "... | DEFAULT NULL | FLATMAP q1 -> { ISCAN(r$k <,>) |
+      # ON EMPTY NULL ...}" with no filter), so all four r rows are returned. Correlated to the null-supplying side
+      # instead, the query fails with MissingBindingException. Spec: JOIN.rst, ON joinCondition.
+      - query: SELECT "l"."id", "r"."id" FROM "l" LEFT JOIN "r" ON EXISTS (SELECT "r3"."id" FROM "r" "r3" WHERE "r3"."id" = "l"."id" + 1) WHERE "l"."id" = 4;
+      - result: [{!pos 1: !l 4, !pos 2: !null _}]
+---
+test_block:
+  name: inner-join-null-key-auto-qa
+  preset: single_repetition_ordered
+  tests:
+    -
+      # NULL = NULL is UNKNOWN, so l.id = 3 (k NULL) must not match r.id = 3 (k NULL) in an INNER JOIN.
+      # BUG AQA-43 (known upstream as issue #4170): the plan "SCAN([IS l]) | FLATMAP q0 -> { ISCAN(r$k [EQUALS q0.k]) ...}" returns the row (3, 3).
+      - query: SELECT "l"."id", "r"."id" FROM "l" JOIN "r" ON "l"."k" = "r"."k" WHERE "l"."id" = 3;
+      - result: []
