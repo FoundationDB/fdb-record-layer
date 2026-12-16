@@ -142,6 +142,8 @@ final class SqlFunctionCatalogImpl implements SqlFunctionCatalog {
                 .put("sum", argumentsCount -> BuiltInFunctionCatalog.resolve("SUM", argumentsCount))
                 .put("max_ever", argumentsCount -> BuiltInFunctionCatalog.resolve("MAX_EVER", argumentsCount))
                 .put("min_ever", argumentsCount -> BuiltInFunctionCatalog.resolve("MIN_EVER", argumentsCount))
+                .put("bit_or", argumentsCount -> BuiltInFunctionCatalog.resolve("BIT_OR", argumentsCount))
+                .put("bit_and", argumentsCount -> BuiltInFunctionCatalog.resolve("BIT_AND", argumentsCount))
                 .put("java_call", argumentsCount -> BuiltInFunctionCatalog.resolve("java_call", argumentsCount))
                 .put("greatest", argumentsCount -> BuiltInFunctionCatalog.resolve("greatest", argumentsCount))
                 .put("least", argumentsCount -> BuiltInFunctionCatalog.resolve("least", argumentsCount))

@@ -1,0 +1,351 @@
+#
+# bitwise-aggregate-tests.yamsql
+#
+# This source file is part of the FoundationDB open source project
+#
+# Copyright 2021-2026 Apple Inc. and the FoundationDB project authors
+#
+# Licensed under the Apache License, Version 2.0 (the License);
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Tests for the streaming-only bitwise aggregates BIT_OR() and BIT_AND(). Both skip NULL inputs, and both yield NULL
+# (rather than their identity element) for an empty group or a group of only NULL values.
+---
+options:
+    supported_version: !current_version
+    connection_options:
+      CASE_SENSITIVE_IDENTIFIERS: true
+---
+# The `device` table is the running example: each row is a device of a fleet, and `statusBits` is a set of bits,
+# ONLINE = 1, CHARGING = 2 and ALERT = 4. A retired device has `retired` = 1. The partial index `deviceActiveByFleet`
+# holds the active devices in `fleet` order, which is the input a streaming aggregate grouped by `fleet` needs.
+#
+# The `bits` table covers the type and value edge cases, with an INT column `i` and a BIGINT column `l` that carry the
+# same bit patterns in each group. Its grouped MAX and COUNT indexes are match candidates for every grouped query on
+# `bits`, which none of the bitwise aggregates can use.
+schema_template:
+    CREATE TYPE AS STRUCT Port (name STRING, speed BIGINT)
+    CREATE TABLE site (
+        id          STRING,
+        name        STRING,
+        openedAt    BIGINT,
+        PRIMARY KEY(id)
+    )
+    CREATE TABLE device (
+        id          STRING,
+        fleet       STRING,
+        site        STRING,
+        slot        BIGINT,
+        statusBits  BIGINT,
+        retired     BIGINT,
+        firmware    BIGINT,
+        installedAt BIGINT,
+        ports       Port ARRAY,
+        PRIMARY KEY(id)
+    )
+    CREATE INDEX deviceActiveByFleet AS SELECT fleet FROM device WHERE retired = 0
+
+    CREATE TABLE bits (id BIGINT, grp BIGINT, i INTEGER, l BIGINT, d DOUBLE, b BOOLEAN, s STRING, PRIMARY KEY (id))
+    CREATE INDEX bits_grp AS SELECT grp FROM bits ORDER BY grp
+    CREATE INDEX bits_max_l_by_grp AS SELECT MAX(l) FROM bits GROUP BY grp
+    CREATE INDEX bits_count_by_grp AS SELECT COUNT(*) FROM bits GROUP BY grp
+
+    CREATE TABLE empty_bits (id BIGINT, i INTEGER, l BIGINT, PRIMARY KEY (id))
+---
+setup:
+  steps:
+    - query: INSERT INTO site VALUES
+                 ('s1', 'North', 1000), ('s2', 'South', 1001), ('s3', 'East', 1002), ('s4', 'West', 1003)
+    - query: INSERT INTO device VALUES
+                 ('A', 'f1', 's1', 7, 1,    0, 10, 1000, [('eth0', 3)]),
+                 ('B', 'f1', 's2', 3, 4,    0, 12, 1000, [('eth0', 5), ('eth1', 2)]),
+                 ('C', 'f1', 's3', 9, 2,    1, 14, 1000, []),
+                 ('D', 'f2', 's1', 8, 5,    0, 11, 1001, [('eth0', 4)]),
+                 ('E', 'f3', 's3', 10, 2,   1, 15, 1002, []),
+                 ('F', 'f4', 's4', 1, NULL, 0, 16, 1003, [])
+    # Group 1: disjoint bits. Group 2: a value next to a NULL. Group 3: only NULL. Group 4: a negative value next to a
+    # positive one. Group 5: negative values; the BIGINT pair has the sign bit set in both (MIN + 1 and MIN + 2).
+    # Group 6: overlapping bits.
+    - query: INSERT INTO bits VALUES
+                 (1,  1,    1,                    1, 1.0, true,  'a'),
+                 (2,  1,    4,                    4, 4.0, false, 'b'),
+                 (3,  2,    5,                    5, 5.0, true,  'c'),
+                 (4,  2, NULL,                 NULL, NULL, NULL, NULL),
+                 (5,  3, NULL,                 NULL, NULL, NULL, NULL),
+                 (6,  4,   -2,                   -2, -2.0, true, 'd'),
+                 (7,  4,    1,                    1, 1.0, true,  'e'),
+                 (8,  5,   -8, -9223372036854775807, -8.0, true, 'f'),
+                 (9,  5,   -3, -9223372036854775806, -3.0, true, 'g'),
+                 (10, 6,   12,                    6, 12.0, true, 'h'),
+                 (11, 6,   10,                    3, 10.0, true, 'i'),
+                 (12, 6,   14,                    7, 14.0, true, 'j')
+---
+# The query that motivates BIT_OR(): the status of a fleet is the bitwise OR of the status bits of its active
+# devices. The retired devices (C, E) are removed by the predicate, so f3 has no row, and f4 has only a NULL value.
+# (The result rows name their columns, since a YAML flow mapping such as {'f2', 5, 5} would collapse the repeated 5.)
+test_block:
+  name: bitwise-aggregate-running-example
+  preset: single_repetition_ordered
+  tests:
+    -
+      - query: SELECT X.fleet, BIT_OR(X.statusBits) AS bits
+               FROM device AS X
+               WHERE X.retired = 0
+               GROUP BY X.fleet
+      - explain: "ISCAN(deviceActiveByFleet <,>) | MAP (_ AS _0) | AGG (bit_or_l(_._0.statusBits) AS _0) GROUP BY (_._0.fleet AS _0) | MAP (_._0._0 AS fleet, _._1._0 AS bits)"
+      - resultMetadata: [{fleet: STRING}, {bits: BIGINT}]
+      - result: [{fleet: 'f1', bits: 5}, {fleet: 'f2', bits: 5}, {fleet: 'f4', bits: !null _}]
+    -
+      # The same for BIT_AND(): f1 has no bit that is set in both A (ONLINE) and B (ALERT).
+      - query: SELECT X.fleet, BIT_AND(X.statusBits) AS bits
+               FROM device AS X
+               WHERE X.retired = 0
+               GROUP BY X.fleet
+      - explain: "ISCAN(deviceActiveByFleet <,>) | MAP (_ AS _0) | AGG (bit_and_l(_._0.statusBits) AS _0) GROUP BY (_._0.fleet AS _0) | MAP (_._0._0 AS fleet, _._1._0 AS bits)"
+      - resultMetadata: [{fleet: STRING}, {bits: BIGINT}]
+      - result: [{fleet: 'f1', bits: 0}, {fleet: 'f2', bits: 5}, {fleet: 'f4', bits: !null _}]
+    -
+      # Masking the aggregate with the scalar & selects the bits of interest (here ONLINE only).
+      - query: SELECT X.fleet, BIT_OR(X.statusBits) & 1 AS anyOnline, BIT_AND(X.statusBits) & 1 AS allOnline
+               FROM device AS X
+               WHERE X.retired = 0
+               GROUP BY X.fleet
+      - result: [{fleet: 'f1', anyOnline: 1, allOnline: 0},
+                 {fleet: 'f2', anyOnline: 1, allOnline: 1},
+                 {fleet: 'f4', anyOnline: !null _, allOnline: !null _}]
+    -
+      # Masking inside the aggregate gives the same results, since both OR and AND work on each bit independently.
+      - query: SELECT X.fleet, BIT_OR(X.statusBits & 1) AS anyOnline, BIT_AND(X.statusBits & 1) AS allOnline
+               FROM device AS X
+               WHERE X.retired = 0
+               GROUP BY X.fleet
+      - result: [{fleet: 'f1', anyOnline: 1, allOnline: 0},
+                 {fleet: 'f2', anyOnline: 1, allOnline: 1},
+                 {fleet: 'f4', anyOnline: !null _, allOnline: !null _}]
+    -
+      # A multi-bit mask (ONLINE | ALERT), outside and inside the aggregate.
+      - query: SELECT X.fleet, BIT_OR(X.statusBits) & (1 | 4) AS outside, BIT_OR(X.statusBits & (1 | 4)) AS inside
+               FROM device AS X
+               WHERE X.retired = 0
+               GROUP BY X.fleet
+      - result: [{fleet: 'f1', outside: 5, inside: 5},
+                 {fleet: 'f2', outside: 5, inside: 5},
+                 {fleet: 'f4', outside: !null _, inside: !null _}]
+    -
+      # Next to MAX() and COUNT(*).
+      - query: SELECT X.fleet, BIT_OR(X.statusBits) AS o, BIT_AND(X.statusBits) AS a, MAX(X.firmware) AS m, COUNT(*) AS c
+               FROM device AS X
+               WHERE X.retired = 0
+               GROUP BY X.fleet
+      - result: [{fleet: 'f1', o: 5, a: 0, m: 12, c: 2},
+                 {fleet: 'f2', o: 5, a: 5, m: 11, c: 1},
+                 {fleet: 'f4', o: !null _, a: !null _, m: 16, c: 1}]
+    -
+      # Grouped results paged with maxRows: one group per page, each fully aggregated.
+      - query: SELECT X.fleet, BIT_OR(X.statusBits) AS o, BIT_AND(X.statusBits) AS a
+               FROM device AS X
+               WHERE X.retired = 0
+               GROUP BY X.fleet
+      - maxRows: 1
+      - result: [{fleet: 'f1', o: 5, a: 0}]
+      - result: [{fleet: 'f2', o: 5, a: 5}]
+      - result: [{fleet: 'f4', o: !null _, a: !null _}]
+      - result: []
+---
+test_block:
+  name: bitwise-aggregate-tests
+  preset: single_repetition_ordered
+  tests:
+    -
+      # The result type is the argument type: INTEGER for an INTEGER argument, BIGINT for a BIGINT one.
+      - query: SELECT grp, BIT_OR(i) AS or_i, BIT_OR(l) AS or_l, BIT_AND(i) AS and_i, BIT_AND(l) AS and_l
+               FROM bits GROUP BY grp
+      - explain: "ISCAN(bits_grp <,>) | MAP (_ AS _0) | AGG (bit_or_i(_._0.i) AS _0, bit_or_l(_._0.l) AS _1, bit_and_i(_._0.i) AS _2, bit_and_l(_._0.l) AS _3) GROUP BY (_._0.grp AS _0) | MAP (_._0._0 AS grp, _._1._0 AS or_i, _._1._1 AS or_l, _._1._2 AS and_i, _._1._3 AS and_l)"
+      - resultMetadata: [{grp: BIGINT}, {or_i: INTEGER}, {or_l: BIGINT}, {and_i: INTEGER}, {and_l: BIGINT}]
+      - result: [{grp: 1, or_i: 5, or_l: 5, and_i: 0, and_l: 0},
+                 {grp: 2, or_i: 5, or_l: 5, and_i: 5, and_l: 5},
+                 {grp: 3, or_i: !null _, or_l: !null _, and_i: !null _, and_l: !null _},
+                 {grp: 4, or_i: -1, or_l: -1, and_i: 0, and_l: 0},
+                 {grp: 5, or_i: -3, or_l: -9223372036854775805, and_i: -8, and_l: -9223372036854775808},
+                 {grp: 6, or_i: 14, or_l: 7, and_i: 8, and_l: 2}]
+    -
+      # Without GROUP BY, the whole table is a single group.
+      - query: SELECT BIT_OR(i) AS or_i, BIT_OR(l) AS or_l, BIT_AND(i) AS and_i, BIT_AND(l) AS and_l FROM bits
+      - result: [{or_i: -1, or_l: -1, and_i: 0, and_l: 0}]
+    -
+      # Some NULL values in a group are skipped.
+      - query: SELECT BIT_OR(l) AS or_l, BIT_AND(l) AS and_l FROM bits WHERE grp = 2
+      - result: [{or_l: 5, and_l: 5}]
+    -
+      # A group of only NULL values yields NULL.
+      - query: SELECT BIT_OR(i) AS or_i, BIT_AND(i) AS and_i FROM bits WHERE grp = 3
+      - result: [{or_i: !null _, and_i: !null _}]
+    -
+      # An empty input without GROUP BY yields a single row of NULL (for BIT_AND() not all ones, and for BIT_OR() not 0).
+      - query: SELECT BIT_OR(i) AS or_i, BIT_OR(l) AS or_l, BIT_AND(i) AS and_i, BIT_AND(l) AS and_l FROM empty_bits
+      - result: [{or_i: !null _, or_l: !null _, and_i: !null _, and_l: !null _}]
+    -
+      - query: SELECT BIT_OR(l) AS or_l, BIT_AND(l) AS and_l FROM bits WHERE grp = 999
+      - result: [{or_l: !null _, and_l: !null _}]
+    -
+      # An empty input with GROUP BY yields no rows.
+      - query: SELECT grp, BIT_OR(l), BIT_AND(l) FROM bits WHERE grp = 999 GROUP BY grp
+      - result: []
+    -
+      # The ALL set quantifier is accepted and behaves like the bare form.
+      - query: SELECT BIT_OR(ALL l) AS or_l, BIT_AND(ALL l) AS and_l FROM bits WHERE grp = 6
+      - result: [{or_l: 7, and_l: 2}]
+    -
+      # An expression argument, and the aggregate inside an expression.
+      - query: SELECT grp, BIT_OR(l + 1) AS o, BIT_AND(l) | 1 AS a FROM bits WHERE grp = 6 GROUP BY grp
+      - result: [{grp: 6, o: 15, a: 3}]
+    -
+      # Next to MAX() and COUNT(*). Both of these have a grouped aggregate index on BITS, but neither index can
+      # provide the bitwise aggregates, so the whole GROUP BY is planned as a streaming aggregation.
+      - query: SELECT grp, BIT_OR(l) AS o, MAX(l) AS m, COUNT(*) AS c, BIT_AND(l) AS a FROM bits GROUP BY grp
+      - explain: "ISCAN(bits_grp <,>) | MAP (_ AS _0) | AGG (bit_or_l(_._0.l) AS _0, max_l(_._0.l) AS _1, count_star(*) AS _2, bit_and_l(_._0.l) AS _3) GROUP BY (_._0.grp AS _0) | MAP (_._0._0 AS grp, _._1._0 AS o, _._1._1 AS m, _._1._2 AS c, _._1._3 AS a)"
+      - result: [{grp: 1, o: 5, m: 4, c: 2, a: 0},
+                 {grp: 2, o: 5, m: 5, c: 2, a: 5},
+                 {grp: 3, o: !null _, m: !null _, c: 1, a: !null _},
+                 {grp: 4, o: -1, m: 1, c: 2, a: 0},
+                 {grp: 5, o: -9223372036854775805, m: -9223372036854775806, c: 2, a: -9223372036854775808},
+                 {grp: 6, o: 7, m: 7, c: 3, a: 2}]
+    -
+      # The indexable aggregate on its own continues to use its index.
+      - query: SELECT grp, MAX(l) AS m FROM bits GROUP BY grp
+      - explain: "AISCAN(bits_max_l_by_grp <,> BY_GROUP -> [_0: KEY:[0], _1: KEY:[1]]) | MAP (_._0 AS grp, _._1 AS m)"
+      - result: [{grp: 1, m: 4}, {grp: 2, m: 5}, {grp: 3, m: !null _}, {grp: 4, m: 1},
+                 {grp: 5, m: -9223372036854775806}, {grp: 6, m: 7}]
+    -
+      # Grouped results paged with maxRows.
+      - query: SELECT grp, BIT_OR(l) AS o, BIT_AND(l) AS a FROM bits GROUP BY grp
+      - maxRows: 2
+      - result: [{grp: 1, o: 5, a: 0}, {grp: 2, o: 5, a: 5}]
+      - result: [{grp: 3, o: !null _, a: !null _}, {grp: 4, o: -1, a: 0}]
+      - result: [{grp: 5, o: -9223372036854775805, a: -9223372036854775808}, {grp: 6, o: 7, a: 2}]
+      - result: []
+---
+# Exercise the continuation that carries the partial bitwise state. To stop inside a group we need a scanned-rows
+# limit (not `maxRows`, which applies above the aggregate cursor). With a limit of 1, every group of more than one row
+# spans pages, so each page resumes from a saved partial state.
+test_block:
+  name: bitwise-aggregate-continuation
+  preset: single_repetition_ordered
+  options:
+    connection_options:
+      EXECUTION_SCANNED_ROWS_LIMIT: 1
+  tests:
+    -
+      - query: SELECT X.fleet, BIT_OR(X.statusBits) AS o, BIT_AND(X.statusBits) AS a
+               FROM device AS X
+               WHERE X.retired = 0
+               GROUP BY X.fleet
+      # A and B (f1) are read on the first two pages, D completes f1 on the third, F completes f2 on the fourth, and
+      # the end of the input completes f4 on the fifth. The f4 group has seen only a NULL when the fourth page ends,
+      # so this also checks that such a group survives the continuation.
+      - result: []
+      - result: []
+      - result: [{fleet: 'f1', o: 5, a: 0}]
+      - result: [{fleet: 'f2', o: 5, a: 5}]
+      - result: [{fleet: 'f4', o: !null _, a: !null _}]
+    -
+      # Next to COUNT(*), whose partial state sits next to the bitwise ones in the continuation.
+      - query: SELECT X.fleet, COUNT(*) AS c, BIT_OR(X.statusBits) AS o, BIT_AND(X.statusBits) AS a
+               FROM device AS X
+               WHERE X.retired = 0
+               GROUP BY X.fleet
+      - result: []
+      - result: []
+      - result: [{fleet: 'f1', c: 2, o: 5, a: 0}]
+      - result: [{fleet: 'f2', c: 1, o: 5, a: 5}]
+      - result: [{fleet: 'f4', c: 1, o: !null _, a: !null _}]
+---
+test_block:
+  name: bitwise-aggregate-continuation-bits
+  preset: single_repetition_ordered
+  options:
+    connection_options:
+      EXECUTION_SCANNED_ROWS_LIMIT: 2
+  tests:
+    -
+      - query: SELECT grp, BIT_OR(i) AS or_i, BIT_OR(l) AS or_l, BIT_AND(i) AS and_i, BIT_AND(l) AS and_l
+               FROM bits GROUP BY grp
+      # Each page reads two rows, and a group is emitted when the first row of the next group is read (or the input
+      # ends). So groups 4 and 5 are each resumed on a later page, and group 6 spans three pages.
+      - result: []
+      - result: [{grp: 1, or_i: 5, or_l: 5, and_i: 0, and_l: 0}]
+      - result: [{grp: 2, or_i: 5, or_l: 5, and_i: 5, and_l: 5},
+                 {grp: 3, or_i: !null _, or_l: !null _, and_i: !null _, and_l: !null _}]
+      - result: [{grp: 4, or_i: -1, or_l: -1, and_i: 0, and_l: 0}]
+      - result: [{grp: 5, or_i: -3, or_l: -9223372036854775805, and_i: -8, and_l: -9223372036854775808}]
+      - result: []
+      - result: [{grp: 6, or_i: 14, or_l: 7, and_i: 8, and_l: 2}]
+---
+test_block:
+  name: bitwise-aggregate-errors
+  preset: single_repetition_ordered
+  tests:
+    -
+      # The grammar admits only the ALL set quantifier for BIT_OR() and BIT_AND(), so DISTINCT is a parse error.
+      - query: SELECT BIT_OR(DISTINCT l) FROM bits
+      - error: SYNTAX_ERROR
+    -
+      - query: SELECT BIT_AND(DISTINCT l) FROM bits
+      - error: SYNTAX_ERROR
+    -
+      # Using a bitwise aggregate as a window function is grammatically accepted but rejected at semantic analysis time.
+      - query: SELECT BIT_OR(l) OVER () FROM bits
+      - error: UNSUPPORTED_QUERY
+    -
+      - query: SELECT BIT_AND(l) OVER () FROM bits
+      - error: UNSUPPORTED_QUERY
+    -
+      # Only INTEGER and BIGINT arguments are supported.
+      - query: SELECT BIT_OR(d) FROM bits
+      - error: INVALID_ARGUMENT_FOR_FUNCTION
+    -
+      - query: SELECT BIT_AND(d) FROM bits
+      - error: INVALID_ARGUMENT_FOR_FUNCTION
+    -
+      - query: SELECT BIT_OR(b) FROM bits
+      - error: INVALID_ARGUMENT_FOR_FUNCTION
+    -
+      - query: SELECT BIT_AND(b) FROM bits
+      - error: INVALID_ARGUMENT_FOR_FUNCTION
+    -
+      - query: SELECT BIT_OR(s) FROM bits
+      - error: INVALID_ARGUMENT_FOR_FUNCTION
+    -
+      - query: SELECT BIT_AND(s) FROM bits
+      - error: INVALID_ARGUMENT_FOR_FUNCTION
+    -
+      # BIT_XOR() is reserved by the grammar but not implemented.
+      - query: SELECT BIT_XOR(l) FROM bits
+      - error: UNSUPPORTED_QUERY
+---
+# BIT_OR() and BIT_AND() cannot back an aggregate index: a bitwise OR or AND cannot be undone when a record is deleted.
+test_block:
+  name: bitwise-aggregate-not-indexable
+  connect: "jdbc:embed:/__SYS?schema=CATALOG"
+  preset: single_repetition_ordered
+  tests:
+    -
+      - query: CREATE SCHEMA TEMPLATE bit_or_index_template
+               CREATE TABLE tab (id BIGINT, grp BIGINT, val BIGINT, PRIMARY KEY (id))
+               CREATE INDEX idx AS SELECT BIT_OR(val) FROM tab GROUP BY grp
+      - error: UNSUPPORTED_OPERATION
+    -
+      - query: CREATE SCHEMA TEMPLATE bit_and_index_template
+               CREATE TABLE tab (id BIGINT, grp BIGINT, val BIGINT, PRIMARY KEY (id))
+               CREATE INDEX idx AS SELECT BIT_AND(val) FROM tab GROUP BY grp
+      - error: UNSUPPORTED_OPERATION
+...

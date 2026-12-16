@@ -111,6 +111,11 @@ public class YamlIntegrationTests {
     }
 
     @TestTemplate
+    void bitwiseAggregateTests(YamlTest.Runner runner) throws Exception {
+        runner.runYamsql("bitwise-aggregate-tests.yamsql");
+    }
+
+    @TestTemplate
     void booleanTypes(YamlTest.Runner runner) throws Exception {
         runner.runYamsql("boolean.yamsql");
     }

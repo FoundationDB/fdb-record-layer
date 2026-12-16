@@ -30,9 +30,12 @@ import com.apple.foundationdb.record.PlanSerializationContext;
 import com.apple.foundationdb.record.RecordCoreArgumentException;
 import com.apple.foundationdb.record.RecordCoreException;
 import com.apple.foundationdb.record.RecordCursorProto;
+import com.apple.foundationdb.record.logging.LogMessageKeys;
 import com.apple.foundationdb.record.metadata.IndexTypes;
 import com.apple.foundationdb.record.planprotos.PNumericAggregationValue;
 import com.apple.foundationdb.record.planprotos.PNumericAggregationValue.PAvg;
+import com.apple.foundationdb.record.planprotos.PNumericAggregationValue.PBitAnd;
+import com.apple.foundationdb.record.planprotos.PNumericAggregationValue.PBitOr;
 import com.apple.foundationdb.record.planprotos.PNumericAggregationValue.PBitmapConstructAgg;
 import com.apple.foundationdb.record.planprotos.PNumericAggregationValue.PMax;
 import com.apple.foundationdb.record.planprotos.PNumericAggregationValue.PMin;
@@ -211,6 +214,29 @@ public abstract class NumericAggregationValue extends AbstractValue implements V
         Verify.verifyNotNull(physicalOperator, "unable to encapsulate aggregate operation due to type mismatch(es)");
 
         return valueSupplier.apply(physicalOperator, (Value)arg0);
+    }
+
+    /**
+     * Encapsulates a bitwise aggregate ({@code BIT_OR}, {@code BIT_AND}). Unlike the other numeric aggregates, these are
+     * defined over integral arguments only, so any other argument type is rejected up front with a semantic error that
+     * names the function and the offending type.
+     */
+    @Nonnull
+    private static AggregateValue encapsulateBitwise(@Nonnull final String functionName,
+                                                     @Nonnull final List<? extends Typed> arguments,
+                                                     @Nonnull final BiFunction<PhysicalOperator, Value, NumericAggregationValue> valueSupplier) {
+        Verify.verify(arguments.size() == 1);
+        final Type type0 = arguments.get(0).getResultType();
+        final TypeCode typeCode0 = type0.getTypeCode();
+        if (typeCode0 != TypeCode.INT && typeCode0 != TypeCode.LONG) {
+            final SemanticException semanticException = SemanticException.newException(
+                    SemanticException.ErrorCode.FUNCTION_UNDEFINED_FOR_GIVEN_ARGUMENT_TYPES,
+                    "unsupported argument type for " + functionName + ", expected INT or BIGINT");
+            semanticException.addLogInfo(LogMessageKeys.FUNCTION, functionName,
+                    LogMessageKeys.ACTUAL_TYPE, type0);
+            throw semanticException;
+        }
+        return encapsulate(functionName, arguments, valueSupplier);
     }
 
     private static Map<Pair<LogicalOperator, TypeCode>, PhysicalOperator> computeOperatorMap() {
@@ -566,6 +592,141 @@ public abstract class NumericAggregationValue extends AbstractValue implements V
     }
 
     /**
+     * Bitwise OR aggregation {@code Value}.
+     *
+     * <p>This aggregate is <em>streaming-only</em>: it implements {@link StreamableAggregateValue} but deliberately not
+     * {@link IndexableAggregateValue}, since a bitwise OR cannot be undone when a record is deleted, so no index
+     * maintainer can keep it up to date incrementally.
+     */
+    public static class BitOr extends NumericAggregationValue implements StreamableAggregateValue {
+        public BitOr(@Nonnull final PhysicalOperator operator, @Nonnull final Value child) {
+            super(operator, child);
+        }
+
+        protected BitOr(@Nonnull final PlanSerializationContext serializationContext,
+                        @Nonnull final PBitOr bitOrProto) {
+            super(serializationContext, Objects.requireNonNull(bitOrProto.getSuper()));
+        }
+
+        @Nonnull
+        @SuppressWarnings("PMD.UnusedFormalParameter")
+        private static AggregateValue encapsulate(@Nonnull BuiltInFunction<AggregateValue> builtInFunction,
+                                                  @Nonnull final CallSiteArguments callSiteArguments) {
+            final List<? extends Typed> arguments = callSiteArguments.getArgumentsList();
+            return NumericAggregationValue.encapsulateBitwise(builtInFunction.getFunctionName(), arguments, BitOr::new);
+        }
+
+        @Nonnull
+        @Override
+        public ValueWithChild withNewChild(@Nonnull final Value newChild) {
+            return new BitOr(operator, newChild);
+        }
+
+        @Nonnull
+        @Override
+        public PBitOr toProto(@Nonnull final PlanSerializationContext serializationContext) {
+            return PBitOr.newBuilder().setSuper(toNumericAggregationValueProto(serializationContext)).build();
+        }
+
+        @Nonnull
+        @Override
+        public PValue toValueProto(@Nonnull final PlanSerializationContext serializationContext) {
+            return PValue.newBuilder().setNumericAggregationValueBitOr(toProto(serializationContext)).build();
+        }
+
+        @Nonnull
+        public static BitOr fromProto(@Nonnull final PlanSerializationContext serializationContext, @Nonnull final PBitOr bitOrProto) {
+            return new BitOr(serializationContext, bitOrProto);
+        }
+
+        /**
+         * Deserializer.
+         */
+        @AutoService(PlanDeserializer.class)
+        public static class Deserializer implements PlanDeserializer<PBitOr, BitOr> {
+            @Nonnull
+            @Override
+            public Class<PBitOr> getProtoMessageClass() {
+                return PBitOr.class;
+            }
+
+            @Nonnull
+            @Override
+            public BitOr fromProto(@Nonnull final PlanSerializationContext serializationContext,
+                                   @Nonnull final PBitOr bitOrProto) {
+                return BitOr.fromProto(serializationContext, bitOrProto);
+            }
+        }
+    }
+
+    /**
+     * Bitwise AND aggregation {@code Value}.
+     *
+     * <p>Like {@link BitOr}, this aggregate is <em>streaming-only</em>, as a bitwise AND cannot be undone when a record
+     * is deleted.
+     */
+    public static class BitAnd extends NumericAggregationValue implements StreamableAggregateValue {
+        public BitAnd(@Nonnull final PhysicalOperator operator, @Nonnull final Value child) {
+            super(operator, child);
+        }
+
+        protected BitAnd(@Nonnull final PlanSerializationContext serializationContext,
+                         @Nonnull final PBitAnd bitAndProto) {
+            super(serializationContext, Objects.requireNonNull(bitAndProto.getSuper()));
+        }
+
+        @Nonnull
+        @SuppressWarnings("PMD.UnusedFormalParameter")
+        private static AggregateValue encapsulate(@Nonnull BuiltInFunction<AggregateValue> builtInFunction,
+                                                  @Nonnull final CallSiteArguments callSiteArguments) {
+            final List<? extends Typed> arguments = callSiteArguments.getArgumentsList();
+            return NumericAggregationValue.encapsulateBitwise(builtInFunction.getFunctionName(), arguments, BitAnd::new);
+        }
+
+        @Nonnull
+        @Override
+        public ValueWithChild withNewChild(@Nonnull final Value newChild) {
+            return new BitAnd(operator, newChild);
+        }
+
+        @Nonnull
+        @Override
+        public PBitAnd toProto(@Nonnull final PlanSerializationContext serializationContext) {
+            return PBitAnd.newBuilder().setSuper(toNumericAggregationValueProto(serializationContext)).build();
+        }
+
+        @Nonnull
+        @Override
+        public PValue toValueProto(@Nonnull final PlanSerializationContext serializationContext) {
+            return PValue.newBuilder().setNumericAggregationValueBitAnd(toProto(serializationContext)).build();
+        }
+
+        @Nonnull
+        public static BitAnd fromProto(@Nonnull final PlanSerializationContext serializationContext, @Nonnull final PBitAnd bitAndProto) {
+            return new BitAnd(serializationContext, bitAndProto);
+        }
+
+        /**
+         * Deserializer.
+         */
+        @AutoService(PlanDeserializer.class)
+        public static class Deserializer implements PlanDeserializer<PBitAnd, BitAnd> {
+            @Nonnull
+            @Override
+            public Class<PBitAnd> getProtoMessageClass() {
+                return PBitAnd.class;
+            }
+
+            @Nonnull
+            @Override
+            public BitAnd fromProto(@Nonnull final PlanSerializationContext serializationContext,
+                                    @Nonnull final PBitAnd bitAndProto) {
+                return BitAnd.fromProto(serializationContext, bitAndProto);
+            }
+        }
+    }
+
+    /**
      * The {@code sum} function.
      */
     @AutoService(BuiltInFunction.class)
@@ -620,12 +781,36 @@ public abstract class NumericAggregationValue extends AbstractValue implements V
         }
     }
 
+    /**
+     * The {@code bit_or} function.
+     */
+    @AutoService(BuiltInFunction.class)
+    public static class BitOrFn extends BuiltInFunction<AggregateValue> {
+        public BitOrFn() {
+            super("BIT_OR",
+                    ImmutableList.of(new Type.Any()), BitOr::encapsulate);
+        }
+    }
+
+    /**
+     * The {@code bit_and} function.
+     */
+    @AutoService(BuiltInFunction.class)
+    public static class BitAndFn extends BuiltInFunction<AggregateValue> {
+        public BitAndFn() {
+            super("BIT_AND",
+                    ImmutableList.of(new Type.Any()), BitAnd::encapsulate);
+        }
+    }
+
     private enum LogicalOperator {
         SUM,
         AVG,
         MIN,
         MAX,
-        BITMAP_CONSTRUCT_AGG
+        BITMAP_CONSTRUCT_AGG,
+        BIT_OR,
+        BIT_AND
     }
 
     /**
@@ -736,7 +921,13 @@ public abstract class NumericAggregationValue extends AbstractValue implements V
                     } else {
                         return Arrays.copyOf(res, fixedResultArraySize);
                     }
-                });
+                }),
+
+        // The bitwise aggregates. Their declaration order must match PPhysicalOperator, see protoEnumBiMap().
+        BIT_OR_I(LogicalOperator.BIT_OR, TypeCode.INT, TypeCode.INT, Objects::requireNonNull, (s, v) -> (int)s | (int)v, identity()),
+        BIT_OR_L(LogicalOperator.BIT_OR, TypeCode.LONG, TypeCode.LONG, Objects::requireNonNull, (s, v) -> (long)s | (long)v, identity()),
+        BIT_AND_I(LogicalOperator.BIT_AND, TypeCode.INT, TypeCode.INT, Objects::requireNonNull, (s, v) -> (int)s & (int)v, identity()),
+        BIT_AND_L(LogicalOperator.BIT_AND, TypeCode.LONG, TypeCode.LONG, Objects::requireNonNull, (s, v) -> (long)s & (long)v, identity());
 
         @Nonnull
         private static final Supplier<BiMap<PhysicalOperator, PPhysicalOperator>> protoEnumBiMapSupplier =
@@ -862,16 +1053,32 @@ public abstract class NumericAggregationValue extends AbstractValue implements V
         private final PhysicalOperator physicalOperator;
         Object state = null;
 
+        /**
+         * Whether any input, {@code NULL} or not, has been accumulated into this group. Only consulted for the
+         * operators of {@link #persistsStateOfNullGroup}.
+         */
+        private boolean seenInput;
+
         public NumericAccumulator(@Nonnull final PhysicalOperator physicalOperator) {
             this.physicalOperator = physicalOperator;
         }
 
         public NumericAccumulator(@Nonnull final PhysicalOperator physicalOperator, @Nonnull final RecordCursorProto.AccumulatorState initialState) {
             this.physicalOperator = physicalOperator;
+            this.seenInput = true;
+            if (initialState.getStateList().isEmpty()) {
+                // A group that has seen only NULLs so far, see getAccumulatorStates(). Only the operators of
+                // persistsStateOfNullGroup() write such a state today, but every operator accepts it, so that the
+                // remaining ones can start writing it (https://github.com/FoundationDB/fdb-record-layer/issues/4573)
+                // without breaking servers that are still on this version.
+                return;
+            }
             switch (physicalOperator) {
                 case SUM_I:
                 case MAX_I:
                 case MIN_I:
+                case BIT_OR_I:
+                case BIT_AND_I:
                     Verify.verify(initialState.getStateList().size() == 1);
                     Verify.verify(initialState.getState(0).hasInt32State());
                     state = initialState.getState(0).getInt32State();
@@ -879,6 +1086,8 @@ public abstract class NumericAggregationValue extends AbstractValue implements V
                 case SUM_L:
                 case MAX_L:
                 case MIN_L:
+                case BIT_OR_L:
+                case BIT_AND_L:
                     Verify.verify(initialState.getStateList().size() == 1);
                     Verify.verify(initialState.getState(0).hasInt64State());
                     state = initialState.getState(0).getInt64State();
@@ -934,6 +1143,7 @@ public abstract class NumericAggregationValue extends AbstractValue implements V
 
         @Override
         public void accumulate(@Nullable final Object currentObject) {
+            this.seenInput = true;
             this.state = physicalOperator.evalPartialToPartial(state, currentObject);
         }
 
@@ -947,6 +1157,14 @@ public abstract class NumericAggregationValue extends AbstractValue implements V
         @Override
         public List<RecordCursorProto.AccumulatorState> getAccumulatorStates() {
             if (state ==  null) {
+                // A group that has seen only NULLs must still be carried across a continuation: an empty list here
+                // makes the aggregate cursor drop the group (and misaligns the states of sibling aggregates). The
+                // bitwise operators therefore persist such a group as a state without any values. The older operators
+                // keep returning no state, as older versions cannot read the empty state on resume (see the
+                // TODO on persistsStateOfNullGroup()).
+                if (seenInput && persistsStateOfNullGroup(physicalOperator)) {
+                    return List.of(RecordCursorProto.AccumulatorState.getDefaultInstance());
+                }
                 return List.of();
             }
             RecordCursorProto.AccumulatorState.Builder builder = RecordCursorProto.AccumulatorState.newBuilder();
@@ -955,11 +1173,15 @@ public abstract class NumericAggregationValue extends AbstractValue implements V
                 case SUM_I:
                 case MAX_I:
                 case MIN_I:
+                case BIT_OR_I:
+                case BIT_AND_I:
                     builder.addState(RecordCursorProto.OneOfTypedState.newBuilder().setInt32State((int)state));
                     break;
                 case SUM_L:
                 case MAX_L:
                 case MIN_L:
+                case BIT_OR_L:
+                case BIT_AND_L:
                     builder.addState(RecordCursorProto.OneOfTypedState.newBuilder().setInt64State((long)state));
                     break;
                 case SUM_D:
@@ -1001,6 +1223,13 @@ public abstract class NumericAggregationValue extends AbstractValue implements V
 
             }
             return List.of(builder.build());
+        }
+
+        // TODO: persist the state of a group of only NULLs for all operators, then remove this check
+        //  (https://github.com/FoundationDB/fdb-record-layer/issues/4573). The read side already accepts it.
+        private static boolean persistsStateOfNullGroup(@Nonnull final PhysicalOperator physicalOperator) {
+            return physicalOperator.getLogicalOperator() == LogicalOperator.BIT_OR
+                    || physicalOperator.getLogicalOperator() == LogicalOperator.BIT_AND;
         }
     }
 }
