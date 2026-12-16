@@ -197,7 +197,7 @@ public final class PlanGenerator {
         try {
             // parse query, generate AST, extract literals from AST, hash it w.r.t. prepared parameters, and identify query caching behavior flags
             final Set<PlanHashable.PlanHashMode> validPlanHashModes = OptionsUtils.getValidPlanHashModes();
-            final PlanHashable.PlanHashMode currentPlanHashMode = OptionsUtils.getCurrentPlanHashMode(options);
+            final PlanHashable.PlanHashMode currentPlanHashMode = OptionsUtils.getCurrentPlanHashMode();
             final var evaluationConstants = QueryEvaluationConstants.newBuilder()
                     .setEvaluationTimestamp(OptionsUtils.getEvaluationTimestampForCurrentDatetimeFunctions(options))
                     .build();

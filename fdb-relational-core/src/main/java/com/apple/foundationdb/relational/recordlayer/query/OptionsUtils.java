@@ -36,38 +36,35 @@ import java.util.Set;
 @API(API.Status.INTERNAL)
 public final class OptionsUtils {
 
+    /**
+     * The plan hash modes this engine accepts in a continuation. It contains {@link #CURRENT_PLAN_HASH_MODE}, and
+     * may contain a mode the engine does not produce yet, so that a later release can produce it without this one
+     * rejecting its continuations.
+     */
     @Nonnull
     private static final Set<PlanHashable.PlanHashMode> SUPPORTED_PLAN_HASH_MODES =
             ImmutableSet.of(PlanHashable.PlanHashMode.VC0, PlanHashable.PlanHashMode.VC1);
 
     /**
-     * Returns the plan hash mode in which continuations are produced. This is
-     * {@link PlanHashable#CURRENT_FOR_CONTINUATION} unless {@link Options.Name#CURRENT_PLAN_HASH_MODE} selects
-     * another mode, which must be one of {@link #getValidPlanHashModes()}.
+     * The plan hash mode in which this engine produces continuations.
+     */
+    @Nonnull
+    private static final PlanHashable.PlanHashMode CURRENT_PLAN_HASH_MODE = PlanHashable.CURRENT_FOR_CONTINUATION;
+
+    /**
+     * Returns the plan hash mode in which this engine produces continuations. It is fixed by the engine: the
+     * deprecated option {@link Options.Name#CURRENT_PLAN_HASH_MODE} is ignored.
      *
-     * @param options the options to read {@link Options.Name#CURRENT_PLAN_HASH_MODE} from
      * @return the plan hash mode to produce continuations in
      */
     @Nonnull
-    public static PlanHashable.PlanHashMode getCurrentPlanHashMode(@Nonnull final Options options) {
-        final String planHashModeAsString = options.getOption(Options.Name.CURRENT_PLAN_HASH_MODE);
-        if (planHashModeAsString == null) {
-            return PlanHashable.CURRENT_FOR_CONTINUATION;
-        }
-        final PlanHashable.PlanHashMode planHashMode = PlanHashable.PlanHashMode.valueOf(planHashModeAsString);
-        // An engine that produced continuations in a mode it does not accept would reject its own continuations.
-        if (!SUPPORTED_PLAN_HASH_MODES.contains(planHashMode)) {
-            throw new RelationalException("Current plan hash mode is not a valid plan hash mode", ErrorCode.INVALID_PARAMETER)
-                    .addContext("currentPlanHashMode", planHashMode)
-                    .addContext("validPlanHashModes", SUPPORTED_PLAN_HASH_MODES)
-                    .toUncheckedWrappedException();
-        }
-        return planHashMode;
+    public static PlanHashable.PlanHashMode getCurrentPlanHashMode() {
+        return CURRENT_PLAN_HASH_MODE;
     }
 
     /**
      * Returns the plan hash modes this engine accepts in a continuation. The set always contains
-     * {@link PlanHashable#CURRENT_FOR_CONTINUATION}. It is fixed by the engine: the deprecated option
+     * {@link #getCurrentPlanHashMode()}. It is fixed by the engine: the deprecated option
      * {@link Options.Name#VALID_PLAN_HASH_MODES} is ignored.
      *
      * @return the plan hash modes accepted in a continuation

@@ -245,9 +245,12 @@ public final class Options {
         CASE_SENSITIVE_IDENTIFIERS,
 
         /**
-         * The plan hash mode in which continuations are produced. If not set, the engine's current mode is used.
-         * The mode must be one the engine accepts in a continuation; the engine decides that set.
+         * Current plan hash mode.
+         *
+         * @deprecated The engine decides the plan hash mode in which it produces continuations, and ignores this
+         * option.
          */
+        @Deprecated
         CURRENT_PLAN_HASH_MODE,
 
         /**

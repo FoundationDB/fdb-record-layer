@@ -434,7 +434,7 @@ public abstract class QueryPlan extends Plan<RelationalResultSet> implements Typ
                     RelationalMetric.RelationalEvent.EXECUTE_RECORD_QUERY_PLAN, () -> recordQueryPlan.executePlan(fdbRecordStore, evaluationContext,
                             parsedContinuation.getExecutionState(),
                             executeProperties));
-            final var currentPlanHashMode = OptionsUtils.getCurrentPlanHashMode(options);
+            final var currentPlanHashMode = OptionsUtils.getCurrentPlanHashMode();
 
             return executionContext.metricCollector.clock(RelationalMetric.RelationalEvent.CREATE_RESULT_SET_ITERATOR, () -> {
                 final ResumableIterator<Row> iterator = RecordLayerIterator.create(cursor, messageFDBQueriedRecord -> new MessageTuple(messageFDBQueriedRecord.getMessage()));
