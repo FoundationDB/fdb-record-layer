@@ -552,36 +552,39 @@ public interface Type extends Narrowable<Type>, PlanSerializable {
     /**
      * Find the maximum type of two types. The maximum type is the type that can describe all values adhering to both
      * sides passed in. Some combinations are not defined.
-     * Primitive types are treated using the SQL-like promotion rules to form a promotion ladder meaning that
-     * <pre>
-     * {@code
-     * INT --> LONG --> FLOAT --> DOUBLE
-     * }
-     * </pre>
-     * can be promoted up (the values can be substituted without loss).
-     * <pre>
-     * Examples
-     * {@code
-     * int, int --> int
-     * int, float --> float
-     * int, string --> undefined
-     * record(int as a, int as b), record(int as a, int as b) --> record(int as a, int as b)
-     * record(int as a, int as b), record(int as c, int as d) --> record(int, int) (unnamed)
-     * record(int as a, int as b), record(int as _0, int as _1) --> record(int as a, int as b)
-     * record(int as a, int as b) as R1, record(int as a, int as b) as R2 --> record(int as a, int as b) (unnamed record)
-     * record(int as a, int as b) as R1, record(int as a, int as b) as R1 --> record(int as a, int as b) AS R1
-     * record(int as a, int as b) as R1, record(int as c, int as d) as R1 --> record(int, int)
-     * record(int, int), record(float, float) --> record(float, float)
-     * record(int, float), record(float, int) --> record(float, float)
-     * record(int, array(float)), record(int, array(double)) --> record(int, array(double))
-     * record(int, string), record(float, int) --> undefined
-     * record(int), record(int, int) --> undefined
-     * }
-     * </pre>
      *
-     * @param t1 one type
-     * @param t2 another type
-     * @return the maximum type of {@code t1} and type {@code t2} or {@code null} if the maximum type is not defined
+     * <p>Primitive types are treated using the SQL-like promotion rules to form a promotion ladder meaning that
+     * <pre>{@code
+     * INT ⟶ LONG ⟶ FLOAT ⟶ DOUBLE
+     * }</pre>
+     * can be promoted up (the values can be substituted without loss).
+     *
+     * <p>Record types are merged field by field. The maximum type keeps the type name if both types have the same name
+     * (or only one of them is named) and the merged fields equal those of the named type. It keeps the name and the
+     * number of a field if both fields agree on it (or only one of them has it).
+     *
+     * <p>Examples:
+     * <pre>{@code
+     * INT,                              INT                              ⟶ INT
+     * INT,                              FLOAT                            ⟶ FLOAT
+     * INT,                              STRING                           ⟶ undefined
+     * RECORD(INT AS a, INT AS b),       RECORD(INT AS a, INT AS b)       ⟶ RECORD(INT AS a, INT AS b)
+     * RECORD(INT AS a, INT AS b),       RECORD(INT AS c, INT AS d)       ⟶ RECORD(INT, INT) (unnamed)
+     * RECORD(INT AS a, INT AS b),       RECORD(INT AS _0, INT AS _1)     ⟶ RECORD(INT AS a, INT AS b)
+     * RECORD(INT AS a, INT AS b) AS R1, RECORD(INT AS a, INT AS b) AS R2 ⟶ RECORD(INT AS a, INT AS b) (unnamed)
+     * RECORD(INT AS a, INT AS b) AS R1, RECORD(INT AS a, INT AS b) AS R1 ⟶ RECORD(INT AS a, INT AS b) AS R1
+     * RECORD(INT AS a) AS R1,           RECORD(LONG AS a) AS R1          ⟶ RECORD(LONG AS a) AS R1
+     * RECORD(INT AS a, INT AS b) AS R1, RECORD(INT AS c, INT AS d) AS R1 ⟶ RECORD(INT, INT) (unnamed)
+     * RECORD(INT, INT),                 RECORD(FLOAT, FLOAT)             ⟶ RECORD(FLOAT, FLOAT)
+     * RECORD(INT, FLOAT),               RECORD(FLOAT, INT)               ⟶ RECORD(FLOAT, FLOAT)
+     * RECORD(INT, ARRAY(FLOAT)),        RECORD(INT, ARRAY(DOUBLE))       ⟶ RECORD(INT, ARRAY(DOUBLE))
+     * RECORD(INT, STRING),              RECORD(FLOAT, INT)               ⟶ undefined
+     * RECORD(INT),                      RECORD(INT, INT)                 ⟶ undefined
+     * }</pre>
+     *
+     * @param t1 the first type
+     * @param t2 the second type
+     * @return the maximum type of {@code t1} and type {@code t2}, or {@code null} if the maximum type is not defined
      */
     @Nullable
     @SuppressWarnings("PMD.CompareObjectsWithEquals")
@@ -646,6 +649,8 @@ public interface Type extends Narrowable<Type>, PlanSerializable {
             case RECORD:
                 final var t1Record = (Type.Record)t1;
                 final var t2Record = (Type.Record)t2;
+                Verify.verify(!t1Record.isErased());
+                Verify.verify(!t2Record.isErased());
 
                 final var t1Fields = t1Record.getFields();
                 final var t2Fields = t2Record.getFields();
@@ -698,15 +703,15 @@ public interface Type extends Narrowable<Type>, PlanSerializable {
                     return unnamedRecordType;
                 }
 
-                // Return one of the input types as the maximum type if the type to reuse is named and the
-                // other type is unnamed, or they both have the same name. The calculated field types
-                // must also be equal to the fields of the reused input type.
-                if (!t1Record.isNamed() && t2Record.isNamed() && calculatedFields.equals(t2Record.getFields())) {
-                    return t2Record.withNullability(isResultNullable);
-                } else if (t1Record.isNamed()
-                        && (!t2Record.isNamed() || Objects.equals(t1Record.getName(), t2Record.getName()))
-                        && calculatedFields.equals(t1Record.getFields())) {
+                // Return one of the input types as the maximum type if the type to reuse is named and the other type is
+                // unnamed, or they both have the same name. The calculated field types must also be equal to the fields
+                // of the reused input type.
+                final boolean namesCompatible = !t1Record.isNamed() || !t2Record.isNamed()
+                        || Objects.equals(t1Record.getName(), t2Record.getName());
+                if (t1Record.isNamed() && namesCompatible && calculatedFields.equals(t1Record.getFields())) {
                     return t1Record.withNullability(isResultNullable);
+                } else if (t2Record.isNamed() && namesCompatible && calculatedFields.equals(t2Record.getFields())) {
+                    return t2Record.withNullability(isResultNullable);
                 } else {
                     return unnamedRecordType;
                 }

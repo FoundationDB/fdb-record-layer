@@ -92,6 +92,12 @@ public final class RecordLayerJoinedSyntheticTable extends RecordLayerSyntheticT
                 .collect(Collectors.toUnmodifiableSet());
     }
 
+    @Nonnull
+    @Override
+    public RecordLayerJoinedSyntheticTable withIndex(@Nonnull final RecordLayerIndex index) {
+        return new RecordLayerJoinedSyntheticTable(constituents, joinConditions, indexesWith(getIndexes(), index), type);
+    }
+
     @Override
     public boolean equals(final Object o) {
         return o instanceof RecordLayerJoinedSyntheticTable that
@@ -131,6 +137,17 @@ public final class RecordLayerJoinedSyntheticTable extends RecordLayerSyntheticT
     @API(API.Status.EXPERIMENTAL)
     public record JoinCondition(@Nonnull String leftAlias, @Nonnull KeyExpression leftExpression,
                                 @Nonnull String rightAlias, @Nonnull KeyExpression rightExpression) {
+        /**
+         * {@return the same equality with the lexically smaller alias on the left, which is this condition if it
+         * already is} An equality reads the same either way, and the two sides of a join condition always name
+         * different constituents, so two conditions are the same equality exactly if their canonical forms are equal.
+         */
+        @Nonnull
+        public JoinCondition canonicalize() {
+            return leftAlias.compareTo(rightAlias) <= 0
+                    ? this
+                    : new JoinCondition(rightAlias, rightExpression, leftAlias, leftExpression);
+        }
     }
 
     @Nonnull
