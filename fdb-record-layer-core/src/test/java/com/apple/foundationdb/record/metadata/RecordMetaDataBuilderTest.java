@@ -69,6 +69,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 
 import javax.annotation.Nonnull;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.List;
@@ -985,6 +986,19 @@ public class RecordMetaDataBuilderTest {
         dependencies.getDependencyMap().forEach((type, constituentType) ->
                 assertTrue(dependencyOrder.indexOf(constituentType) < dependencyOrder.indexOf(type),
                         () -> type + " comes before its constituent " + constituentType + " in " + dependencyOrder));
+    }
+
+    @Test
+    void forEachStoredPrimaryKeyVisitsStoredRecordsRecursively() {
+        final RecordMetaData metaData = CompositeSyntheticRecordTypesHelper.buildAll();
+        final List<String> visited = new ArrayList<>();
+        metaData.getSyntheticRecordType(ENTRY_OTHER).forEachStoredPrimaryKey(
+                CompositeSyntheticRecordTypesHelper.entryOtherKey(metaData, 1L, 0, 100L),
+                (RecordType recordType, Tuple primaryKey) -> visited.add(recordType.getName() + primaryKey));
+        metaData.getSyntheticRecordType(OUTER_OTHER_ENTRY).forEachStoredPrimaryKey(
+                CompositeSyntheticRecordTypesHelper.outerOtherEntryKey(metaData, 2L, 20L, 3),
+                (RecordType recordType, Tuple primaryKey) -> visited.add(recordType.getName() + primaryKey));
+        assertEquals(List.of("OuterRecord(1)", "OtherRecord(100)", "OuterRecord(2)", "OtherRecord(20)"), visited);
     }
 
     @Test
