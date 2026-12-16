@@ -123,7 +123,8 @@ public class MetaDataPlanContext implements PlanContext {
         }
         final ImmutableList.Builder<Index> indexes = ImmutableList.builder();
         for (final var syntheticRecordType : metaData.getSyntheticRecordTypesFromRecordTypes(queriedRecordTypes)) {
-            // A synthetic record type composed of other synthetic record types cannot be expanded into a graph yet.
+            // A synthetic record type with synthetic constituents cannot be expanded into a graph yet, so no match
+            // candidate can be built for its indexes. Leave them out rather than attempt the expansion for every query.
             if (!syntheticRecordType.hasSyntheticConstituent()) {
                 indexes.addAll(syntheticRecordType.getIndexes());
             }

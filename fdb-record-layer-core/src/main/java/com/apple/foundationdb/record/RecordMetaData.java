@@ -94,6 +94,8 @@ public class RecordMetaData implements RecordMetaDataProvider {
     @Nonnull
     private final PartiallyOrderedSet<String> syntheticRecordTypeDependencies;
     @Nonnull
+    private final List<String> syntheticRecordTypesInDependencyOrder;
+    @Nonnull
     private final Supplier<Set<Descriptors.GenericDescriptor>> nonRecordTypeDescriptorsSupplier;
     @Nonnull
     private final Map<String, UserDefinedFunction> userDefinedFunctionMap;
@@ -129,6 +131,7 @@ public class RecordMetaData implements RecordMetaDataProvider {
                 Collections.unmodifiableMap(orig.syntheticRecordTypes),
                 Collections.unmodifiableMap(orig.recordTypeKeyToSyntheticTypeMap),
                 orig.syntheticRecordTypeDependencies,
+                orig.syntheticRecordTypesInDependencyOrder,
                 Collections.unmodifiableMap(orig.indexes),
                 Collections.unmodifiableMap(orig.universalIndexes),
                 Collections.unmodifiableList(orig.formerIndexes),
@@ -152,6 +155,7 @@ public class RecordMetaData implements RecordMetaDataProvider {
                              @Nonnull Map<String, SyntheticRecordType<?>> syntheticRecordTypes,
                              @Nonnull Map<Object, SyntheticRecordType<?>> recordTypeKeyToSyntheticTypeMap,
                              @Nonnull PartiallyOrderedSet<String> syntheticRecordTypeDependencies,
+                             @Nonnull List<String> syntheticRecordTypesInDependencyOrder,
                              @Nonnull Map<String, Index> indexes,
                              @Nonnull Map<String, Index> universalIndexes,
                              @Nonnull List<FormerIndex> formerIndexes,
@@ -172,6 +176,7 @@ public class RecordMetaData implements RecordMetaDataProvider {
         this.syntheticRecordTypes = syntheticRecordTypes;
         this.recordTypeKeyToSyntheticTypeMap = recordTypeKeyToSyntheticTypeMap;
         this.syntheticRecordTypeDependencies = syntheticRecordTypeDependencies;
+        this.syntheticRecordTypesInDependencyOrder = syntheticRecordTypesInDependencyOrder;
         this.indexes = indexes;
         this.universalIndexes = universalIndexes;
         this.formerIndexes = formerIndexes;
@@ -298,6 +303,19 @@ public class RecordMetaData implements RecordMetaDataProvider {
     @API(API.Status.INTERNAL)
     public PartiallyOrderedSet<String> getSyntheticRecordTypeDependencies() {
         return syntheticRecordTypeDependencies;
+    }
+
+    /**
+     * Get the names of the synthetic record types in an order where each synthetic record type comes after the
+     * synthetic record types of its constituents. This is a topological order of
+     * {@link #getSyntheticRecordTypeDependencies()}, computed once when the meta-data is built.
+     *
+     * @return the synthetic record type names, each after those of its synthetic constituents
+     */
+    @Nonnull
+    @API(API.Status.INTERNAL)
+    public List<String> getSyntheticRecordTypesInDependencyOrder() {
+        return syntheticRecordTypesInDependencyOrder;
     }
 
     /**

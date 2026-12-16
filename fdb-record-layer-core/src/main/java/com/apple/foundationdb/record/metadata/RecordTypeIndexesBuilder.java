@@ -29,14 +29,6 @@ import java.util.List;
 
 /**
  * A base builder for {@link RecordType}.
- *
- * <p>Contains:
- * <ul>
- * <li>name.</li>
- * <li>optional secondary indexes.</li>
- * <li>record type key.</li>
- * <li>primary key.</li>
- * </ul>
  */
 public abstract class RecordTypeIndexesBuilder {
     @Nonnull

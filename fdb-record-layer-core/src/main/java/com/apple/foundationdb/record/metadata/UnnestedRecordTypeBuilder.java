@@ -288,7 +288,7 @@ public final class UnnestedRecordTypeBuilder extends SyntheticRecordTypeBuilder<
 
     @Nonnull
     @Override
-    protected KeyExpression buildPrimaryKey() {
+    public KeyExpression getPrimaryKey() {
         List<KeyExpression> subPrimaryKeys = new ArrayList<>(getConstituents().size());
         for (NestedConstituent constituent : getConstituents()) {
             RecordTypeIndexesBuilder typeBuilder = constituent.getRecordType();

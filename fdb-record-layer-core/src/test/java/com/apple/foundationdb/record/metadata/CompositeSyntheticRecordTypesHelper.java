@@ -33,22 +33,19 @@ import static com.apple.foundationdb.record.metadata.Key.Expressions.field;
  * Synthetic record types over {@link TestRecordsNestedMapProto} that have other synthetic record types as
  * constituents, shared by the tests of composed synthetic record types.
  *
- * <ul>
- *     <li>{@value #OUTER_ENTRY}: each entry of an {@code OuterRecord}'s map, unnested.</li>
- *     <li>{@value #ENTRY_OTHER}: {@value #OUTER_ENTRY} joined with {@code OtherRecord} on
- *     {@code entry.int_value = rec_id}. Joining from {@code OtherRecord} uses {@value #OUTER_ENTRY_INT_VALUE_INDEX}.</li>
- *     <li>{@value #OUTER_OTHER}: {@code OuterRecord} joined with {@code OtherRecord} on {@code other_id = rec_id}.</li>
- *     <li>{@value #OUTER_OTHER_ENTRY}: each entry of the map of the {@code OuterRecord} in {@value #OUTER_OTHER},
- *     unnested.</li>
- * </ul>
+ * <p>The Javadoc of each method that adds a type also writes the type out with its synthetic constituents
+ * expanded: {@code unnested(parent, nesting)} is an unnested type and {@code join((constituents), (condition))} a joined type,
+ * where {@code _n} is the n-th constituent (or field) of the enclosing type.</p>
+ *
+ * <p>{@link #addAll} adds the first four types; {@value #OTHER_PAIR} and {@value #ENTRY_OTHER_PAIR} are added separately.</p>
  */
 public final class CompositeSyntheticRecordTypesHelper {
     public static final String OUTER_ENTRY = "OuterEntry";
     public static final String ENTRY_OTHER = "EntryOther";
     public static final String OUTER_OTHER = "OuterOther";
     public static final String OUTER_OTHER_ENTRY = "OuterOtherEntry";
-    public static final String OUTER_ENTRY_INT_VALUE_INDEX = "OuterEntry$int_value";
-    public static final String OUTER_OTHER_ID_INDEX = "OuterRecord$other_id";
+    public static final String OTHER_PAIR = "OtherPair";
+    public static final String ENTRY_OTHER_PAIR = "EntryOtherPair";
 
     @Nonnull
     private static final KeyExpression ENTRIES = field("map").nest(field("entry", KeyExpression.FanType.FanOut));
@@ -61,6 +58,17 @@ public final class CompositeSyntheticRecordTypesHelper {
         return RecordMetaData.newBuilder().setRecords(TestRecordsNestedMapProto.getDescriptor());
     }
 
+    /**
+     * Adds {@value #OUTER_ENTRY} synthetic record type. Case of simple single unnesting.
+     * <pre>
+     * OuterEntry = unnested(
+     *     OuterRecord,
+     *     _0.map.entry)
+     * </pre>
+     *
+     * @param metaDataBuilder the metadata builder to add the type to
+     * @return the builder of the added type
+     */
     @Nonnull
     public static UnnestedRecordTypeBuilder addOuterEntry(@Nonnull RecordMetaDataBuilder metaDataBuilder) {
         final UnnestedRecordTypeBuilder outerEntry = metaDataBuilder.addUnnestedRecordType(OUTER_ENTRY);
@@ -69,13 +77,22 @@ public final class CompositeSyntheticRecordTypesHelper {
         return outerEntry;
     }
 
-    @Nonnull
-    public static Index addOuterEntryIntValueIndex(@Nonnull RecordMetaDataBuilder metaDataBuilder) {
-        final Index index = new Index(OUTER_ENTRY_INT_VALUE_INDEX, field("entry").nest("int_value"));
-        metaDataBuilder.addIndex(OUTER_ENTRY, index);
-        return index;
-    }
-
+    /**
+     * Adds {@value #ENTRY_OTHER} synthetic record type. Case of `join` with `unnested`.
+     * <pre>
+     * EntryOther = join(
+     *     (
+     *         unnested(
+     *             OuterRecord,
+     *             _0.map.entry),
+     *         OtherRecord
+     *     ),
+     *     (_0._1.int_value = _1.rec_id))
+     * </pre>
+     *
+     * @param metaDataBuilder the metadata builder to add the type to
+     * @return the builder of the added type
+     */
     @Nonnull
     public static JoinedRecordTypeBuilder addEntryOther(@Nonnull RecordMetaDataBuilder metaDataBuilder) {
         final JoinedRecordTypeBuilder entryOther = metaDataBuilder.addJoinedRecordType(ENTRY_OTHER);
@@ -85,9 +102,22 @@ public final class CompositeSyntheticRecordTypesHelper {
         return entryOther;
     }
 
+    /**
+     * Adds {@value #OUTER_OTHER} synthetic record type. Case of simple `join` of stored types.
+     * <pre>
+     * OuterOther = join(
+     *     (
+     *         OuterRecord,
+     *         OtherRecord
+     *     ),
+     *     (_0.other_id = _1.rec_id))
+     * </pre>
+     *
+     * @param metaDataBuilder the metadata builder to add the type to
+     * @return the builder of the added type
+     */
     @Nonnull
     public static JoinedRecordTypeBuilder addOuterOther(@Nonnull RecordMetaDataBuilder metaDataBuilder) {
-        metaDataBuilder.addIndex("OuterRecord", new Index(OUTER_OTHER_ID_INDEX, field("other_id")));
         final JoinedRecordTypeBuilder outerOther = metaDataBuilder.addJoinedRecordType(OUTER_OTHER);
         outerOther.addConstituent("outer", metaDataBuilder.getRecordType("OuterRecord"));
         outerOther.addConstituent("other", metaDataBuilder.getRecordType("OtherRecord"));
@@ -95,6 +125,22 @@ public final class CompositeSyntheticRecordTypesHelper {
         return outerOther;
     }
 
+    /**
+     * Adds {@value #OUTER_OTHER_ENTRY} synthetic record type. Case of `unnested` with `join`.
+     * <pre>
+     * OuterOtherEntry = unnested(
+     *     join(
+     *         (
+     *             OuterRecord,
+     *             OtherRecord
+     *         ),
+     *         (_0.other_id = _1.rec_id)),
+     *     _0._0.map.entry)
+     * </pre>
+     *
+     * @param metaDataBuilder the metadata builder to add the type to
+     * @return the builder of the added type
+     */
     @Nonnull
     public static UnnestedRecordTypeBuilder addOuterOtherEntry(@Nonnull RecordMetaDataBuilder metaDataBuilder) {
         final UnnestedRecordTypeBuilder outerOtherEntry = metaDataBuilder.addUnnestedRecordType(OUTER_OTHER_ENTRY);
@@ -105,14 +151,66 @@ public final class CompositeSyntheticRecordTypesHelper {
     }
 
     /**
-     * Add every type: {@value #OUTER_ENTRY} with its index, {@value #ENTRY_OTHER}, {@value #OUTER_OTHER} and
+     * Adds {@value #OTHER_PAIR} synthetic record type. Case of self `join` of a stored type.
+     * <pre>
+     * OtherPair = join(
+     *     (
+     *         OtherRecord,
+     *         OtherRecord
+     *     ),
+     *     (_0.other_id = _1.rec_id))
+     * </pre>
+     *
+     * @param metaDataBuilder the metadata builder to add the type to
+     * @return the builder of the added type
+     */
+    @Nonnull
+    public static JoinedRecordTypeBuilder addOtherPair(@Nonnull RecordMetaDataBuilder metaDataBuilder) {
+        final JoinedRecordTypeBuilder otherPair = metaDataBuilder.addJoinedRecordType(OTHER_PAIR);
+        otherPair.addConstituent("first", metaDataBuilder.getRecordType("OtherRecord"));
+        otherPair.addConstituent("second", metaDataBuilder.getRecordType("OtherRecord"));
+        otherPair.addJoin("first", field("other_id"), "second", field("rec_id"));
+        return otherPair;
+    }
+
+    /**
+     * Adds {@value #ENTRY_OTHER_PAIR} synthetic record type. Case of `join` with `unnested` and `join`.
+     * <pre>
+     * EntryOtherPair = join(
+     *     (
+     *         unnested(
+     *             OuterRecord,
+     *             _0.map.entry),
+     *         join(
+     *             (
+     *                 OtherRecord,
+     *                 OtherRecord
+     *             ),
+     *             (_0.other_id = _1.rec_id))
+     *     ),
+     *     (_0._1.int_value = _1._0.rec_id))
+     * </pre>
+     *
+     * @param metaDataBuilder the metadata builder to add the type to
+     * @return the builder of the added type
+     */
+    @Nonnull
+    public static JoinedRecordTypeBuilder addEntryOtherPair(@Nonnull RecordMetaDataBuilder metaDataBuilder) {
+        final JoinedRecordTypeBuilder entryOtherPair = metaDataBuilder.addJoinedRecordType(ENTRY_OTHER_PAIR);
+        entryOtherPair.addConstituent("oe", metaDataBuilder.getSyntheticRecordType(OUTER_ENTRY));
+        entryOtherPair.addConstituent("op", metaDataBuilder.getSyntheticRecordType(OTHER_PAIR));
+        entryOtherPair.addJoin("oe", field("entry").nest("int_value"), "op", field("first").nest("rec_id"));
+        return entryOtherPair;
+    }
+
+    /**
+     * Add every type: {@value #OUTER_ENTRY}, {@value #ENTRY_OTHER}, {@value #OUTER_OTHER} and
      * {@value #OUTER_OTHER_ENTRY}.
      *
-     * @param metaDataBuilder the meta-data builder to add the types to
+     * @param metaDataBuilder the metadata builder to add the types to
      */
     public static void addAll(@Nonnull RecordMetaDataBuilder metaDataBuilder) {
         addOuterEntry(metaDataBuilder);
-        addOuterEntryIntValueIndex(metaDataBuilder);
         addEntryOther(metaDataBuilder);
         addOuterOther(metaDataBuilder);
         addOuterOtherEntry(metaDataBuilder);

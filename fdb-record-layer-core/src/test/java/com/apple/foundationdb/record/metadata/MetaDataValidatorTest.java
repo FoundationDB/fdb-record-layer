@@ -339,12 +339,20 @@ public class MetaDataValidatorTest {
     }
 
     @Test
-    void joinIntoSyntheticConstituentWithoutIndex() {
+    void joinIntoSyntheticConstituentWithoutIndexIsValid() {
         final RecordMetaDataBuilder metaDataBuilder = CompositeSyntheticRecordTypesHelper.newMetaDataBuilder();
         CompositeSyntheticRecordTypesHelper.addOuterEntry(metaDataBuilder);
         CompositeSyntheticRecordTypesHelper.addEntryOther(metaDataBuilder);
-        // Validation does not plan the joins, so the join from OtherRecord, which looks up OuterEntry records by
-        // entry.int_value, does not need an index on OuterEntry.
+        // A synthetic constituent of a join does not need an index of its own.
+        validate(metaDataBuilder);
+    }
+
+    @Test
+    void joinOfTwoSyntheticConstituentsIsValid() {
+        final RecordMetaDataBuilder metaDataBuilder = CompositeSyntheticRecordTypesHelper.newMetaDataBuilder();
+        CompositeSyntheticRecordTypesHelper.addOuterEntry(metaDataBuilder);
+        CompositeSyntheticRecordTypesHelper.addOtherPair(metaDataBuilder);
+        CompositeSyntheticRecordTypesHelper.addEntryOtherPair(metaDataBuilder);
         validate(metaDataBuilder);
     }
 

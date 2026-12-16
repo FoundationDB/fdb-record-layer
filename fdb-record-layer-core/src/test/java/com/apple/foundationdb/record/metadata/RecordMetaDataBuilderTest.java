@@ -78,6 +78,8 @@ import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Collectors;
 
 import static com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper.ENTRY_OTHER;
+import static com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper.ENTRY_OTHER_PAIR;
+import static com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper.OTHER_PAIR;
 import static com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper.OUTER_ENTRY;
 import static com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper.OUTER_OTHER;
 import static com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper.OUTER_OTHER_ENTRY;
@@ -879,7 +881,6 @@ public class RecordMetaDataBuilderTest {
     void buildJoinedTypeWithUnnestedConstituent() {
         final RecordMetaDataBuilder metaDataBuilder = CompositeSyntheticRecordTypesHelper.newMetaDataBuilder();
         CompositeSyntheticRecordTypesHelper.addOuterEntry(metaDataBuilder);
-        CompositeSyntheticRecordTypesHelper.addOuterEntryIntValueIndex(metaDataBuilder);
         CompositeSyntheticRecordTypesHelper.addEntryOther(metaDataBuilder);
         final RecordMetaData metaData = metaDataBuilder.build();
 
@@ -925,10 +926,30 @@ public class RecordMetaDataBuilderTest {
     }
 
     @Test
+    void buildJoinedTypeWithTwoSyntheticConstituents() {
+        final RecordMetaDataBuilder metaDataBuilder = CompositeSyntheticRecordTypesHelper.newMetaDataBuilder();
+        CompositeSyntheticRecordTypesHelper.addOuterEntry(metaDataBuilder);
+        CompositeSyntheticRecordTypesHelper.addOtherPair(metaDataBuilder);
+        CompositeSyntheticRecordTypesHelper.addEntryOtherPair(metaDataBuilder);
+        final RecordMetaData metaData = metaDataBuilder.build();
+
+        final SyntheticRecordType<?> outerEntry = metaData.getSyntheticRecordType(OUTER_ENTRY);
+        final SyntheticRecordType<?> otherPair = metaData.getSyntheticRecordType(OTHER_PAIR);
+        final JoinedRecordType entryOtherPair = (JoinedRecordType)metaData.getSyntheticRecordType(ENTRY_OTHER_PAIR);
+        assertTrue(entryOtherPair.hasSyntheticConstituent());
+        assertEquals(List.of(outerEntry, otherPair), entryOtherPair.getConstituents().stream()
+                .map(SyntheticRecordType.Constituent::getRecordType)
+                .collect(Collectors.toList()));
+        assertEquals(Set.of(metaData.getRecordType("OuterRecord"), metaData.getRecordType("OtherRecord")),
+                entryOtherPair.getStoredRecordTypes());
+        assertEquals(concat(recordType(), list(field("oe").nest(outerEntry.getPrimaryKey()), field("op").nest(otherPair.getPrimaryKey()))),
+                entryOtherPair.getPrimaryKey());
+    }
+
+    @Test
     void addConstituentByNameResolvesSyntheticType() {
         final RecordMetaDataBuilder metaDataBuilder = CompositeSyntheticRecordTypesHelper.newMetaDataBuilder();
         CompositeSyntheticRecordTypesHelper.addOuterEntry(metaDataBuilder);
-        CompositeSyntheticRecordTypesHelper.addOuterEntryIntValueIndex(metaDataBuilder);
         final JoinedRecordTypeBuilder entryOther = metaDataBuilder.addJoinedRecordType(ENTRY_OTHER);
         final JoinedRecordTypeBuilder.JoinConstituent oe = entryOther.addConstituent("oe", OUTER_ENTRY);
         final JoinedRecordTypeBuilder.JoinConstituent other = entryOther.addConstituent("other", "OtherRecord");
@@ -945,20 +966,32 @@ public class RecordMetaDataBuilderTest {
     void buildKeepsDependenciesOfSyntheticTypesOnTheirSyntheticConstituents() {
         final RecordMetaDataBuilder metaDataBuilder = CompositeSyntheticRecordTypesHelper.newMetaDataBuilder();
         CompositeSyntheticRecordTypesHelper.addOuterEntry(metaDataBuilder);
-        CompositeSyntheticRecordTypesHelper.addOuterEntryIntValueIndex(metaDataBuilder);
         CompositeSyntheticRecordTypesHelper.addEntryOther(metaDataBuilder);
         CompositeSyntheticRecordTypesHelper.addOuterOther(metaDataBuilder);
         CompositeSyntheticRecordTypesHelper.addOuterOtherEntry(metaDataBuilder);
-        final PartiallyOrderedSet<String> dependencies = metaDataBuilder.build().getSyntheticRecordTypeDependencies();
+        CompositeSyntheticRecordTypesHelper.addOtherPair(metaDataBuilder);
+        CompositeSyntheticRecordTypesHelper.addEntryOtherPair(metaDataBuilder);
+        final RecordMetaData metaData = metaDataBuilder.build();
+        final PartiallyOrderedSet<String> dependencies = metaData.getSyntheticRecordTypeDependencies();
 
         // Every synthetic type is in the order, and only synthetic constituents are dependencies.
-        assertEquals(Set.of(OUTER_ENTRY, ENTRY_OTHER, OUTER_OTHER, OUTER_OTHER_ENTRY), dependencies.getSet());
-        assertEquals(ImmutableSetMultimap.of(ENTRY_OTHER, OUTER_ENTRY, OUTER_OTHER_ENTRY, OUTER_OTHER), dependencies.getDependencyMap());
+        assertEquals(Set.of(OUTER_ENTRY, ENTRY_OTHER, OUTER_OTHER, OUTER_OTHER_ENTRY, OTHER_PAIR, ENTRY_OTHER_PAIR), dependencies.getSet());
+        assertEquals(ImmutableSetMultimap.of(ENTRY_OTHER, OUTER_ENTRY, OUTER_OTHER_ENTRY, OUTER_OTHER,
+                ENTRY_OTHER_PAIR, OUTER_ENTRY, ENTRY_OTHER_PAIR, OTHER_PAIR), dependencies.getDependencyMap());
+
+        // The types are built in a topological order of the dependencies, so each one after its synthetic constituents.
+        final List<String> dependencyOrder = metaData.getSyntheticRecordTypesInDependencyOrder();
+        assertEquals(dependencies.getSet(), Set.copyOf(dependencyOrder));
+        dependencies.getDependencyMap().forEach((type, constituentType) ->
+                assertTrue(dependencyOrder.indexOf(constituentType) < dependencyOrder.indexOf(type),
+                        () -> type + " comes before its constituent " + constituentType + " in " + dependencyOrder));
     }
 
     @Test
     void buildWithoutSyntheticTypesHasNoDependencies() {
-        assertTrue(CompositeSyntheticRecordTypesHelper.newMetaDataBuilder().build().getSyntheticRecordTypeDependencies().isEmpty());
+        final RecordMetaData metaData = CompositeSyntheticRecordTypesHelper.newMetaDataBuilder().build();
+        assertTrue(metaData.getSyntheticRecordTypeDependencies().isEmpty());
+        assertTrue(metaData.getSyntheticRecordTypesInDependencyOrder().isEmpty());
     }
 
     @Test
@@ -970,6 +1003,22 @@ public class RecordMetaDataBuilderTest {
         first.addConstituent("second", second);
         second.addConstituent("other", metaDataBuilder.getRecordType("OtherRecord"));
         second.addConstituent("first", first);
+        assertBuildFails(metaDataBuilder, "synthetic record types form a cycle through their constituents");
+    }
+
+    @Test
+    void buildWithLongerCycleOfSyntheticTypesFails() {
+        final RecordMetaDataBuilder metaDataBuilder = CompositeSyntheticRecordTypesHelper.newMetaDataBuilder();
+        final JoinedRecordTypeBuilder first = metaDataBuilder.addJoinedRecordType("First");
+        final JoinedRecordTypeBuilder second = metaDataBuilder.addJoinedRecordType("Second");
+        final JoinedRecordTypeBuilder third = metaDataBuilder.addJoinedRecordType("Third");
+        // First -> Second -> Third -> First
+        first.addConstituent("outer", metaDataBuilder.getRecordType("OuterRecord"));
+        first.addConstituent("second", second);
+        second.addConstituent("other", metaDataBuilder.getRecordType("OtherRecord"));
+        second.addConstituent("third", third);
+        third.addConstituent("outer", metaDataBuilder.getRecordType("OuterRecord"));
+        third.addConstituent("first", first);
         assertBuildFails(metaDataBuilder, "synthetic record types form a cycle through their constituents");
     }
 

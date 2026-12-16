@@ -44,8 +44,6 @@ public abstract class SyntheticRecordTypeBuilder<C extends SyntheticRecordTypeBu
     private final RecordMetaDataBuilder metaDataBuilder;
     @Nonnull
     private final List<C> constituents = new ArrayList<>();
-    @Nullable
-    private KeyExpression primaryKey;
 
     /**
      * A constituent type within a synthetic record type.
@@ -132,8 +130,6 @@ public abstract class SyntheticRecordTypeBuilder<C extends SyntheticRecordTypeBu
     @Nonnull
     protected final C addConstituent(@Nonnull C constituent) {
         constituents.add(constituent);
-        // The primary key is built from the constituents, so it has to be built again.
-        primaryKey = null;
         return constituent;
     }
 
@@ -199,6 +195,8 @@ public abstract class SyntheticRecordTypeBuilder<C extends SyntheticRecordTypeBu
         for (Constituent constituent : constituents) {
             final String typeName;
             if (constituent.isSynthetic()) {
+                // Synthetic record types are all in the same synthesized file, which has no package, so the full
+                // name of a synthetic message type is its name.
                 typeName = "." + constituent.getRecordType().getName();
             } else {
                 final Descriptors.Descriptor descriptor = ((RecordTypeBuilder)constituent.getRecordType()).getDescriptor();
@@ -214,24 +212,12 @@ public abstract class SyntheticRecordTypeBuilder<C extends SyntheticRecordTypeBu
     }
 
     /**
-     * Get the primary key of this synthetic record type, which is built from the primary keys of its constituents.
+     * Get the primary key of this synthetic record type, which is built from the current primary keys of its
+     * constituents.
      *
      * @return the primary key of this synthetic record type
      */
     @Nonnull
     @Override
-    public final KeyExpression getPrimaryKey() {
-        if (primaryKey == null) {
-            primaryKey = buildPrimaryKey();
-        }
-        return primaryKey;
-    }
-
-    /**
-     * Build the primary key of this synthetic record type from the primary keys of its constituents.
-     *
-     * @return the primary key of this synthetic record type
-     */
-    @Nonnull
-    protected abstract KeyExpression buildPrimaryKey();
+    public abstract KeyExpression getPrimaryKey();
 }

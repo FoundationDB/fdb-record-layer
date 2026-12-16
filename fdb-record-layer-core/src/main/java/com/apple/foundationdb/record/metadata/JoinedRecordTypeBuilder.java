@@ -200,7 +200,7 @@ public final class JoinedRecordTypeBuilder extends SyntheticRecordTypeBuilder<Jo
 
     @Nonnull
     @Override
-    protected KeyExpression buildPrimaryKey() {
+    public KeyExpression getPrimaryKey() {
         // The 0th component is the synthetic record type's key, since multiple synthetic records might involve the same children.
         // The nth component is the nth constituent record's primary key, with no flattening.
         return Key.Expressions.concat(
