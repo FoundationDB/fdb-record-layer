@@ -40,8 +40,8 @@ H
   2 -> 1 [ label=<&nbsp;q6> label="q6" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
 }Ç
 Q
-string-orderAEXPLAIN select id from t where v = 'ï½š' or v = 'ðŸ˜€' order by vñ
-©âËâUþ Ð‹þ(µ0û¢‘8¾@&áCOVERING(T_V [EQUALS promote(@c7 AS STRING)] -> [ID: KEY:[2], V: KEY:[0]]) âˆª COVERING(T_V [EQUALS promote(@c11 AS STRING)] -> [ID: KEY:[2], V: KEY:[0]]) COMPARE BY (_.V, _.ID) | MAP (_.ID AS ID, _.V AS V) | MAP (_.ID AS ID)ëdigraph G {
+string-orderAEXPLAIN select id from t where v = 'ï½±' or v = 'ðŸ˜€' order by vñ
+©Î•±Rþ ½·—(µ0½›Ü8¾@&áCOVERING(T_V [EQUALS promote(@c7 AS STRING)] -> [ID: KEY:[2], V: KEY:[0]]) âˆª COVERING(T_V [EQUALS promote(@c11 AS STRING)] -> [ID: KEY:[2], V: KEY:[0]]) COMPARE BY (_.V, _.ID) | MAP (_.ID AS ID, _.V AS V) | MAP (_.ID AS ID)ëdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -60,8 +60,8 @@ Q
   2 -> 1 [ label=<&nbsp;q6> label="q6" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
 }Ô
 N
-string-order>EXPLAIN select id from t where v in ('ðŸ˜€', 'ï½š') order by v
-á”˜è*‡ ¡ª€(o0Ôñ¶8³@›[IN arrayDistinct(@c7) SORTED] | INJOIN q0 -> { COVERING(T_V [EQUALS q0._0] -> [ID: KEY:[2], V: KEY:[0]]) | MAP (_.ID AS ID, _.V AS V) } | MAP (_.ID AS ID)Âdigraph G {
+string-order>EXPLAIN select id from t where v in ('ðŸ˜€', 'ï½±') order by v
+áýŠø'‡ ®ýâ(o0ý©Ÿ8³@›[IN arrayDistinct(@c7) SORTED] | INJOIN q0 -> { COVERING(T_V [EQUALS q0._0] -> [ID: KEY:[2], V: KEY:[0]]) | MAP (_.ID AS ID, _.V AS V) } | MAP (_.ID AS ID)Âdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -106,8 +106,8 @@ E
   }
 }
 8
-string-order(EXPLAIN select id from t where v > 'ï½š'Ó
-«®ËÃÙ ¿„Ã(H0«Ý¿8o@
+string-order(EXPLAIN select id from t where v > 'ï½±'Ó
+«‰ ÛÙ óÞ’(H0“¡¢8o@
 eCOVERING(T_V [[GREATER_THAN promote(@c7 AS STRING)]] -> [ID: KEY:[2], V: KEY:[0]]) | MAP (_.ID AS ID)Ì
 digraph G {
   fontname=courier;
@@ -120,8 +120,8 @@ digraph G {
   2 -> 1 [ label=<&nbsp;q132> label="q132" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
 }ƒ
 >
-string-order.EXPLAIN select id from t_noidx where v > 'ï½š'À
-ÚÑ‘“@ š°ì(0Ž„'8@VSCAN([IS T_NOIDX]) | FILTER _.V GREATER_THAN promote(@c7 AS STRING) | MAP (_.ID AS ID)Êdigraph G {
+string-order.EXPLAIN select id from t_noidx where v > 'ï½±'À
+ÚÕØÎ@ è™æ(0„Â!8@VSCAN([IS T_NOIDX]) | FILTER _.V GREATER_THAN promote(@c7 AS STRING) | MAP (_.ID AS ID)Êdigraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -162,8 +162,8 @@ digraph G {
   2 -> 1 [ label=<&nbsp;q23> label="q23" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
 }ô
 9
-string-order)EXPLAIN select id, v > 'ï½š' from t_noidx¶
-äóÝ( üÑº(0þÄ8@7SCAN([IS T_NOIDX]) | MAP (_.ID AS ID, _.V gt @c5 AS _1)ß
+string-order)EXPLAIN select id, v > 'ï½±' from t_noidx¶
+ àÓ( þ§Ã(0”¥8@7SCAN([IS T_NOIDX]) | MAP (_.ID AS ID, _.V gt @c5 AS _1)ß
 digraph G {
   fontname=courier;
   rankdir=BT;
@@ -175,8 +175,8 @@ digraph G {
   2 -> 1 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
 }ø
 G
-string-order7EXPLAIN select id from t where v > 'ðŸ˜€' and v > 'ï½š'¬
-«ûûïÙ ¾ Ã(H0›×ž8o@
+string-order7EXPLAIN select id from t where v > 'ðŸ˜€' and v > 'ï½±'¬
+«Ã±ÒÙ õ¸Ç(H0‰º8o@
 COVERING(T_V [[GREATER_THAN promote(@c11 AS STRING) && GREATER_THAN promote(@c7 AS STRING)]] -> [ID: KEY:[2], V: KEY:[0]]) | MAP (_.ID AS ID)ü
 digraph G {
   fontname=courier;
@@ -187,10 +187,10 @@ digraph G {
   3 [ label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="8"><tr><td align="left">Index</td></tr><tr><td align="left">T_V</td></tr></table>> color="black" shape="plain" style="filled" fillcolor="lightblue" fontname="courier" fontsize="8" tooltip="RELATION(LONG AS ID, LONG AS A, LONG AS C, STRING AS V)" ];
   3 -> 2 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   2 -> 1 [ label=<&nbsp;q132> label="q132" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
-}ì
+}ë
 G
-string-order7EXPLAIN select id from t where v < 'ï½š' and v < 'ðŸ˜€' 
-«Öƒ Ù ­¼‘(H0á‹˜8o@
+string-order7EXPLAIN select id from t where v < 'ï½±' and v < 'ðŸ˜€'Ÿ
+«ŸÞÙ ÙÁÅ(H0éçy8o@
 ‡COVERING(T_V [[LESS_THAN promote(@c11 AS STRING) && LESS_THAN promote(@c7 AS STRING)]] -> [ID: KEY:[2], V: KEY:[0]]) | MAP (_.ID AS ID)ö
 digraph G {
   fontname=courier;

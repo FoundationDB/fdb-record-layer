@@ -19,7 +19,7 @@
 
 # Strings compare by code point, the order in which an index returns them, wherever they are compared at run time:
 # merges, sorted IN-lists, combined scan ranges, filters, comparisons and GREATEST/LEAST. By code point
-# 'ｚ' (U+FF5A) < 'ｚｚ' < '😀' (U+1F600); String.compareTo (UTF-16 code units) puts '😀' first.
+# 'ｱ' (U+FF71, half-width katakana A) < 'ｱｱ' < '😀' (U+1F600); String.compareTo (UTF-16 code units) puts '😀' first.
 ---
 options:
     supported_version: !current_version
@@ -33,8 +33,8 @@ schema_template:
 ---
 setup:
   steps:
-    - query: insert into t values (1, 1, 2, 'ｚ'), (2, 1, 1, '😀'), (3, 2, 3, 'ｚｚ')
-    - query: insert into t_noidx values (1, 1, 2, 'ｚ'), (2, 1, 1, '😀'), (3, 2, 3, 'ｚｚ')
+    - query: insert into t values (1, 1, 2, 'ｱ'), (2, 1, 1, '😀'), (3, 2, 3, 'ｱｱ')
+    - query: insert into t_noidx values (1, 1, 2, 'ｱ'), (2, 1, 1, '😀'), (3, 2, 3, 'ｱｱ')
 ---
 test_block:
   name: string-order
@@ -49,11 +49,11 @@ test_block:
       - explain: "COVERING(T_A [EQUALS promote(@c7 AS LONG)] -> [A: KEY:[0], ID: KEY:[3], V: KEY:[1]]) ∪ COVERING(T_C [EQUALS promote(@c7 AS LONG)] -> [C: KEY:[0], ID: KEY:[3], V: KEY:[1]]) COMPARE BY (_.V, _.ID) | MAP (_.ID AS ID, _.V AS V) | MAP (_.ID AS ID)"
       - result: [{1}, {2}]
     -
-      - query: select id from t where v = 'ｚ' or v = '😀' order by v
+      - query: select id from t where v = 'ｱ' or v = '😀' order by v
       - explain: "COVERING(T_V [EQUALS promote(@c7 AS STRING)] -> [ID: KEY:[2], V: KEY:[0]]) ∪ COVERING(T_V [EQUALS promote(@c11 AS STRING)] -> [ID: KEY:[2], V: KEY:[0]]) COMPARE BY (_.V, _.ID) | MAP (_.ID AS ID, _.V AS V) | MAP (_.ID AS ID)"
       - result: [{1}, {2}]
     -
-      - query: select id from t where v in ('😀', 'ｚ') order by v
+      - query: select id from t where v in ('😀', 'ｱ') order by v
       - explain: "[IN arrayDistinct(@c7) SORTED] | INJOIN q0 -> { COVERING(T_V [EQUALS q0._0] -> [ID: KEY:[2], V: KEY:[0]]) | MAP (_.ID AS ID, _.V AS V) } | MAP (_.ID AS ID)"
       - result: [{1}, {2}]
     -
@@ -61,11 +61,11 @@ test_block:
       - explain: "[IN arrayDistinct(promote(@c7 AS ARRAY(LONG)))] INUNION q0 -> { COVERING(T_A [EQUALS q0._0] -> [A: KEY:[0], ID: KEY:[3], V: KEY:[1]]) | MAP (_.ID AS ID, _.V AS V) } COMPARE BY (_.V, _.ID) | MAP (_.ID AS ID)"
       - result: [{1}, {3}, {2}]
     -
-      - query: select id from t where v > 'ｚ'
+      - query: select id from t where v > 'ｱ'
       - explain: "COVERING(T_V [[GREATER_THAN promote(@c7 AS STRING)]] -> [ID: KEY:[2], V: KEY:[0]]) | MAP (_.ID AS ID)"
       - result: [{3}, {2}]
     -
-      - query: select id from t_noidx where v > 'ｚ'
+      - query: select id from t_noidx where v > 'ｱ'
       - explain: "SCAN([IS T_NOIDX]) | FILTER _.V GREATER_THAN promote(@c7 AS STRING) | MAP (_.ID AS ID)"
       - unorderedResult: [{2}, {3}]
     -
@@ -77,17 +77,17 @@ test_block:
       - explain: "SCAN([IS T_NOIDX]) | FILTER _.V LESS_THAN promote(@c7 AS STRING) | MAP (_.ID AS ID)"
       - unorderedResult: [{1}, {3}]
     -
-      - query: select id, v > 'ｚ' from t_noidx
+      - query: select id, v > 'ｱ' from t_noidx
       - explain: "SCAN([IS T_NOIDX]) | MAP (_.ID AS ID, _.V gt @c5 AS _1)"
       - unorderedResult: [{1, false}, {2, true}, {3, true}]
     -
-      - query: select id from t where v > '😀' and v > 'ｚ'
+      - query: select id from t where v > '😀' and v > 'ｱ'
       - explain: "COVERING(T_V [[GREATER_THAN promote(@c11 AS STRING) && GREATER_THAN promote(@c7 AS STRING)]] -> [ID: KEY:[2], V: KEY:[0]]) | MAP (_.ID AS ID)"
       - result: []
     -
-      - query: select id from t where v < 'ｚ' and v < '😀'
+      - query: select id from t where v < 'ｱ' and v < '😀'
       - explain: "COVERING(T_V [[LESS_THAN promote(@c11 AS STRING) && LESS_THAN promote(@c7 AS STRING)]] -> [ID: KEY:[2], V: KEY:[0]]) | MAP (_.ID AS ID)"
       - result: []
     -
-      - query: select id, greatest(v, 'ｚｚ') as g, least(v, 'ｚｚ') as l from t_noidx
-      - unorderedResult: [{ID: 1, G: 'ｚｚ', L: 'ｚ'}, {ID: 2, G: '😀', L: 'ｚｚ'}, {ID: 3, G: 'ｚｚ', L: 'ｚｚ'}]
+      - query: select id, greatest(v, 'ｱｱ') as g, least(v, 'ｱｱ') as l from t_noidx
+      - unorderedResult: [{ID: 1, G: 'ｱｱ', L: 'ｱ'}, {ID: 2, G: '😀', L: 'ｱｱ'}, {ID: 3, G: 'ｱｱ', L: 'ｱｱ'}]
