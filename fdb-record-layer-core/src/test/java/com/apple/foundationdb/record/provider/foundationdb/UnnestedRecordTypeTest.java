@@ -40,6 +40,7 @@ import com.apple.foundationdb.record.TestRecordsDoublyImportedMapProto;
 import com.apple.foundationdb.record.TestRecordsImportedMapProto;
 import com.apple.foundationdb.record.TestRecordsNestedMapProto;
 import com.apple.foundationdb.record.TupleRange;
+import com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper;
 import com.apple.foundationdb.record.metadata.Index;
 import com.apple.foundationdb.record.metadata.IndexComparison;
 import com.apple.foundationdb.record.metadata.IndexPredicate;
@@ -2452,4 +2453,26 @@ class UnnestedRecordTypeTest extends FDBRecordStoreQueryTestBase {
         assertThat(err.getMessage(), containsString("deleteRecordsWhere not supported by index " + indexName));
     }
 
+    @Test
+    void loadUnnestedRecordWithJoinedParent() {
+        final RecordMetaData metaData = CompositeSyntheticRecordTypesHelper.buildAll();
+        try (FDBRecordContext context = openContext()) {
+            createOrOpenRecordStore(context, metaData);
+            CompositeSyntheticRecordTypesHelper.sampleRecords().forEach(recordStore::saveRecord);
+            commit(context);
+        }
+        try (FDBRecordContext context = openContext()) {
+            createOrOpenRecordStore(context, metaData);
+            final Tuple primaryKey = CompositeSyntheticRecordTypesHelper.outerOtherEntryKey(metaData, 1L, 10L, 1);
+            final FDBSyntheticRecord outerOtherEntry = recordStore.loadSyntheticRecord(primaryKey).join();
+            final FDBSyntheticRecord outerOther = recordStore.loadSyntheticRecord(
+                    CompositeSyntheticRecordTypesHelper.outerOtherKey(metaData, 1L, 10L)).join();
+            assertEquals(primaryKey, outerOtherEntry.getPrimaryKey());
+            assertEquals(outerOther, outerOtherEntry.getConstituent("oo"));
+            final FDBIndexableRecord<? extends Message> entry = outerOtherEntry.getConstituent("entry");
+            assertNotNull(entry);
+            assertEquals(CompositeSyntheticRecordTypesHelper.outerRecord(1L, 10L, 100L, 200L).getMap().getEntry(1), entry.getRecord());
+            commit(context);
+        }
+    }
 }

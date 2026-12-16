@@ -22,7 +22,9 @@ package com.apple.foundationdb.record.provider.foundationdb;
 
 import com.apple.foundationdb.record.RecordMetaData;
 import com.apple.foundationdb.record.RecordMetaDataBuilder;
+import com.apple.foundationdb.record.RecordCoreException;
 import com.apple.foundationdb.record.TestRecordsJoinIndexProto;
+import com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper;
 import com.apple.foundationdb.record.metadata.JoinedRecordType;
 import com.apple.foundationdb.record.metadata.JoinedRecordTypeBuilder;
 import com.apple.foundationdb.record.provider.foundationdb.query.FDBRecordStoreQueryTestBase;
@@ -45,12 +47,19 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutionException;
 
+import static com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper.ENTRY_OTHER;
 import static com.apple.foundationdb.record.metadata.Key.Expressions.field;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Tests of the {@link JoinedRecordType} class. Some of these tests may require access to an underlying FDB record
@@ -219,6 +228,128 @@ public class JoinedRecordTypeTest extends FDBRecordStoreQueryTestBase {
                     .join();
             assertEquals(expected, scanned);
             context.commit();
+        }
+    }
+
+    @Test
+    void loadJoinedRecordWithUnnestedConstituent() {
+        final RecordMetaData metaData = saveSampleComposedRecords();
+        try (FDBRecordContext context = openContext()) {
+            createOrOpenRecordStore(context, metaData);
+            final Tuple primaryKey = CompositeSyntheticRecordTypesHelper.entryOtherKey(metaData, 1L, 0, 100L);
+            final FDBSyntheticRecord entryOther = loadSynthetic(primaryKey, IndexOrphanBehavior.ERROR);
+            assertNotNull(entryOther);
+            assertEquals(primaryKey, entryOther.getPrimaryKey());
+
+            final FDBSyntheticRecord outerEntry = loadSynthetic(
+                    CompositeSyntheticRecordTypesHelper.outerEntryKey(metaData, 1L, 0), IndexOrphanBehavior.ERROR);
+            final FDBStoredRecord<Message> other = recordStore.loadRecord(Tuple.from(100L));
+            assertEquals(outerEntry, entryOther.getConstituent("oe"));
+            assertEquals(other, entryOther.getConstituent("other"));
+            assertEquals(FDBSyntheticRecord.of(metaData.getSyntheticRecordType(ENTRY_OTHER), Map.of("oe", outerEntry, "other", other)),
+                    entryOther);
+
+            // The message nests the whole inner synthetic record.
+            final Message message = entryOther.getRecord();
+            assertEquals(outerEntry.getRecord(), message.getField(message.getDescriptorForType().findFieldByName("oe")));
+
+            // The constituent accessors return constituents of either kind, a synthetic one as a synthetic record.
+            assertEquals(Set.of("oe", "other"), entryOther.getConstituents().keySet());
+            assertInstanceOf(FDBSyntheticRecord.class, entryOther.getConstituent("oe"));
+            assertInstanceOf(FDBStoredRecord.class, entryOther.getConstituent("other"));
+            commit(context);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(IndexOrphanBehavior.class)
+    void loadWithMissingRecordInSyntheticConstituent(@Nonnull IndexOrphanBehavior orphanBehavior) {
+        final RecordMetaData metaData = saveSampleComposedRecords();
+        try (FDBRecordContext context = openContext()) {
+            createOrOpenRecordStore(context, metaData);
+            recordStore.deleteRecord(Tuple.from(1L));
+            assertMissingConstituent(CompositeSyntheticRecordTypesHelper.entryOtherKey(metaData, 1L, 0, 100L), orphanBehavior);
+            assertMissingConstituent(CompositeSyntheticRecordTypesHelper.outerOtherEntryKey(metaData, 1L, 10L, 0), orphanBehavior);
+            commit(context);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(IndexOrphanBehavior.class)
+    void loadWithMissingEntryInSyntheticConstituent(@Nonnull IndexOrphanBehavior orphanBehavior) {
+        final RecordMetaData metaData = saveSampleComposedRecords();
+        try (FDBRecordContext context = openContext()) {
+            createOrOpenRecordStore(context, metaData);
+            // The entry position is past the end of the map, so the inner record is missing.
+            assertMissingConstituent(CompositeSyntheticRecordTypesHelper.entryOtherKey(metaData, 1L, 5, 100L), orphanBehavior);
+            commit(context);
+        }
+    }
+
+    @Test
+    void queriedRecordOfSyntheticConstituentIsSynthetic() {
+        final RecordMetaData metaData = saveSampleComposedRecords();
+        try (FDBRecordContext context = openContext()) {
+            createOrOpenRecordStore(context, metaData);
+            final FDBSyntheticRecord entryOther = loadSynthetic(
+                    CompositeSyntheticRecordTypesHelper.entryOtherKey(metaData, 1L, 0, 100L), IndexOrphanBehavior.ERROR);
+            assertNotNull(entryOther);
+            // The queried record only carries the index, so it does not have to be one of the meta-data.
+            final Index index = new Index("EntryOther$other_rec_id", field("other").nest("rec_id"));
+            final IndexEntry indexEntry = new IndexEntry(index, Tuple.from(100L).addAll(entryOther.getPrimaryKey()), Tuple.from());
+            final FDBQueriedRecord<Message> queried = FDBQueriedRecord.synthetic(index, indexEntry, entryOther);
+
+            final FDBQueriedRecord<Message> oe = queried.getConstituent("oe");
+            assertNotNull(oe);
+            assertEquals(entryOther.getConstituent("oe"), oe.getSyntheticRecord());
+            assertEquals(CompositeSyntheticRecordTypesHelper.outerEntryKey(metaData, 1L, 0), oe.getPrimaryKey());
+            assertNull(oe.getStoredRecord());
+
+            final FDBQueriedRecord<Message> other = queried.getConstituent("other");
+            assertNotNull(other);
+            assertEquals(entryOther.getConstituent("other"), other.getStoredRecord());
+            commit(context);
+        }
+    }
+
+    /**
+     * Save the {@linkplain CompositeSyntheticRecordTypesHelper#sampleRecords() sample records} into a store with
+     * synthetic record types that have synthetic constituents.
+     *
+     * @return the meta-data of the store
+     */
+    @Nonnull
+    private RecordMetaData saveSampleComposedRecords() {
+        final RecordMetaData metaData = CompositeSyntheticRecordTypesHelper.buildAll();
+        try (FDBRecordContext context = openContext()) {
+            createOrOpenRecordStore(context, metaData);
+            CompositeSyntheticRecordTypesHelper.sampleRecords().forEach(recordStore::saveRecord);
+            commit(context);
+        }
+        return metaData;
+    }
+
+    @Nullable
+    private FDBSyntheticRecord loadSynthetic(@Nonnull Tuple primaryKey, @Nonnull IndexOrphanBehavior orphanBehavior) {
+        return recordStore.getContext().asyncToSync(FDBStoreTimer.Waits.WAIT_LOAD_RECORD,
+                recordStore.loadSyntheticRecord(primaryKey, orphanBehavior));
+    }
+
+    private void assertMissingConstituent(@Nonnull Tuple primaryKey, @Nonnull IndexOrphanBehavior orphanBehavior) {
+        switch (orphanBehavior) {
+            case ERROR:
+                assertThrows(RecordCoreException.class, () -> loadSynthetic(primaryKey, orphanBehavior));
+                break;
+            case SKIP:
+                assertNull(loadSynthetic(primaryKey, orphanBehavior));
+                break;
+            case RETURN:
+                final FDBSyntheticRecord shell = loadSynthetic(primaryKey, orphanBehavior);
+                assertNotNull(shell);
+                assertTrue(shell.getConstituents().isEmpty());
+                break;
+            default:
+                throw new IllegalArgumentException("unknown orphan behavior");
         }
     }
 

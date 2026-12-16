@@ -24,8 +24,11 @@ import com.apple.foundationdb.record.RecordMetaData;
 import com.apple.foundationdb.record.RecordMetaDataBuilder;
 import com.apple.foundationdb.record.TestRecordsNestedMapProto;
 import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
+import com.apple.foundationdb.tuple.Tuple;
+import com.google.protobuf.Message;
 
 import javax.annotation.Nonnull;
+import java.util.List;
 
 import static com.apple.foundationdb.record.metadata.Key.Expressions.field;
 
@@ -201,6 +204,84 @@ public final class CompositeSyntheticRecordTypesHelper {
         entryOtherPair.addConstituent("op", metaDataBuilder.getSyntheticRecordType(OTHER_PAIR));
         entryOtherPair.addJoin("oe", field("entry").nest("int_value"), "op", field("first").nest("rec_id"));
         return entryOtherPair;
+    }
+
+    /**
+     * Build meta-data with the types of {@link #addAll}.
+     *
+     * @return the meta-data
+     */
+    @Nonnull
+    public static RecordMetaData buildAll() {
+        final RecordMetaDataBuilder metaDataBuilder = newMetaDataBuilder();
+        addAll(metaDataBuilder);
+        return metaDataBuilder.build();
+    }
+
+    /**
+     * Create an {@code OuterRecord} with one map entry for each of the given values of {@code int_value}.
+     *
+     * @param recId the primary key of the record
+     * @param otherId the {@code other_id} of the record
+     * @param entryIntValues the {@code int_value} of each map entry
+     * @return the record
+     */
+    @Nonnull
+    public static TestRecordsNestedMapProto.OuterRecord outerRecord(long recId, long otherId, long... entryIntValues) {
+        final TestRecordsNestedMapProto.MapRecord.Builder map = TestRecordsNestedMapProto.MapRecord.newBuilder();
+        for (int i = 0; i < entryIntValues.length; i++) {
+            map.addEntryBuilder().setKey("k" + i).setValue("v" + recId + "_" + i).setIntValue(entryIntValues[i]);
+        }
+        return TestRecordsNestedMapProto.OuterRecord.newBuilder()
+                .setRecId(recId)
+                .setOtherId(otherId)
+                .setMap(map)
+                .build();
+    }
+
+    @Nonnull
+    public static TestRecordsNestedMapProto.OtherRecord otherRecord(long recId) {
+        return TestRecordsNestedMapProto.OtherRecord.newBuilder()
+                .setRecId(recId)
+                .setOtherValue("other" + recId)
+                .build();
+    }
+
+    /**
+     * The stored records that the tests of synthetic records save: {@code OuterRecord} 1, with {@code other_id} 10
+     * and two entries with {@code int_value} 100 and 200, and {@code OtherRecord}s 10 and 100. So there is an
+     * {@value #ENTRY_OTHER} record for entry 0 and {@code OtherRecord} 100, and {@value #OUTER_OTHER} and
+     * {@value #OUTER_OTHER_ENTRY} records for {@code OtherRecord} 10.
+     *
+     * @return the stored records
+     */
+    @Nonnull
+    public static List<Message> sampleRecords() {
+        return List.of(outerRecord(1L, 10L, 100L, 200L), otherRecord(10L), otherRecord(100L));
+    }
+
+    @Nonnull
+    public static Tuple outerEntryKey(@Nonnull RecordMetaData metaData, long outerRecId, int entryPosition) {
+        return Tuple.from(metaData.getSyntheticRecordType(OUTER_ENTRY).getRecordTypeKey(),
+                Tuple.from(outerRecId), Tuple.from(entryPosition));
+    }
+
+    @Nonnull
+    public static Tuple entryOtherKey(@Nonnull RecordMetaData metaData, long outerRecId, int entryPosition, long otherRecId) {
+        return Tuple.from(metaData.getSyntheticRecordType(ENTRY_OTHER).getRecordTypeKey(),
+                outerEntryKey(metaData, outerRecId, entryPosition), Tuple.from(otherRecId));
+    }
+
+    @Nonnull
+    public static Tuple outerOtherKey(@Nonnull RecordMetaData metaData, long outerRecId, long otherRecId) {
+        return Tuple.from(metaData.getSyntheticRecordType(OUTER_OTHER).getRecordTypeKey(),
+                Tuple.from(outerRecId), Tuple.from(otherRecId));
+    }
+
+    @Nonnull
+    public static Tuple outerOtherEntryKey(@Nonnull RecordMetaData metaData, long outerRecId, long otherRecId, int entryPosition) {
+        return Tuple.from(metaData.getSyntheticRecordType(OUTER_OTHER_ENTRY).getRecordTypeKey(),
+                outerOtherKey(metaData, outerRecId, otherRecId), Tuple.from(entryPosition));
     }
 
     /**
