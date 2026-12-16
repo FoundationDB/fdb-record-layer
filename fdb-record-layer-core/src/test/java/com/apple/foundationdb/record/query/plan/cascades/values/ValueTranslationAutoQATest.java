@@ -146,6 +146,95 @@ public class ValueTranslationAutoQATest {
                 .isEqualTo(computed.translateQueryValueMaybe(candidateAlias));
     }
 
+    @Test
+    void translateQueryValueMaybeUnmatchedRangedOverLeafIsEmpty() {
+        // a query column over a ranged-over alias that the candidate does not expose cannot be translated
+        final var queryValue = rcv(fv(ct, "a"), fv(ct, "j"));
+        final var candidateValue = rcv(fv(ct, "a"), fv(ct, "b"));
+
+        final var maxMatchMap = calculate(queryValue, candidateValue);
+
+        assertThat(maxMatchMap.translateQueryValueMaybe(candidateAlias)).isEmpty();
+    }
+
+    @Test
+    void translateQueryValueMaybeKeepsConstantCorrelation() {
+        // a query column correlated to an alias that is not ranged over is constant and stays as it is
+        final var queryValue = rcv(fv(ct, "a"), fv(cm, "m1"));
+        final var candidateValue = rcv(fv(ct, "a"), fv(ct, "b"));
+
+        final var maxMatchMap = MaxMatchMap.compute(queryValue, candidateValue, ImmutableSet.of(ctAlias));
+        final var translated = maxMatchMap.translateQueryValueMaybe(candidateAlias);
+
+        assertThat(translated).isPresent();
+        final var c = QuantifiedObjectValue.of(candidateAlias, candidateValue.getResultType());
+        final var expected = rcv(FieldValue.ofOrdinalNumber(c, 0), fv(cm, "m1"));
+        assertThat(translated.get().semanticEquals(expected, AliasMap.emptyMap()))
+                .as("translated %s, expected %s", translated.get(), expected)
+                .isTrue();
+    }
+
+    @Test
+    void translateQueryValueMaybeShortCircuitOnQuantifiedCandidate() {
+        // a candidate that is just the ranged-over quantifier lets every query field be re-expressed over the candidate
+        final var queryValue = rcv(fv(ct, "a", "q"), fv(ct, "b"));
+
+        final var maxMatchMap = calculate(queryValue, ct);
+        final var translated = maxMatchMap.translateQueryValueMaybe(candidateAlias);
+
+        assertThat(translated).isPresent();
+        final var c = QuantifiedObjectValue.of(candidateAlias, ct.getResultType());
+        final var expected = rcv(fv(c, "a", "q"), fv(c, "b"));
+        assertThat(translated.get().semanticEquals(expected, AliasMap.emptyMap()))
+                .as("translated %s, expected %s", translated.get(), expected)
+                .isTrue();
+    }
+
+    @Test
+    void adjustMaybeTwoLevelsWithReorderedFieldsTranslates() {
+        // adjusting a max match map to an upper candidate that reorders the lower candidate's fields keeps the mapping
+        final var lowerAlias = CorrelationIdentifier.of("L");
+        final var upperAlias = CorrelationIdentifier.of("U");
+        final var queryValue = rcv(fv(ct, "b"), fv(ct, "a"));
+        final var lowerCandidateValue = rcv(false, fv(ct, "a"), "x", fv(ct, "b"), "y");
+        final var lowerRef = QuantifiedObjectValue.of(lowerAlias, lowerCandidateValue.getResultType());
+        final var upperCandidateValue = rcv(false, fv(lowerRef, "y"), "p", fv(lowerRef, "x"), "q");
+
+        final var maxMatchMap = calculate(queryValue, lowerCandidateValue);
+        final var adjusted = maxMatchMap.adjustMaybe(lowerAlias, upperCandidateValue, ImmutableSet.of(lowerAlias));
+        assertThat(adjusted).isPresent();
+        final var translated = adjusted.get().translateQueryValueMaybe(upperAlias);
+
+        assertThat(translated).isPresent();
+        final var u = QuantifiedObjectValue.of(upperAlias, upperCandidateValue.getResultType());
+        final var expected = rcv(fv(u, "p"), fv(u, "q"));
+        assertThat(translated.get().semanticEquals(expected, AliasMap.emptyMap()))
+                .as("translated %s, expected %s", translated.get(), expected)
+                .isTrue();
+    }
+
+    @Test
+    void pullUpMaybeMapsQueryAliasToTranslatedValue() {
+        // the translation map from pullUpMaybe replaces the query alias with the translated query value
+        final var queryAlias = CorrelationIdentifier.of("Q");
+        final var queryValue = rcv(fv(ct, "b"), fv(ct, "a"));
+        final var candidateValue = rcv(false, fv(ct, "a"), "x", fv(ct, "b"), "y");
+
+        final var maxMatchMap = calculate(queryValue, candidateValue);
+        final var translationMap = maxMatchMap.pullUpMaybe(queryAlias, candidateAlias);
+        assertThat(translationMap).isPresent();
+
+        final var queryRef = QuantifiedObjectValue.of(queryAlias, queryValue.getResultType());
+        final var pulledUp = FieldValue.ofOrdinalNumber(queryRef, 1).translateCorrelations(translationMap.get(), true);
+        final var c = QuantifiedObjectValue.of(candidateAlias, candidateValue.getResultType());
+        // the field access on the substituted record constructor is simplified away
+        final var expected = fv(c, "x");
+        assertThat(pulledUp.semanticEquals(expected, AliasMap.emptyMap()))
+                .as("pulled up %s, expected %s", pulledUp, expected)
+                .isTrue();
+        assertThat(pulledUp.getCorrelatedTo()).containsExactly(candidateAlias);
+    }
+
     @Nonnull
     private static MaxMatchMap calculate(@Nonnull final Value queryValue, @Nonnull final Value candidateValue) {
         return MaxMatchMap.compute(queryValue, candidateValue, candidateValue.getCorrelatedTo());

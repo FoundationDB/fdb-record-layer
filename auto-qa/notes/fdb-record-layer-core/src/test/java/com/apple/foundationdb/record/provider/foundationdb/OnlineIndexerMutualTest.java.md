@@ -2,6 +2,7 @@
 ## Visits
 - 2026-11-19 bf040b1e3
 - 2026-11-23 c5e862619
+- 2026-12-16 e93b2a893
 ## Production code
 - fdb-record-layer-core/src/main/java/com/apple/foundationdb/record/provider/foundationdb/IndexingMutuallyByRecords.java
 - fdb-record-layer-core/src/main/java/com/apple/foundationdb/record/provider/foundationdb/IndexingBase.java
@@ -20,12 +21,19 @@
 - Boundaries with Tuple.from() (empty tuple, packs to empty bytes below RangeSet's first key): build completes, COUNT correct. PASS.
 - Empty store with preset boundaries, including a string-typed boundary: READABLE, count 0, later saves counted. PASS.
 - Split long records (250KB, splitLongRecords) with primary-key boundaries, crash after 4 iterations at limit 1, then finish: COUNT and VALUE entries correct. PASS. (A primary-key boundary always packs below all split suffixes of that key, so a valid boundary cannot fall between split keys.)
+- Revisit e93b2a893: IndexingBase.clearHeartbeats now reads-then-clears per target (clearHeartbeatIfSet); stand-alone mergeIndexes now claims a non-mutual "MERGE" heartbeat lease (replaces checkNoActiveIndexingSession). IndexingMutuallyByRecords unchanged.
+- Multi-target mutual crash: no heartbeat left right after the crash (new clearHeartbeatIfSet path). Stand-alone mergeIndex with a mutual policy: fresh mutual peer heartbeat -> SynchronizedSessionLockedException; stale -> merge runs, clears only its own MERGE heartbeat (peer's stale one stays); a mutual build then finishes. PASS.
+- Typed primary keys (recordType prefix) with preset boundaries below, inside, between and above the MySimpleRecord / MyOtherRecord ranges, crash after 5 transactions, more records of both types, then finish: COUNT and VALUE entries correct (maybePresetRecordsRangeAsync gaps + filtered other-type records). PASS.
+- setMaxWriteLimitBytes(1): every transaction commits by size (ONLINE_INDEX_BUILDER_RANGES_BY_SIZE > 0), continuation via the lookahead record; 40 records indexed exactly once, COUNT correct. PASS.
+- Code read: maybePresetRecordsRangeAsync uses insertRange(requireEmpty=true), so a partly filled out-of-range gap is not preset at all; only inefficiency (the gap is then scanned and filtered), not a correctness issue.
+- Code read: an EnqueueFromIndexerException in a mutual build triggers a non-mutual MERGE lease, which fresh mutual peers' heartbeats will block (SynchronizedSessionLockedException is rethrown). IndexingBase comment says "indexes that need merges should never be indexed mutually", so not reported.
 ## Rejected
 - Mutual [A,B] -> mutual [B,A]: not tried as a bug; IndexingMutuallyByRecords javadoc says "each indexer must be called with the exact same arguments" and docs/sphinx/source/IndexBuilding.md says "Every participant must use the same policy", so order mismatch failing is allowed.
 - Boundaries that fall between a record's split keys (e.g. Tuple.from(5L, 1L) with a one-field primary key): not a primary key, so outside the documented "set of primary keys" contract.
 - Single-element boundary list ([null]): throws ValidationException "No ranges to build". A one-key list defines no fragment; no javadoc promises it works.
 ## Untried
 - anyJumper: deterministic conflict simulation (two indexers on the same fragment) to check "Mutual indexing failure - third iteration" is not hit when work remains.
-- Stand-alone mergeIndexes (checkNoActiveIndexingSession) with a fresh vs stale mutual peer heartbeat.
 - Multi-target mutual where the primary index heartbeat is stale but a secondary target's heartbeat is fresh: checkAnyOngoingOnlineIndexBuilds only looks at the primary index.
-- Mutual with typed-record primary keys (recordType prefix) plus preset boundaries that lie outside the record type's range (maybePresetRecordsRangeAsync).
+- Mutual with setTransactionTimeLimitMilliseconds very small (time-limit commit path) combined with split long records.
+- Mutual build of a WRITE_ONLY_WITH_QUEUE index with two peers draining the pending write queue concurrently at the end (drainPendingQueueIfNeeded under mutual heartbeats).
+- buildThisRangeOnly: hasMore=true with a null continuation result (cursor stops non-exhausted before any record) would NPE at lastResult.get().get(); find a way to trigger it (e.g. a scan limit reached on the first item).

@@ -20,15 +20,18 @@
 
 package com.apple.foundationdb.record.query.plan.cascades.predicates;
 
+import com.apple.foundationdb.record.Bindings;
 import com.apple.foundationdb.record.EvaluationContext;
 import com.apple.foundationdb.record.PlanHashable;
 import com.apple.foundationdb.record.PlanSerializationContext;
 import com.apple.foundationdb.record.query.expressions.Comparisons;
 import com.apple.foundationdb.record.query.plan.cascades.AliasMap;
 import com.apple.foundationdb.record.query.plan.cascades.CorrelationIdentifier;
+import com.apple.foundationdb.record.query.plan.cascades.ValueEquivalence;
 import com.apple.foundationdb.record.query.plan.cascades.predicates.simplification.ConstantFoldingRuleSet;
 import com.apple.foundationdb.record.query.plan.cascades.predicates.simplification.DefaultQueryPredicateRuleSet;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
+import com.apple.foundationdb.record.query.plan.cascades.values.ConstantObjectValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.LiteralValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.NullValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.QuantifiedObjectValue;
@@ -39,9 +42,11 @@ import com.google.common.collect.ImmutableSet;
 import org.junit.jupiter.api.Test;
 
 import javax.annotation.Nonnull;
+import java.util.Map;
 
 import static com.apple.foundationdb.record.query.plan.cascades.predicates.NotPredicate.not;
 import static com.apple.foundationdb.record.query.plan.cascades.values.ValueTestHelpers.field;
+import static com.apple.foundationdb.record.query.plan.cascades.values.ValueTestHelpers.qov;
 import static com.apple.foundationdb.record.query.plan.cascades.values.ValueTestHelpers.rcv;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -201,5 +206,42 @@ class QueryPredicateAutoQATest {
         assertThat(range(notNull).encloses(range(isNull), context)).isFalse();
         assertThat(range(isNull).encloses(range(isNull), context)).isTrue();
         assertThat(range(simple(Comparisons.Type.GREATER_THAN, 0)).encloses(range(notNull), context)).isFalse();
+    }
+
+    @Test
+    void isNullDoesNotImplyLessThanCandidate() {
+        // BUG AQA-49: RangeConstraints uses tuple order (NULL lowest), so Range.lessThan encloses singleton(NULL) and
+        // x IS NULL is said to imply a filtered-index predicate x < c; Cascades can then answer IS NULL from a sparse
+        // index that has no NULL entries (0 rows). Spec: QueryPredicate.impliesCandidatePredicateMaybe @return; SQL
+        // three-valued logic (NULL < c is not TRUE).
+        // x IS NULL does not imply x < 'm' (NULL < 'm' is not TRUE), so the query predicate must not map to a filtered
+        // index whose filter is x < 'm': that index has no entries for rows where x is NULL.
+        final Value value = field(qov(), "a");
+        final PredicateWithValueAndRanges query = PredicateWithValueAndRanges.sargable(value,
+                range(new Comparisons.NullComparison(Comparisons.Type.IS_NULL)));
+        final PredicateWithValueAndRanges candidate = PredicateWithValueAndRanges.sargable(value,
+                range(simple(Comparisons.Type.LESS_THAN, "m")));
+
+        assertThat(query.impliesCandidatePredicateMaybe(ValueEquivalence.empty(), query, candidate, EvaluationContext.empty()))
+                .isEmpty();
+    }
+
+    @Test
+    void predicateWithValueAndRangesEvalWithConstantAndLiteralComparands() {
+        // A range mixing a constant-object-value comparand and a literal-value comparand is still evaluated:
+        // 5 is in (> 3 AND < $c) with $c = 10, and 15 is not.
+        final CorrelationIdentifier constantAlias = CorrelationIdentifier.uniqueId();
+        final EvaluationContext context = EvaluationContext.forBinding(
+                Bindings.Internal.CONSTANT.bindingName(constantAlias.getId()), Map.of("c", 10));
+        final Value constant = ConstantObjectValue.of(constantAlias, "c", Type.primitiveType(Type.TypeCode.INT, false));
+        final RangeConstraints mixedRange = range(
+                new Comparisons.ValueComparison(Comparisons.Type.GREATER_THAN, LiteralValue.ofScalar(3)),
+                new Comparisons.ValueComparison(Comparisons.Type.LESS_THAN, constant));
+        assertThat(mixedRange.isCompileTimeEvaluable()).isTrue();
+
+        assertThat(PredicateWithValueAndRanges.ofRanges(LiteralValue.ofScalar(5), ImmutableSet.of(mixedRange)).eval(null, context))
+                .isTrue();
+        assertThat(PredicateWithValueAndRanges.ofRanges(LiteralValue.ofScalar(15), ImmutableSet.of(mixedRange)).eval(null, context))
+                .isFalse();
     }
 }

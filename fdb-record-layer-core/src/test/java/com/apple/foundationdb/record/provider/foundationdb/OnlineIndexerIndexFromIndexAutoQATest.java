@@ -32,23 +32,28 @@ import com.apple.foundationdb.record.metadata.Index;
 import com.apple.foundationdb.record.metadata.IndexAggregateFunction;
 import com.apple.foundationdb.record.metadata.IndexOptions;
 import com.apple.foundationdb.record.metadata.IndexTypes;
+import com.apple.foundationdb.record.metadata.RecordType;
 import com.apple.foundationdb.record.metadata.expressions.EmptyKeyExpression;
 import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
 import com.apple.foundationdb.tuple.Tuple;
 import com.apple.test.BooleanSource;
+import com.google.protobuf.Message;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
+import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
+import java.util.function.Predicate;
 import java.util.stream.IntStream;
 
 import static com.apple.foundationdb.record.metadata.Key.Expressions.concat;
 import static com.apple.foundationdb.record.metadata.Key.Expressions.field;
 import static com.apple.foundationdb.record.metadata.Key.Expressions.keyWithValue;
+import static com.apple.foundationdb.record.metadata.Key.Expressions.recordType;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -74,6 +79,13 @@ class OnlineIndexerIndexFromIndexAutoQATest extends OnlineIndexerTest {
             builder.setNumValue2(numValue2);
         }
         return builder.build();
+    }
+
+    private Tuple simplePrimaryKey(long recNo) {
+        final RecordType recordType = recordStore.getRecordMetaData().getRecordType("MySimpleRecord");
+        return recordType.primaryKeyHasRecordTypePrefix() ?
+               recordType.getRecordTypeKeyTuple().add(recNo) :
+               Tuple.from(recNo);
     }
 
     private void populateWithSomeNullSourceValues() {
@@ -118,8 +130,8 @@ class OnlineIndexerIndexFromIndexAutoQATest extends OnlineIndexerTest {
             recordStore.saveRecord(simpleRecord(5, null, 750));      // low end -> null
             recordStore.saveRecord(simpleRecord(2, 20, 1000));       // low end, same source key
             recordStore.saveRecord(simpleRecord(36, 360, 1100));     // high end, same source key
-            recordStore.deleteRecord(Tuple.from(1L));
-            recordStore.deleteRecord(Tuple.from(37L));
+            recordStore.deleteRecord(simplePrimaryKey(1L));
+            recordStore.deleteRecord(simplePrimaryKey(37L));
             recordStore.saveRecord(simpleRecord(1000, null, 800));
             recordStore.saveRecord(simpleRecord(1001, 99_999, 900));
             recordStore.saveRecord(simpleRecord(1002, -100, 950));
@@ -128,11 +140,18 @@ class OnlineIndexerIndexFromIndexAutoQATest extends OnlineIndexerTest {
     }
 
     private void assertSumMatchesRecords() {
+        assertSumMatchesRecords(rec -> true);
+    }
+
+    private void assertSumMatchesRecords(@Nonnull Predicate<TestRecords1Proto.MySimpleRecord> included) {
         openSimpleMetaData(hook);
         try (FDBRecordContext context = openContext()) {
             assertThat(recordStore.getIndexState(tgtSumIndex)).isEqualTo(IndexState.READABLE);
             final long expected = recordStore.scanRecords(TupleRange.ALL, null, ScanProperties.FORWARD_SCAN)
-                    .map(rec -> (long)TestRecords1Proto.MySimpleRecord.newBuilder().mergeFrom(rec.getRecord()).getNumValue3Indexed())
+                    .filter(rec -> rec.getRecordType().getName().equals("MySimpleRecord"))
+                    .map(rec -> TestRecords1Proto.MySimpleRecord.newBuilder().mergeFrom(rec.getRecord()).build())
+                    .filter(included::test)
+                    .map(rec -> (long)rec.getNumValue3Indexed())
                     .asList().join()
                     .stream().mapToLong(Long::longValue).sum();
             final IndexAggregateFunction sumFunction = new IndexAggregateFunction(FunctionNames.SUM,
@@ -145,11 +164,35 @@ class OnlineIndexerIndexFromIndexAutoQATest extends OnlineIndexerTest {
     }
 
     private OnlineIndexer.IndexingPolicy byIndexPolicy(boolean reverse) {
+        return byIndexPolicy(reverse, false);
+    }
+
+    private OnlineIndexer.IndexingPolicy byIndexPolicy(boolean reverse, boolean tracking) {
         return OnlineIndexer.IndexingPolicy.newBuilder()
                 .setSourceIndex(srcIndex.getName())
                 .forbidRecordScan()
                 .setReverseScanOrder(reverse)
+                .setUseWriteOnlyWithTracking(tracking ? List.of(tgtSumIndex) : List.of())
                 .build();
+    }
+
+    private void crashUpdateAndResume(boolean reverse, boolean tracking, @Nonnull Runnable updates) {
+        openSimpleMetaData(hook);
+        buildIndexAndCrashHalfway(tgtSumIndex, 2, byIndexPolicy(reverse, tracking));
+        openSimpleMetaData(hook);
+        try (FDBRecordContext context = openContext()) {
+            assertThat(recordStore.getIndexState(tgtSumIndex))
+                    .isEqualTo(tracking ? IndexState.WRITE_ONLY_WITH_TRACKING : IndexState.WRITE_ONLY);
+            context.commit();
+        }
+        updates.run();
+        openSimpleMetaData(hook);
+        try (OnlineIndexer indexBuilder = newIndexerBuilder(tgtSumIndex)
+                .setIndexingPolicy(byIndexPolicy(!reverse, tracking))
+                .setLimit(CHUNK_SIZE)
+                .build()) {
+            indexBuilder.buildIndex(true);
+        }
     }
 
     @ParameterizedTest
@@ -352,5 +395,101 @@ class OnlineIndexerIndexFromIndexAutoQATest extends OnlineIndexerTest {
             assertThat(indexed).isEqualTo(IntStream.range(0, 30).mapToObj(i -> (long)i).collect(Collectors.toList()));
             context.commit();
         }
+    }
+
+    @ParameterizedTest
+    @BooleanSource
+    void buildSumIndexFromIndexWithTrackingAndUpdatesAcrossBuiltBoundaryMatchesRecords(boolean reverse) {
+        // As the boundary test above, with the target in WRITE_ONLY_WITH_TRACKING: user updates of records in the unbuilt part
+        // are indexed and tracked, and the indexer must skip them when it reaches their (new) source keys
+        populateWithSomeNullSourceValues();
+        openSimpleMetaData(hook);
+        buildIndexClean(srcIndex);
+
+        crashUpdateAndResume(reverse, true, this::updateRecordsAtBothEnds);
+        assertSumMatchesRecords();
+    }
+
+    @Test
+    void buildSumIndexFromIndexReverseWithTinyWriteLimitDoesNotDoubleCount() {
+        // A reverse scan whose write limit is reached after every record: each record must be added exactly once, as the
+        // continuation of a reverse scan is the (already processed) last item
+        populateWithSomeNullSourceValues();
+        openSimpleMetaData(hook);
+        buildIndexClean(srcIndex);
+
+        openSimpleMetaData(hook);
+        final FDBStoreTimer timer = new FDBStoreTimer();
+        try (OnlineIndexer indexBuilder = newIndexerBuilder(tgtSumIndex, timer)
+                .setIndexingPolicy(byIndexPolicy(true))
+                .setMaxWriteLimitBytes(1)
+                .build()) {
+            indexBuilder.buildIndex(true);
+        }
+        assertThat(timer.getCount(FDBStoreTimer.Counts.ONLINE_INDEX_BUILDER_RECORDS_INDEXED)).isEqualTo(NUM_RECORDS);
+        assertSumMatchesRecords();
+    }
+
+    @ParameterizedTest
+    @BooleanSource
+    void buildSumIndexFromIndexWithMaintenanceFilterAndUpdatesMatchesFilteredRecords(boolean reverse) {
+        // A store-wide index maintenance filter excludes some records from both source and target. Updates that move
+        // records into and out of the filter (and across the built boundary) while the build is paused must leave the
+        // target equal to the sum of the records that pass the filter
+        final Predicate<TestRecords1Proto.MySimpleRecord> included = rec -> rec.getNumValue3Indexed() % 3 != 0;
+        setIndexMaintenanceFilter((index, rec) ->
+                (index.getName().equals(srcIndex.getName()) || index.getName().equals(tgtSumIndex.getName())) &&
+                        !included.test(TestRecords1Proto.MySimpleRecord.newBuilder().mergeFrom((Message)rec).build()) ?
+                IndexMaintenanceFilter.IndexValues.NONE :
+                IndexMaintenanceFilter.IndexValues.ALL);
+        populateWithSomeNullSourceValues();
+        openSimpleMetaData(hook);
+        buildIndexClean(srcIndex);
+
+        crashUpdateAndResume(reverse, false, () -> {
+            updateRecordsAtBothEnds();
+            openSimpleMetaData(hook);
+            try (FDBRecordContext context = openContext()) {
+                recordStore.saveRecord(simpleRecord(8, 15, 1201));        // excluded -> included, low end
+                recordStore.saveRecord(simpleRecord(34, 340, 36));        // included -> excluded, same source key
+                recordStore.saveRecord(simpleRecord(30, -7, 33));         // included -> excluded, high end -> low end
+                recordStore.saveRecord(simpleRecord(11, 99_998, 13));     // excluded -> included, low end -> high end
+                recordStore.saveRecord(simpleRecord(14, null, 16));       // excluded -> included, -> null
+                recordStore.deleteRecord(simplePrimaryKey(17L));          // excluded, deleted
+                context.commit();
+            }
+        });
+        assertSumMatchesRecords(included);
+    }
+
+    @ParameterizedTest
+    @BooleanSource
+    void buildSumIndexFromIndexWithRecordTypePrefixAndOtherTypeRecordsMatchesRecords(boolean reverse) {
+        // Primary keys prefixed by the record type key, in a store that also has records of another (unindexed) type with
+        // the same rec_no values: only MySimpleRecord records may be summed, and updates during a paused build stay exact
+        final FDBRecordStoreTestBase.RecordMetaDataHook indexesHook = hook;
+        hook = metaDataBuilder -> {
+            metaDataBuilder.getRecordType("MySimpleRecord").setPrimaryKey(concat(recordType(), field("rec_no")));
+            metaDataBuilder.getRecordType("MyOtherRecord").setPrimaryKey(concat(recordType(), field("rec_no")));
+            indexesHook.apply(metaDataBuilder);
+        };
+        final FDBRecordStoreTestBase.RecordMetaDataHook prefixOnlyHook = metaDataBuilder -> {
+            metaDataBuilder.getRecordType("MySimpleRecord").setPrimaryKey(concat(recordType(), field("rec_no")));
+            metaDataBuilder.getRecordType("MyOtherRecord").setPrimaryKey(concat(recordType(), field("rec_no")));
+        };
+        openSimpleMetaData(prefixOnlyHook);
+        saveRecordsWithSomeNullSourceValues();
+        try (FDBRecordContext context = openContext()) {
+            for (int i = 0; i < NUM_RECORDS; i++) {
+                recordStore.saveRecord(TestRecords1Proto.MyOtherRecord.newBuilder()
+                        .setRecNo(i).setNumValue2(i * 10).setNumValue3Indexed(1_000_000 + i).build());
+            }
+            context.commit();
+        }
+        openSimpleMetaData(hook);
+        buildIndexClean(srcIndex);
+
+        crashUpdateAndResume(reverse, false, this::updateRecordsAtBothEnds);
+        assertSumMatchesRecords();
     }
 }

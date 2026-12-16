@@ -24,6 +24,9 @@ import com.apple.foundationdb.record.Bindings;
 import com.apple.foundationdb.record.EvaluationContext;
 import com.apple.foundationdb.record.ExecuteProperties;
 import com.apple.foundationdb.record.PlanHashable;
+import com.apple.foundationdb.record.PlanSerializationContext;
+import com.apple.foundationdb.record.RecordCursor;
+import com.apple.foundationdb.record.RecordCursorResult;
 import com.apple.foundationdb.record.TestRecordsGeoProto;
 import com.apple.foundationdb.record.metadata.Index;
 import com.apple.foundationdb.record.metadata.IndexTypes;
@@ -31,8 +34,11 @@ import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordContext;
 import com.apple.foundationdb.record.provider.foundationdb.FDBStoreTimer;
 import com.apple.foundationdb.record.provider.foundationdb.FDBStoredRecord;
+import com.apple.foundationdb.record.provider.foundationdb.query.DualPlannerTest;
 import com.apple.foundationdb.record.provider.foundationdb.query.FDBRecordStoreQueryTestBase;
 import com.apple.foundationdb.record.query.RecordQuery;
+import com.apple.foundationdb.record.query.plan.cascades.values.LiteralValue;
+import com.apple.foundationdb.record.query.plan.plans.QueryResult;
 import com.apple.foundationdb.record.query.plan.plans.RecordQueryPlan;
 import com.apple.foundationdb.tuple.Tuple;
 import com.apple.test.Tags;
@@ -59,7 +65,7 @@ class GeospatialWithinDistanceComponentAutoQATest extends FDBRecordStoreQueryTes
 
     @Test
     void nestedComponentEvaluatesAgainstNestedMessage() throws Exception {
-        // BUG AQA-16: GeospatialWithinDistanceComponent.evalMessage evaluates its coordinates against the top-level record
+        // FIXED UPSTREAM AQA-16 (#4539): GeospatialWithinDistanceComponent.evalMessage evaluates its coordinates against the top-level record
         // instead of the nested message. Spec: QueryComponent.evalMessage javadoc, "If the key expression is meaningful
         // against a subrecord, it should evaluate against the message."
         // Nested under field("location"), the coordinates expression is relative to the Location message, so it must be
@@ -152,6 +158,106 @@ class GeospatialWithinDistanceComponentAutoQATest extends FDBRecordStoreQueryTes
                     .setRecordType("City").setFilter(Query.not(filter)).build()), EvaluationContext.EMPTY))
                     .containsExactly(2L);
         }
+    }
+
+    @DualPlannerTest
+    void parameterizedPlanUsesIndexAndHonorsNewBindings() throws Exception {
+        // One plan with a parameterized center and radius must use the index and, executed with different bindings,
+        // return the matches for each binding.
+        saveCities(INDEX_HOOK, ImmutableList.of(
+                city(1, 10.0, 20.0), city(2, 10.5, 20.0), city(3, 10.7, 20.7), city(4, -10.0, -20.0)));
+        final GeospatialWithinDistanceComponent filter = new GeospatialWithinDistanceComponent(
+                DoubleValueOrParameter.parameter("lat"), DoubleValueOrParameter.parameter("lon"),
+                DoubleValueOrParameter.parameter("radius"), coordinates());
+        try (FDBRecordContext context = openContext()) {
+            openRecordStore(context, INDEX_HOOK);
+            final RecordQueryPlan plan = planQuery(RecordQuery.newBuilder()
+                    .setRecordType("City").setFilter(filter).build());
+            assertThat(plan.getUsedIndexes()).contains(INDEX_NAME);
+            assertThat(executeIds(context, plan, bindings(10.0, 20.0, 100_000.0))).containsExactlyInAnyOrder(1L, 2L);
+            assertThat(executeIds(context, plan, bindings(10.0, 20.0, 1_000.0))).containsExactly(1L);
+            assertThat(executeIds(context, plan, bindings(-10.0, -20.0, 1_000.0))).containsExactly(4L);
+        }
+    }
+
+    @DualPlannerTest
+    void nestedFilterReturnsPointsInsideRadius() throws Exception {
+        // The nested form field("location").matches(<geo over latitude, longitude>) selects the same records as the
+        // flat form, with or without the index serving it.
+        saveCities(INDEX_HOOK, ImmutableList.of(city(1, 0.0, 0.0), city(2, 0.5, 0.0), city(3, 0.7, 0.7)));
+        final QueryComponent filter = Query.field("location").matches(new GeospatialWithinDistanceComponent(
+                DoubleValueOrParameter.value(0.0), DoubleValueOrParameter.value(0.0),
+                DoubleValueOrParameter.value(100_000.0), concat(field("latitude"), field("longitude"))));
+        try (FDBRecordContext context = openContext()) {
+            openRecordStore(context, INDEX_HOOK);
+            final RecordQueryPlan plan = planQuery(RecordQuery.newBuilder()
+                    .setRecordType("City").setFilter(filter).build());
+            assertThat(executeIds(context, plan, EvaluationContext.EMPTY)).containsExactlyInAnyOrder(1L, 2L);
+        }
+    }
+
+    @DualPlannerTest
+    void parameterizedScanResumesFromContinuation() throws Exception {
+        // Resuming a parameterized within-distance plan one row at a time returns every match exactly once.
+        final ImmutableList.Builder<TestRecordsGeoProto.City> cities = ImmutableList.builder();
+        cities.add(city(1, 0.0, 0.0)).add(city(2, 0.5, 0.0)).add(city(3, 0.0, 0.5)).add(city(4, 0.7, 0.7));
+        for (int i = 10; i < 25; i++) {
+            cities.add(city(i, i, i));
+        }
+        saveCities(INDEX_HOOK, cities.build());
+        final RecordQuery query = RecordQuery.newBuilder().setRecordType("City")
+                .setFilter(new GeospatialWithinDistanceComponent(DoubleValueOrParameter.parameter("lat"),
+                        DoubleValueOrParameter.parameter("lon"), DoubleValueOrParameter.parameter("radius"),
+                        coordinates()))
+                .build();
+        final EvaluationContext evaluationContext = bindings(0.0, 0.0, 100_000.0);
+        final ExecuteProperties limitOne = ExecuteProperties.newBuilder().setReturnedRowLimit(1).build();
+        final List<Long> ids = new ArrayList<>();
+        byte[] continuation = null;
+        boolean exhausted = false;
+        for (int iteration = 0; iteration < 10 && !exhausted; iteration++) {
+            try (FDBRecordContext context = openContext()) {
+                openRecordStore(context, INDEX_HOOK);
+                final RecordQueryPlan plan = planQuery(query);
+                assertThat(plan.getUsedIndexes()).contains(INDEX_NAME);
+                try (RecordCursor<QueryResult> cursor = plan.executePlan(recordStore, evaluationContext,
+                        continuation, limitOne)) {
+                    final RecordCursorResult<QueryResult> result =
+                            context.asyncToSync(FDBStoreTimer.Waits.WAIT_ADVANCE_CURSOR, cursor.onNext());
+                    if (result.hasNext()) {
+                        ids.add(Objects.requireNonNull(result.get().getQueriedRecord()).getPrimaryKey().getLong(0));
+                        continuation = result.getContinuation().toBytes();
+                    } else {
+                        exhausted = true;
+                    }
+                }
+            }
+        }
+        assertThat(exhausted).isTrue();
+        assertThat(ids).containsExactlyInAnyOrder(1L, 2L, 3L);
+    }
+
+    @Test
+    void valueExpressionSourceSurvivesProtoRoundTrip() {
+        // A Value-backed center or radius (as produced by the Cascades planner) must deserialize to an equal source
+        // with the same plan hash, evaluating to the same double.
+        final DoubleValueOrParameter original = DoubleValueOrParameter.valueExpression(LiteralValue.ofScalar(1234.5));
+        final PlanSerializationContext serializationContext = PlanSerializationContext.newForCurrentMode();
+        final DoubleValueOrParameter roundTripped = DoubleValueOrParameter.fromProto(serializationContext,
+                original.toProto(serializationContext));
+        assertThat(roundTripped).isEqualTo(original).hasSameHashCodeAs(original);
+        assertThat(roundTripped.planHash(PlanHashable.CURRENT_FOR_CONTINUATION))
+                .isEqualTo(original.planHash(PlanHashable.CURRENT_FOR_CONTINUATION));
+        assertThat(roundTripped.getValue(EvaluationContext.EMPTY)).isEqualTo(1234.5);
+        assertThat(DoubleValueOrParameter.valueExpression(LiteralValue.ofScalar(1.0))
+                .planHash(PlanHashable.CURRENT_FOR_CONTINUATION))
+                .isNotEqualTo(original.planHash(PlanHashable.CURRENT_FOR_CONTINUATION));
+    }
+
+    @Nonnull
+    private static EvaluationContext bindings(final double latitude, final double longitude, final double radius) {
+        return EvaluationContext.forBindings(Bindings.newBuilder()
+                .set("lat", latitude).set("lon", longitude).set("radius", radius).build());
     }
 
     @Nonnull

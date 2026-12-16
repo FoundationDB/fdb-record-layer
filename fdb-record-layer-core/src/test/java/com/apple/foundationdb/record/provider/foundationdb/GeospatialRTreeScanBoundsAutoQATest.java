@@ -79,7 +79,7 @@ class GeospatialRTreeScanBoundsAutoQATest {
 
     @Test
     void withinDistanceZeroRadiusAtAntimeridianMatchesCenterStoredAsPlus180() {
-        // BUG AQA-15: center longitude +180 is normalized to -180, and with radius 0 the only rectangle is at -180, so a
+        // FIXED UPSTREAM AQA-15 (#4539): center longitude +180 is normalized to -180, and with radius 0 the only rectangle is at -180, so a
         // point stored at +180 is pruned although containsPosition accepts it. Spec: overlapsMbrApproximately javadoc
         // (only false positives allowed) and withinDistance javadoc ("exact center cell").
         // A point stored at exactly the requested center (lon = +180) is accepted by the exact filter, so the
@@ -101,5 +101,21 @@ class GeospatialRTreeScanBoundsAutoQATest {
         assertThat(bounds.containsPosition(antipode)).isTrue();
         assertThat(bounds.overlapsMbrApproximately(pointMbr(antipode))).isTrue();
         assertThat(bounds.overlapsMbrApproximately(pointMbr(point(-90.0, 180.0, SCALE)))).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(doubles = {179.99999996, -179.99999996})
+    void withinDistanceZeroRadiusCenterCellOnSeamKeepsOppositeSeamPoint(final double centerLongitude) {
+        // BUG AQA-39: computeRectangles adds the seam rectangle only when the raw west/east longitude is exactly
+        // -180/180, so a radius-0 center that rounds into the seam cell prunes the opposite-seam point that
+        // containsPosition accepts. Spec: overlapsMbrApproximately javadoc (only false positives, removed by
+        // containsPosition).
+        // Radius 0 with a center that rounds onto the +/-180 seam cell: containsPosition treats -180 and +180 as the
+        // same cell, so pruning must keep a point stored on the other side of the seam.
+        final GeospatialRTreeScanBounds bounds =
+                GeospatialRTreeScanBounds.withinDistance(TupleRange.ALL, 10.0, centerLongitude, 0.0, SCALE);
+        final RTree.Point oppositeSeam = point(10.0, -Math.signum(centerLongitude) * 180.0, SCALE);
+        assertThat(bounds.containsPosition(oppositeSeam)).isTrue();
+        assertThat(bounds.overlapsMbrApproximately(pointMbr(oppositeSeam))).isTrue();
     }
 }

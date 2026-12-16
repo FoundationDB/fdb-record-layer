@@ -1,6 +1,7 @@
 # Notes: fdb-relational-core/src/test/java/com/apple/foundationdb/relational/recordlayer/query/cache/RelationalPlanCacheTests.java
 ## Visits
 - 2026-11-18 56547041b
+- 2026-12-16 e93b2a8930852a523b47e879da250eb969d795a2
 ## Production code
 - fdb-relational-core/src/main/java/com/apple/foundationdb/relational/recordlayer/query/cache/RelationalPlanCache.java
 - fdb-relational-core/src/main/java/com/apple/foundationdb/relational/recordlayer/query/cache/MultiStageCache.java
@@ -11,6 +12,7 @@
 - fdb-relational-core/src/main/java/com/apple/foundationdb/relational/recordlayer/query/PlannerConfiguration.java
 - fdb-relational-core/src/main/java/com/apple/foundationdb/relational/recordlayer/query/AstNormalizer.java (normalizeAst: key construction)
 - fdb-relational-core/src/main/java/com/apple/foundationdb/relational/recordlayer/query/visitors/MetadataPlanVisitor.java
+- fdb-relational-core/src/main/java/com/apple/foundationdb/relational/recordlayer/query/PreparedParams.java, ParseHelpers.unnamedParameterIndexes, MutablePlanGenerationContext.processUnnamedPreparedParam (unnamed ? bound by text position since 56547041b..e93b2a893)
 ## Explored
 - PLAN_CACHE_* metrics end-to-end (primary/secondary/tertiary miss, tertiary hit) and getStats numHits/numMisses over a lookup sequence: correct.
 - OPTIONS (PLAN CACHE WRITE ONLY): no lookup, WRITE_ONLY_STORE counted, equal-constraint entry replaced, plain query later served from it: correct.
@@ -18,6 +20,7 @@
 - Query-level OPTIONS (DRY RUN, LOG QUERY, SNAPSHOT) are excluded from the key but are applied per execution from PlanGenerator options, so not a key problem.
 - CURRENT_PLAN_HASH_MODE: PhysicalQueryPlan.withExecutionContext takes the mode from the new execution context: fine.
 - Metadata plans (DESCRIBE SCHEMA, SHOW DATABASES) are cached (only NOCACHE/DDL/INSERT bypass) with a noConstraint tertiary key and withExecutionContext returning this. DESCRIBE SCHEMA <unqualified> captures the connection's dbUri at plan time -> CANDIDATE BUG: a second database with the same template gets the first database's DATABASE_PATH (test describeSchemaInSecondDatabaseReportsThatDatabase).
+- Unnamed ? now bound by text rank (upstream change): ? in select list before ? in WHERE binds correctly on a plan cache hit; a canonical query shared by literal/param in swapped clauses binds correctly; params in `? < YEAR AND YEAR < ?` against partial index IDX_1970 do not leak a narrow plan to a wider range; temporary function body ? re-bound in later transactions on a cache hit: all correct (end-to-end JDBC tests in companion).
 ## Rejected
 - MultiStageCache class javadoc says secondary cache is read-TTL but code uses expireAfterWrite: Options.PLAN_CACHE_SECONDARY_TIME_TO_LIVE_MILLIS javadoc says write-TTL, docs conflict, so not reportable.
 - Recreating a dropped schema template with same name gets version 1 again and could reuse stale plans: DROP SCHEMA TEMPLATE doc says behavior with existing schemas is undefined/experimental; no spec.
@@ -27,3 +30,6 @@
 - Universal indexes are dropped from the readable-index set in PlanContext.getReadableIndexes; two stores differing only in which universal index is unreadable share a key.
 - Tertiary/secondary removal listeners: secondary eviction invalidates the primary entry by key even if a new secondary cache was installed under that key meanwhile (needs concurrency).
 - PLAN_CACHE_WRITE_ONLY as a connection option combined with NOCACHE.
+- Array (IN ?) and Struct unnamed params on a cache hit when the array param is not the first ? (allowLiteralAddition=false path).
+- EXECUTE CONTINUATION ? combined with a query that has other unnamed params (continuation token index in the rank map).
+- Temporary function body with ? plus a ? in the calling query at colliding token indexes inside different scopes.

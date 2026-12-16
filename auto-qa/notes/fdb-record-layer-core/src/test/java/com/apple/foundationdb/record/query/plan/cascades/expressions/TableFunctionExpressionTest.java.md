@@ -2,6 +2,7 @@
 ## Visits
 - 2026-11-18 56547041b
 - 2026-11-27 915aa0e3f
+- 2026-12-16 e93b2a893 (no changes to TFE/ExplodeValue/StreamingValue since 915aa0e3f; MatchInfo/MaxMatchMap only made classes final)
 ## Production code
 - fdb-record-layer-core/src/main/java/com/apple/foundationdb/record/query/plan/cascades/expressions/TableFunctionExpression.java
 - fdb-record-layer-core/src/main/java/com/apple/foundationdb/record/query/plan/cascades/values/ExplodeValue.java
@@ -9,6 +10,7 @@
 - fdb-record-layer-core/src/main/java/com/apple/foundationdb/record/query/plan/cascades/MatchInfo.java (requiresExistential, tryMerge)
 - fdb-record-layer-core/src/main/java/com/apple/foundationdb/record/query/plan/cascades/expressions/SelectExpression.java (existential absorbs the flag)
 - fdb-record-layer-core/src/main/java/com/apple/foundationdb/record/query/plan/cascades/values/translation/MaxMatchMap.java (identityOf)
+- fdb-record-layer-core/src/main/java/com/apple/foundationdb/record/query/plan/cascades/properties/CardinalitiesProperty.java (visitTableFunctionExpression)
 ## Explored
 - subsumedBy, equal order flags, collections compare equal but element types differ (LONG vs INT): reported, REJECTED
   (type-blind semantic equality is by design). Since #4881 the relaxed path has no element-type check either.
@@ -26,7 +28,16 @@
   other collection, and a distinct query explode (VerifyException).
 - Read only: toProto/evalAsStream of a distinct explode silently drop / ignore `distinct` (javadoc says it "cannot be
   evaluated or serialized"); the commit message says it is planner-only by design, so not worth reporting.
+- translateCorrelations of q into a constant RecordConstructorValue whose field is a LightArrayConstructorValue
+  [5,7,5], with simplification, for plain/preserving/sorted/reverse explodes: collection simplifies to the array
+  constructor, flags kept, equal to the explode of the array, CardinalitiesProperty gives 3..3, evalAsList gives the
+  expected (element, ordinal) structs incl. sorted ordinals with duplicates (PASS).
+- translateCorrelations with TranslationMap.empty() returns the same TFE; with a map of an unrelated alias returns an
+  equal (not identical) TFE keeping preserveOrder (PASS).
 ## Rejected
+- Expecting translateCorrelations with ofAliases(q, q) or an unrelated alias to return the same instance: no contract;
+  ofAliases always holds a translation function so definesOnlyIdentities() is false, and replaceLeavesMaybe rebuilds
+  the value. Test changed to use TranslationMap.empty() / equality.
 - subsumedBy matches explodes with equal order flags but different element types: verifier REJECTED. Semantic equality is type-blind throughout the planner (FieldValue by ordinal, QuantifiedObjectValue by alias), the equal-flags path behaved the same before #4619, and the type check was deliberately added only to the relaxed path. A hardening idea, not a documented contract.
 ## Untried
 - End-to-end (needs an FDB-backed test class, e.g. in provider/foundationdb/query): Cascades oneOfThem on a value
@@ -37,6 +48,9 @@
 - SelectExpression.subsumedBy: a select over the TFE with a for-each quantifier keeps requiresExistential; with an
   existential quantifier it is cleared (needs a PartialMatch in the partialMatchMap).
 - TableFunctionExpression.equalsWithoutChildren with different result types (same root cause as the rejected idea).
-- translateCorrelations where the collection simplifies to something else (e.g. an array constructor).
 - End-to-end: SQL UNNEST matched against an UnnestedRecordType index; ordering properties do not claim ordinal order
   for the non-preserving query explode.
+- CardinalitiesProperty of a distinct candidate explode over an array constructor with repeated elements reports the
+  array size, not the distinct count (only matters if a distinct explode ever has a constant collection).
+- subsumedBy: a sorted (non-distinct) candidate explode is rejected for a plain query explode although the class
+  javadoc says a non-preserving explode's collection may be replaced by any permutation (missed match, not wrong).

@@ -21,6 +21,7 @@
 package com.apple.foundationdb.record.provider.foundationdb;
 
 import com.apple.foundationdb.record.ExecuteProperties;
+import com.apple.foundationdb.record.FDBRecordStoreProperties;
 import com.apple.foundationdb.record.IndexBuildProto;
 import com.apple.foundationdb.record.IndexScanType;
 import com.apple.foundationdb.record.IndexState;
@@ -31,6 +32,7 @@ import com.apple.foundationdb.record.TestRecords1Proto;
 import com.apple.foundationdb.record.TupleRange;
 import com.apple.foundationdb.record.metadata.Index;
 import com.apple.foundationdb.record.provider.foundationdb.indexes.ValueIndexMaintainerWithQueue;
+import com.apple.foundationdb.record.provider.foundationdb.properties.RecordLayerPropertyStorage;
 import com.apple.foundationdb.record.provider.foundationdb.queue.PendingWritesQueue;
 import com.apple.foundationdb.record.provider.foundationdb.queue.PendingWritesQueueEntry;
 import com.apple.foundationdb.tuple.Tuple;
@@ -213,6 +215,128 @@ class OnlineIndexerPendingWriteQueueAutoQATest extends OnlineIndexerTest {
         assertThat(contents).containsEntry(4L, 7_004L).containsEntry(31L, 7_031L);
     }
 
+    @Test
+    void getQueueCursorReverseScanReturnsSplitEntriesInReverseOrder() {
+        // A reverse scan of a queue whose entries are split must return every entry once, newest first.
+        enqueueLargeRecords(List.of(1, 3, 5));
+        assertThat(queuedRecNos(ScanProperties.REVERSE_SCAN)).containsExactly(5L, 3L, 1L);
+    }
+
+    @Test
+    void getQueueCursorWithByteLimitAndContinuationReturnsEverySplitEntryOnce() {
+        // Paging through split queue entries with a tiny byte limit must stop at entry boundaries and resume correctly.
+        enqueueLargeRecords(List.of(1, 3, 5, 7));
+        final ScanProperties byteLimit = new ScanProperties(ExecuteProperties.newBuilder().setScannedBytesLimit(1).build());
+        final List<Long> seen = new ArrayList<>();
+        byte[] continuation = null;
+        int pages = 0;
+        do {
+            try (FDBRecordContext context = openContext()) {
+                final var cursor = IndexingPendingWriteQueue.getIndexingQueue(recordStore, myIndex)
+                        .getQueueCursor(context, byteLimit, continuation);
+                RecordCursorResult<PendingWritesQueueEntry<IndexBuildProto.PendingWritesQueueEntry>> result;
+                do {
+                    result = cursor.getNext();
+                    if (result.hasNext()) {
+                        seen.add(recNoOf(result.get()));
+                    }
+                } while (result.hasNext());
+                continuation = result.getContinuation().isEnd() ? null : result.getContinuation().toBytes();
+                context.commit();
+            }
+            pages++;
+        } while (continuation != null && pages < 20);
+        assertThat(seen).containsExactly(1L, 3L, 5L, 7L);
+    }
+
+    @Test
+    void getQueueCursorOrdersEntriesByIncarnationFirst() {
+        // Entries enqueued after the store's incarnation is increased must sort after the older incarnation's entries.
+        enqueueRecords(List.of(5));
+        try (FDBRecordContext context = openContext()) {
+            recordStore.updateIncarnation(current -> current + 1).join();
+            context.commit();
+        }
+        try (FDBRecordContext context = openContext()) {
+            saveSimpleRecord(recordStore, 3, 3 * 19);
+            context.commit();
+        }
+        assertThat(queuedRecNos(ScanProperties.FORWARD_SCAN)).containsExactly(5L, 3L);
+    }
+
+    @Test
+    void queueOverflowDisablingIndexDuringBuildDoesNotLeaveStaleReadableIndex() throws Exception {
+        // If a write overflows the queue mid-build and disables the index, the build must not end with a READABLE
+        // index that misses that write.
+        final int numInitialRecords = 20; // records 0, 2, ..., 38
+        populateEvenRecords(numInitialRecords);
+        openSimpleMetaData(allIndexesHook(List.of(myIndex)));
+        disableAll(List.of(myIndex));
+
+        final Throwable buildFailure = buildIndexPausingOnceForWritesGetFailure(
+                newIndexerBuilder(myIndex)
+                        .setLimit(10)
+                        .setIndexingPolicy(OnlineIndexer.IndexingPolicy.newBuilder()
+                                .setUsePendingWriteQueue(List.of(myIndex))
+                                .build()),
+                () -> {
+                    // Record 4 is in the range built by the first pass. This write fills the queue (size 1).
+                    runInStore(store -> saveSimpleRecord(store, 4, 1_004));
+                    // This write overflows the queue (max 1), so the index is disabled instead of enqueueing it.
+                    try (FDBRecordContext context = openContextWithDisableOnQueueFull(1)) {
+                        final FDBRecordStore store = createStoreBuilder().setContext(context)
+                                .createOrOpen(FDBRecordStoreBase.StoreExistenceCheck.NONE);
+                        saveSimpleRecord(store, 6, 1_006);
+                        context.commit();
+                    }
+                    runInStore(store -> assertThat(store.getIndexState(myIndex)).isEqualTo(IndexState.DISABLED));
+                });
+
+        try (FDBRecordContext context = openContext()) {
+            final IndexState state = recordStore.getIndexState(myIndex);
+            context.commit();
+            if (state == IndexState.READABLE) {
+                // The build ended READABLE (with or without a failure): its contents must then be correct.
+                final Map<Long, Long> expected = new TreeMap<>();
+                for (int i = 0; i < numInitialRecords; i++) {
+                    expected.put((long)(2 * i), (long)(2 * i * 19));
+                }
+                expected.put(4L, 1_004L);
+                expected.put(6L, 1_006L);
+                assertThat(indexContents(myIndex)).as("build failure: %s", buildFailure).isEqualTo(expected);
+            }
+        }
+    }
+
+    @Nonnull
+    private FDBRecordContext openContextWithDisableOnQueueFull(final int maxQueueSize) {
+        return fdb.openContext(FDBRecordContextConfig.newBuilder()
+                .setRecordContextProperties(RecordLayerPropertyStorage.newBuilder()
+                        .addProp(FDBRecordStoreProperties.DISABLE_INDEX_ON_PENDING_WRITE_QUEUE_OVERFLOW, true)
+                        .addProp(FDBRecordStoreProperties.MAX_PENDING_WRITE_QUEUE_SIZE, maxQueueSize)
+                        .build())
+                .build());
+    }
+
+    private void enqueueLargeRecords(@Nonnull final List<Integer> recNos) {
+        final FDBRecordStoreTestBase.RecordMetaDataHook hook = metaDataBuilder -> {
+            allIndexesHook(List.of(myIndex)).apply(metaDataBuilder);
+            metaDataBuilder.setSplitLongRecords(true);
+        };
+        openSimpleMetaData(hook);
+        disableAll(List.of(myIndex));
+        try (FDBRecordContext context = openContext()) {
+            recordStore.markIndexWriteOnly(myIndex, IndexState.WRITE_ONLY_WITH_QUEUE).join();
+            context.commit();
+        }
+        for (int recNo : recNos) {
+            try (FDBRecordContext context = openContext()) {
+                recordStore.saveRecord(largeRecord(recNo, recNo * 19));
+                context.commit();
+            }
+        }
+    }
+
     @Nonnull
     private static TestRecords1Proto.MySimpleRecord largeRecord(final int recNo, final int numValue2) {
         final TestRecords1Proto.MySimpleRecord.Builder builder = TestRecords1Proto.MySimpleRecord.newBuilder()
@@ -309,6 +433,12 @@ class OnlineIndexerPendingWriteQueueAutoQATest extends OnlineIndexerTest {
 
     private void buildIndexPausingOnceForWrites(@Nonnull final OnlineIndexer.Builder indexerBuilder,
                                                 @Nonnull final Runnable whilePaused) throws InterruptedException {
+        assertThat(buildIndexPausingOnceForWritesGetFailure(indexerBuilder, whilePaused)).as("the build failed").isNull();
+    }
+
+    @Nullable
+    private Throwable buildIndexPausingOnceForWritesGetFailure(@Nonnull final OnlineIndexer.Builder indexerBuilder,
+                                                               @Nonnull final Runnable whilePaused) throws InterruptedException {
         final Semaphore pauseSemaphore = new Semaphore(1);
         final Semaphore startBuildingSemaphore = new Semaphore(1);
         pauseSemaphore.acquire();
@@ -339,6 +469,6 @@ class OnlineIndexerPendingWriteQueueAutoQATest extends OnlineIndexerTest {
         pauseSemaphore.release();
         indexerThread.join();
         assertThat(writeFailure).as("the concurrent writes failed").isNull();
-        assertThat(buildFailure.get()).as("the build failed").isNull();
+        return buildFailure.get();
     }
 }

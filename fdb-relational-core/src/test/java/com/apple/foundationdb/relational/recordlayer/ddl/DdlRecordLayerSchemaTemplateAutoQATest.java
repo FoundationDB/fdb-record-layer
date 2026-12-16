@@ -155,4 +155,36 @@ public class DdlRecordLayerSchemaTemplateAutoQATest {
             statement.executeUpdate("DROP SCHEMA TEMPLATE auto_qa_quoted_case");
         });
     }
+
+    @Test
+    void spatialIndexDescendingCoordinateColumnAcceptsInsert() throws Exception {
+        // BUG AQA-40: CREATE SPATIAL INDEX accepts "lat desc"; the DESC order function turns the coordinate into
+        // bytes, so every INSERT fails with "geospatial coordinate must be numeric". A fix that rejects the DDL
+        // instead would need this test to expect that. Spec: INDEX.rst SPATIAL INDEX syntax (latitudeColumn,
+        // longitudeColumn are DOUBLE columns, no ordering clause).
+        // a spatial index accepted with "lat desc" must still index DOUBLE coordinates, so a plain insert must work
+        final String schemaTemplate = "create table places(id bigint, lat double, lon double, primary key(id)) " +
+                "create spatial index geo_idx using rtree on places(lat desc, lon)";
+        try (var ddl = Ddl.builder().database(URI.create("/TEST/AUTO_QA_DDL_GEO_DESC")).relationalExtension(relational)
+                .schemaTemplate(schemaTemplate).build()) {
+            final var connection = ddl.setSchemaAndGetConnection();
+            try (var statement = connection.createStatement()) {
+                Assertions.assertThat(statement.executeUpdate("insert into places values (1, 37.5, -122.0)")).isEqualTo(1);
+            }
+        }
+    }
+
+    @Test
+    void createSchemaTemplateEnumWithDuplicateValuesIsInvalid() throws Throwable {
+        // BUG AQA-41: DdlVisitor.visitEnumDefinition does not check for duplicate values, so protobuf validation
+        // fails inside TypeRepository.Builder.build and surfaces as UNKNOWN IllegalStateException("validation should
+        // not fail"). Spec: TypeRepository.Builder.build invariant ("validation should not fail"); other template
+        // validation errors use INVALID_SCHEMA_TEMPLATE.
+        // an enum listing the same value twice must be rejected as an invalid schema template, not an unknown error
+        final String template = "CREATE SCHEMA TEMPLATE auto_qa_dup_enum " +
+                "CREATE TYPE AS ENUM e ('A', 'A') " +
+                "CREATE TABLE t1 (id bigint, v e, PRIMARY KEY(id))";
+        run(statement -> RelationalAssertions.assertThrowsSqlException(() -> statement.executeUpdate(template))
+                .hasErrorCode(ErrorCode.INVALID_SCHEMA_TEMPLATE));
+    }
 }

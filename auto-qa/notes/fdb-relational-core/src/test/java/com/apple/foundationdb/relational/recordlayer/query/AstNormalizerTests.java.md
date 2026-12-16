@@ -3,6 +3,7 @@
 - 2026-11-16 65f9c37bc
 - 2026-11-18 56547041b (revisit after 1ee946b42 "Remove parameter names from the canonical query string")
 - 2026-11-27 915aa0e3f (revisit after b48e84264 positional binding of `?` #4945 and 71f2cd9f3 LIKE pattern/escape expressions #4942)
+- 2026-12-16 e93b2a893 (AstNormalizer unchanged since 915aa0e3f; only final-class / Type.maximumType / synthetic table changes nearby)
 ## Production code
 - fdb-relational-core/src/main/java/com/apple/foundationdb/relational/recordlayer/query/AstNormalizer.java
 - fdb-relational-core/src/main/java/com/apple/foundationdb/relational/recordlayer/query/PreparedParams.java
@@ -37,16 +38,20 @@
   - `LIKE ? ESCAPE ?` text reused with escape '\', NULL, '|', a NULL pattern, and a two-char escape (error 22019): all per docs (PASS).
   - Literal escape now stripped to a constant: `ESCAPE '\'`, `ESCAPE '|'`, `ESCAPE null`, NOT LIKE, `ESCAPE '||'` (22019) on one connection: all per docs (PASS).
   - NULL escape treated as no ESCAPE is documented in LIKE.rst (deviation from the standard stated there): not a bug.
+- 2026-12-16:
+  - `IN (1, (NULL))`: rejectNullItems / isNullLiteral only descend single-child nodes, so `(NULL)` (3 children) is not found; SemanticAnalyzer.validateInListItems also lets it through; fails at execution with 0A000 "An ARRAY value cannot have NULL elements" instead of 42809 "NULL values are not allowed in the IN list" (CANDIDATE_BUG, inListWithParenthesizedNullIsRejectedAsNullItem). Canonical string keeps the NULL and paren tokens (visitTerminal ignores allowTokenAddition), so no cache-key collision with `(1, (2))`.
+  - `UPDATE t1 SET col1 = ? WHERE id = ?` twice and `INSERT INTO t1 SELECT id + ?, col1 + ? FROM t1 WHERE id < ?` twice: right rows (PASS).
+  - `EXPLAIN select .. where id > ?` then the plain query with another value: right rows (PASS).
+  - LIKE escape literal equal to another literal (`s <> '|' and s like 'a|_%' escape '|'`) vs a non-equal literal, both orders, also with '\': right rows (PASS).
+  - Interval with charset prefix (`INTERVAL _utf8'1' DAY`): AstNormalizer runs parseIntervalLiteral on "_UTF8'1'" first and fails with INVALID_INTERVAL_FORMAT, before ExpressionVisitor's UNSUPPORTED_QUERY "charset not is supported". Only an error-code difference, no doc reference; not tested.
 ## Rejected
 - Value-free parameter referenced twice lacks the equality constraint a bound value has: verifier REJECTED. The warmed plan is more general and its weaker constraint is correct. Re-checked after 1ee946b42: a client with two distinct names now reaches that plan and gets correct rows, so still not a bug.
 - Plan-constraint comparisons for OR / IN through the offline PlanGenerator with a hand-built RecordLayerSchemaTemplate: VerifyException in Reference.getResultType even for bound queries. Harness artifact; use EmbeddedRelationalExtension instead.
+- IN list with a parenthesized NULL, (1, (NULL)) (inListWithParenthesizedNullIsRejectedAsNullItem): rejected by the verifier and deleted. isNullLiteral is documented to descend through single-child nodes only, and (NULL) is a 3-child recordConstructor node; rejectNullItems covers a bare NULL. The query is still rejected (0A000 at execution), only with a different error code.
 ## Untried
 - Struct parameters of different struct types at the same place share the canonical `?` (type not in the string): check the OfType constraint keeps them apart (applies to unnamed `?` too).
-- LIKE with pattern and escape literals of equal value (e.g. `LIKE '||' ESCAPE '|'` after `LIKE 'x%' ESCAPE '|'`): literal value dedup adds an equality constraint; check the reuse direction.
 - `LIKE ? + '%' ESCAPE ?` with the concatenated pattern ending in the escape character (validatePattern on the concatenated value).
-- Unnamed `?` in EXPLAIN / DESCRIBE statements (root context includes the EXPLAIN prefix; ranks should still match).
-- `UPDATE t SET col1 = ? WHERE id = ?` through a cache hit after a miss (the commit's example), plus INSERT ... SELECT with `?` in both parts.
 - Value-free param in `EXECUTE CONTINUATION ?p`: visitContinuationAtom asserts `instanceof byte[]` and gives an internal error instead of a clear message.
-- `IN (1, (NULL))`: rejectNullItems only descends single-child nodes; check SemanticAnalyzer.validateInListItems for the parenthesized NULL.
-- Interval value with charset prefix (`INTERVAL _utf8'1' DAY`): AstNormalizer decodes it differently from ExpressionVisitor.
 - Two temp functions whose normalized descriptions sort differently from their raw descriptions (RecordLayerSchemaTemplate now sorts by normalized description): check literal import order / scope is still stable.
+- `IN (1, CAST(NULL AS BIGINT))` / `IN (1, ?)` with a NULL bound value: allowed by rejectNullItems; check the runtime error and whether it is consistent.
+- `IN ((NULL))` / `NOT IN (1, (NULL))` and `IN (1, (((NULL))))` once the candidate is triaged.

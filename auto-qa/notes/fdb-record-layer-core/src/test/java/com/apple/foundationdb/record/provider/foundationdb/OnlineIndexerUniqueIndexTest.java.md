@@ -2,6 +2,7 @@
 ## Visits
 - 2026-11-16 65f9c37bc
 - 2026-11-23 c5e862619
+- 2026-12-16 e93b2a893
 ## Production code
 - fdb-record-layer-core/src/main/java/com/apple/foundationdb/record/provider/foundationdb/IndexStateCommitCheck.java
 - fdb-record-layer-core/src/main/java/com/apple/foundationdb/record/provider/foundationdb/FDBRecordStore.java (updateIndexStateToReadable, checkAndUpdateBuiltIndexState, resolveUniquenessViolation, RecordsWhereDeleter)
@@ -21,15 +22,19 @@
 - NullStandin.NULL_UNIQUE: missing fields are duplicates -> RUP with violations under Tuple(null); resolving keeps one, auto READABLE. PASS
 - Crash part way (config loader throws), writes in between (new dup beyond built range, update removing a dup), continue with allowUniquePendingState: violation set matches final records. PASS
 - Multi-target crash + continuation with allowUniquePendingState: dup unique index RUP with 10 violations, non-unique and dup-free unique targets READABLE. PASS
+- Diff c5e862619..e93b2a893: FDBRecordStore/OnlineIndexer only cosmetic (final classes, allowTakeoverContinue empty-set fix); IndexingBase changes are heartbeat/merge only. No effect on unique handling.
+- Unique keyWithValue index in RUP: updating only the value (non-key) column of a duplicate record fails commit with RecordIndexUniquenessViolation (remove clears the value key's violations, then the re-insert's checkUniqueness throws because RUP is not write-only). CANDIDATE_BUG (updatingValuePartOfDuplicateKeepsUniquePending).
+- Compound unique key with one NULL component (NullStandin.NULL): not checked; only fully non-null duplicate reported; resolve -> READABLE. PASS
+- FanOut unique field with a record repeating its own value: no self-violation; only cross-record dup reported; resolve -> READABLE. PASS
+- Resolve last violation then markIndexDisabled in same txn: commit succeeds, index stays DISABLED. PASS
 ## Rejected
 - deleteRecordsWhere does not remove the uniqueness violations of deleted records (AQA-3): rejected by the team, see AQA-3 in auto-qa/rejected.md on the caught branch
-- (none)
 ## Untried
 - deleteAllRecords on a RUP index: violations cleared but state stays RUP (javadoc says index states are kept; probably intended, check rebuildAllIndexes interplay).
-- Two FDBRecordStore instances on the same subspace in one context: IndexStateCommitCheck is bound to the first instance's cached state.
-- Resolve last violation, then markIndexDisabled / markIndexWriteOnly in the same txn: commit check must skip it.
+- Two FDBRecordStore instances on the same subspace in one context: IndexStateCommitCheck is bound to the first instance's cached state (e.g. store1 resolves, store2 disables -> store1 tries to mark READABLE).
 - Index with replacedBy where the unique-pending replacement is resolved via resolveUniquenessViolation(null) (pipelined path).
 - OnlineIndexer multi-target build where one unique target ends RUP and the duplication is resolved while another target is still building.
 - Multi-target build where two unique targets both have duplicates, one resolved before the build ends.
-- Compound unique key with one NULL and one non-null component (keyContainsNonUniqueNull on partial nulls).
-- Unique index on a repeated field (FanOut) where one record repeats the same value twice (self-duplicate must not be a violation).
+- Primary target RUP + secondary target DISABLED in a multi-target build: IndexingBase.handleIndexingState goes straight to MARK_READABLE for all targets without checking other targets' states (likely IndexNotBuiltException for the disabled one).
+- IndexingPolicy setIfReadable(REBUILD) is ignored for RUP (getStateDesiredAction always MARK_READABLE); check javadoc of setIfReadable.
+- keyWithValue unique index in WRITE_ONLY: value-only update of a duplicate re-adds both violations (compare with the RUP candidate).

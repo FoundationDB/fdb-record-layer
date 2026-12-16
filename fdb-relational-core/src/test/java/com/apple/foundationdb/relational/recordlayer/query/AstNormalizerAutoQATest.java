@@ -54,6 +54,7 @@ import java.sql.Types;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -313,6 +314,90 @@ class AstNormalizerAutoQATest {
                     .isInstanceOf(SQLException.class)
                     .extracting(e -> ((SQLException)e).getSQLState())
                     .isEqualTo(ErrorCode.INVALID_ESCAPE_CHARACTER.getErrorCode());
+        }
+    }
+
+    @Test
+    void updateAndInsertSelectWithUnnamedParametersBindByPositionOnMissAndHit() throws Exception {
+        // `?` in UPDATE SET / WHERE and in both parts of INSERT ... SELECT must take each run's own values
+        try (var ddl = Ddl.builder().database(URI.create("/TEST/AQA_DML_UNNAMED_DB")).relationalExtension(relationalExtension)
+                .schemaTemplate(RANGE_TEMPLATE).build()) {
+            final var connection = ddl.setSchemaAndGetConnection();
+            insertRange(connection);
+            final var update = "UPDATE t1 SET col1 = ? WHERE id = ?";
+            updateTwoLongs(connection, update, 10L, 1L);
+            updateTwoLongs(connection, update, 30L, 3L);
+            final var insert = "INSERT INTO t1 SELECT id + ?, col1 + ? FROM t1 WHERE id < ?";
+            updateThreeLongs(connection, insert, 100L, 1000L, 2L);
+            updateThreeLongs(connection, insert, 200L, 2000L, 4L);
+            final Map<Long, Long> rows = new TreeMap<>();
+            try (var ps = connection.prepareStatement("select id, col1 from t1");
+                    RelationalResultSet resultSet = ps.executeQuery()) {
+                while (resultSet.next()) {
+                    rows.put(resultSet.getLong("ID"), resultSet.getLong("COL1"));
+                }
+            }
+            assertThat(rows).containsExactlyEntriesOf(new TreeMap<>(Map.of(
+                    1L, 10L, 2L, 2L, 3L, 30L, 4L, 4L, 5L, 5L,
+                    101L, 1010L, 201L, 2010L, 202L, 2002L, 203L, 2030L)));
+        }
+    }
+
+    @Test
+    void explainWithUnnamedParameterDoesNotDisturbLaterExecution() throws Exception {
+        // EXPLAIN puts a prefix before the `?`; its rank must still be 1, and the real query must use its own value
+        try (var ddl = Ddl.builder().database(URI.create("/TEST/AQA_EXPLAIN_UNNAMED_DB")).relationalExtension(relationalExtension)
+                .schemaTemplate(RANGE_TEMPLATE).build()) {
+            final var connection = ddl.setSchemaAndGetConnection();
+            insertRange(connection);
+            try (var ps = connection.prepareStatement("EXPLAIN select id from t1 where id > ?")) {
+                ps.setLong(1, 3L);
+                try (RelationalResultSet resultSet = ps.executeQuery()) {
+                    assertThat(resultSet.next()).isTrue();
+                }
+            }
+            try (var ps = connection.prepareStatement("select id from t1 where id > ?")) {
+                ps.setLong(1, 2L);
+                assertThat(queryIds(ps)).containsExactly(3L, 4L, 5L);
+            }
+        }
+    }
+
+    @Test
+    void likeEscapeLiteralEqualToAnotherLiteralDoesNotLeakIntoSharedPlan() throws Exception {
+        // `s <> '|'` equals the escape literal (value dedup); `s <> 'zz'` does not; in either order results stay right
+        try (var ddl = Ddl.builder().database(URI.create("/TEST/AQA_LIKE_DEDUP_DB")).relationalExtension(relationalExtension)
+                .schemaTemplate(STRING_TEMPLATE).build()) {
+            final var connection = ddl.setSchemaAndGetConnection();
+            insertStrings(connection);
+            final var dup = "select id from s1 where s <> '|' and s like 'a|_%' escape '|'";
+            final var noDup = "select id from s1 where s <> 'a_b' and s like 'a|_%' escape '|'";
+            assertThat(literalLikeIds(connection, dup)).containsExactly(1L);
+            assertThat(literalLikeIds(connection, noDup)).isEmpty();
+            assertThat(literalLikeIds(connection, dup)).containsExactly(1L);
+            final var dupB = "select id from s1 where s <> '\\' and s like 'a\\_%' escape '\\'";
+            final var noDupB = "select id from s1 where s <> 'axb' and s like 'a\\_%' escape '\\'";
+            assertThat(literalLikeIds(connection, noDupB)).containsExactly(1L);
+            assertThat(literalLikeIds(connection, dupB)).containsExactly(1L);
+        }
+    }
+
+    private static void updateTwoLongs(@Nonnull final RelationalConnection connection, @Nonnull final String sql,
+                                       final long first, final long second) throws SQLException {
+        try (var ps = connection.prepareStatement(sql)) {
+            ps.setLong(1, first);
+            ps.setLong(2, second);
+            ps.executeUpdate();
+        }
+    }
+
+    private static void updateThreeLongs(@Nonnull final RelationalConnection connection, @Nonnull final String sql,
+                                         final long first, final long second, final long third) throws SQLException {
+        try (var ps = connection.prepareStatement(sql)) {
+            ps.setLong(1, first);
+            ps.setLong(2, second);
+            ps.setLong(3, third);
+            ps.executeUpdate();
         }
     }
 

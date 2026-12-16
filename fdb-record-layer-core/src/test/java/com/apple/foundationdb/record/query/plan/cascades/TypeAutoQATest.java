@@ -55,7 +55,7 @@ class TypeAutoQATest {
 
     @Test
     void arrayEqualsWithErasedArrayIsSymmetric() {
-        // BUG AQA-5: Array.equals calls requireNonNull(elementType) when only this side is erased, so it throws instead of
+        // FIXED UPSTREAM AQA-5 (#4969): Array.equals calls requireNonNull(elementType) when only this side is erased, so it throws instead of
         // returning false. Spec: Object#equals contract (symmetric).
         // equals between an erased and a non-erased array must be symmetric and not throw
         final Type.Array erased = new Type.Array(false, null);
@@ -79,7 +79,7 @@ class TypeAutoQATest {
 
     @Test
     void maximumTypeOfNullAndUuidIsNullableUuid() {
-        // BUG AQA-33: PromoteValue has no NULL_TO_UUID promotion, so maximumType(NULL, UUID) reaches
+        // FIXED UPSTREAM AQA-33 (#4969): PromoteValue has no NULL_TO_UUID promotion, so maximumType(NULL, UUID) reaches
         // Verify.verify(!t1.isUnresolved()) and throws. Spec: Type.maximumType javadoc (a type, or null if undefined).
         // NULL and a UUID must have the nullable UUID as maximum type, as NULL and any other non-NULL type do.
         // PromoteValue has no NULL_TO_UUID operator, so maximumType falls through to Verify(!isUnresolved) and throws
@@ -124,5 +124,44 @@ class TypeAutoQATest {
                 .isInstanceOf(SemanticException.class);
         assertThatThrownBy(() -> PromoteValue.isPromotionNeeded(v3, Type.Vector.of(false, 32, 3)))
                 .isInstanceOf(SemanticException.class);
+    }
+
+    @Test
+    void maximumTypeOfEmptyArrayAndScalarIsUndefined() {
+        // BUG AQA-47: PromoteValue.isPromotable(NONE, INT) falls through to inType.nullable(), and
+        // None.withNullability(true) fails a Verify, so maximumType(NONE, INT) throws instead of returning null.
+        // Spec: PromoteValue.isPromotable javadoc ("false if the types are incompatible"); Type.maximumType javadoc
+        // ("null if the maximum type is not defined").
+        // maximumType of the untyped empty array (NONE) and a non-array type must be undefined (null), not throw.
+        // PromoteValue.isPromotable(NONE, INT) falls back to inType.nullable(), and None.withNullability(true) fails a
+        // Verify, so a VerifyException escapes instead of false / null (isPromotable and maximumType javadoc).
+        assertThat(Type.maximumType(Type.noneType(), Type.primitiveType(Type.TypeCode.INT, false))).isNull();
+    }
+
+    @Test
+    void maximumTypeOfRecordsWithCrossedFieldNamesHasUniqueFieldNames() {
+        // BUG AQA-48: since #4943 auto-generated names count as unnamed, so maximumType merges names per position and
+        // RECORD(a, _1) with RECORD(_0, a) gives two fields named "a". Spec: Type.maximumType javadoc;
+        // Record.normalizeFields javadoc ("names and indices are consistent").
+        // merging RECORD(INT AS a, INT) with RECORD(INT, INT AS a) must not produce a record with two fields named a.
+        // Since #4943 an auto-generated name ("_1") counts as unnamed, so each position takes the other side's "a".
+        final Type intType = Type.primitiveType(Type.TypeCode.INT, false);
+        final Type.Record t1 = Type.Record.fromFields(false, List.of(
+                Type.Record.Field.of(intType, Optional.of("a")), Type.Record.Field.unnamedOf(intType)));
+        final Type.Record t2 = Type.Record.fromFields(false, List.of(
+                Type.Record.Field.unnamedOf(intType), Type.Record.Field.of(intType, Optional.of("a"))));
+        final Type max = Type.maximumType(t1, t2);
+        assertThat(max).isInstanceOf(Type.Record.class);
+        assertThatCode(() -> ((Type.Record)max).getFieldNameFieldMap()).doesNotThrowAnyException();
+    }
+
+    @Test
+    void promoteNullableArrayElementWise() {
+        // a nullable ARRAY(INT) promoted to a nullable ARRAY(LONG) evaluates to a list of longs
+        final Type.Array intArray = new Type.Array(true, Type.primitiveType(Type.TypeCode.INT, false));
+        final Type.Array longArray = new Type.Array(true, Type.primitiveType(Type.TypeCode.LONG, false));
+        final Value promoted = PromoteValue.inject(new LiteralValue<>(intArray, List.of(1, 2)), longArray);
+        final TypeRepository repository = TypeRepository.newBuilder().addTypeIfNeeded(longArray).build();
+        assertThat(promoted.eval(null, EvaluationContext.forTypeRepository(repository))).isEqualTo(List.of(1L, 2L));
     }
 }
