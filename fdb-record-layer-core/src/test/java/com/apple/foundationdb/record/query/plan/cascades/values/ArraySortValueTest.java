@@ -23,6 +23,11 @@ package com.apple.foundationdb.record.query.plan.cascades.values;
 import com.apple.foundationdb.record.EvaluationContext;
 import com.apple.foundationdb.record.PlanHashable;
 import com.apple.foundationdb.record.PlanSerializationContext;
+import com.apple.foundationdb.record.query.plan.cascades.CallSiteArguments;
+import com.apple.foundationdb.record.query.plan.cascades.CallSiteOrderingPart;
+import com.apple.foundationdb.record.query.plan.cascades.OrderingPart;
+import com.apple.foundationdb.record.query.plan.cascades.Quantifier;
+import com.apple.foundationdb.record.query.plan.cascades.SemanticException;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
 import com.apple.foundationdb.record.query.plan.cascades.typing.TypeRepository;
 import com.apple.foundationdb.tuple.TupleOrdering.Direction;
@@ -42,6 +47,7 @@ import java.util.Optional;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 /**
@@ -189,5 +195,76 @@ class ArraySortValueTest {
             assertThat(deserialized.planHash(PlanHashable.CURRENT_FOR_CONTINUATION))
                     .isEqualTo(value.planHash(PlanHashable.CURRENT_FOR_CONTINUATION));
         }
+    }
+
+    @Nonnull
+    private static Value encapsulate(@Nonnull final CallSiteArguments arguments) {
+        return (Value)new ArraySortValue.ArraySortFn().encapsulate(arguments);
+    }
+
+    @Nonnull
+    private static CallSiteOrderingPart orderingPart(@Nonnull final Type arrayType, @Nonnull final String fieldName,
+                                                     @Nonnull final OrderingPart.RequestedSortOrder sortOrder) {
+        return new CallSiteOrderingPart(ArraySortValue.sortKeyValue(arrayType, List.of(fieldName)), sortOrder);
+    }
+
+    @Nonnull
+    static Stream<Arguments> sortOrders() {
+        return Stream.of(
+                arguments(OrderingPart.RequestedSortOrder.ASCENDING, Direction.ASC_NULLS_FIRST),
+                arguments(OrderingPart.RequestedSortOrder.ASCENDING_NULLS_LAST, Direction.ASC_NULLS_LAST),
+                arguments(OrderingPart.RequestedSortOrder.DESCENDING, Direction.DESC_NULLS_LAST),
+                arguments(OrderingPart.RequestedSortOrder.DESCENDING_NULLS_FIRST, Direction.DESC_NULLS_FIRST));
+    }
+
+    /**
+     * Tests that each ordering part of the call site becomes a sort key, in the tuple direction of its sort order.
+     */
+    @ParameterizedTest
+    @MethodSource("sortOrders")
+    void encapsulateTurnsOrderingPartsIntoSortKeys(@Nonnull final OrderingPart.RequestedSortOrder sortOrder,
+                                                   @Nonnull final Direction direction) {
+        final Value array = new LiteralValue<>(new Type.Array(ELEMENT_TYPE), ELEMENTS);
+        final CallSiteArguments arguments = CallSiteArguments.ofPositional(array).withOrderingParts(List.of(
+                orderingPart(array.getResultType(), "k", sortOrder),
+                orderingPart(array.getResultType(), "v", OrderingPart.RequestedSortOrder.ASCENDING)));
+
+        assertThat(encapsulate(arguments)).isEqualTo(new ArraySortValue(array,
+                List.of(sortKey("k", direction), sortKey("v", Direction.ASC_NULLS_FIRST))));
+    }
+
+    @Test
+    void encapsulateWithoutOrderingPartsSortsAPrimitiveArray() {
+        final Value array =
+                new LiteralValue<>(new Type.Array(Type.primitiveType(Type.TypeCode.LONG, false)), List.of(2L, 1L));
+        assertThat(encapsulate(CallSiteArguments.ofPositional(array))).isEqualTo(new ArraySortValue(array, List.of()));
+    }
+
+    @Test
+    void sortKeyValueIsAFieldOfTheCurrentElement() {
+        final Value sortKey = ArraySortValue.sortKeyValue(new Type.Array(ELEMENT_TYPE), List.of("v"));
+        assertThat(sortKey).isInstanceOf(FieldValue.class);
+        assertThat(sortKey.getCorrelatedTo()).containsExactly(Quantifier.current());
+        assertThat(((FieldValue)sortKey).getFieldPath()).isEqualTo(sortKey("v", Direction.ASC_NULLS_FIRST).fieldPath());
+    }
+
+    @Nonnull
+    static Stream<Arguments> invalidSortKeys() {
+        return Stream.of(
+                arguments(new Type.Array(ELEMENT_TYPE), "missing"),
+                arguments(new Type.Array(Type.primitiveType(Type.TypeCode.LONG, false)), "v"),
+                arguments(Type.primitiveType(Type.TypeCode.LONG), "v"));
+    }
+
+    /**
+     * Tests that a sort key that is not a field of the elements, of an array that is not an array of structs, or of
+     * something that is not an array, is rejected as an invalid argument.
+     */
+    @ParameterizedTest
+    @MethodSource("invalidSortKeys")
+    void sortKeyValueRejectsAnInvalidSortKey(@Nonnull final Type type, @Nonnull final String fieldName) {
+        assertThatThrownBy(() -> ArraySortValue.sortKeyValue(type, List.of(fieldName)))
+                .isInstanceOfSatisfying(SemanticException.class, e -> assertThat(e.getErrorCode())
+                        .isEqualTo(SemanticException.ErrorCode.FUNCTION_UNDEFINED_FOR_GIVEN_ARGUMENT_TYPES));
     }
 }

@@ -59,4 +59,15 @@ test_block:
                 GROUP BY shelf
       - result: [{shelf: "s1", ratings: [{JUDGE: "ann", SCORE: 12}, {JUDGE: "ann", SCORE: 11}, {JUDGE: "ruth", SCORE: 13}]},
                  {shelf: "s2", ratings: !null _}]
+
+    # Grouping the elements of a sorted array
+    -
+      - query: WITH p AS (SELECT shelf, ARRAY_SORT(ARRAY_CONCAT_AGG(ratings) ORDER BY judge) AS sorted
+                            FROM item
+                           GROUP BY shelf)
+               SELECT q.shelf, b.*
+                 FROM p AS q,
+                      (SELECT r.judge, MAX(r.score) AS best FROM q.sorted AS r GROUP BY r.judge) AS b
+      - result: [{SHELF: "s1", JUDGE: "ann", BEST: 12},
+                 {SHELF: "s1", JUDGE: "ruth", BEST: 13}]
 ...

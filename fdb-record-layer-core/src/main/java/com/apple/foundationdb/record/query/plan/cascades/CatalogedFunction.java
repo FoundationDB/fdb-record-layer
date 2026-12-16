@@ -21,6 +21,7 @@
 package com.apple.foundationdb.record.query.plan.cascades;
 
 import com.apple.foundationdb.annotation.API;
+import com.apple.foundationdb.record.logging.LogMessageKeys;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Typed;
 import com.apple.foundationdb.record.query.plan.cascades.values.PromoteValue;
@@ -177,6 +178,37 @@ public abstract class CatalogedFunction {
     @Nonnull
     public Set<CallSiteArguments.Option<?>> getSupportedOptions() {
         return ImmutableSet.of();
+    }
+
+    /**
+     * Returns whether this function takes an in-call {@code ORDER BY}, see {@link CallSiteArguments#getOrderingParts()}.
+     * The default is not to, which means a call site with one is rejected rather than having its ordering silently
+     * ignored.
+     *
+     * @return {@code true} if this function understands an in-call {@code ORDER BY}
+     */
+    public boolean supportsOrderingParts() {
+        return false;
+    }
+
+    /**
+     * Rejects a call site with an in-call {@code ORDER BY} unless this function {@linkplain #supportsOrderingParts()
+     * supports} one. Implementors of {@link #encapsulate(CallSiteArguments)} must pass the arguments through this
+     * method before encapsulating them.
+     *
+     * @param arguments the call-site arguments
+     * @return {@code arguments}, unchanged
+     */
+    @Nonnull
+    protected final CallSiteArguments validateOrderingParts(@Nonnull final CallSiteArguments arguments) {
+        if (arguments.isOrdered() && !supportsOrderingParts()) {
+            final var semanticException = SemanticException.newException(
+                    SemanticException.ErrorCode.FUNCTION_UNDEFINED_FOR_GIVEN_ARGUMENT_TYPES,
+                    "function does not support an ORDER BY clause");
+            semanticException.addLogInfo(LogMessageKeys.FUNCTION, functionName);
+            throw semanticException;
+        }
+        return arguments;
     }
 
     /**

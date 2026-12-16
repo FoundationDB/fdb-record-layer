@@ -1,5 +1,5 @@
 /*
- * WindowOrderingPart.java
+ * CallSiteOrderingPart.java
  *
  * This source file is part of the FoundationDB open source project
  *
@@ -29,11 +29,17 @@ import java.util.Set;
 import java.util.function.Supplier;
 
 /**
- * An ordering column of a window specification: a {@link Value} paired with its requested sort direction. Carried
- * compile-time on {@link CallSiteArguments.WindowSpecification} so a windowed call site can describe its {@code ORDER
- * BY} columns together with their sort directions.
+ * An {@code ORDER BY} column of a function call site: a {@link Value} paired with its requested sort direction. It is
+ * used for the {@code ORDER BY} of a window, in {@link CallSiteArguments.WindowSpecification}, and for the in-call
+ * {@code ORDER BY} of a function, in {@link CallSiteArguments#getOrderingParts()}, such as that of
+ * {@code ARRAY_SORT(«array» ORDER BY «field»)}.
+ *
+ * <p>Unlike {@link OrderingPart.RequestedOrderingPart}, whose value may only refer to {@link Quantifier#current()},
+ * the value may refer to any quantifier: what it ranges over is up to the function. The columns of a window refer to
+ * the quantifiers of the query, whereas the sort keys of {@code ARRAY_SORT()} refer to the current element of its
+ * array.
  */
-public class WindowOrderingPart {
+public class CallSiteOrderingPart {
     @Nonnull
     private final Value value;
 
@@ -43,7 +49,7 @@ public class WindowOrderingPart {
     @SuppressWarnings("this-escape")
     private final Supplier<Integer> hashCodeSupplier = Suppliers.memoize(this::computeHashCode);
 
-    public WindowOrderingPart(@Nonnull final Value value, @Nonnull final OrderingPart.RequestedSortOrder sortOrder) {
+    public CallSiteOrderingPart(@Nonnull final Value value, @Nonnull final OrderingPart.RequestedSortOrder sortOrder) {
         this.value = value;
         this.sortOrder = sortOrder;
     }
@@ -76,7 +82,7 @@ public class WindowOrderingPart {
         if (this == o) {
             return true;
         }
-        if (!(o instanceof final WindowOrderingPart keyPart)) {
+        if (!(o instanceof final CallSiteOrderingPart keyPart)) {
             return false;
         }
         return getValue().equals(keyPart.getValue()) &&

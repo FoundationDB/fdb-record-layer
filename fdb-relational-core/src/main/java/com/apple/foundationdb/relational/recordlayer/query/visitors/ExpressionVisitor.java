@@ -21,12 +21,15 @@
 package com.apple.foundationdb.relational.recordlayer.query.visitors;
 
 import com.apple.foundationdb.annotation.API;
+import com.apple.foundationdb.record.query.plan.cascades.CallSiteArguments;
+import com.apple.foundationdb.record.query.plan.cascades.CallSiteOrderingPart;
 import com.apple.foundationdb.record.query.plan.cascades.OrderingPart;
 import com.apple.foundationdb.record.query.plan.cascades.Quantifier;
 import com.apple.foundationdb.record.query.plan.cascades.predicates.CompatibleTypeEvolutionPredicate;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
 import com.apple.foundationdb.record.query.plan.cascades.values.AbstractArrayConstructorValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.ArrayAggValue;
+import com.apple.foundationdb.record.query.plan.cascades.values.ArraySortValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.CastValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.ConditionSelectorValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.CurrentTimestampValue;
@@ -549,23 +552,24 @@ public final class ExpressionVisitor extends DelegatingVisitor<BaseVisitor> {
     @Nonnull
     @Override
     public Expression visitArraySortFunctionCall(@Nonnull RelationalParser.ArraySortFunctionCallContext ctx) {
-        final ImmutableList.Builder<Expression> arguments = ImmutableList.builder();
-        arguments.add(visitFunctionArg(ctx.functionArg()));
-        // Each sort key is passed as two further literal arguments, the names along its field path and the name of its
-        // direction, since the path is resolved against the element type of the array, not against the tables in scope.
+        final Expression array = visitFunctionArg(ctx.functionArg());
+        CallSiteArguments arguments = Expressions.ofSingle(array).toCallSiteArguments(true);
+        // The sort keys are fields of the array elements, not of the tables in scope, so each is resolved against the
+        // element type of the array, and passed as an ordering part of the call site.
         final RelationalParser.OrderByClauseContext orderByClause = ctx.orderByClause();
         if (orderByClause != null) {
+            final ImmutableList.Builder<CallSiteOrderingPart> orderingParts = ImmutableList.builder();
             for (final RelationalParser.OrderByExpressionContext orderByExpression : orderByClause.orderByExpression()) {
-                final Expression fieldPath =
-                        Expression.ofUnnamed(LiteralValue.ofList(visitArraySortKey(orderByExpression.expression())));
+                final Expression sortKey = Expression.ofUnnamed(ArraySortValue.sortKeyValue(
+                        array.getUnderlying().getResultType(), visitArraySortKey(orderByExpression.expression())));
                 final boolean descending = ParseHelpers.isDescending(orderByExpression.orderClause());
                 final boolean nullsLast = ParseHelpers.isNullsLast(orderByExpression.orderClause(), descending);
-                final String direction =
-                        OrderByExpression.of(fieldPath, descending, nullsLast).toSortOrder().getTupleDirection().name();
-                arguments.add(fieldPath, Expression.ofUnnamed(LiteralValue.ofScalar(direction)));
+                orderingParts.add(new CallSiteOrderingPart(sortKey.getUnderlying(),
+                        OrderByExpression.of(sortKey, descending, nullsLast).toSortOrder()));
             }
+            arguments = arguments.withOrderingParts(orderingParts.build());
         }
-        return getDelegate().resolveFunction(ctx.ARRAY_SORT().getText(), arguments.build().toArray(new Expression[0]));
+        return getDelegate().getSemanticAnalyzer().resolveFunction(ctx.ARRAY_SORT().getText(), arguments, true);
     }
 
     /**

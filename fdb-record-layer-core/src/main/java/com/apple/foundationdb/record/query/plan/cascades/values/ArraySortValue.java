@@ -34,7 +34,10 @@ import com.apple.foundationdb.record.planprotos.PValue;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStoreBase;
 import com.apple.foundationdb.record.query.plan.cascades.AliasMap;
 import com.apple.foundationdb.record.query.plan.cascades.BuiltInFunction;
+import com.apple.foundationdb.record.query.plan.cascades.CallSiteArguments;
+import com.apple.foundationdb.record.query.plan.cascades.CallSiteOrderingPart;
 import com.apple.foundationdb.record.query.plan.cascades.ConstrainedBoolean;
+import com.apple.foundationdb.record.query.plan.cascades.Quantifier;
 import com.apple.foundationdb.record.query.plan.cascades.SemanticException;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
 import com.apple.foundationdb.record.query.plan.explain.ExplainTokens;
@@ -240,51 +243,86 @@ public class ArraySortValue extends AbstractValue implements ValueWithChild {
     }
 
     /**
-     * The {@code ARRAY_SORT(«array» [ORDER BY «field» [«direction»], …])} function.
-     *
-     * <p>Like {@code ARRAY_AGG()}, this function takes its in-call clause as further literal arguments, which are
-     * consumed during encapsulation: for each sort key, the names along its field path, as a list of strings, and the
-     * name of its {@link Direction}.
+     * The {@code ARRAY_SORT(«array» [ORDER BY «field» [«direction»], …])} function. Its one argument is the array; the
+     * sort keys are the call site's {@linkplain CallSiteArguments#getOrderingParts() ordering parts}, each a field of
+     * the current element of the array, as {@link #sortKeyValue} makes them.
      */
     @AutoService(BuiltInFunction.class)
     public static class ArraySortFn extends BuiltInFunction<Value> {
         public ArraySortFn() {
             super("ARRAY_SORT", List.of(Type.any()), Type.any(),
-                    (builtInFunction, arguments) -> fromArguments(arguments.getArgumentsList()));
+                    (builtInFunction, arguments) -> fromArguments(arguments));
+        }
+
+        @Override
+        public boolean supportsOrderingParts() {
+            return true;
         }
     }
 
+    /**
+     * Returns the value a sort key of {@code ARRAY_SORT()} is passed as, in the call site's ordering parts: the field
+     * of the current element of the array that the names lead to.
+     *
+     * @param arrayType the type of the array to sort
+     * @param fieldNames the names along the field path of the sort key
+     * @return the sort key as a field of {@link Quantifier#current()}
+     * @throws SemanticException if the array is not an array of structs, or the names do not lead to a field of a
+     *         primitive type
+     */
     @Nonnull
-    private static Value fromArguments(@Nonnull final List<Value> arguments) {
-        final Value array = arguments.get(0);
+    public static Value sortKeyValue(@Nonnull final Type arrayType, @Nonnull final List<String> fieldNames) {
+        final Type elementType = recordElementType(arrayType);
+        return FieldValue.ofFields(QuantifiedObjectValue.of(Quantifier.current(), elementType),
+                resolveFieldPath(elementType, fieldNames));
+    }
+
+    @Nonnull
+    private static Value fromArguments(@Nonnull final CallSiteArguments arguments) {
+        final Value array = Iterables.getOnlyElement(arguments.getArgumentsList());
         final Type type = array.getResultType();
-        checkArgument(type.isArray(), "unsupported argument type for ARRAY_SORT, expected an ARRAY",
-                LogMessageKeys.ACTUAL_TYPE, type);
-        final Type elementType = Objects.requireNonNull(((Type.Array)type).getElementType());
-        if (arguments.size() == 1) {
+        if (!arguments.isOrdered()) {
+            final Type elementType = elementType(type);
             checkArgument(isOrderable(elementType), "ARRAY_SORT() without ORDER BY requires an array of a primitive type",
                     LogMessageKeys.ACTUAL_TYPE, type);
             return new ArraySortValue(array, List.of());
         }
-        checkArgument(elementType.isRecord(), "ARRAY_SORT() with ORDER BY requires an array of structs",
-                LogMessageKeys.ACTUAL_TYPE, type);
+        final Type elementType = recordElementType(type);
         final ImmutableList.Builder<SortKey> sortKeys = ImmutableList.builder();
-        for (int i = 1; i < arguments.size(); i += 2) {
-            final List<?> fieldNames = (List<?>)((LiteralValue<?>)arguments.get(i)).getLiteralValue();
-            final String direction = (String)((LiteralValue<?>)arguments.get(i + 1)).getLiteralValue();
-            sortKeys.add(new SortKey(resolveFieldPath(elementType, Objects.requireNonNull(fieldNames)),
-                    Direction.valueOf(direction)));
+        for (final CallSiteOrderingPart orderingPart : arguments.getOrderingParts()) {
+            // Resolved again against the array as it is passed, which is the one the sort keys apply to.
+            Verify.verify(orderingPart.getValue() instanceof FieldValue, "sort key must be a field of the element");
+            final List<String> fieldNames = ((FieldValue)orderingPart.getValue()).getFieldPath().getFieldAccessors().stream()
+                    .map(FieldValue.ResolvedAccessor::getName)
+                    .collect(ImmutableList.toImmutableList());
+            sortKeys.add(new SortKey(resolveFieldPath(elementType, fieldNames),
+                    orderingPart.getSortOrder().getTupleDirection()));
         }
         return new ArraySortValue(array, sortKeys.build());
     }
 
     @Nonnull
+    private static Type elementType(@Nonnull final Type type) {
+        checkArgument(type.isArray(), "unsupported argument type for ARRAY_SORT, expected an ARRAY",
+                LogMessageKeys.ACTUAL_TYPE, type);
+        return Objects.requireNonNull(((Type.Array)type).getElementType());
+    }
+
+    @Nonnull
+    private static Type recordElementType(@Nonnull final Type type) {
+        final Type elementType = elementType(type);
+        checkArgument(elementType.isRecord(), "ARRAY_SORT() with ORDER BY requires an array of structs",
+                LogMessageKeys.ACTUAL_TYPE, type);
+        return elementType;
+    }
+
+    @Nonnull
     private static FieldValue.FieldPath resolveFieldPath(@Nonnull final Type elementType,
-                                                         @Nonnull final List<?> fieldNames) {
+                                                         @Nonnull final List<String> fieldNames) {
         final FieldValue.FieldPath fieldPath;
         try {
             fieldPath = FieldValue.resolveFieldPath(elementType, fieldNames.stream()
-                    .map(fieldName -> new FieldValue.Accessor((String)fieldName, -1))
+                    .map(fieldName -> new FieldValue.Accessor(fieldName, -1))
                     .collect(ImmutableList.toImmutableList()));
         } catch (final SemanticException e) {
             throw new SemanticException(SemanticException.ErrorCode.FUNCTION_UNDEFINED_FOR_GIVEN_ARGUMENT_TYPES,
