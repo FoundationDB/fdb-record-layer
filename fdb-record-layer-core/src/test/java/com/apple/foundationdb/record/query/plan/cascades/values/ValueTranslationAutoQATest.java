@@ -41,24 +41,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 @SuppressWarnings("checkstyle:AbbreviationAsWordInName")
 public class ValueTranslationAutoQATest {
     @Nonnull
-    private final CorrelationIdentifier qtAlias = CorrelationIdentifier.of("T");
-    @Nonnull
     private final CorrelationIdentifier ctAlias = CorrelationIdentifier.of("T'");
     @Nonnull
-    private final CorrelationIdentifier qmAlias = CorrelationIdentifier.of("M");
-    @Nonnull
-    private final CorrelationIdentifier cmAlias = CorrelationIdentifier.of("M'");
-    @Nonnull
     private final CorrelationIdentifier candidateAlias = CorrelationIdentifier.of("C");
-
-    @Nonnull
-    private final QuantifiedObjectValue qt = QuantifiedObjectValue.of(qtAlias, recordTType());
     @Nonnull
     private final QuantifiedObjectValue ct = QuantifiedObjectValue.of(ctAlias, recordTType());
-    @Nonnull
-    private final QuantifiedObjectValue qm = QuantifiedObjectValue.of(qmAlias, recordMType());
-    @Nonnull
-    private final QuantifiedObjectValue cm = QuantifiedObjectValue.of(cmAlias, recordMType());
 
     @Test
     void translateQueryValueMaybeCandidateWithDuplicateColumnsTranslates() {
@@ -89,11 +76,6 @@ public class ValueTranslationAutoQATest {
                 field("a", record(intField("q"), intField("r"))),
                 field("b", record(intField("t"), intField("m"))),
                 field("j", record(intField("s"), intField("q"))));
-    }
-
-    @Nonnull
-    private static Type.Record recordMType() {
-        return record(intField("m1"), intField("m2"), intField("m3"));
     }
 
     @Nonnull
