@@ -487,6 +487,7 @@ public class IndexTest {
                             .addChildren(Predicate.newBuilder()
                                     .setRowNumberWindowPredicate(RowNumberWindowPredicate.newBuilder()
                                             .addOrderingField("C")
+                                            .addOrderingField("Z")
                                             .setSize(10)
                                             .setDirection(RowNumberWindowPredicate.Direction.ASC)
                                             .build())
