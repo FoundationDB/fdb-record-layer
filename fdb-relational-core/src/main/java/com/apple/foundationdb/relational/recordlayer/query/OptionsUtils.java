@@ -49,7 +49,7 @@ public final class OptionsUtils {
      * The plan hash mode in which this engine produces continuations.
      */
     @Nonnull
-    private static final PlanHashable.PlanHashMode CURRENT_PLAN_HASH_MODE = PlanHashable.CURRENT_FOR_CONTINUATION;
+    private static final PlanHashable.PlanHashMode CURRENT_PLAN_HASH_MODE = PlanHashable.PlanHashMode.VC0;
 
     /**
      * Returns the plan hash mode in which this engine produces continuations. It is fixed by the engine: the
