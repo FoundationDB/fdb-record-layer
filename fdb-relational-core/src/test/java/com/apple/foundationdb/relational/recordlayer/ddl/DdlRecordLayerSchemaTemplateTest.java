@@ -3,7 +3,7 @@
  *
  * This source file is part of the FoundationDB open source project
  *
- * Copyright 2021-2025 Apple Inc. and the FoundationDB project authors
+ * Copyright 2021-2026 Apple Inc. and the FoundationDB project authors
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -32,7 +32,9 @@ import com.apple.foundationdb.relational.utils.DdlPermutationGenerator;
 import com.apple.foundationdb.relational.utils.ResultSetAssert;
 import com.apple.foundationdb.relational.utils.RelationalAssertions;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Assertions;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.function.ThrowingConsumer;
@@ -40,6 +42,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 
+import javax.annotation.Nullable;
 import java.sql.Array;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
@@ -52,9 +55,6 @@ import java.util.stream.Stream;
 
 /**
  * End-to-end unit tests for Schema Template language in the RecordLayer.
- *
- * <p><b>Note:</b> this test suite has side effects, FDB should be manually cleaned up after running this test.
- *
  */
 public class DdlRecordLayerSchemaTemplateTest {
     @RegisterExtension
@@ -63,6 +63,56 @@ public class DdlRecordLayerSchemaTemplateTest {
     public static Stream<Arguments> columnTypePermutations() {
         return DdlPermutationGenerator.generateTables("SCHEMA_TEMPLATE_TEST", 2)
                 .map(Arguments::of);
+    }
+
+    @Nullable
+    private Set<String> templateNamesBeforeTest;
+
+    /**
+     * Remember the names of the schema templates that exist before the test runs.
+     */
+    @BeforeEach
+    void rememberTemplates() throws RelationalException, SQLException {
+        run(statement -> templateNamesBeforeTest = listTemplateNames(statement));
+    }
+
+    /**
+     * Drop the schema templates that the test created, to avoid polluting the FDB cluster.
+     */
+    @AfterEach
+    void dropCreatedTemplates() throws RelationalException, SQLException {
+        // Note that nothing is dropped if the templates from before the test are not known, as it could not tell the
+        // created templates from the others.
+        if (templateNamesBeforeTest == null) {
+            return;
+        }
+        run(statement -> {
+            for (final String templateName : listTemplateNames(statement)) {
+                if (!templateNamesBeforeTest.contains(templateName)) {
+                    dropSchemaTemplate(statement, templateName);
+                }
+            }
+        });
+    }
+
+    /**
+     * Return the names of all schema templates in the catalog.
+     */
+    private static Set<String> listTemplateNames(RelationalStatement statement) throws SQLException {
+        final Set<String> templateNames = new HashSet<>();
+        try (final RelationalResultSet rs = statement.executeQuery("SHOW SCHEMA TEMPLATES")) {
+            while (rs.next()) {
+                templateNames.add(rs.getString(1));
+            }
+        }
+        return templateNames;
+    }
+
+    /**
+     * Drop the schema template with the given name, which is quoted so that it is taken exactly as it is.
+     */
+    private static void dropSchemaTemplate(RelationalStatement statement, String templateName) throws SQLException {
+        statement.executeUpdate("DROP SCHEMA TEMPLATE \"" + templateName + "\"");
     }
 
     private void run(ThrowingConsumer<? super RelationalStatement> operation) throws RelationalException, SQLException {
@@ -94,7 +144,7 @@ public class DdlRecordLayerSchemaTemplateTest {
                 Assertions.assertFalse(rs.next(), "too many schema templates!");
             }
             //now drop it
-            statement.executeUpdate("DROP SCHEMA TEMPLATE drop_template");
+            dropSchemaTemplate(statement, "DROP_TEMPLATE");
 
             //verify it's not there, and that means that there is an error trying to describe it
             SQLException ve = Assertions.assertThrows(SQLException.class, () -> statement.executeQuery("DESCRIBE SCHEMA TEMPLATE drop_template"));
