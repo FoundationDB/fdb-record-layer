@@ -346,4 +346,52 @@ class OnlineIndexerSimpleAutoQATest extends OnlineIndexerTest {
         assertThat(primaryKeysForValue(uniqueIndex, 5)).containsExactly(1L);
         assertThat(primaryKeysForValue(uniqueIndex, 7)).containsExactly(2L);
     }
+
+    @Test
+    void multiTargetBuildWithUniqueDuplicatesMarksOtherTargetReadable() {
+        // allowUniquePendingState(false) javadoc: the exception refers to the duplicated index, "Other target indexes (if indexed successfully) will be marked as readable"
+        openSimpleMetaData();
+        try (FDBRecordContext context = openContext()) {
+            saveSimple(1, 5);
+            saveSimple(2, 5);
+            saveSimple(3, 6);
+            context.commit();
+        }
+        openSimpleMetaData(allIndexesHook(List.of(countIndex, uniqueIndex)));
+        disableAll(List.of(countIndex, uniqueIndex));
+        try (OnlineIndexer indexer = newIndexerBuilder(List.of(countIndex, uniqueIndex)).build()) {
+            assertThatThrownBy(indexer::buildIndex).isInstanceOf(RecordIndexUniquenessViolation.class);
+        }
+        assertThat(indexState(countIndex)).isEqualTo(IndexState.READABLE);
+        assertThat(countIndexValue()).isEqualTo(3L);
+        assertThat(indexState(uniqueIndex)).isEqualTo(IndexState.WRITE_ONLY);
+    }
+
+    @Test
+    void continuedMultiTargetBuildWithQueuedSecondaryDrainsQueue() {
+        // a continued multi-target build (plain write-only primary, write-only-with-queue secondary) must drain the secondary's queue before marking it readable
+        populateAndAddIndex(countIndex, 5);
+        openSimpleMetaData(allIndexesHook(List.of(countIndex, queueIndex)));
+        disableAll(List.of(countIndex, queueIndex));
+        try (OnlineIndexer indexer = newIndexerBuilder(List.of(countIndex, queueIndex))
+                .setIndexingPolicy(OnlineIndexer.IndexingPolicy.newBuilder()
+                        .setUsePendingWriteQueue(List.of(queueIndex)))
+                .build()) {
+            indexer.buildIndex(false);
+        }
+        assertThat(indexState(countIndex)).isEqualTo(IndexState.WRITE_ONLY);
+        assertThat(indexState(queueIndex)).isEqualTo(IndexState.WRITE_ONLY_WITH_QUEUE);
+        try (FDBRecordContext context = openContext()) {
+            saveSimple(0, 777);
+            saveSimple(9, 999);
+            context.commit();
+        }
+        try (OnlineIndexer indexer = newIndexerBuilder(List.of(countIndex, queueIndex)).build()) {
+            indexer.buildIndex();
+        }
+        assertQueuedUpdateIsInReadableIndex();
+        assertThat(primaryKeysForValue(queueIndex, 999)).containsExactly(9L);
+        assertThat(indexState(countIndex)).isEqualTo(IndexState.READABLE);
+        assertThat(countIndexValue()).isEqualTo(6L);
+    }
 }

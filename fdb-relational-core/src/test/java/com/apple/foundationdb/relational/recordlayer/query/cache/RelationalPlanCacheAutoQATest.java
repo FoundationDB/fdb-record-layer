@@ -52,7 +52,11 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import javax.annotation.Nonnull;
 import java.net.URI;
 import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.util.EnumMap;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -301,6 +305,112 @@ public class RelationalPlanCacheAutoQATest {
                 .map(QueryCacheKey::getPlannerConfiguration)
                 .collect(Collectors.toSet());
         assertThat(configurations).contains(PlannerConfiguration.of(Optional.of(Set.of(i1970, i1980)), remoteFetch));
+    }
+
+    private void insertBooks() throws SQLException {
+        try (var statement = connection.createStatement()) {
+            statement.executeUpdate("INSERT INTO BOOKS VALUES (1, 'A72', 1972), (2, 'B75', 1975), (3, 'C85', 1985), (4, 'D95', 1995)");
+        }
+    }
+
+    @Nonnull
+    private static Set<String> rowsOf(@Nonnull final ResultSet resultSet) throws SQLException {
+        final Set<String> rows = new HashSet<>();
+        final int columns = resultSet.getMetaData().getColumnCount();
+        while (resultSet.next()) {
+            final StringBuilder row = new StringBuilder();
+            for (int i = 1; i <= columns; i++) {
+                if (i > 1) {
+                    row.append('|');
+                }
+                row.append(resultSet.getObject(i));
+            }
+            rows.add(row.toString());
+        }
+        return rows;
+    }
+
+    @Nonnull
+    private Set<String> runPrepared(@Nonnull final String query, @Nonnull final List<Object> parameters) throws SQLException {
+        try (var statement = connection.prepareStatement(query)) {
+            for (int i = 0; i < parameters.size(); i++) {
+                statement.setObject(i + 1, parameters.get(i));
+            }
+            try (var resultSet = statement.executeQuery()) {
+                return rowsOf(resultSet);
+            }
+        }
+    }
+
+    @Nonnull
+    private Set<String> runQuery(@Nonnull final String query) throws SQLException {
+        try (var statement = connection.createStatement(); var resultSet = statement.executeQuery(query)) {
+            return rowsOf(resultSet);
+        }
+    }
+
+    @Nonnull
+    private RelationalPlanCache engineCache() {
+        return Assert.notNullUnchecked(Assert.notNullUnchecked(relationalExtension.getEngine()).getPlanCache());
+    }
+
+    @Test
+    void unnamedParameterInSelectListBindsByPositionOnCacheHit() throws Exception {
+        // a ? in the select list comes before a ? in the WHERE clause, so it is parameter 1 also when the plan is reused
+        insertBooks();
+        final String query = "SELECT TITLE, ? AS TAG FROM BOOKS WHERE YEAR > ?";
+        assertThat(runPrepared(query, List.of("a", 1980))).containsExactlyInAnyOrder("C85|a", "D95|a");
+        final long hits = engineCache().getStats().numHits();
+        assertThat(runPrepared(query, List.of("b", 1990))).containsExactlyInAnyOrder("D95|b");
+        assertThat(engineCache().getStats().numHits()).isGreaterThan(hits);
+    }
+
+    @Test
+    void literalAndParameterSwappedBetweenClausesShareKeyButBindCorrectly() throws Exception {
+        // the same canonical query, once with the parameter in the select list and once in the WHERE clause
+        insertBooks();
+        assertThat(runPrepared("SELECT TITLE, ? AS TAG FROM BOOKS WHERE YEAR > 1980", List.of("p")))
+                .containsExactlyInAnyOrder("C85|p", "D95|p");
+        assertThat(runPrepared("SELECT TITLE, 'q' AS TAG FROM BOOKS WHERE YEAR > ?", List.of(1990)))
+                .containsExactlyInAnyOrder("D95|q");
+        assertThat(runQuery("SELECT TITLE, 'r' AS TAG FROM BOOKS WHERE YEAR > 1970"))
+                .containsExactlyInAnyOrder("A72|r", "B75|r", "C85|r", "D95|r");
+        assertThat(runPrepared("SELECT TITLE, ? AS TAG FROM BOOKS WHERE YEAR > ?", List.of("s", 1974)))
+                .containsExactlyInAnyOrder("B75|s", "C85|s", "D95|s");
+    }
+
+    @Test
+    void parametersMatchingPartialIndexDoNotLeakToWiderRange() throws Exception {
+        // a plan using IDX_1970 for (1972, 1978) must not be reused for a range the index does not cover
+        insertBooks();
+        final String query = "SELECT TITLE FROM BOOKS WHERE ? < YEAR AND YEAR < ?";
+        assertThat(runPrepared(query, List.of(1971, 1978))).containsExactlyInAnyOrder("A72", "B75");
+        assertThat(runPrepared(query, List.of(1960, 1990))).containsExactlyInAnyOrder("A72", "B75", "C85");
+        assertThat(runPrepared(query, List.of(1980, 1971))).isEmpty();
+        assertThat(runPrepared(query, List.of(1981, 1989))).containsExactlyInAnyOrder("C85");
+    }
+
+    @Test
+    void temporaryFunctionParameterIsReboundInLaterTransaction() throws Exception {
+        // a temporary function body bound to a ? in one transaction must use the new value in the next transaction
+        insertBooks();
+        connection.setAutoCommit(false);
+        try {
+            for (final var bounds : List.of(List.of(1980, 1990, "C85"), List.of(1970, 1980, "A72|B75"), List.of(1974, 2000, "B75|C85|D95"))) {
+                connection.getUnderlyingEmbeddedConnection().createNewTransaction();
+                try (var statement = connection.prepareStatement(
+                        "CREATE TEMPORARY FUNCTION AFTER_YEAR() ON COMMIT DROP FUNCTION AS SELECT TITLE, YEAR FROM BOOKS WHERE YEAR > ?")) {
+                    statement.setObject(1, bounds.get(0));
+                    statement.executeUpdate();
+                }
+                final Set<String> expected = Set.of(((String)bounds.get(2)).split("\\|"));
+                assertThat(runPrepared("SELECT TITLE FROM AFTER_YEAR() WHERE YEAR < ?", List.of(bounds.get(1))))
+                        .isEqualTo(expected);
+                connection.rollback();
+            }
+        } finally {
+            connection.setAutoCommit(true);
+        }
     }
 
     @Test

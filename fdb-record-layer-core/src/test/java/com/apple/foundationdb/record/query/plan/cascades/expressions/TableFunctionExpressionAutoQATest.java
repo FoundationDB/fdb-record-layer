@@ -22,16 +22,23 @@ package com.apple.foundationdb.record.query.plan.cascades.expressions;
 
 import com.apple.foundationdb.record.EvaluationContext;
 import com.apple.foundationdb.record.query.plan.cascades.AliasMap;
+import com.apple.foundationdb.record.query.plan.cascades.Column;
 import com.apple.foundationdb.record.query.plan.cascades.CorrelationIdentifier;
 import com.apple.foundationdb.record.query.plan.cascades.IdentityBiMap;
 import com.apple.foundationdb.record.query.plan.cascades.MatchInfo;
+import com.apple.foundationdb.record.query.plan.cascades.properties.CardinalitiesProperty;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
+import com.apple.foundationdb.record.query.plan.cascades.typing.TypeRepository;
+import com.apple.foundationdb.record.query.plan.cascades.values.AbstractArrayConstructorValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.ExplodeValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.FieldValue;
+import com.apple.foundationdb.record.query.plan.cascades.values.LiteralValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.QuantifiedObjectValue;
+import com.apple.foundationdb.record.query.plan.cascades.values.RecordConstructorValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.Value;
 import com.apple.foundationdb.record.query.plan.cascades.values.translation.TranslationMap;
 import com.google.common.collect.ImmutableList;
+import com.google.protobuf.Message;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -194,6 +201,92 @@ class TableFunctionExpressionAutoQATest {
         assertThat(matchInfos.get(0).requiresExistential()).isEqualTo("distinct".equals(candidateKind));
         // the match is a leaf match without child matches
         assertThat(matchInfos.get(0).getRegularMatchInfo().getPartialMatchMap().isEmpty()).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"plain", "preserving", "sorted", "reverse"})
+    void translateCorrelationsToAConstantRecordSimplifiesTheCollection(@Nonnull final String kind) {
+        // Translating the record an explode is correlated to into a constant record whose field is an array
+        // constructor simplifies the collection to that array constructor, keeps how the explode orders its elements,
+        // and lets the cardinality of the table function be derived from the number of elements.
+        final var query = new TableFunctionExpression(explodeValueOfKind(collection(QUERY_ALIAS, RECORD_TYPE), kind));
+        final var array = AbstractArrayConstructorValue.LightArrayConstructorValue.of(
+                LiteralValue.ofScalar(5L), LiteralValue.ofScalar(7L), LiteralValue.ofScalar(5L));
+        final var constantRecord = RecordConstructorValue.ofColumns(
+                ImmutableList.of(Column.of(Optional.of("values"), array)));
+        final var translationMap = TranslationMap.regularBuilder()
+                .when(QUERY_ALIAS).then((sourceAlias, leafValue) -> constantRecord)
+                .build();
+
+        final var translated = query.translateCorrelations(translationMap, true, ImmutableList.of());
+
+        assertThat(translated.getCorrelatedTo()).isEmpty();
+        final var translatedValue = (ExplodeValue)translated.getValue();
+        assertThat(translatedValue.getCollectionValue()).isInstanceOf(AbstractArrayConstructorValue.class);
+        final var expectedValue = explodeValueOfKind(array, kind);
+        assertThat(translatedValue.preservesOrder()).isEqualTo(expectedValue.preservesOrder());
+        assertThat(translatedValue.isSorted()).isEqualTo(expectedValue.isSorted());
+        assertThat(translatedValue.isReverse()).isEqualTo(expectedValue.isReverse());
+        assertThat(translated).isEqualTo(new TableFunctionExpression(expectedValue));
+
+        final var cardinalities = CardinalitiesProperty.cardinalities().evaluate(translated);
+        assertThat(cardinalities.getMinCardinality().getCardinality()).isEqualTo(3L);
+        assertThat(cardinalities.getMaxCardinality().getCardinality()).isEqualTo(3L);
+
+        final var context = EvaluationContext.forTypeRepository(
+                TypeRepository.newBuilder().addAllTypes(translatedValue.getDynamicTypes()).build());
+        final List<List<Object>> structs = translatedValue.evalAsList(null, context).stream()
+                .map(TableFunctionExpressionAutoQATest::fieldsOf)
+                .collect(ImmutableList.toImmutableList());
+        final List<List<Object>> expected;
+        switch (kind) {
+            case "sorted":
+                expected = List.of(List.of(5L, 0), List.of(5L, 1), List.of(7L, 2));
+                break;
+            case "reverse":
+                expected = List.of(List.of(7L, 0), List.of(5L, 1), List.of(5L, 2));
+                break;
+            default:
+                expected = List.of(List.of(5L, 0), List.of(7L, 1), List.of(5L, 2));
+                break;
+        }
+        assertThat(structs).isEqualTo(expected);
+    }
+
+    @Test
+    void translateCorrelationsWithIdentitiesOrOfAnotherAliasKeepsTheExpression() {
+        // An empty translation returns the same expression; one of an alias the explode is not
+        // correlated to returns an equal expression that still preserves its order.
+        final var query = explode(QUERY_ALIAS, true);
+        assertThat(query.translateCorrelations(TranslationMap.empty(), true,
+                ImmutableList.of())).isSameAs(query);
+        final var translated = query.translateCorrelations(TranslationMap.ofAliases(CANDIDATE_ALIAS, QUERY_ALIAS),
+                false, ImmutableList.of());
+        assertThat(translated).isEqualTo(query);
+        assertThat(((ExplodeValue)translated.getValue()).preservesOrder()).isTrue();
+        assertThat(translated.getCorrelatedTo()).containsExactly(QUERY_ALIAS);
+    }
+
+    @Nonnull
+    private static ExplodeValue explodeValueOfKind(@Nonnull final Value collectionValue, @Nonnull final String kind) {
+        switch (kind) {
+            case "preserving":
+                return new ExplodeValue(collectionValue, true);
+            case "sorted":
+                return new ExplodeValue(collectionValue, false, true, false);
+            case "reverse":
+                return new ExplodeValue(collectionValue, false, true, true);
+            default:
+                return new ExplodeValue(collectionValue, false);
+        }
+    }
+
+    @Nonnull
+    private static List<Object> fieldsOf(@Nonnull final Object struct) {
+        final var message = (Message)struct;
+        return message.getDescriptorForType().getFields().stream()
+                .map(message::getField)
+                .collect(ImmutableList.toImmutableList());
     }
 
     @Nonnull
