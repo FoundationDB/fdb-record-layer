@@ -163,7 +163,7 @@ class NumericAggregationValueTest {
      */
     @ParameterizedTest
     @MethodSource("bitwiseOperators")
-    void getAccumulatorStatesBitwiseWithOnlyNullsReturnsEmptyState(@Nonnull final PhysicalOperator operator) {
+    void bitwiseGroupWithOnlyNullsSurvivesStateRoundTrip(@Nonnull final PhysicalOperator operator) {
         final NumericAggregationValue.NumericAccumulator accumulator = new NumericAggregationValue.NumericAccumulator(operator);
         accumulator.accumulate(null);
 
@@ -179,6 +179,39 @@ class NumericAggregationValueTest {
         final Object six = operator.getArgType() == Type.TypeCode.INT ? (Object)6 : (Object)6L;
         restored.accumulate(six);
         assertThat(restored.finish()).isEqualTo(six);
+    }
+
+    @Nonnull
+    static Stream<PhysicalOperator> nonBitwiseOperators() {
+        return Arrays.stream(PhysicalOperator.values())
+                .filter(operator -> bitwiseOperators().noneMatch(operator::equals));
+    }
+
+    /**
+     * Verify the current behavior of the non-bitwise operators, which do not persist a group that has seen only NULLs, so
+     * such a group is lost across a continuation.
+     * TODO: this should return a state without values, as for the bitwise operators
+     *  (https://github.com/FoundationDB/fdb-record-layer/issues/4573).
+     */
+    @ParameterizedTest
+    @MethodSource("nonBitwiseOperators")
+    void getAccumulatorStatesNonBitwiseWithOnlyNullsReturnsNoState(@Nonnull final PhysicalOperator operator) {
+        final NumericAggregationValue.NumericAccumulator accumulator = new NumericAggregationValue.NumericAccumulator(operator);
+        accumulator.accumulate(null);
+        assertThat(accumulator.getAccumulatorStates()).isEmpty();
+    }
+
+    /**
+     * Every operator already accepts a state without values on resume, so that the non-bitwise operators can start
+     * writing it without breaking servers on the current version
+     * (https://github.com/FoundationDB/fdb-record-layer/issues/4573).
+     */
+    @ParameterizedTest
+    @MethodSource("nonBitwiseOperators")
+    void restoringStateWithoutValuesNonBitwiseFinishesToNull(@Nonnull final PhysicalOperator operator) {
+        final NumericAggregationValue.NumericAccumulator restored = new NumericAggregationValue.NumericAccumulator(operator,
+                RecordCursorProto.AccumulatorState.getDefaultInstance());
+        assertThat(restored.finish()).isNull();
     }
 
     @ParameterizedTest

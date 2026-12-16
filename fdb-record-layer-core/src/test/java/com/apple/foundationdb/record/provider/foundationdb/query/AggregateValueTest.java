@@ -22,6 +22,7 @@ package com.apple.foundationdb.record.provider.foundationdb.query;
 
 import com.apple.foundationdb.record.PlanSerializationContext;
 import com.apple.foundationdb.record.RecordCoreArgumentException;
+import com.apple.foundationdb.record.RecordCursorProto;
 import com.apple.foundationdb.record.query.plan.cascades.CorrelationIdentifier;
 import com.apple.foundationdb.record.query.plan.cascades.expressions.GroupByExpression;
 import com.apple.foundationdb.record.query.plan.cascades.typing.TypeRepository;
@@ -192,6 +193,76 @@ class AggregateValueTest {
         accumulateAndAssert(new NumericAggregationValue.Avg(PhysicalOperator.AVG_L, ofScalar(1L)), pairsForAvg(longsOnlyNull), (Object)null);
         accumulateAndAssert(new NumericAggregationValue.Avg(PhysicalOperator.AVG_F, ofScalar(1F)), pairsForAvg(floatsOnlyNull), (Object)null);
         accumulateAndAssert(new NumericAggregationValue.Avg(PhysicalOperator.AVG_D, ofScalar(1D)), pairsForAvg(doublesOnlyNull), (Object)null);
+    }
+
+    @Test
+    void testBitOr() {
+        accumulateAndAssert(new NumericAggregationValue.BitOr(PhysicalOperator.BIT_OR_I, ofScalar(1)), ints, 7);
+        accumulateAndAssert(new NumericAggregationValue.BitOr(PhysicalOperator.BIT_OR_L, ofScalar(1L)), longs, 7L);
+    }
+
+    @Test
+    void testBitOrWithNulls() {
+        accumulateAndAssert(new NumericAggregationValue.BitOr(PhysicalOperator.BIT_OR_I, ofScalar(1)), intsWithNulls, 7);
+        accumulateAndAssert(new NumericAggregationValue.BitOr(PhysicalOperator.BIT_OR_L, ofScalar(1L)), longsWithNulls, 7L);
+    }
+
+    @Test
+    void testBitOrOnlyNulls() {
+        accumulateAndAssert(new NumericAggregationValue.BitOr(PhysicalOperator.BIT_OR_I, ofScalar(1)), intsOnlyNull, (Object)null);
+        accumulateAndAssert(new NumericAggregationValue.BitOr(PhysicalOperator.BIT_OR_L, ofScalar(1L)), longsOnlyNull, (Object)null);
+    }
+
+    @Test
+    void testBitAnd() {
+        // the shared fixtures have no bit in common, so use values that share the bits 0 and 2 (that is, 5)
+        accumulateAndAssert(new NumericAggregationValue.BitAnd(PhysicalOperator.BIT_AND_I, ofScalar(1)), new Integer[] {7, 13, 5}, 5);
+        accumulateAndAssert(new NumericAggregationValue.BitAnd(PhysicalOperator.BIT_AND_L, ofScalar(1L)), new Long[] {7L, 13L, 5L}, 5L);
+        accumulateAndAssert(new NumericAggregationValue.BitAnd(PhysicalOperator.BIT_AND_I, ofScalar(1)), ints, 0);
+        accumulateAndAssert(new NumericAggregationValue.BitAnd(PhysicalOperator.BIT_AND_L, ofScalar(1L)), longs, 0L);
+    }
+
+    @Test
+    void testBitAndWithNulls() {
+        accumulateAndAssert(new NumericAggregationValue.BitAnd(PhysicalOperator.BIT_AND_I, ofScalar(1)), new Integer[] {7, null, 13, 5}, 5);
+        accumulateAndAssert(new NumericAggregationValue.BitAnd(PhysicalOperator.BIT_AND_L, ofScalar(1L)), new Long[] {7L, null, 13L, 5L}, 5L);
+    }
+
+    @Test
+    void testBitAndOnlyNulls() {
+        accumulateAndAssert(new NumericAggregationValue.BitAnd(PhysicalOperator.BIT_AND_I, ofScalar(1)), intsOnlyNull, (Object)null);
+        accumulateAndAssert(new NumericAggregationValue.BitAnd(PhysicalOperator.BIT_AND_L, ofScalar(1L)), longsOnlyNull, (Object)null);
+    }
+
+    /**
+     * A composite of {@code MAX} and {@code BIT_OR} saved at a point where only {@code MAX} has a value still yields one
+     * state per child, so the composite can be restored from it and resumes both children correctly (the scenario of
+     * <a href="https://github.com/FoundationDB/fdb-record-layer/issues/4573">#4573</a>, which still fails if the child
+     * without a value is {@code MAX}).
+     */
+    @Test
+    void testTupleMaxBitOrResumesWhenBitOrHasOnlySeenNulls() {
+        final var recordConstructorValue =
+                RecordConstructorValue.ofUnnamed(ImmutableList.of(
+                        new NumericAggregationValue.Max(PhysicalOperator.MAX_L, ofScalar(1L)),
+                        new NumericAggregationValue.BitOr(PhysicalOperator.BIT_OR_L, ofScalar(1L))
+                ));
+        final var typeRepository =
+                TypeRepository.newBuilder()
+                        .addAllTypes(recordConstructorValue.getDynamicTypes())
+                        .build();
+
+        final var accumulator = recordConstructorValue.createAccumulatorWithInitialState(typeRepository, null);
+        accumulator.accumulate(Arrays.asList(5L, null));
+        final List<RecordCursorProto.AccumulatorState> states = accumulator.getAccumulatorStates();
+        Assertions.assertEquals(2, states.size());
+
+        final var restored = recordConstructorValue.createAccumulatorWithInitialState(typeRepository, states);
+        restored.accumulate(Arrays.asList(3L, 6L));
+        final var actualMessage = (Message)restored.finish();
+        final var descriptorForType = actualMessage.getDescriptorForType();
+        Assertions.assertEquals(5L, actualMessage.getField(descriptorForType.findFieldByName("_0")));
+        Assertions.assertEquals(6L, actualMessage.getField(descriptorForType.findFieldByName("_1")));
     }
 
     @Nonnull

@@ -223,7 +223,6 @@ public abstract class NumericAggregationValue extends AbstractValue implements V
      */
     @Nonnull
     private static AggregateValue encapsulateBitwise(@Nonnull final String functionName,
-                                                     @Nonnull final String unsupportedArgumentTypeMessage,
                                                      @Nonnull final List<? extends Typed> arguments,
                                                      @Nonnull final BiFunction<PhysicalOperator, Value, NumericAggregationValue> valueSupplier) {
         Verify.verify(arguments.size() == 1);
@@ -231,7 +230,8 @@ public abstract class NumericAggregationValue extends AbstractValue implements V
         final TypeCode typeCode0 = type0.getTypeCode();
         if (typeCode0 != TypeCode.INT && typeCode0 != TypeCode.LONG) {
             final SemanticException semanticException = SemanticException.newException(
-                    SemanticException.ErrorCode.FUNCTION_UNDEFINED_FOR_GIVEN_ARGUMENT_TYPES, unsupportedArgumentTypeMessage);
+                    SemanticException.ErrorCode.FUNCTION_UNDEFINED_FOR_GIVEN_ARGUMENT_TYPES,
+                    "unsupported argument type for " + functionName + ", expected INT or BIGINT");
             semanticException.addLogInfo(LogMessageKeys.FUNCTION, functionName,
                     LogMessageKeys.ACTUAL_TYPE, type0);
             throw semanticException;
@@ -613,8 +613,7 @@ public abstract class NumericAggregationValue extends AbstractValue implements V
         private static AggregateValue encapsulate(@Nonnull BuiltInFunction<AggregateValue> builtInFunction,
                                                   @Nonnull final CallSiteArguments callSiteArguments) {
             final List<? extends Typed> arguments = callSiteArguments.getArgumentsList();
-            return NumericAggregationValue.encapsulateBitwise(builtInFunction.getFunctionName(),
-                    "unsupported argument type for BIT_OR, expected INT or BIGINT", arguments, BitOr::new);
+            return NumericAggregationValue.encapsulateBitwise(builtInFunction.getFunctionName(), arguments, BitOr::new);
         }
 
         @Nonnull
@@ -681,8 +680,7 @@ public abstract class NumericAggregationValue extends AbstractValue implements V
         private static AggregateValue encapsulate(@Nonnull BuiltInFunction<AggregateValue> builtInFunction,
                                                   @Nonnull final CallSiteArguments callSiteArguments) {
             final List<? extends Typed> arguments = callSiteArguments.getArgumentsList();
-            return NumericAggregationValue.encapsulateBitwise(builtInFunction.getFunctionName(),
-                    "unsupported argument type for BIT_AND, expected INT or BIGINT", arguments, BitAnd::new);
+            return NumericAggregationValue.encapsulateBitwise(builtInFunction.getFunctionName(), arguments, BitAnd::new);
         }
 
         @Nonnull
@@ -926,10 +924,10 @@ public abstract class NumericAggregationValue extends AbstractValue implements V
                 }),
 
         // The bitwise aggregates. Their declaration order must match PPhysicalOperator, see protoEnumBiMap().
-        BIT_OR_L(LogicalOperator.BIT_OR, TypeCode.LONG, TypeCode.LONG, Objects::requireNonNull, (s, v) -> (long)s | (long)v, identity()),
         BIT_OR_I(LogicalOperator.BIT_OR, TypeCode.INT, TypeCode.INT, Objects::requireNonNull, (s, v) -> (int)s | (int)v, identity()),
-        BIT_AND_L(LogicalOperator.BIT_AND, TypeCode.LONG, TypeCode.LONG, Objects::requireNonNull, (s, v) -> (long)s & (long)v, identity()),
-        BIT_AND_I(LogicalOperator.BIT_AND, TypeCode.INT, TypeCode.INT, Objects::requireNonNull, (s, v) -> (int)s & (int)v, identity());
+        BIT_OR_L(LogicalOperator.BIT_OR, TypeCode.LONG, TypeCode.LONG, Objects::requireNonNull, (s, v) -> (long)s | (long)v, identity()),
+        BIT_AND_I(LogicalOperator.BIT_AND, TypeCode.INT, TypeCode.INT, Objects::requireNonNull, (s, v) -> (int)s & (int)v, identity()),
+        BIT_AND_L(LogicalOperator.BIT_AND, TypeCode.LONG, TypeCode.LONG, Objects::requireNonNull, (s, v) -> (long)s & (long)v, identity());
 
         @Nonnull
         private static final Supplier<BiMap<PhysicalOperator, PPhysicalOperator>> protoEnumBiMapSupplier =
@@ -1068,8 +1066,11 @@ public abstract class NumericAggregationValue extends AbstractValue implements V
         public NumericAccumulator(@Nonnull final PhysicalOperator physicalOperator, @Nonnull final RecordCursorProto.AccumulatorState initialState) {
             this.physicalOperator = physicalOperator;
             this.seenInput = true;
-            if (persistsStateOfNullGroup(physicalOperator) && initialState.getStateList().isEmpty()) {
-                // a group that has seen only NULLs so far, see getAccumulatorStates()
+            if (initialState.getStateList().isEmpty()) {
+                // A group that has seen only NULLs so far, see getAccumulatorStates(). Only the operators of
+                // persistsStateOfNullGroup() write such a state today, but every operator accepts it, so that the
+                // remaining ones can start writing it (https://github.com/FoundationDB/fdb-record-layer/issues/4573)
+                // without breaking servers that are still on this version.
                 return;
             }
             switch (physicalOperator) {
@@ -1159,7 +1160,8 @@ public abstract class NumericAggregationValue extends AbstractValue implements V
                 // A group that has seen only NULLs must still be carried across a continuation: an empty list here
                 // makes the aggregate cursor drop the group (and misaligns the states of sibling aggregates). The
                 // bitwise operators therefore persist such a group as a state without any values. The older operators
-                // keep returning no state, as older versions cannot read the empty state on resume.
+                // keep returning no state, as older versions cannot read the empty state on resume (see the
+                // TODO on persistsStateOfNullGroup()).
                 if (seenInput && persistsStateOfNullGroup(physicalOperator)) {
                     return List.of(RecordCursorProto.AccumulatorState.getDefaultInstance());
                 }
@@ -1223,6 +1225,8 @@ public abstract class NumericAggregationValue extends AbstractValue implements V
             return List.of(builder.build());
         }
 
+        // TODO: persist the state of a group of only NULLs for all operators, then remove this check
+        //  (https://github.com/FoundationDB/fdb-record-layer/issues/4573). The read side already accepts it.
         private static boolean persistsStateOfNullGroup(@Nonnull final PhysicalOperator physicalOperator) {
             return physicalOperator.getLogicalOperator() == LogicalOperator.BIT_OR
                     || physicalOperator.getLogicalOperator() == LogicalOperator.BIT_AND;

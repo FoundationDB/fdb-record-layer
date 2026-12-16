@@ -1,26 +1,26 @@
 bitwise-aggregate-running-example:
--   query: EXPLAIN SELECT X."fleet", BIT_OR(X."statusBits") AS "bits" FROM "device"
-        AS X WHERE X."retired" = 0 GROUP BY X."fleet"
-    ref: bitwise-aggregate-tests.yamsql:102
+-   query: EXPLAIN SELECT X.fleet, BIT_OR(X.statusBits) AS bits FROM device AS X WHERE
+        X.retired = 0 GROUP BY X.fleet
+    ref: bitwise-aggregate-tests.yamsql:104
     explain: ISCAN(deviceActiveByFleet <,>) | MAP (_ AS _0) | AGG (bit_or_l(_._0.statusBits)
         AS _0) GROUP BY (_._0.fleet AS _0) | MAP (_._0._0 AS fleet, _._1._0 AS bits)
     task_count: 277
-    task_total_time_ms: 87
+    task_total_time_ms: 84
     transform_count: 80
-    transform_time_ms: 65
+    transform_time_ms: 63
     transform_yield_count: 22
     insert_time_ms: 1
     insert_new_count: 23
     insert_reused_count: 0
--   query: EXPLAIN SELECT X."fleet", BIT_AND(X."statusBits") AS "bits" FROM "device"
-        AS X WHERE X."retired" = 0 GROUP BY X."fleet"
-    ref: bitwise-aggregate-tests.yamsql:111
+-   query: EXPLAIN SELECT X.fleet, BIT_AND(X.statusBits) AS bits FROM device AS X
+        WHERE X.retired = 0 GROUP BY X.fleet
+    ref: bitwise-aggregate-tests.yamsql:113
     explain: ISCAN(deviceActiveByFleet <,>) | MAP (_ AS _0) | AGG (bit_and_l(_._0.statusBits)
         AS _0) GROUP BY (_._0.fleet AS _0) | MAP (_._0._0 AS fleet, _._1._0 AS bits)
     task_count: 277
-    task_total_time_ms: 22
+    task_total_time_ms: 25
     transform_count: 80
-    transform_time_ms: 8
+    transform_time_ms: 10
     transform_yield_count: 22
     insert_time_ms: 0
     insert_new_count: 23
@@ -28,7 +28,7 @@ bitwise-aggregate-running-example:
 bitwise-aggregate-tests:
 -   query: EXPLAIN SELECT grp, BIT_OR(i) AS or_i, BIT_OR(l) AS or_l, BIT_AND(i) AS
         and_i, BIT_AND(l) AS and_l FROM bits GROUP BY grp
-    ref: bitwise-aggregate-tests.yamsql:170
+    ref: bitwise-aggregate-tests.yamsql:172
     explain: ISCAN(BITS_GRP <,>) | MAP (_ AS _0) | AGG (bit_or_i(_._0.I) AS _0, bit_or_l(_._0.L)
         AS _1, bit_and_i(_._0.I) AS _2, bit_and_l(_._0.L) AS _3) GROUP BY (_._0.GRP
         AS _0) | MAP (_._0._0 AS GRP, _._1._0 AS OR_I, _._1._1 AS OR_L, _._1._2 AS
@@ -43,7 +43,7 @@ bitwise-aggregate-tests:
     insert_reused_count: 4
 -   query: EXPLAIN SELECT grp, BIT_OR(l) AS o, MAX(l) AS m, COUNT(*) AS c, BIT_AND(l)
         AS a FROM bits GROUP BY grp
-    ref: bitwise-aggregate-tests.yamsql:213
+    ref: bitwise-aggregate-tests.yamsql:215
     explain: ISCAN(BITS_GRP <,>) | MAP (_ AS _0) | AGG (bit_or_l(_._0.L) AS _0, max_l(_._0.L)
         AS _1, count_star(*) AS _2, bit_and_l(_._0.L) AS _3) GROUP BY (_._0.GRP AS
         _0) | MAP (_._0._0 AS GRP, _._1._0 AS O, _._1._1 AS M, _._1._2 AS C, _._1._3
@@ -57,7 +57,7 @@ bitwise-aggregate-tests:
     insert_new_count: 37
     insert_reused_count: 4
 -   query: EXPLAIN SELECT grp, MAX(l) AS m FROM bits GROUP BY grp
-    ref: bitwise-aggregate-tests.yamsql:223
+    ref: bitwise-aggregate-tests.yamsql:225
     explain: 'AISCAN(BITS_MAX_L_BY_GRP <,> BY_GROUP -> [_0: KEY:[0], _1: KEY:[1]])
         | MAP (_._0 AS GRP, _._1 AS M)'
     task_count: 492

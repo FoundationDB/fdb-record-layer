@@ -657,10 +657,10 @@ message PNumericAggregationValue {
       BITMAP_CONSTRUCT_AGG_L = 17;
       BITMAP_CONSTRUCT_AGG_I = 18;
 
-      BIT_OR_L = 19;
-      BIT_OR_I = 20;
-      BIT_AND_L = 21;
-      BIT_AND_I = 22;
+      BIT_OR_I = 19;
+      BIT_OR_L = 20;
+      BIT_AND_I = 21;
+      BIT_AND_L = 22;
   }
   optional PPhysicalOperator operator = 1;
   optional PValue child = 2;
