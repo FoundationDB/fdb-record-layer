@@ -26,6 +26,7 @@ import com.apple.foundationdb.record.RecordMetaData;
 import com.apple.foundationdb.record.RecordMetaDataBuilder;
 import com.apple.foundationdb.record.TestRecordsNestedMapProto;
 import com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper;
+import com.apple.foundationdb.record.metadata.Index;
 import com.apple.foundationdb.record.metadata.RecordType;
 import com.apple.foundationdb.record.metadata.SyntheticRecordType;
 import com.apple.foundationdb.record.provider.foundationdb.query.FDBRecordStoreQueryTestBase;
@@ -47,6 +48,7 @@ import static com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTyp
 import static com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper.OUTER_ENTRY;
 import static com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper.OUTER_OTHER;
 import static com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper.OUTER_OTHER_ENTRY;
+import static com.apple.foundationdb.record.metadata.Key.Expressions.field;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -239,7 +241,8 @@ class CompositeSyntheticRecordTypeTest extends FDBRecordStoreQueryTestBase {
             createOrOpenRecordStore(context, compositeMetaData());
             final FDBSyntheticRecord entryOther = loadSynthetic(entryOtherKey(1L, 0, 100L), IndexOrphanBehavior.ERROR);
             assertThat(entryOther).isNotNull();
-            final var index = recordStore.getRecordMetaData().getIndex(CompositeSyntheticRecordTypesHelper.OUTER_ENTRY_INT_VALUE_INDEX);
+            // The queried record only carries the index, so it does not have to be one of the meta-data.
+            final Index index = new Index("EntryOther$other_rec_id", field("other").nest("rec_id"));
             final var indexEntry = new IndexEntry(index, Tuple.from(100L).addAll(entryOther.getPrimaryKey()), Tuple.from());
             final FDBQueriedRecord<Message> queried = FDBQueriedRecord.synthetic(index, indexEntry, entryOther);
 
