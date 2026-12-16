@@ -2,6 +2,7 @@
 ## Visits
 - 2026-11-16 65f9c37bc
 - 2026-11-27 915aa0e3f (PromoteValue changed only in ArrayCoercionBiFunction proto (de)serialization order, #4874; Type.java unchanged; AQA-4/5/6 still fail)
+- 2026-12-16 e93b2a893 (#4943 refined maximumType record merging: named-record reuse, auto-generated names count as unnamed, field index kept; #4969 rewrote PromoteValue.isPromotable/eval for records/arrays, added NULL_TO_UUID; AQA-5/33 fixed upstream, AQA-4/6/34 still fail)
 ## Production code
 - fdb-record-layer-core/src/main/java/com/apple/foundationdb/record/query/plan/cascades/typing/Type.java
 - fdb-record-layer-core/src/main/java/com/apple/foundationdb/record/query/plan/cascades/values/PromoteValue.java (isPromotable, used by maximumType)
@@ -16,6 +17,10 @@
 - PromoteValue.inject(record(NULL, INT), maximumType = record(NULL, LONG)): computePromotionsTrie(NULL, NULL) -> isPromotionNeeded true, no operator -> SemanticException INCOMPATIBLE_TYPE (CANDIDATE_BUG, injectPromotesRecordWithNullFieldToMaximumType). Same root for ARRAY(NULL) nullability-only promotion.
 - Array element-wise promotion ARRAY(INT)->ARRAY(LONG) via inject + eval: works.
 - isPromotionNeeded on vectors: nullability-only difference -> false; different precision/dimensions -> SemanticException (correct; contrast AQA-4 in maximumType).
+- maximumType(NONE, INT): PromoteValue.isPromotable's new nullability fallback calls None.withNullability(true) -> VerifyException instead of false/null (CANDIDATE_BUG, maximumTypeOfEmptyArrayAndScalarIsUndefined). Callers: RelOpValue, VariadicFunctionValue (COALESCE), InOpValue.
+- maximumType(RECORD(INT AS a, INT), RECORD(INT, INT AS a)) after #4943: result is RECORD(INT AS a, INT AS a), getFieldNameFieldMap throws IllegalArgumentException (CANDIDATE_BUG, maximumTypeOfRecordsWithCrossedFieldNamesHasUniqueFieldNames). Before #4943, "_1" vs "a" was a mismatch -> unnamed.
+- PromoteValue eval for nullable ARRAY(INT) -> nullable ARRAY(LONG) with a TypeRepository containing the wrapper type: works (promoteNullableArrayElementWise).
+- maximumType named-record reuse (R1/R1, R1/R2, named vs unnamed): Record.equals ignores the record name, field index merge keeps indices unique via normalizeFields; no problem found (code reading).
 ## Rejected
 - Array(Type) javadoc says "nullable" but constructs non-nullable: behaviour intentionally changed in c1b06f6c8 (2022), javadoc is just stale. Same for Array() and Record.fromFieldDescriptorsMap(Map) javadoc "nullable" vs false. Doc-only, not reported.
 - primitiveType(TypeCode.VECTOR) creates a Primitive whose toProto throws: TypeTest explicitly filters VECTOR out, contrived use.
@@ -26,5 +31,9 @@
 - maximumType(STRING, UUID) returns UUID (STRING_TO_UUID in PROMOTION_MAP) although UUID cannot describe all strings; same for STRING/ENUM (has a TODO, likely intentional).
 - TypeCode.toProto/fromProto lack VECTOR and FUNCTION mappings (PTypeCode has VECTOR=18, FUNCTION=19); find a real path serializing them.
 - Field.of(type, "_5") alone at position 0 (no clash): name becomes "_0" but storage "_5"; check round trip through descriptor (fromDescriptor gives name "_5") and whether field lookups by name break.
-- Record.equals erased vs non-erased nullable record NPE (same as Array).
+- Record.equals erased vs non-erased nullable record NPE (Array fixed in #4969, Record.equals still has requireNonNull(fields) only guarded by both-erased).
+- isPromotable(INT, NONE) / maximumType(NULL, NONE) likely throw the same VerifyException (promoteToType.nullable()); SQL reachability: `[] = 1`, `COALESCE([], 1)`, `CASE WHEN .. THEN NULL ELSE [] END`.
+- SQL reachability of crossed field names in maximumType: UNION/COALESCE of struct constructors with one named and one unnamed column swapped.
+- maximumType on erased records now Verify-fails (Verify.verify(!isErased())); find callers that pass erased records (function signatures with Type.Record.erased()).
+- PromoteValue.with/canResultInType (new in #4969) on record targets with different names.
 - fromObject on lists mixing INT and LONG returns Array(ANY); check whether SQL literal arrays depend on this.

@@ -33,6 +33,7 @@ import com.apple.foundationdb.record.query.plan.cascades.predicates.PredicateWit
 import com.apple.foundationdb.record.query.plan.cascades.predicates.QueryPredicate;
 import com.apple.foundationdb.record.query.plan.cascades.predicates.RangeConstraints;
 import com.apple.foundationdb.record.query.plan.cascades.predicates.ValuePredicate;
+import com.apple.foundationdb.record.query.plan.cascades.values.ArithmeticValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.LiteralValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.QuantifiedObjectValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.RecordConstructorValue;
@@ -182,6 +183,53 @@ class PartitionBinarySelectRuleAutoQATest {
                 .build().buildSelect();
 
         testHelper.assertYields(join, newJoin);
+    }
+
+    @Test
+    void pushWithinDistanceNotReoriented() {
+        // A within-distance join criterion t.a WITHIN_DISTANCE (tau.alpha, tau.alpha, t.a) is correlated to both sides
+        // through its comparand and its sibling values; its type cannot be swapped, so it must be pushed unchanged
+        final Quantifier t = baseT();
+        final Quantifier tau = baseTau();
+        final QueryPredicate joinPredicate = fieldPredicate(t, "a",
+                new Comparisons.WithinDistanceComparison(fieldValue(tau, "alpha"), fieldValue(tau, "alpha"),
+                        fieldValue(t, "a")));
+        final SelectExpression join = join(t, tau)
+                .addResultColumn(projectColumn(t, "a"))
+                .addResultColumn(projectColumn(tau, "alpha"))
+                .addPredicate(joinPredicate)
+                .build().buildSelect();
+
+        final Quantifier newT = forEach(selectWithPredicates(t, joinPredicate));
+        final SelectExpression newJoinOnT = join(tau, newT)
+                .addResultColumn(projectColumn(newT, "a"))
+                .addResultColumn(projectColumn(tau, "alpha"))
+                .build().buildSelect();
+
+        final Quantifier newTau = forEach(selectWithPredicates(tau, joinPredicate));
+        final SelectExpression newJoinOnTau = join(t, newTau)
+                .addResultColumn(projectColumn(t, "a"))
+                .addResultColumn(projectColumn(newTau, "alpha"))
+                .build().buildSelect();
+
+        testHelper.assertYields(join, newJoinOnT, newJoinOnTau);
+    }
+
+    @ParameterizedTest(name = "{0} firstOnLeft={1}")
+    @MethodSource("typesAndOrientations")
+    void reorientedConstantVersusBothSidesIsEquivalent(@Nonnull final Comparisons.Type type, final boolean constantOnLeft) {
+        // A predicate comparing a constant to an expression over both quantifiers (3 <op> first + second) is pushed
+        // to the right side of either assignment and reoriented; the result must stay equivalent under 3VL
+        final Quantifier first = valuesQun(LiteralValue.ofScalar(1L));
+        final Quantifier second = valuesQun(LiteralValue.ofScalar(2L));
+        final Value sum = new ArithmeticValue(ArithmeticValue.PhysicalOperator.ADD_LL,
+                QuantifiedObjectValue.of(first), QuantifiedObjectValue.of(second));
+        final Value constant = LiteralValue.ofScalar(3L);
+        final QueryPredicate original = constantOnLeft
+                ? new ValuePredicate(constant, new Comparisons.ValueComparison(type, sum))
+                : new ValuePredicate(sum, new Comparisons.ValueComparison(type, constant));
+
+        assertPushedPredicatesEquivalent(first, second, original);
     }
 
     private void assertPushedPredicatesEquivalent(@Nonnull final Quantifier first,

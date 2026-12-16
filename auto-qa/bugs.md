@@ -10,7 +10,7 @@
   check (now - heartbeatTime < lease).
 
 ## AQA-2: IndexingPolicy.Builder.allowTakeoverContinue(empty collection) throws IllegalArgumentException
-- status: open
+- status: fixed upstream (2026-12-16, #4930)
 - found: 2026-11-16
 - test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/provider/foundationdb/OnlineIndexerAutoQATest.java#allowTakeoverContinueEmptyCollectionAllowsNoConversion
 - spec: IndexingPolicy.Builder#allowTakeoverContinue(Collection) javadoc: "Null or empty set will allow no conversion."
@@ -35,7 +35,7 @@
   maximumType(VECTOR(16,3), VECTOR(16,5)) returns VECTOR(16,3), and the result depends on argument order.
 
 ## AQA-5: Type.Array.equals throws NullPointerException for an erased array against a typed one
-- status: open
+- status: fixed upstream (2026-12-16, #4969)
 - found: 2026-11-16
 - test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/query/plan/cascades/TypeAutoQATest.java#arrayEqualsWithErasedArrayIsSymmetric
 - spec: Object#equals contract (symmetric; returns false for unequal objects)
@@ -100,7 +100,7 @@
   The core class queue/PendingWritesQueue has the same code and likely the same bug (not tested).
 
 ## AQA-13: Geospatial distance scan throws NPE when the R-tree holds a record without a location
-- status: open
+- status: fixed upstream (2026-12-16, #4539)
 - found: 2026-11-17
 - test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/provider/foundationdb/indexes/GeospatialRTreeIndexAutoQATest.java#withinDistanceWithNullLocationRecordInMultiLevelTreeSkipsNullPoint
 - spec: GeospatialRTreeIndexMaintainer.encodePoint javadoc: "A null coordinate is preserved as null"
@@ -108,7 +108,7 @@
   (~154) calls longValue() on it without a null check (containsPosition does check). New in #4355.
 
 ## AQA-14: Geospatial withinDistance with radius 0 misses the center cell when the center is off the precision grid
-- status: open
+- status: fixed upstream (2026-12-16, #4539)
 - found: 2026-11-17
 - test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/provider/foundationdb/indexes/GeospatialRTreeIndexAutoQATest.java#withinDistanceZeroRadiusMatchesPointInCenterCell
 - spec: GeospatialRTreeScanBounds.withinDistance javadoc: "non-positive values match only the exact center cell"
@@ -116,7 +116,7 @@
   center (haversine <= 0), so e.g. lat 0.12345678 at precision 7 matches nothing. New in #4355.
 
 ## AQA-15: Geospatial withinDistance with radius 0 at longitude +180 prunes a point stored at +180
-- status: open
+- status: fixed upstream (2026-12-16, #4539)
 - found: 2026-11-17
 - test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/provider/foundationdb/GeospatialRTreeScanBoundsAutoQATest.java#withinDistanceZeroRadiusAtAntimeridianMatchesCenterStoredAsPlus180
 - spec: overlapsMbrApproximately javadoc (only false positives, removed by containsPosition); withinDistance javadoc
@@ -124,7 +124,7 @@
   point encoded at +180, although containsPosition accepts it. New in #4355.
 
 ## AQA-16: GeospatialWithinDistanceComponent evaluates against the top-level record when nested
-- status: open
+- status: fixed upstream (2026-12-16, #4539)
 - found: 2026-11-17
 - test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/query/expressions/GeospatialWithinDistanceComponentAutoQATest.java#nestedComponentEvaluatesAgainstNestedMessage
 - spec: QueryComponent.evalMessage javadoc: "If the key expression is meaningful against a subrecord, it should evaluate against the message."
@@ -160,7 +160,7 @@
   SHOW DATABASES likely has the same problem (not tested).
 
 ## AQA-20: Cascades planner crashes on an INNER JOIN after a LEFT JOIN on the null-supplying side
-- status: open
+- status: fixed upstream (2026-12-16, #4978)
 - found: 2026-11-19
 - test: yaml-tests/src/test/resources/join-tests-outer-auto-qa.yamsql (YamlIntegrationTests.joinTestsOuterAutoQa, block left-then-inner-join-auto-qa)
 - spec: docs/sphinx/source/reference/sql_commands/DQL/JOIN.rst (INNER and LEFT OUTER JOIN supported); an unsupported shape should get a user-facing error
@@ -273,7 +273,7 @@
   differently (and differently per run). Plain equals/hashCode of RangeConstraints are identity-based the same way.
 
 ## AQA-33: Type.maximumType(NULL, UUID) throws VerifyException
-- status: open
+- status: fixed upstream (2026-12-16, #4969)
 - found: 2026-11-27
 - test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/query/plan/cascades/TypeAutoQATest.java#maximumTypeOfNullAndUuidIsNullableUuid
 - spec: Type.maximumType javadoc ("the maximum type ... or null if the maximum type is not defined"); PromoteValue javadoc (promotions follow the SQL standard)
@@ -288,3 +288,149 @@
 - details: maximumType(record(NULL, INT), record(NULL, LONG)) = record(NULL, LONG), but isPromotionNeeded(NULL, NULL) is
   always true (~467) and there is no NULL -> NULL operator, so computePromotionsTrie throws INCOMPATIBLE_TYPE (~371).
   RelOpValue uses maximumType + inject the same way, so row comparisons like (NULL, 1) = (NULL, 2L) likely hit it (not tested).
+
+## AQA-35: A second LEFT JOIN correlated to the null-supplying side of a LEFT JOIN returns NULL for matching rows
+- status: open
+- found: 2026-12-16
+- test: yaml-tests/src/test/resources/join-tests-outer-auto-qa.yamsql (YamlIntegrationTests.joinTestsOuterAutoQa, block left-outer-join-auto-qa, line 86)
+- spec: docs/sphinx/source/reference/sql_commands/DQL/JOIN.rst (outer joins null-pad only preserved rows with no match); ISO/IEC 9075-2 <joined table>
+- details: `l LEFT JOIN r ON l.k = r.k LEFT JOIN r r2 ON r2.id = r.id + 2` returns r2.w NULL on every row instead of 'z'/'w'
+  (silent wrong results). Happens when the second join's ON applies arithmetic to a column of the first join's
+  null-supplying side; with an inner JOIN in that position no rows are returned. Regression: passed at 71430039d,
+  fails at e93b2a893 (likely the OUTER JOIN rework #4974/#4975/#4978).
+
+## AQA-36: Cascades cannot evaluate a geospatial within-distance filter that no index serves
+- status: open
+- found: 2026-12-16
+- test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/provider/foundationdb/indexes/GeospatialRTreeIndexAutoQATest.java#withinDistanceQueryWithoutIndexReturnsPointsInsideRadius, #groupedIndexWithoutGroupingPredicateReturnsMatchesFromAllGroups
+- spec: HaversineDistanceValue class javadoc ("#eval computes the great-circle distance so the predicate can be evaluated without an index")
+- details: GeospatialWithinDistanceComponent.expand (~143-164) always reduces to the 2-arg placeholder HaversineDistanceValue,
+  so a residual RecordQueryPredicatesFilterPlan throws "placeholder form cannot be evaluated directly" at execution
+  (no geo index, or a grouped index without grouping predicate). The old planner returns the right rows. New in #4539.
+
+## AQA-37: Cascades fails to plan an AND of two within-distance filters on an indexed location
+- status: open
+- found: 2026-12-16
+- test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/provider/foundationdb/indexes/GeospatialRTreeIndexAutoQATest.java#twoWithinDistancePredicatesReturnIntersection
+- spec: GeospatialRTreeScanMatchCandidate.extractWithinDistanceComparison javadoc (~387-393): "anything else indicates the matcher accepted a shape the visitor cannot plan"
+- details: both WithinDistanceComparisons merge into one ComparisonRange on the coordinates placeholder and toEquivalentPlan
+  throws "must bind to exactly one WithinDistanceComparison" during planning, instead of keeping one as a residual.
+  The old planner returns the intersection. New in #4539.
+
+## AQA-38: Geospatial index scan and filter disagree for a negative radius
+- status: open
+- found: 2026-12-16
+- test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/provider/foundationdb/indexes/GeospatialRTreeIndexAutoQATest.java#negativeRadiusIndexScanAgreesWithFilterEvaluation
+- spec: GeospatialWithinDistanceComponent javadoc ("this filter is exactly what such an index evaluates"); GeospatialRTreeScanBounds.withinDistance @param radiusMeters ("non-positive values match only the exact center cell")
+- details: the scan bounds clamp the radius to 0 (~line 85) and match the center cell, but evalMessage (~130) checks
+  distance <= -1. RecordQueryPlanner.planGeospatial drops the filter when it uses the index, so the query answer for
+  radius -1 depends on whether the index is used.
+
+## AQA-39: Radius-0 geospatial scan whose center rounds into the +/-180 seam cell prunes the opposite seam
+- status: open
+- found: 2026-12-16
+- test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/provider/foundationdb/GeospatialRTreeScanBoundsAutoQATest.java#withinDistanceZeroRadiusCenterCellOnSeamKeepsOppositeSeamPoint
+- spec: GeospatialRTreeScanBounds.overlapsMbrApproximately javadoc (~151-153: only false positives, removed by containsPosition); comment ~187 ("Longitudes -180 and +180 name the same meridian")
+- details: computeRectangles (~287-292) adds the seam rectangle only when the raw west/east longitude equals -180/180,
+  while containsPosition compares fixed-point cells modulo 360. Center 179.99999996 (scale 1e7) is the +180 cell, so a
+  point stored at -180 is accepted by containsPosition but pruned. Incomplete fix of AQA-15 (#4539). API level only.
+
+## AQA-40: CREATE SPATIAL INDEX accepts DESC on a coordinate column, then every INSERT fails
+- status: open
+- found: 2026-12-16
+- test: fdb-relational-core/src/test/java/com/apple/foundationdb/relational/recordlayer/ddl/DdlRecordLayerSchemaTemplateAutoQATest.java#spatialIndexDescendingCoordinateColumnAcceptsInsert
+- spec: docs/sphinx/source/reference/sql_commands/DDL/CREATE/INDEX.rst:626-633 (ON source(latitudeColumn, longitudeColumn), DOUBLE columns, no ordering clause)
+- details: DdlVisitor.visitSpatialIndexDefinition keeps the order clause via IndexedColumn.parseColSpec, so the key yields
+  byte[] and GeospatialRTreeIndexMaintainer rejects every write ("geospatial coordinate must be numeric"): the table
+  becomes unwritable. The likely fix is to reject the DDL; the test would then need to expect that.
+
+## AQA-41: CREATE TYPE AS ENUM with a duplicate value fails with an internal UNKNOWN error
+- status: open
+- found: 2026-12-16
+- test: fdb-relational-core/src/test/java/com/apple/foundationdb/relational/recordlayer/ddl/DdlRecordLayerSchemaTemplateAutoQATest.java#createSchemaTemplateEnumWithDuplicateValuesIsInvalid
+- spec: TypeRepository.java:482 invariant (`IllegalStateException("validation should not fail")`); other template validation errors are INVALID_SCHEMA_TEMPLATE
+- details: DdlVisitor.visitEnumDefinition (~662-671) does not check for duplicate values; protobuf descriptor validation
+  then fails inside TypeRepository.Builder.build and the client gets SQLState XXXXX instead of INVALID_SCHEMA_TEMPLATE.
+
+## AQA-42: An EXISTS subquery in a LEFT JOIN ON clause is silently dropped
+- status: open
+- found: 2026-12-16
+- test: yaml-tests/src/test/resources/join-tests-outer-auto-qa.yamsql (YamlIntegrationTests.joinTestsOuterAutoQa, block left-join-on-exists-auto-qa)
+- spec: docs/sphinx/source/reference/sql_commands/DQL/JOIN.rst:122-123 (ON joinCondition; unmatched preserved rows are null-padded once)
+- details: `l LEFT JOIN r ON EXISTS (SELECT ... WHERE r3.id = l.id + 1)` returns every r row for l.id 4 instead of one
+  null-padded row (wrong results). The existential quantifier ends up outside the inner select that
+  QueryVisitor.wrapOperandsForOuterJoin builds for the ON predicate. Correlated to the null-supplying side, the query
+  fails with MissingBindingException (not confirmed by the verifier). EXISTS in an INNER JOIN ON works.
+
+## AQA-43: INNER JOIN matches NULL keys when planned as a correlated index scan
+- status: open
+- found: 2026-12-16
+- test: yaml-tests/src/test/resources/join-tests-outer-auto-qa.yamsql (YamlIntegrationTests.joinTestsOuterAutoQa, block inner-join-null-key-auto-qa)
+- spec: docs/sphinx/source/reference/sql_commands/DQL/JOIN.rst:41 ("Only rows where this condition evaluates to true are included"); SQL three-valued logic
+- details: `l JOIN r ON l.k = r.k` plans ISCAN(r$k [EQUALS q0.k]) and returns (3, 3) for two NULL keys. Already known
+  upstream as issue #4170 (see the TODO in yaml-tests/src/test/resources/cross-join-tests.yamsql:146-149); tracked here
+  as a regression test for the correlated-join form.
+
+## AQA-44: Scrubber repair on a READABLE_UNIQUE_PENDING index aborts with RecordIndexUniquenessViolation
+- status: open
+- found: 2026-12-16
+- test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/provider/foundationdb/OnlineIndexScrubberAutoQATest.java#scrubMissingIndexEntriesRepairsUniquePendingDuplicate
+- spec: OnlineIndexScrubber.ScrubbingPolicy.Builder.setAllowRepair javadoc ("report errors up to requested limits, but always repair"); IndexScrubbing.java:144 (scrubs readable-unique-pending indexes)
+- details: restoring the missing entry of an already-recorded duplicate goes through StandardIndexMaintainer.checkUniqueness
+  (~575-593), which records violations only when isWriteOnly() and throws otherwise. The whole scrub transaction fails,
+  so nothing is repaired or reported. The remove path already treats unique-pending like write-only. Same root as AQA-46.
+
+## AQA-45: blockIndexBuilds without a ttl inherits the expiry of an earlier timed block
+- status: open
+- found: 2026-12-16
+- test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/provider/foundationdb/OnlineIndexerAutoQATest.java#blockWithoutTtlAfterTimedBlockDoesNotExpire
+- spec: OnlineIndexer.blockIndexBuilds javadoc (~646): "@param ttlSeconds if non-null, the block will automatically expire after this value"
+- details: IndexingBase.performIndexingStampOperation (~1342-1354) starts from stamp.toBuilder() and sets
+  blockExpireEpochMilliSeconds only for a positive ttl; UNBLOCK does not clear it either. After block(1s), unblock,
+  block(null), the "forever" block expires and buildIndex() continues.
+
+## AQA-46: Value-only update of a duplicate record fails in a READABLE_UNIQUE_PENDING keyWithValue index
+- status: open
+- found: 2026-12-16
+- test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/provider/foundationdb/OnlineIndexerUniqueIndexAutoQATest.java#updatingValuePartOfDuplicateKeepsUniquePending
+- spec: IndexState.java:59-64 (READABLE_UNIQUE_PENDING usable as READABLE when uniqueness is not assumed); FDBRecordStore.java ~4156 ("you normally aren't allowed to add violations"), and this update adds none
+- details: the changed value makes the entries unequal, so updateOneKeyAsync removes (clearing the violations for the key)
+  and re-adds; checkUniqueness then throws because the state is not write-only. Saving the record fails at commit.
+  A unique index without a value part is not affected (unchanged entries are skipped). Same root as AQA-44.
+
+## AQA-47: Type.maximumType(NONE, INT) throws VerifyException
+- status: open
+- found: 2026-12-16
+- test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/query/plan/cascades/TypeAutoQATest.java#maximumTypeOfEmptyArrayAndScalarIsUndefined
+- spec: PromoteValue.isPromotable javadoc ("false if the types are incompatible"); Type.maximumType javadoc ("null if the maximum type is not defined")
+- details: PromoteValue.isPromotable (rewritten in #4969) ends with inType.nullable(), and None.withNullability(true)
+  fails a Verify (Type.java:1492). Callers like RelOpValue, COALESCE and IN use maximumType, so e.g. `[] = 1`
+  likely hits it (not tested through SQL).
+
+## AQA-48: Type.maximumType can return a record with two fields of the same name
+- status: open
+- found: 2026-12-16
+- test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/query/plan/cascades/TypeAutoQATest.java#maximumTypeOfRecordsWithCrossedFieldNamesHasUniqueFieldNames
+- spec: Type.maximumType javadoc (describes both sides, or null if undefined; conflicting names become unnamed); Record.normalizeFields javadoc ("names and indices are consistent")
+- details: since #4943 auto-generated names (_N) count as unnamed, so names are merged per position:
+  maximumType(RECORD(INT AS a, INT), RECORD(INT, INT AS a)) = RECORD(INT AS a, INT AS a), and getFieldNameFieldMap()
+  throws "Multiple entries with same key".
+
+## AQA-49: x IS NULL is treated as implying a filtered-index predicate x < c (sparse index loses NULL rows)
+- status: open
+- found: 2026-12-16
+- test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/query/plan/cascades/predicates/QueryPredicateAutoQATest.java#isNullDoesNotImplyLessThanCandidate
+- spec: QueryPredicate.impliesCandidatePredicateMaybe @return (~164-167); PredicateWithValueAndRanges javadoc (~290, query range enclosed by candidate range); SQL three-valued logic
+- details: RangeConstraints.CompilableRange.toRange maps LESS_THAN to Range.lessThan (unbounded below) and IS_NULL to
+  singleton(Tuple(null)); tuple order puts NULL lowest, so the candidate encloses it. Filtered-index maintenance never
+  indexes NULL for x < c, so Cascades `WHERE x IS NULL` over such a sparse index returned 0 rows instead of 5 (worker's
+  end-to-end check; the verifier confirmed the unit-level implication only).
+
+## AQA-50: JDBC driver throws NullPointerException for setString(name, null)
+- status: open
+- found: 2026-12-16
+- test: fdb-relational-jdbc/src/test/java/com/apple/foundationdb/relational/jdbc/JDBCParameterizedQueryComparisonAutoQATest.java#setStringNamedNullValueInsertsSqlNull ([2] jdbc)
+- spec: JDBC 4.3 section 13.2.2.4 ("If a Java null is passed to any of the setter methods that take a Java object, the parameter will be set to JDBC NULL"); JDBCParameterizedQueryComparisonTest class javadoc (both drivers behave the same)
+- details: JDBCRelationalPreparedStatement.setString -> ParameterHelper.ofString passes null to the protobuf
+  Column.Builder.setString, which throws NPE. The embedded driver binds SQL NULL. Positional setString(int, null) uses
+  the same path and setBytes(..., null) likely fails the same way (not tested).

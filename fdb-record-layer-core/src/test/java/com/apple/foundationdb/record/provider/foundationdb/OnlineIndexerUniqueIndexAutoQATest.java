@@ -43,7 +43,9 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.LongFunction;
 import java.util.stream.LongStream;
 
+import static com.apple.foundationdb.record.metadata.Key.Expressions.concat;
 import static com.apple.foundationdb.record.metadata.Key.Expressions.field;
+import static com.apple.foundationdb.record.metadata.Key.Expressions.keyWithValue;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
@@ -351,5 +353,115 @@ class OnlineIndexerUniqueIndexAutoQATest extends OnlineIndexerTest {
             context.commit();
         }
         scrubAndValidate(indexes);
+    }
+
+    // Save the given records, then build the index with allowUniquePendingState
+    private void saveAndBuildAllowingUniquePending(Index index, List<TestRecords1Proto.MySimpleRecord> records) {
+        openSimpleMetaData();
+        try (FDBRecordContext context = openContext()) {
+            records.forEach(recordStore::saveRecord);
+            context.commit();
+        }
+        openSimpleMetaData(allIndexesHook(List.of(index)));
+        disableAll(List.of(index));
+        try (OnlineIndexer indexer = newIndexerBuilder(index)
+                .setLimit(1)
+                .setIndexingPolicy(OnlineIndexer.IndexingPolicy.newBuilder().allowUniquePendingState())
+                .build()) {
+            indexer.buildIndex();
+        }
+    }
+
+    @Nonnull
+    private static TestRecords1Proto.MySimpleRecord.Builder simpleRecord(long recNo) {
+        return TestRecords1Proto.MySimpleRecord.newBuilder().setRecNo(recNo);
+    }
+
+    @Test
+    void updatingValuePartOfDuplicateKeepsUniquePending() {
+        // BUG AQA-46: for a keyWithValue unique index in READABLE_UNIQUE_PENDING, a value-only update runs remove +
+        // add; the remove clears the violations and the add calls checkUniqueness, which throws outside write-only
+        // states. Spec: IndexState.READABLE_UNIQUE_PENDING javadoc; FDBRecordStore ("you normally aren't allowed to
+        // add violations"), and this update adds none.
+        // A unique index with a value part (keyWithValue) is READABLE_UNIQUE_PENDING because records 0 and 1 share
+        // num_value_2. Changing only the non-key value column of record 0 neither adds nor removes a duplication,
+        // so the update must commit and both violations must remain.
+        final Index index = new Index(INDEX_NAME, keyWithValue(concat(field("num_value_2"), field("num_value_3_indexed")), 1),
+                IndexTypes.VALUE, IndexOptions.UNIQUE_OPTIONS);
+        saveAndBuildAllowingUniquePending(index, List.of(
+                simpleRecord(0).setNumValue2(7).setNumValue3Indexed(0).build(),
+                simpleRecord(1).setNumValue2(7).setNumValue3Indexed(1).build()));
+        try (FDBRecordContext context = openContext()) {
+            assertThat(recordStore.getIndexState(index).isReadableUniquePending()).isTrue();
+            recordStore.saveRecord(simpleRecord(0).setNumValue2(7).setNumValue3Indexed(50).build());
+            context.commit();
+        }
+        try (FDBRecordContext context = openContext()) {
+            assertThat(recordStore.getIndexState(index).isReadableUniquePending()).isTrue();
+            assertThat(recordStore.scanUniquenessViolations(index, Tuple.from(7L))
+                    .map(RecordIndexUniquenessViolation::getPrimaryKey).asList().join())
+                    .containsExactlyInAnyOrder(Tuple.from(0L), Tuple.from(1L));
+            context.commit();
+        }
+    }
+
+    @Test
+    void compoundKeyWithPartialNullIsNotUniquenessViolation() {
+        // A compound unique key with one missing (NullStandin.NULL) component must not be checked for uniqueness,
+        // while a fully non-null duplicate must be. Only (2, 3) may be reported as a violation.
+        final Index index = new Index(INDEX_NAME, concat(field("num_value_2"), field("num_value_3_indexed")),
+                IndexTypes.VALUE, IndexOptions.UNIQUE_OPTIONS);
+        saveAndBuildAllowingUniquePending(index, List.of(
+                simpleRecord(0).setNumValue2(1).build(),
+                simpleRecord(1).setNumValue2(1).build(),
+                simpleRecord(2).setNumValue3Indexed(1).build(),
+                simpleRecord(3).setNumValue3Indexed(1).build(),
+                simpleRecord(4).setNumValue2(2).setNumValue3Indexed(3).build(),
+                simpleRecord(5).setNumValue2(2).setNumValue3Indexed(3).build()));
+        try (FDBRecordContext context = openContext()) {
+            assertThat(recordStore.getIndexState(index).isReadableUniquePending()).isTrue();
+            assertThat(violatingValueKeys(index)).containsExactly(Tuple.from(2L, 3L));
+            recordStore.deleteRecord(Tuple.from(5L));
+            context.commit();
+        }
+        assertReadableWithNoViolations(index);
+        scrubAndValidate(List.of(index));
+    }
+
+    @Test
+    void fanOutSelfDuplicateIsNotUniquenessViolation() {
+        // A record repeating the same value in a fanned-out unique field does not violate uniqueness with itself.
+        // Only value 6, shared by records 1 and 2, is a violation; deleting record 2 resolves it.
+        final Index index = new Index(INDEX_NAME, field("repeater", KeyExpression.FanType.FanOut),
+                IndexTypes.VALUE, IndexOptions.UNIQUE_OPTIONS);
+        saveAndBuildAllowingUniquePending(index, List.of(
+                simpleRecord(0).addRepeater(5).addRepeater(5).build(),
+                simpleRecord(1).addRepeater(6).build(),
+                simpleRecord(2).addRepeater(6).addRepeater(7).addRepeater(7).build()));
+        try (FDBRecordContext context = openContext()) {
+            assertThat(recordStore.getIndexState(index).isReadableUniquePending()).isTrue();
+            assertThat(violatingValueKeys(index)).containsExactly(Tuple.from(6L));
+            assertThat(recordStore.scanUniquenessViolations(index).getCount().join()).isEqualTo(2);
+            recordStore.deleteRecord(Tuple.from(2L));
+            context.commit();
+        }
+        assertReadableWithNoViolations(index);
+        scrubAndValidate(List.of(index));
+    }
+
+    @Test
+    void resolveLastViolationThenDisableInSameTransaction() {
+        // Resolving the last violation queues the index to be marked READABLE at commit. If the same transaction then
+        // disables the index, the commit must succeed and the index must stay DISABLED.
+        final Index index = buildUniquePending(2, recNo -> 7);
+        try (FDBRecordContext context = openContext()) {
+            recordStore.deleteRecord(Tuple.from(1L));
+            assertThat(recordStore.markIndexDisabled(index).join()).isTrue();
+            context.commit();
+        }
+        try (FDBRecordContext context = openContext()) {
+            assertThat(recordStore.getIndexState(index)).isEqualTo(IndexState.DISABLED);
+            context.commit();
+        }
     }
 }

@@ -21,6 +21,7 @@
 package com.apple.foundationdb.record.provider.foundationdb;
 
 import com.apple.foundationdb.record.IndexBuildProto;
+import com.apple.foundationdb.record.RecordCoreException;
 import com.apple.foundationdb.record.RecordMetaData;
 import com.apple.foundationdb.record.RecordMetaDataBuilder;
 import com.apple.foundationdb.record.TestRecords1Proto;
@@ -47,6 +48,7 @@ import java.util.concurrent.TimeUnit;
 import static com.apple.foundationdb.record.metadata.Key.Expressions.field;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Additional tests for {@link OnlineIndexer}.
@@ -135,7 +137,7 @@ class OnlineIndexerAutoQATest {
 
     @Test
     void allowTakeoverContinueEmptyCollectionAllowsNoConversion() {
-        // BUG AQA-2: allowTakeoverContinue(Collection) calls EnumSet.copyOf, which throws on an empty non-EnumSet collection.
+        // FIXED UPSTREAM AQA-2 (#4930): allowTakeoverContinue(Collection) calls EnumSet.copyOf, which throws on an empty non-EnumSet collection.
         // Spec: OnlineIndexer.IndexingPolicy.Builder#allowTakeoverContinue javadoc, "Null or empty set will allow no conversion".
         // The javadoc states that a null or empty set allows no conversion
         assertThatCode(() -> OnlineIndexer.IndexingPolicy.newBuilder()
@@ -297,6 +299,80 @@ class OnlineIndexerAutoQATest {
                 .setLeaseLengthMillis(1_000L)
                 .build()) {
             assertThat(indexer.checkAnyOngoingOnlineIndexBuildsAsync().join()).isFalse();
+        }
+    }
+
+    private void saveRecordsAndBuildWithoutMarkingReadable(@Nonnull Index index) {
+        try (FDBRecordContext context = openContext()) {
+            recordStore.clearAndMarkIndexWriteOnly(index).join();
+            for (long i = 0; i < 10; i++) {
+                recordStore.saveRecord(TestRecords1Proto.MySimpleRecord.newBuilder()
+                        .setRecNo(i).setNumValue2((int)i).build());
+            }
+            context.commit();
+        }
+        try (OnlineIndexer indexer = newIndexer(index)) {
+            indexer.buildIndex(false);
+        }
+        try (FDBRecordContext context = openContext()) {
+            assertThat(recordStore.getIndexState(index).isWriteOnly()).isTrue();
+            context.commit();
+        }
+    }
+
+    @Nonnull
+    private OnlineIndexer newIndexer(@Nonnull Index index) {
+        return OnlineIndexer.newBuilder()
+                .setDatabase(fdb)
+                .setRecordStoreBuilder(createStoreBuilder())
+                .addTargetIndex(index)
+                .build();
+    }
+
+    @Test
+    void blockWithoutTtlAfterTimedBlockDoesNotExpire() {
+        // BUG AQA-45: IndexingBase.performIndexingStampOperation copies the old stamp and only sets
+        // blockExpireEpochMilliSeconds for a positive ttl, so a block without ttl inherits the expiry of an earlier
+        // timed block (UNBLOCK does not clear it). Spec: OnlineIndexer.blockIndexBuilds javadoc ("@param ttlSeconds
+        // if non-null, the block will automatically expire after this value").
+        // A block requested without a ttl must not inherit the expiration time of an earlier, timed block
+        final Index index = new Index("simple$num_value_2", field("num_value_2"), IndexTypes.VALUE);
+        openSimpleMetaData(index);
+        saveRecordsAndBuildWithoutMarkingReadable(index);
+        try (OnlineIndexer indexer = newIndexer(index)) {
+            indexer.blockIndexBuilds("timed", 1L);
+            indexer.unblockIndexBuilds(null);
+            final IndexBuildProto.IndexBuildIndexingStamp stamp = indexer.blockIndexBuilds("forever", null).get(index.getName());
+            assertThat(stamp.getBlock()).isTrue();
+        }
+        snooze(1500);
+        try (OnlineIndexer indexer = newIndexer(index)) {
+            // "ttlSeconds if non-null, the block will automatically expire after this value (in seconds)"
+            assertThatThrownBy(indexer::buildIndex)
+                    .isInstanceOf(RecordCoreException.class)
+                    .hasMessageContaining("blocked");
+        }
+    }
+
+    @Test
+    void blockWithTtlExpiresAndBuildContinues() {
+        // Once a timed block expires, a regular build (without allowUnblock) continues and marks the index readable
+        final Index index = new Index("simple$num_value_2", field("num_value_2"), IndexTypes.VALUE);
+        openSimpleMetaData(index);
+        saveRecordsAndBuildWithoutMarkingReadable(index);
+        try (OnlineIndexer indexer = newIndexer(index)) {
+            indexer.blockIndexBuilds("timed", 1L);
+            assertThatThrownBy(indexer::buildIndex)
+                    .isInstanceOf(RecordCoreException.class)
+                    .hasMessageContaining("blocked");
+        }
+        snooze(1500);
+        try (OnlineIndexer indexer = newIndexer(index)) {
+            indexer.buildIndex();
+        }
+        try (FDBRecordContext context = openContext()) {
+            assertThat(recordStore.isIndexReadable(index)).isTrue();
+            context.commit();
         }
     }
 }

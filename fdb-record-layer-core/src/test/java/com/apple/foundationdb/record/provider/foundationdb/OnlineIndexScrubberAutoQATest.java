@@ -22,27 +22,35 @@ package com.apple.foundationdb.record.provider.foundationdb;
 
 import com.apple.foundationdb.record.IndexEntry;
 import com.apple.foundationdb.record.IndexScanType;
+import com.apple.foundationdb.record.IndexState;
 import com.apple.foundationdb.record.ScanProperties;
 import com.apple.foundationdb.record.TestRecords1Proto;
 import com.apple.foundationdb.record.TupleRange;
 import com.apple.foundationdb.record.metadata.Index;
+import com.apple.foundationdb.record.metadata.IndexComparison;
 import com.apple.foundationdb.record.metadata.IndexOptions;
+import com.apple.foundationdb.record.metadata.IndexPredicate;
 import com.apple.foundationdb.record.metadata.IndexTypes;
 import com.apple.foundationdb.record.metadata.Key;
 import com.apple.foundationdb.record.metadata.expressions.EmptyKeyExpression;
 import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
+import com.apple.foundationdb.record.metadata.expressions.VersionKeyExpression;
 import com.apple.foundationdb.record.provider.foundationdb.indexing.IndexingRangeSet;
+import com.apple.foundationdb.record.query.expressions.Comparisons;
 import com.apple.foundationdb.tuple.Tuple;
 import com.google.protobuf.Descriptors;
+import com.google.protobuf.Message;
 import com.google.protobuf.MessageOrBuilder;
 import org.junit.jupiter.api.Test;
 
 import javax.annotation.Nonnull;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
 
+import static com.apple.foundationdb.record.metadata.Key.Expressions.concat;
 import static com.apple.foundationdb.record.metadata.Key.Expressions.field;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -77,6 +85,16 @@ class OnlineIndexScrubberAutoQATest extends OnlineIndexerTest {
     private Index setUpIndex(KeyExpression rootExpression, List<TestRecords1Proto.MySimpleRecord> records) {
         Index index = new Index("tgt_index", rootExpression, EmptyKeyExpression.EMPTY, IndexTypes.VALUE, IndexOptions.EMPTY_OPTIONS);
         openSimpleMetaData(allIndexesHook(List.of(index)));
+        try (FDBRecordContext context = openContext()) {
+            records.forEach(recordStore::saveRecord);
+            context.commit();
+        }
+        buildIndexClean(index);
+        return index;
+    }
+
+    private Index setUpIndex(Index index, FDBRecordStoreTestBase.RecordMetaDataHook hook, List<? extends Message> records) {
+        openSimpleMetaData(hook);
         try (FDBRecordContext context = openContext()) {
             records.forEach(recordStore::saveRecord);
             context.commit();
@@ -254,5 +272,148 @@ class OnlineIndexScrubberAutoQATest extends OnlineIndexerTest {
         }
         assertThat(totalIssues).isEqualTo(4);
         assertThat(scanIndex(index)).hasSize(numRecords - 4);
+    }
+
+    @Test
+    void scrubVersionIndexDetectsAndRepairsMissingAndDangling() {
+        // A version index (with stored record versions) must be scrubbed like a value index: detect and repair both
+        // a missing entry (restoring the exact versioned key) and a dangling entry.
+        final int numRecords = 10;
+        final Index index = new Index("tgt_version_index", concat(field("num_value_2"), VersionKeyExpression.VERSION), IndexTypes.VERSION);
+        setUpIndex(index, metaDataBuilder -> {
+            metaDataBuilder.setStoreRecordVersions(true);
+            metaDataBuilder.addIndex("MySimpleRecord", index);
+        }, simpleRecords(numRecords));
+        final List<IndexEntry> original = scanIndex(index);
+        assertThat(original).hasSize(numRecords);
+
+        clearIndexKeys(index, List.of(original.get(3).getKey(), original.get(7).getKey()));
+        FDBStoreTimer timer = new FDBStoreTimer();
+        assertThat(scrub(index, timer, true, 3, policy -> { })).isEqualTo(2);
+        assertThat(timer.getCount(FDBStoreTimer.Counts.ONLINE_INDEX_BUILDER_RECORDS_SCANNED)).isEqualTo(numRecords);
+        assertThat(scanIndex(index)).map(IndexEntry::getKey).containsExactlyElementsOf(original.stream().map(IndexEntry::getKey).toList());
+
+        clearRecordsOnly(List.of(4L));
+        timer = new FDBStoreTimer();
+        assertThat(scrub(index, timer, false, 3, policy -> { })).isEqualTo(1);
+        assertThat(scanIndex(index)).hasSize(numRecords - 1);
+        assertThat(scrub(index, new FDBStoreTimer(), true, 3, policy -> policy.setAllowRepair(false))).isZero();
+        assertThat(scrub(index, new FDBStoreTimer(), false, 3, policy -> policy.setAllowRepair(false))).isZero();
+    }
+
+    @Test
+    void scrubMissingIndexEntriesIgnoresRecordsExcludedByIndexPredicate() {
+        // A sparse (predicate) index has no entries for records that fail its predicate; these are not missing entries.
+        final int numRecords = 20;
+        final IndexPredicate predicate = new IndexPredicate.ValuePredicate(List.of("num_value_2"),
+                new IndexComparison.SimpleComparison(new Comparisons.SimpleComparison(Comparisons.Type.GREATER_THAN, 100)));
+        final Index index = new Index(new Index("tgt_sparse_index", field("num_value_2")), predicate);
+        setUpIndex(index, allIndexesHook(List.of(index)), simpleRecords(numRecords));
+        // records 6..19 have num_value_2 > 100
+        assertThat(scanIndex(index)).hasSize(numRecords - 6);
+
+        assertThat(scrub(index, new FDBStoreTimer(), true, 4, policy -> policy.setAllowRepair(false))).isZero();
+        clearIndexKeys(index, List.of(Tuple.from(8 * 19, 8L)));
+        final FDBStoreTimer timer = new FDBStoreTimer();
+        assertThat(scrub(index, timer, true, 4, policy -> { })).isEqualTo(1);
+        assertThat(timer.getCount(FDBStoreTimer.Counts.ONLINE_INDEX_BUILDER_RECORDS_SCANNED)).isEqualTo(numRecords);
+        assertThat(scanIndex(index)).hasSize(numRecords - 6);
+    }
+
+    @Test
+    void scrubMissingIndexEntriesHonorsMaintenanceFilterSome() {
+        // Entries skipped by an IndexMaintenanceFilter (SOME) are not missing; a truly missing kept entry is found and repaired.
+        final IndexMaintenanceFilter filter = new IndexMaintenanceFilter() {
+            @Override
+            public IndexValues maintainIndex(@Nonnull Index index, @Nonnull MessageOrBuilder rec) {
+                return "tgt_index".equals(index.getName()) ? IndexValues.SOME : IndexValues.ALL;
+            }
+
+            @Override
+            public boolean maintainIndexValue(@Nonnull Index index, @Nonnull MessageOrBuilder rec, @Nonnull IndexEntry indexEntry) {
+                // keep only even values
+                return ((Number)indexEntry.getKey().get(0)).longValue() % 2 == 0;
+            }
+        };
+        setIndexMaintenanceFilter(filter);
+        final int numRecords = 6;
+        final List<TestRecords1Proto.MySimpleRecord> records = IntStream.range(0, numRecords)
+                .mapToObj(i -> TestRecords1Proto.MySimpleRecord.newBuilder()
+                        .setRecNo(i)
+                        .addRepeater(i * 10)
+                        .addRepeater(i * 10 + 1)
+                        .addRepeater(i * 10 + 2)
+                        .build()).toList();
+        final Index index = setUpIndex(field("repeater", KeyExpression.FanType.FanOut), records);
+        assertThat(scanIndex(index)).hasSize(numRecords * 2);
+
+        assertThat(scrub(index, new FDBStoreTimer(), true, 2, policy -> policy.setAllowRepair(false))).isZero();
+        clearIndexKeys(index, List.of(Tuple.from(32, 3L)));
+        assertThat(scrub(index, new FDBStoreTimer(), true, 2, policy -> { })).isEqualTo(1);
+        assertThat(scanIndex(index)).hasSize(numRecords * 2);
+    }
+
+    @Test
+    void scrubMissingIndexEntriesRestrictedRecordTypes() {
+        // With setRecordTypes restricted to one type of a multi-type index, only records of that type are checked and repaired.
+        final Index index = new Index("tgt_multi_index", field("num_value_2"));
+        final FDBRecordStoreTestBase.RecordMetaDataHook hook = metaDataBuilder ->
+                metaDataBuilder.addMultiTypeIndex(List.of(metaDataBuilder.getRecordType("MySimpleRecord"),
+                        metaDataBuilder.getRecordType("MyOtherRecord")), index);
+        final List<Message> records = IntStream.range(0, 10)
+                .mapToObj(i -> i % 2 == 0 ?
+                               TestRecords1Proto.MySimpleRecord.newBuilder().setRecNo(i).setNumValue2(i).build() :
+                               (Message)TestRecords1Proto.MyOtherRecord.newBuilder().setRecNo(i).setNumValue2(i).build())
+                .toList();
+        setUpIndex(index, hook, records);
+        assertThat(scanIndex(index)).hasSize(10);
+        // two simple, two other
+        clearIndexKeys(index, List.of(Tuple.from(2, 2L), Tuple.from(4, 4L), Tuple.from(5, 5L), Tuple.from(9, 9L)));
+
+        final FDBStoreTimer timer = new FDBStoreTimer();
+        final long res;
+        try (OnlineIndexScrubber scrubber = newScrubberBuilder(index, timer)
+                .setRecordTypes(List.of(metaData.getRecordType("MySimpleRecord")))
+                .setScrubbingPolicy(OnlineIndexScrubber.ScrubbingPolicy.newBuilder().setLogWarningsLimit(Integer.MAX_VALUE))
+                .setLimit(3)
+                .build()) {
+            res = scrubber.scrubMissingIndexEntries();
+        }
+        assertThat(res).isEqualTo(2);
+        assertThat(timer.getCount(FDBStoreTimer.Counts.ONLINE_INDEX_BUILDER_RECORDS_INDEXED)).isEqualTo(2);
+        assertThat(scanIndex(index)).map(entry -> entry.getPrimaryKey().getLong(0))
+                .containsExactlyInAnyOrderElementsOf(Set.of(0L, 1L, 2L, 3L, 4L, 6L, 7L, 8L));
+    }
+
+    @Test
+    void scrubMissingIndexEntriesRepairsUniquePendingDuplicate() {
+        // BUG AQA-44: repairing a missing entry of a READABLE_UNIQUE_PENDING index (which IndexScrubbing explicitly
+        // accepts) throws RecordIndexUniquenessViolation when the record is one of the already-known duplicates, which
+        // aborts the whole scrub. Spec: ScrubbingPolicy.Builder.setAllowRepair "if true (default), report errors up to
+        // requested limits, but always repair"; IndexScrubbing "scrubbing only scannable index (in readable or
+        // readable-unique-pending state)".
+        // The missing entry of a duplicate record in a unique-pending index is reported and restored.
+        final Index index = new Index("tgt_index", field("num_value_2"), EmptyKeyExpression.EMPTY, IndexTypes.VALUE, IndexOptions.UNIQUE_OPTIONS);
+        openSimpleMetaData(allIndexesHook(List.of(index)));
+        try (FDBRecordContext context = openContext()) {
+            recordStore.markIndexDisabled(index).join();
+            // records 3 and 9 share num_value_2 == 3
+            IntStream.range(0, 10).forEach(i -> recordStore.saveRecord(TestRecords1Proto.MySimpleRecord.newBuilder()
+                    .setRecNo(i).setNumValue2(i == 9 ? 3 : i).build()));
+            context.commit();
+        }
+        try (OnlineIndexer indexer = newIndexerBuilder(index)
+                .setIndexingPolicy(OnlineIndexer.IndexingPolicy.newBuilder().allowUniquePendingState())
+                .build()) {
+            indexer.buildIndex(true);
+        }
+        try (FDBRecordContext context = openContext()) {
+            assertThat(recordStore.getIndexState(index)).isEqualTo(IndexState.READABLE_UNIQUE_PENDING);
+            context.commit();
+        }
+        clearIndexKeys(index, List.of(Tuple.from(3, 9L)));
+
+        assertThat(scrub(index, new FDBStoreTimer(), true, 100, policy -> { })).isEqualTo(1);
+        assertThat(scanIndex(index)).hasSize(10);
     }
 }
