@@ -121,6 +121,7 @@ test_block:
     -
       # NULLS LAST on a nested field: e1 and e5 ('OWNING'), e3 ('WEAK'), then e2 and e4 (NULL).
       - query: SELECT ARRAY_SORT(entries ORDER BY key.reference_type NULLS LAST) AS e FROM T1 WHERE id = 1
+      - explain: "SCAN([IS T1, EQUALS promote(@c19 AS LONG)]) | MAP (array_sort(_.entries ORDER BY .key.reference_type ASC_NULLS_LAST) AS e)"
       - result: [{e: [{key: {reference_type: 'OWNING', string_value: 'b'}, value: 2},
                       {key: {reference_type: 'OWNING', string_value: !null _}, value: 2},
                       {key: {reference_type: 'WEAK', string_value: 'b'}, value: !null _},
@@ -137,6 +138,7 @@ test_block:
                       {key: {reference_type: 'OWNING', string_value: 'b'}, value: 2}]}]
     -
       - query: SELECT ARRAY_SORT(entries ORDER BY key.string_value DESC, value DESC) AS e FROM T1 WHERE id = 1
+      - explain: "SCAN([IS T1, EQUALS promote(@c21 AS LONG)]) | MAP (array_sort(_.entries ORDER BY .key.string_value DESC_NULLS_LAST, .value DESC_NULLS_LAST) AS e)"
       - result: [{e: [{key: {reference_type: 'OWNING', string_value: 'b'}, value: 2},
                       {key: {reference_type: 'WEAK', string_value: 'b'}, value: !null _},
                       {key: {reference_type: !null _, string_value: 'a'}, value: 3},
@@ -145,6 +147,7 @@ test_block:
     -
       # Quoted field names work as well.
       - query: SELECT ARRAY_SORT(entries ORDER BY "key"."string_value" DESC, "value" DESC) AS e FROM T1 WHERE id = 1
+      - explain: "SCAN([IS T1, EQUALS promote(@c21 AS LONG)]) | MAP (array_sort(_.entries ORDER BY .key.string_value DESC_NULLS_LAST, .value DESC_NULLS_LAST) AS e)"
       - result: [{e: [{key: {reference_type: 'OWNING', string_value: 'b'}, value: 2},
                       {key: {reference_type: 'WEAK', string_value: 'b'}, value: !null _},
                       {key: {reference_type: !null _, string_value: 'a'}, value: 3},
@@ -153,6 +156,7 @@ test_block:
     -
       # Empty and NULL arrays.
       - query: SELECT id, ARRAY_SORT(entries ORDER BY value) AS e FROM T1 WHERE id IN (2, 3)
+      - explain: "[IN arrayDistinct(promote(@c17 AS ARRAY(LONG)))] | INJOIN q0 -> { SCAN([IS T1, EQUALS q0._0]) | MAP (_.id AS id, array_sort(_.entries ORDER BY .value ASC_NULLS_FIRST) AS e) }"
       - result: [{id: 2, e: []}, {id: 3, e: !null _}]
     -
       # The elements of a sorted array can be unnested, in order.
@@ -160,14 +164,47 @@ test_block:
       - explain: "SCAN([IS T1, EQUALS promote(@c24 AS LONG)]) | FLATMAP q0 -> { TF explode(array_sort(q0.entries ORDER BY .value DESC_NULLS_LAST)) AS q1 RETURN (q1._0.value AS v) }"
       - result: [{v: 3}, {v: 2}, {v: 2}, {v: 1}, {v: !null _}]
     -
-      # Grouping the unnested elements does not plan yet: nothing tells the streaming aggregate that they are ordered.
+      # The explode of a sorted array produces its elements in the order of the sort keys, so a streaming aggregate can
+      # group them.
       - query: SELECT K.v, K.n
                FROM (SELECT ARRAY_SORT(entries ORDER BY value) AS s FROM T1 WHERE id = 1) AS G,
                     (SELECT x.value AS v, COUNT(*) AS n FROM G.s AS x GROUP BY x.value) AS K
+      - explain: "SCAN([IS T1, EQUALS promote(@c25 AS LONG)]) | FLATMAP q0 -> { TF explode(array_sort(q0.entries ORDER BY .value ASC_NULLS_FIRST)) | MAP (_ AS _0) | AGG (count_star(*) AS _0) GROUP BY (_._0._0.value AS _0) AS q0 RETURN (q0._0._0 AS v, q0._1._0 AS n) }"
+      - result: [{v: !null _, n: 1}, {v: 1, n: 1}, {v: 2, n: 2}, {v: 3, n: 1}]
+    -
+      # An array of a primitive type is sorted by its elements.
+      - query: SELECT K.i, K.n
+               FROM (SELECT ARRAY_SORT(ints) AS s FROM T1 WHERE id = 1) AS G,
+                    (SELECT x AS i, COUNT(*) AS n FROM G.s AS x GROUP BY x) AS K
+      - explain: "SCAN([IS T1, EQUALS promote(@c22 AS LONG)]) | FLATMAP q0 -> { TF explode(array_sort(q0.ints)) | MAP (_ AS _0) | AGG (count_star(*) AS _0) GROUP BY (_._0._0 AS _0) AS q0 RETURN (q0._0._0 AS i, q0._1._0 AS n) }"
+      - result: [{i: -10, n: 1}, {i: -1, n: 1}, {i: 0, n: 1}, {i: 2, n: 1}, {i: 3, n: 1}]
+    -
+      # The elements are in tuple order, so strings are ordered by their UTF-8 bytes, without a sort.
+      - query: SELECT x AS s FROM (SELECT ARRAY_SORT(strs) AS s FROM T1 WHERE id = 1) AS G, G.s AS x ORDER BY x
+      - explain: "SCAN([IS T1, EQUALS promote(@c18 AS LONG)]) | FLATMAP q0 -> { TF explode(array_sort(q0.strs)) AS q1 RETURN (q1._0 AS s) }"
+      - result: [{s: 'B'}, {s: 'a'}, {s: 'b'}, {s: 'ｚ'}, {s: '😀'}]
+    -
+      # Grouping by a field the array is not sorted by does not plan.
+      - query: SELECT K.k, K.n
+               FROM (SELECT ARRAY_SORT(entries ORDER BY value) AS s FROM T1 WHERE id = 1) AS G,
+                    (SELECT x.key.string_value AS k, COUNT(*) AS n FROM G.s AS x GROUP BY x.key.string_value) AS K
+      - error: UNABLE_TO_PLAN
+    -
+      # Nor does grouping by the second sort key only.
+      - query: SELECT K.v, K.n
+               FROM (SELECT ARRAY_SORT(entries ORDER BY key.string_value, value) AS s FROM T1 WHERE id = 1) AS G,
+                    (SELECT x.value AS v, COUNT(*) AS n FROM G.s AS x GROUP BY x.value) AS K
+      - error: UNABLE_TO_PLAN
+    -
+      # Without ARRAY_SORT(), the elements are not known to be ordered.
+      - query: SELECT K.v, K.n
+               FROM T1 AS G, (SELECT x.value AS v, COUNT(*) AS n FROM G.entries AS x GROUP BY x.value) AS K
+               WHERE G.id = 1
       - error: UNABLE_TO_PLAN
     -
       # ARRAY_SORT is in `keywordsCanBeId`, so it is usable as an identifier.
       - query: SELECT array_sort FROM keywords
+      - explain: "SCAN([IS keywords])"
       - result: [{array_sort: 1}]
 ---
 # ARRAY_SORT() over the result of ARRAY_CONCAT_AGG(), which concatenates the entries of a group in scan order.
@@ -207,6 +244,7 @@ test_block:
     -
       # Paged with maxRows: one group per page.
       - query: SELECT grp, ARRAY_SORT(ARRAY_CONCAT_AGG(entries) ORDER BY value DESC) AS e FROM T1 WHERE grp >= 2 GROUP BY grp
+      - explain: "ISCAN(T1_grp [[GREATER_THAN_OR_EQUALS promote(@c22 AS LONG)]]) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.entries) AS _0) GROUP BY (_._0.grp AS _0) | MAP (_._0._0 AS grp, array_sort(_._1._0 ORDER BY .value DESC_NULLS_LAST) AS e)"
       - maxRows: 1
       - result: [{grp: 2, e: [{key: {reference_type: 'OWNING', string_value: 'd'}, value: 40},
                               {key: {reference_type: 'WEAK', string_value: 'c'}, value: 30},
@@ -215,6 +253,65 @@ test_block:
       - result: [{grp: 3, e: !null _}]
       - result: [{grp: 4, e: []}]
       - result: []
+    -
+      # Merges the entries of each group, and keeps the largest value of each key. The sort is in the CTE, and the
+      # planner inlines it into the explode, so the streaming aggregate sees the elements are ordered by the key.
+      - query: WITH P AS (SELECT grp, ARRAY_SORT(ARRAY_CONCAT_AGG(entries) ORDER BY key.string_value) AS s FROM T1 GROUP BY grp)
+               SELECT Q.grp, D.* FROM P AS Q,
+                   (SELECT e.key.string_value AS k, MAX(e.value) AS v FROM Q.s AS e GROUP BY e.key.string_value) AS D
+      - explain: "ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.entries) AS _0) GROUP BY (_._0.grp AS _0) | FLATMAP q0 -> { TF explode(array_sort(q0._1._0 ORDER BY .key.string_value ASC_NULLS_FIRST)) | MAP (_ AS _0) | AGG (max_l(_._0._0.value) AS _0) GROUP BY (_._0._0.key.string_value AS _0) AS q0 RETURN (q0._0._0 AS grp, q0._0._0 AS k, q0._1._0 AS v) }"
+      - result: [{grp: 1, k: !null _, v: 2}, {grp: 1, k: 'a', v: 3}, {grp: 1, k: 'b', v: 2},
+                 {grp: 2, k: 'c', v: 30}, {grp: 2, k: 'd', v: 40}]
+    -
+      # The same, with the sort written at the unnest.
+      - query: WITH P AS (SELECT grp, ARRAY_CONCAT_AGG(entries) AS s FROM T1 GROUP BY grp)
+               SELECT Q.grp, D.* FROM P AS Q, (SELECT ARRAY_SORT(Q.s ORDER BY key.string_value) AS s) AS S,
+                   (SELECT e.key.string_value AS k, MAX(e.value) AS v FROM S.s AS e GROUP BY e.key.string_value) AS D
+      - explain: "ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.entries) AS _0) GROUP BY (_._0.grp AS _0) | FLATMAP q0 -> { TF explode(array_sort(q0._1._0 ORDER BY .key.string_value ASC_NULLS_FIRST)) | MAP (_ AS _0) | AGG (max_l(_._0._0.value) AS _0) GROUP BY (_._0._0.key.string_value AS _0) AS q0 RETURN (q0 AS _0, q0 AS _1) } | FLATMAP q1 -> { TF range(0l, promote(1l AS LONG), STEP 1l) AS q2 RETURN (q1._0._0._0 AS grp, q1._1._0._0 AS k, q1._1._1._0 AS v) }"
+      - result: [{grp: 1, k: !null _, v: 2}, {grp: 1, k: 'a', v: 3}, {grp: 1, k: 'b', v: 2},
+                 {grp: 2, k: 'c', v: 30}, {grp: 2, k: 'd', v: 40}]
+    -
+      # Descending.
+      - query: WITH P AS (SELECT grp, ARRAY_SORT(ARRAY_CONCAT_AGG(entries) ORDER BY key.string_value DESC) AS s FROM T1 GROUP BY grp)
+               SELECT Q.grp, D.* FROM P AS Q,
+                   (SELECT e.key.string_value AS k, MAX(e.value) AS v FROM Q.s AS e GROUP BY e.key.string_value) AS D
+      - explain: "ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.entries) AS _0) GROUP BY (_._0.grp AS _0) | FLATMAP q0 -> { TF explode(array_sort(q0._1._0 ORDER BY .key.string_value DESC_NULLS_LAST)) | MAP (_ AS _0) | AGG (max_l(_._0._0.value) AS _0) GROUP BY (_._0._0.key.string_value AS _0) AS q0 RETURN (q0._0._0 AS grp, q0._0._0 AS k, q0._1._0 AS v) }"
+      - result: [{grp: 1, k: 'b', v: 2}, {grp: 1, k: 'a', v: 3}, {grp: 1, k: !null _, v: 2},
+                 {grp: 2, k: 'd', v: 40}, {grp: 2, k: 'c', v: 30}]
+    -
+      # Grouping by a prefix of two sort keys.
+      - query: WITH P AS (SELECT grp, ARRAY_SORT(ARRAY_CONCAT_AGG(entries) ORDER BY key.string_value, value DESC) AS s FROM T1 GROUP BY grp)
+               SELECT Q.grp, D.* FROM P AS Q,
+                   (SELECT e.key.string_value AS k, MIN(e.value) AS v FROM Q.s AS e GROUP BY e.key.string_value) AS D
+      - explain: "ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.entries) AS _0) GROUP BY (_._0.grp AS _0) | FLATMAP q0 -> { TF explode(array_sort(q0._1._0 ORDER BY .key.string_value ASC_NULLS_FIRST, .value DESC_NULLS_LAST)) | MAP (_ AS _0) | AGG (min_l(_._0._0.value) AS _0) GROUP BY (_._0._0.key.string_value AS _0) AS q0 RETURN (q0._0._0 AS grp, q0._0._0 AS k, q0._1._0 AS v) }"
+      - result: [{grp: 1, k: !null _, v: 2}, {grp: 1, k: 'a', v: 1}, {grp: 1, k: 'b', v: 2},
+                 {grp: 2, k: 'c', v: 10}, {grp: 2, k: 'd', v: 20}]
+    -
+      # Grouping by both sort keys.
+      - query: WITH P AS (SELECT grp, ARRAY_SORT(ARRAY_CONCAT_AGG(entries) ORDER BY key.string_value, value DESC) AS s FROM T1 GROUP BY grp)
+               SELECT Q.grp, D.* FROM P AS Q,
+                   (SELECT e.key.string_value AS k, e.value AS v, COUNT(*) AS n FROM Q.s AS e GROUP BY e.key.string_value, e.value) AS D
+      - explain: "ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.entries) AS _0) GROUP BY (_._0.grp AS _0) | FLATMAP q0 -> { TF explode(array_sort(q0._1._0 ORDER BY .key.string_value ASC_NULLS_FIRST, .value DESC_NULLS_LAST)) | MAP (_ AS _0) | AGG (count_star(*) AS _0) GROUP BY (_._0._0.key.string_value AS _0, _._0._0.value AS _1) AS q0 RETURN (q0._0._0 AS grp, q0._0._0 AS k, q0._0._1 AS v, q0._1._0 AS n) }"
+      - result: [{grp: 1, k: !null _, v: 2, n: 1}, {grp: 1, k: 'a', v: 3, n: 1}, {grp: 1, k: 'a', v: 1, n: 1},
+                 {grp: 1, k: 'b', v: 2, n: 1}, {grp: 1, k: 'b', v: !null _, n: 1},
+                 {grp: 2, k: 'c', v: 30, n: 1}, {grp: 2, k: 'c', v: 10, n: 1},
+                 {grp: 2, k: 'd', v: 40, n: 1}, {grp: 2, k: 'd', v: 20, n: 1}]
+    -
+      # Grouping by a field that is not a sort key does not plan.
+      - query: WITH P AS (SELECT grp, ARRAY_SORT(ARRAY_CONCAT_AGG(entries) ORDER BY key.string_value) AS s FROM T1 GROUP BY grp)
+               SELECT Q.grp, D.* FROM P AS Q,
+                   (SELECT e.key.reference_type AS k, MAX(e.value) AS v FROM Q.s AS e GROUP BY e.key.reference_type) AS D
+      - error: UNABLE_TO_PLAN
+    -
+      # Paged with maxRows.
+      - query: WITH P AS (SELECT grp, ARRAY_SORT(ARRAY_CONCAT_AGG(entries) ORDER BY key.string_value) AS s FROM T1 GROUP BY grp)
+               SELECT Q.grp, D.* FROM P AS Q,
+                   (SELECT e.key.string_value AS k, MAX(e.value) AS v FROM Q.s AS e GROUP BY e.key.string_value) AS D
+      - explain: "ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.entries) AS _0) GROUP BY (_._0.grp AS _0) | FLATMAP q0 -> { TF explode(array_sort(q0._1._0 ORDER BY .key.string_value ASC_NULLS_FIRST)) | MAP (_ AS _0) | AGG (max_l(_._0._0.value) AS _0) GROUP BY (_._0._0.key.string_value AS _0) AS q0 RETURN (q0._0._0 AS grp, q0._0._0 AS k, q0._1._0 AS v) }"
+      - maxRows: 2
+      - result: [{grp: 1, k: !null _, v: 2}, {grp: 1, k: 'a', v: 3}]
+      - result: [{grp: 1, k: 'b', v: 2}, {grp: 2, k: 'c', v: 30}]
+      - result: [{grp: 2, k: 'd', v: 40}]
 ---
 # A scanned-rows limit stops inside a group, so the continuation carries the concatenated entries of the group so far,
 # which ARRAY_SORT() sorts once the group is complete. With a limit of 1, each page reads one row, and a group is emitted
@@ -227,7 +324,21 @@ test_block:
       EXECUTION_SCANNED_ROWS_LIMIT: 1
   tests:
     -
+      - query: WITH P AS (SELECT grp, ARRAY_SORT(ARRAY_CONCAT_AGG(entries) ORDER BY key.string_value) AS s FROM T1 GROUP BY grp)
+               SELECT Q.grp, D.* FROM P AS Q,
+                   (SELECT e.key.string_value AS k, MAX(e.value) AS v FROM Q.s AS e GROUP BY e.key.string_value) AS D
+      - explain: "ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.entries) AS _0) GROUP BY (_._0.grp AS _0) | FLATMAP q0 -> { TF explode(array_sort(q0._1._0 ORDER BY .key.string_value ASC_NULLS_FIRST)) | MAP (_ AS _0) | AGG (max_l(_._0._0.value) AS _0) GROUP BY (_._0._0.key.string_value AS _0) AS q0 RETURN (q0._0._0 AS grp, q0._0._0 AS k, q0._1._0 AS v) }"
+      - result: []
+      - result: []
+      - result: []
+      - result: [{grp: 1, k: !null _, v: 2}, {grp: 1, k: 'a', v: 3}, {grp: 1, k: 'b', v: 2}]
+      - result: []
+      - result: [{grp: 2, k: 'c', v: 30}, {grp: 2, k: 'd', v: 40}]
+      - result: []
+      - result: []
+    -
       - query: SELECT grp, ARRAY_SORT(ARRAY_CONCAT_AGG(entries) ORDER BY value DESC) AS e FROM T1 GROUP BY grp
+      - explain: "ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.entries) AS _0) GROUP BY (_._0.grp AS _0) | MAP (_._0._0 AS grp, array_sort(_._1._0 ORDER BY .value DESC_NULLS_LAST) AS e)"
       - result: []
       - result: []
       - result: []
@@ -253,7 +364,17 @@ test_block:
       EXECUTION_SCANNED_ROWS_LIMIT: 2
   tests:
     -
+      - query: WITH P AS (SELECT grp, ARRAY_SORT(ARRAY_CONCAT_AGG(entries) ORDER BY key.string_value) AS s FROM T1 GROUP BY grp)
+               SELECT Q.grp, D.* FROM P AS Q,
+                   (SELECT e.key.string_value AS k, MAX(e.value) AS v FROM Q.s AS e GROUP BY e.key.string_value) AS D
+      - explain: "ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.entries) AS _0) GROUP BY (_._0.grp AS _0) | FLATMAP q0 -> { TF explode(array_sort(q0._1._0 ORDER BY .key.string_value ASC_NULLS_FIRST)) | MAP (_ AS _0) | AGG (max_l(_._0._0.value) AS _0) GROUP BY (_._0._0.key.string_value AS _0) AS q0 RETURN (q0._0._0 AS grp, q0._0._0 AS k, q0._1._0 AS v) }"
+      - result: []
+      - result: [{grp: 1, k: !null _, v: 2}, {grp: 1, k: 'a', v: 3}, {grp: 1, k: 'b', v: 2}]
+      - result: [{grp: 2, k: 'c', v: 30}, {grp: 2, k: 'd', v: 40}]
+      - result: []
+    -
       - query: SELECT grp, ARRAY_SORT(ARRAY_CONCAT_AGG(entries) ORDER BY key.string_value, value) AS e FROM T1 GROUP BY grp
+      - explain: "ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.entries) AS _0) GROUP BY (_._0.grp AS _0) | MAP (_._0._0 AS grp, array_sort(_._1._0 ORDER BY .key.string_value ASC_NULLS_FIRST, .value ASC_NULLS_FIRST) AS e)"
       - result: []
       - result: [{grp: 1, e: [{key: {reference_type: 'OWNING', string_value: !null _}, value: 2},
                               {key: {reference_type: !null _, string_value: 'a'}, value: 1},
@@ -265,6 +386,91 @@ test_block:
                               {key: {reference_type: !null _, string_value: 'd'}, value: 20},
                               {key: {reference_type: 'OWNING', string_value: 'd'}, value: 40}]}]
       - result: [{grp: 3, e: !null _}, {grp: 4, e: []}]
+---
+# The explode of a sorted array is ordered by the sort keys, in their directions and NULL placement. Row 1's values
+# (e1 to e5) are 2, 3, NULL, 1, 2, and its keys' string values 'b', 'a', 'b', 'a', NULL.
+test_block:
+  name: array-sort-ordered-unnest
+  preset: single_repetition_ordered
+  tests:
+    -
+      # Ascending, NULLs last.
+      - query: SELECT K.v, K.n
+               FROM (SELECT ARRAY_SORT(entries ORDER BY value ASC NULLS LAST) AS s FROM T1 WHERE id = 1) AS G,
+                    (SELECT x.value AS v, COUNT(*) AS n FROM G.s AS x GROUP BY x.value) AS K
+      - explain: "SCAN([IS T1, EQUALS promote(@c28 AS LONG)]) | FLATMAP q0 -> { TF explode(array_sort(q0.entries ORDER BY .value ASC_NULLS_LAST)) | MAP (_ AS _0) | AGG (count_star(*) AS _0) GROUP BY (_._0._0.value AS _0) AS q0 RETURN (q0._0._0 AS v, q0._1._0 AS n) }"
+      - result: [{v: 1, n: 1}, {v: 2, n: 2}, {v: 3, n: 1}, {v: !null _, n: 1}]
+    -
+      # Descending, NULLs first.
+      - query: SELECT K.v, K.n
+               FROM (SELECT ARRAY_SORT(entries ORDER BY value DESC NULLS FIRST) AS s FROM T1 WHERE id = 1) AS G,
+                    (SELECT x.value AS v, COUNT(*) AS n FROM G.s AS x GROUP BY x.value) AS K
+      - explain: "SCAN([IS T1, EQUALS promote(@c28 AS LONG)]) | FLATMAP q0 -> { TF explode(array_sort(q0.entries ORDER BY .value DESC_NULLS_FIRST)) | MAP (_ AS _0) | AGG (count_star(*) AS _0) GROUP BY (_._0._0.value AS _0) AS q0 RETURN (q0._0._0 AS v, q0._1._0 AS n) }"
+      - result: [{v: !null _, n: 1}, {v: 3, n: 1}, {v: 2, n: 2}, {v: 1, n: 1}]
+    -
+      # Two keys in different directions, grouped by both: 'b' before 'a' before NULL, and within a key the values
+      # ascending, NULL first.
+      - query: SELECT K.k, K.v, K.n
+               FROM (SELECT ARRAY_SORT(entries ORDER BY key.string_value DESC NULLS LAST, value ASC) AS s FROM T1 WHERE id = 1) AS G,
+                    (SELECT x.key.string_value AS k, x.value AS v, COUNT(*) AS n FROM G.s AS x
+                     GROUP BY x.key.string_value, x.value) AS K
+      - explain: "SCAN([IS T1, EQUALS promote(@c37 AS LONG)]) | FLATMAP q0 -> { TF explode(array_sort(q0.entries ORDER BY .key.string_value DESC_NULLS_LAST, .value ASC_NULLS_FIRST)) | MAP (_ AS _0) | AGG (count_star(*) AS _0) GROUP BY (_._0._0.key.string_value AS _0, _._0._0.value AS _1) AS q0 RETURN (q0._0._0 AS k, q0._0._1 AS v, q0._1._0 AS n) }"
+      - result: [{k: 'b', v: !null _, n: 1}, {k: 'b', v: 2, n: 1}, {k: 'a', v: 1, n: 1}, {k: 'a', v: 3, n: 1},
+                 {k: !null _, v: 2, n: 1}]
+    -
+      # An ORDER BY on the sort key, in the sort's direction, needs no sort.
+      - query: SELECT x.value AS v
+               FROM (SELECT ARRAY_SORT(entries ORDER BY value DESC) AS s FROM T1 WHERE id = 1) AS G, G.s AS x
+               ORDER BY x.value DESC
+      - explain: "SCAN([IS T1, EQUALS promote(@c24 AS LONG)]) | FLATMAP q0 -> { TF explode(array_sort(q0.entries ORDER BY .value DESC_NULLS_LAST)) AS q1 RETURN (q1._0.value AS v) }"
+      - result: [{v: 3}, {v: 2}, {v: 2}, {v: 1}, {v: !null _}]
+    -
+      # The opposite direction is not provided: an explode cannot be read backwards, and there is no sort.
+      - query: SELECT x AS i FROM (SELECT ARRAY_SORT(ints) AS s FROM T1 WHERE id = 1) AS G, G.s AS x ORDER BY x DESC
+      - error: UNABLE_TO_PLAN
+    -
+      # Nor is the same direction with the NULLs placed the other way.
+      - query: SELECT x.value AS v
+               FROM (SELECT ARRAY_SORT(entries ORDER BY value DESC NULLS LAST) AS s FROM T1 WHERE id = 1) AS G, G.s AS x
+               ORDER BY x.value DESC NULLS FIRST
+      - error: UNABLE_TO_PLAN
+    -
+      # The sorted array of a correlated aggregate, grouped per outer row: for each group's first row, the entries of
+      # all the group's rows, sorted by key, then deduplicated keeping the largest value of each key.
+      - query: SELECT O.grp, D.*
+               FROM T1 AS O,
+                    (SELECT ARRAY_SORT(ARRAY_CONCAT_AGG(I.entries) ORDER BY key.string_value) AS s FROM T1 AS I
+                     WHERE I.grp = O.grp) AS A,
+                    (SELECT e.key.string_value AS k, MAX(e.value) AS v FROM A.s AS e GROUP BY e.key.string_value) AS D
+               WHERE O.id IN (1, 4)
+      - explain: "[IN arrayDistinct(promote(@c86 AS ARRAY(LONG)))] | INJOIN q0 -> { SCAN([IS T1, EQUALS q0._0]) } | FLATMAP q1 -> { ISCAN(T1_grp [EQUALS q1.grp]) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.entries) AS _0) GROUP BY () | ON EMPTY NULL | FLATMAP q0 -> { TF explode(array_sort(q0._0._0 ORDER BY .key.string_value ASC_NULLS_FIRST)) | MAP (_ AS _0) | AGG (max_l(_._0._0.value) AS _0) GROUP BY (_._0._0.key.string_value AS _0) AS q0 RETURN q0 } AS q0 RETURN (q1.grp AS grp, q0._0._0 AS k, q0._1._0 AS v) }"
+      - result: [{grp: 1, k: !null _, v: 2}, {grp: 1, k: 'a', v: 3}, {grp: 1, k: 'b', v: 2},
+                 {grp: 2, k: 'c', v: 30}, {grp: 2, k: 'd', v: 40}]
+    -
+      # When the sorted array reaches the explode through a UNION ALL, the explode's collection is the union's column,
+      # not the sort, so the elements are not known to be ordered.
+      - query: WITH P AS (SELECT grp, ARRAY_SORT(ARRAY_CONCAT_AGG(entries) ORDER BY key.string_value) AS s FROM T1 WHERE grp = 1 GROUP BY grp
+                          UNION ALL
+                          SELECT grp, ARRAY_SORT(ARRAY_CONCAT_AGG(entries) ORDER BY key.string_value) AS s FROM T1 WHERE grp = 2 GROUP BY grp)
+               SELECT Q.grp, D.* FROM P AS Q,
+                   (SELECT e.key.string_value AS k, MAX(e.value) AS v FROM Q.s AS e GROUP BY e.key.string_value) AS D
+      - error: UNABLE_TO_PLAN
+---
+# A scanned-rows limit of 1 over the grouping of a sorted array's elements: the limit counts the rows read from T1,
+# not the elements, so the one row's explode and its grouping complete on the first page.
+test_block:
+  name: array-sort-ordered-unnest-continuation
+  preset: single_repetition_ordered
+  options:
+    connection_options:
+      EXECUTION_SCANNED_ROWS_LIMIT: 1
+  tests:
+    -
+      - query: SELECT K.v, K.n
+               FROM (SELECT ARRAY_SORT(entries ORDER BY value) AS s FROM T1 WHERE id = 1) AS G,
+                    (SELECT x.value AS v, COUNT(*) AS n FROM G.s AS x GROUP BY x.value) AS K
+      - explain: "SCAN([IS T1, EQUALS promote(@c25 AS LONG)]) | FLATMAP q0 -> { TF explode(array_sort(q0.entries ORDER BY .value ASC_NULLS_FIRST)) | MAP (_ AS _0) | AGG (count_star(*) AS _0) GROUP BY (_._0._0.value AS _0) AS q0 RETURN (q0._0._0 AS v, q0._1._0 AS n) }"
+      - result: [{v: !null _, n: 1}, {v: 1, n: 1}, {v: 2, n: 2}, {v: 3, n: 1}]
 ---
 test_block:
   name: array-sort-errors

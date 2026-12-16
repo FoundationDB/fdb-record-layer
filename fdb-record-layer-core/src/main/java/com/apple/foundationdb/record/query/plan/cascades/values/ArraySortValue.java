@@ -85,6 +85,11 @@ public class ArraySortValue extends AbstractValue implements ValueWithChild {
     }
 
     @Nonnull
+    public List<SortKey> getSortKeys() {
+        return sortKeys;
+    }
+
+    @Nonnull
     @Override
     public List<? extends Value> computeChildren() {
         return List.of(childValue);

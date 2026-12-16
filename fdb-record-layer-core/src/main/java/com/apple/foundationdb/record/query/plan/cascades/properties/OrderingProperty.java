@@ -40,8 +40,11 @@ import com.apple.foundationdb.record.query.plan.cascades.expressions.RelationalE
 import com.apple.foundationdb.record.query.plan.cascades.expressions.RelationalExpressionVisitor;
 import com.apple.foundationdb.record.query.plan.cascades.predicates.ValuePredicate;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
+import com.apple.foundationdb.record.query.plan.cascades.values.ArraySortValue;
+import com.apple.foundationdb.record.query.plan.cascades.values.ExplodeValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.FieldValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.ObjectValue;
+import com.apple.foundationdb.record.query.plan.cascades.values.QuantifiedObjectValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.QuantifiedRecordValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.RecordTypeValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.Value;
@@ -341,7 +344,41 @@ public final class OrderingProperty implements ExpressionProperty<Ordering> {
         @Nonnull
         @Override
         public Ordering visitTableFunctionPlan(@Nonnull final RecordQueryTableFunctionPlan element) {
+            if (element.getValue() instanceof final ExplodeValue explodeValue) {
+                return orderingOfExplode(explodeValue);
+            }
             return Ordering.empty();
+        }
+
+        /**
+         * Returns the ordering of the elements an explode produces. An explode of an {@code ARRAY_SORT()} produces its
+         * elements in the order of the sort keys, which compare in tuple order in their directions, just as the keys of
+         * an index do. Any other explode is not known to be ordered.
+         */
+        @Nonnull
+        private static Ordering orderingOfExplode(@Nonnull final ExplodeValue explodeValue) {
+            if (explodeValue.isSorted() || explodeValue.isDistinct() ||
+                    !(explodeValue.getCollectionValue() instanceof final ArraySortValue arraySortValue)) {
+                return Ordering.empty();
+            }
+            final Value elementValue =
+                    ExplodeValue.elementValue(QuantifiedObjectValue.of(Quantifier.current(), explodeValue.getResultType()));
+            final var bindingMapBuilder = ImmutableSetMultimap.<Value, Binding>builder();
+            final var orderingValuesBuilder = ImmutableList.<Value>builder();
+            if (arraySortValue.getSortKeys().isEmpty()) {
+                // An array of a primitive type is sorted by its elements, ascending.
+                bindingMapBuilder.put(elementValue, Binding.sorted(ProvidedSortOrder.ASCENDING));
+                orderingValuesBuilder.add(elementValue);
+            } else {
+                for (final ArraySortValue.SortKey sortKey : arraySortValue.getSortKeys()) {
+                    final Value keyValue = FieldValue.ofFieldsAndFuseIfPossible(elementValue, sortKey.fieldPath());
+                    bindingMapBuilder.put(keyValue, Binding.sorted(ProvidedSortOrder.fromDirection(sortKey.direction())));
+                    orderingValuesBuilder.add(keyValue);
+                }
+            }
+            return Ordering.ofOrderingSet(bindingMapBuilder.build(),
+                    PartiallyOrderedSet.<Value>builder().addListWithDependencies(orderingValuesBuilder.build()).build(),
+                    false);
         }
 
         @Nonnull
