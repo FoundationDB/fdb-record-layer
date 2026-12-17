@@ -176,7 +176,7 @@ public class RecordMetaData implements RecordMetaDataProvider {
         this.syntheticRecordTypes = syntheticRecordTypes;
         this.recordTypeKeyToSyntheticTypeMap = recordTypeKeyToSyntheticTypeMap;
         this.syntheticRecordTypeDependencies = syntheticRecordTypeDependencies;
-        this.syntheticRecordTypesInDependencyOrder = syntheticRecordTypesInDependencyOrder;
+        this.syntheticRecordTypesInDependencyOrder = ImmutableList.copyOf(syntheticRecordTypesInDependencyOrder);
         this.indexes = indexes;
         this.universalIndexes = universalIndexes;
         this.formerIndexes = formerIndexes;

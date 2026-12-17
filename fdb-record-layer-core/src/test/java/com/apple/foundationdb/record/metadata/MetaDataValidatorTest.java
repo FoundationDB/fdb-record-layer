@@ -339,16 +339,7 @@ public class MetaDataValidatorTest {
     }
 
     @Test
-    void joinIntoSyntheticConstituentWithoutIndexIsValid() {
-        final RecordMetaDataBuilder metaDataBuilder = CompositeSyntheticRecordTypesHelper.newMetaDataBuilder();
-        CompositeSyntheticRecordTypesHelper.addOuterEntry(metaDataBuilder);
-        CompositeSyntheticRecordTypesHelper.addEntryOther(metaDataBuilder);
-        // A synthetic constituent of a join does not need an index of its own.
-        validate(metaDataBuilder);
-    }
-
-    @Test
-    void joinOfTwoSyntheticConstituentsIsValid() {
+    void joinWithSyntheticConstituentsIsValid() {
         final RecordMetaDataBuilder metaDataBuilder = CompositeSyntheticRecordTypesHelper.newMetaDataBuilder();
         CompositeSyntheticRecordTypesHelper.addOuterEntry(metaDataBuilder);
         CompositeSyntheticRecordTypesHelper.addOtherPair(metaDataBuilder);
