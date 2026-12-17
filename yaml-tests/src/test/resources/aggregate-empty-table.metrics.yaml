@@ -1092,11 +1092,10 @@ agg-empty-table-tests-after-modifications:
     insert_reused_count: 2
 -   query: EXPLAIN select count(col1) from t3 having count(col1) is null or count(col1)
         > 100
-    ref: aggregate-empty-table.yamsql:691
+    ref: aggregate-empty-table.yamsql:763
     explain: ISCAN(T3_I1 <,>) | MAP (_ AS _0) | AGG (count(_._0.COL1) AS _0) GROUP
-        BY () | ON EMPTY NULL | FILTER coalesce_long(_._0._0, 0l) IS_NULL OR coalesce_long(_._0._0,
-        0l) GREATER_THAN promote(@c20 AS LONG) | MAP (coalesce_long(_._0._0, 0l) AS
-        _0)
+        BY () | ON EMPTY NULL | FILTER coalesce_long(_._0._0, 0l) GREATER_THAN promote(@c20
+        AS LONG) | MAP (coalesce_long(_._0._0, 0l) AS _0)
     task_count: 412
     task_total_time_ms: 15
     transform_count: 96
@@ -1106,11 +1105,10 @@ agg-empty-table-tests-after-modifications:
     insert_new_count: 50
     insert_reused_count: 6
 -   query: EXPLAIN select count(*) from t3 having count(*) is null or count(*) > 100
-    ref: aggregate-empty-table.yamsql:696
+    ref: aggregate-empty-table.yamsql:768
     explain: ISCAN(T3_I2 <,>) | MAP (_ AS _0) | AGG (count_star(*) AS _0) GROUP BY
-        () | ON EMPTY NULL | FILTER coalesce_long(_._0._0, 0l) IS_NULL OR coalesce_long(_._0._0,
-        0l) GREATER_THAN promote(@c20 AS LONG) | MAP (coalesce_long(_._0._0, 0l) AS
-        _0)
+        () | ON EMPTY NULL | FILTER coalesce_long(_._0._0, 0l) GREATER_THAN promote(@c20
+        AS LONG) | MAP (coalesce_long(_._0._0, 0l) AS _0)
     task_count: 412
     task_total_time_ms: 28
     transform_count: 96

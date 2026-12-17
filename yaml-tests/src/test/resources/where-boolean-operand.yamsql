@@ -153,7 +153,7 @@ test_block:
     -
       # ... and under NOT over an AND.
       - query: select rest_no from restaurant_record where not (rest_no > 1001 and true)
-      - explain: "COVERING(RESTAURANT_RECORD_NAME <,> -> [NAME: KEY:[0], REST_NO: KEY:[1]]) | FILTER NOT _.REST_NO GREATER_THAN promote(@c9 AS LONG) OR NOT @c11 EQUALS true | MAP (_.REST_NO AS REST_NO)"
+      - explain: "SCAN([[LESS_THAN_OR_EQUALS promote(@c9 AS LONG)]]) | TFILTER RESTAURANT_RECORD | MAP (_.REST_NO AS REST_NO)"
       - unorderedResult: [{REST_NO: 1000}, {REST_NO: 1001}]
     -
       # ... and inside a nested AND under an OR.
