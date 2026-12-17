@@ -195,7 +195,7 @@ class FrlIrProgramParsingTest {
             "func f() -> int { \"a\" }",
             "func f() -> int { func g() { } }",
             "func f() -> int { extern func g() -> int }",
-            "func g() -> int { 42 }\nfunc f() -> int? { g() }",  // there is no promotion
+            "func g() -> int? { 42 }\nfunc f() -> int { g() }",  // an int? is not a subtype of an int
     })
     void parseProgramInvalidFunctionDefinitionFails(@Nonnull final String text) {
         assertThatThrownBy(() -> parseProgram(text)).isInstanceOf(IllegalArgumentException.class);
@@ -588,7 +588,7 @@ class FrlIrProgramParsingTest {
             // the value is of the result type, and there is no promotion
             "func f() -> int { return \"a\" }",
             "func f() -> int { return null }",
-            "func f(x: int) -> int? { return x }",
+            "func f(x: int?) -> int { return x }",
             // as in Swift, a body that is not a single expression gives its value with a return on every path
             "func f() -> int {\n    let a = 1\n    a\n}",
             "func f(c: boolean) -> int { if c { return 1 } }",

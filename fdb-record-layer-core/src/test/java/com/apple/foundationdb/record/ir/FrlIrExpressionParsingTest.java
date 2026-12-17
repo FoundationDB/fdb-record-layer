@@ -995,7 +995,7 @@ class FrlIrExpressionParsingTest {
             "let e = [1, \"a\"]",
             "let e: [bigint] = [1, \"a\"]",
             "let e: [int] = [1, null]",
-            "extern func f() -> int\nlet e: [int?] = [f()]",
+            "extern func f() -> int?\nlet e: [int] = [f()]",
             // the empty array needs a context for its element type
             "let e = []",
             // the context must be an array type
@@ -1154,8 +1154,9 @@ class FrlIrExpressionParsingTest {
             "let e = null",
             ID + "let e = id",
             ID + "let e = id(x: null)",
-            // there is no promotion: an int is not an int?, and a statement is solved on its own, so `a` is an int
-            "extern func f(x: int?)\nfunc g(y: int) { f(x: y) }",
+            // an int? is not a subtype of an int, there is no promotion, and a statement is solved on its own, so `a`
+            // is an int
+            "extern func f(x: int)\nfunc g(y: int?) { f(x: y) }",
             "extern func f(x: bigint)\nlet a = 42\nf(x: a)",
             // also in a function body, unlike in a closure
             "extern func f(x: bigint)\nfunc g() {\n    let a = 42\n    f(x: a)\n}",

@@ -291,9 +291,8 @@ class ResolutionTest {
     @Test
     void resolveGivesVariableAndStateTheirOwnTypes() {
         // a variable and a state can have a supertype of the type of their value, and a reference to them has their
-        // type; resolution declares their slots with that type, so the references resolve. Checking cannot make such
-        // a program before a value of a type that is not nullable can stand for a nullable value, so the test builds
-        // the fragments of
+        // type; resolution declares their slots with that type, so the references resolve. The test builds the
+        // fragments, so that it tests resolution without the checker:
         //     let a = 1
         //     let s = stream { yield 1 }
         //     let x: int? = a

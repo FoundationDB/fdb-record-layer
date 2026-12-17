@@ -1035,12 +1035,13 @@ class IFragmentTest {
                                 intType()))))))), intType(), true),
                 Arguments.of(new ICheckedBlockFragment(ImmutableList.of(new IIfFragment(condition,
                         new ICheckedBlockFragment(ImmutableList.of(return42)), null), return42)), intType(), true),
-                // a value of a subtype of the result type: an int stands for an int?, also as the value of a return
+                // a value of a subtype of the result type: an int is a subtype of an int?, also as the value of a
+                // return
                 Arguments.of(valueIsLiteral, intType().withNullability(true), true),
                 Arguments.of(new ICheckedBlockFragment(ImmutableList.of(return42)), intType().withNullability(true),
                         true),
-                // no value, or a value of another type: there is no promotion, and a value of a nullable type does not
-                // stand for a value of the type that is not nullable
+                // no value, or a value of another type: there is no promotion, and a nullable type is not a subtype of
+                // the type that is not nullable
                 Arguments.of(emptyBlock(), intType(), false),
                 Arguments.of(new ICheckedBlockFragment(ImmutableList.of(assignment)), intType(), false),
                 Arguments.of(valueIsLiteral, bigintType(), false),
@@ -1659,8 +1660,8 @@ class IFragmentTest {
     }
 
     /**
-     * Returns pairs of types, and whether a value of the first type can stand where a value of the second type is
-     * expected, see {@link IType#isSubtypeOf}.
+     * Returns pairs of types, and whether the first type is a subtype of the second type, see
+     * {@link IType#isSubtypeOf}.
      */
     @Nonnull
     static Stream<Arguments> typesAndSubtyping() {
@@ -1676,8 +1677,8 @@ class IFragmentTest {
         final IFunctionType nullableIntToInt = new IFunctionType(false, ImmutableList.of(nullableInt), intType);
         final IFunctionType intToNullableInt = new IFunctionType(false, ImmutableList.of(intType), nullableInt);
         return Stream.of(
-                // a type stands for itself and for its nullable version, but a nullable type does not stand for the
-                // type that is not nullable
+                // a type is a subtype of itself and of its nullable version, but a nullable type is not a subtype of
+                // the type that is not nullable
                 Arguments.of(intType, intType, true),
                 Arguments.of(intType, nullableInt, true),
                 Arguments.of(nullableInt, nullableInt, true),
@@ -1727,8 +1728,8 @@ class IFragmentTest {
                         new IRecordType(false, ImmutableList.of(IRecordType.Field.unnamedOf(nullableInt))), false),
                 Arguments.of(recordOfA, new IRecordType(false, ImmutableList.of(IRecordType.Field.of(intType, "a"),
                         IRecordType.Field.of(intType, "b"))), false),
-                // a function: a function stands for another one if it takes each argument that the other one takes,
-                // and if its result stands for the result of the other one
+                // a function type is a subtype of another one if it takes each argument that the other one takes, and
+                // if its result type is a subtype of the result type of the other one
                 Arguments.of(nullableIntToInt, intToNullableInt, true),
                 Arguments.of(intToInt, intToInt.withNullability(true), true),
                 Arguments.of(intToInt, nullableIntToInt, false),
@@ -1749,8 +1750,8 @@ class IFragmentTest {
 
     @Test
     void constructorPartOfSubtypeOfExpectedTypeSucceeds() {
-        // an int stands for an int? without a conversion: as an argument, an element, a yielded value, a continue,
-        // the value of a variable or of a state, and the value of a field
+        // each fragment accepts an int where it expects an int?: as an argument, an element, a yielded value, a
+        // continue, the value of a variable or of a state, and the value of a field
         final IType nullableInt = intType().withNullability(true);
         final IFunctionCallFragment call = new IFunctionCallFragment(new IVariableReferenceFragment("f",
                 new IFunctionType(false, ImmutableList.of(nullableInt), intType())), ImmutableList.of(literal42()));
@@ -1790,8 +1791,8 @@ class IFragmentTest {
 
     @Test
     void constructorPartOfSupertypeOfExpectedTypeFails() {
-        // a value of a nullable type does not stand for a value of the type that is not nullable, so each place that
-        // accepts a subtype rejects a supertype
+        // a nullable type is not a subtype of the type that is not nullable, so each fragment that accepts a subtype
+        // rejects a supertype
         final IFunctionType intToInt = new IFunctionType(false, ImmutableList.of(intType()), intType());
         assertThatThrownBy(() -> new IFunctionCallFragment(new IVariableReferenceFragment("f", intToInt),
                 ImmutableList.of(nullableX()))).isInstanceOf(IllegalArgumentException.class);

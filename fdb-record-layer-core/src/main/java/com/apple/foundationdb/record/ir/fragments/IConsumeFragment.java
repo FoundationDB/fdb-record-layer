@@ -284,7 +284,7 @@ public final class IConsumeFragment implements IControlFlowFragment {
      * <p>The type of the state is the type that the text states, or else the type of the initial value. The initial
      * value and the value of each continue are of subtypes of it, see {@link IType#isSubtypeOf}. So the state keeps its
      * type: {@code with best: int? = start} with {@code start: int} has a nullable state, and a continue can give
-     * {@code null}. A continuation holds the state in the tuple form of this type.</p>
+     * {@code null}. A continuation stores the state in the tuple form of this type.</p>
      */
     public static final class State implements IFragment {
         @Nonnull
@@ -299,7 +299,7 @@ public final class IConsumeFragment implements IControlFlowFragment {
         /**
          * Creates a state of the type of its initial value.
          *
-         * @param name the name of the variable that the cases see
+         * @param name the name of the variable that the cases can read
          * @param initialValue the value of the state before the first element, whose type is the type of the state
          */
         public State(@Nonnull final String name, @Nonnull final IExpressionFragment initialValue) {
@@ -309,7 +309,7 @@ public final class IConsumeFragment implements IControlFlowFragment {
         /**
          * Creates a state.
          *
-         * @param name the name of the variable that the cases see
+         * @param name the name of the variable that the cases can read
          * @param type the type of the state, which cannot be {@code void}
          * @param initialValue the value of the state before the first element, of a subtype of the type of the state
          */
@@ -324,7 +324,7 @@ public final class IConsumeFragment implements IControlFlowFragment {
         }
 
         /**
-         * {@return the name of the variable that the cases see}
+         * {@return the name of the variable that the cases can read}
          */
         @Nonnull
         public String name() {

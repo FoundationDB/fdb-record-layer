@@ -143,15 +143,25 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      * The message of the exception if a callee is not a function of the types of the arguments of a call.
      */
     @Nonnull
-    private static final String ARGUMENT_MISMATCH =
-            "a call must call a function that is not nullable with arguments of the types of its parameters";
+    private static final String ARGUMENT_MISMATCH = "a call must call a function that is not nullable with "
+            + "arguments of the types of its parameters or of subtypes of them";
+
+    /**
+     * The message of the exception if an argument of a call of an overloaded function without type arguments does
+     * not have exactly the type of its parameter. The types of these arguments choose the variant, so the visitor
+     * states an equation between the type of each such argument and the type of its parameter, not a subtype
+     * requirement.
+     */
+    @Nonnull
+    private static final String EXACT_ARGUMENT_MISMATCH = "without type arguments, a call of an overloaded function "
+            + "needs arguments of exactly the types of its parameters, because their types choose the variant";
 
     /**
      * The message of the exception if the value of {@code #nullable} does not have the type of its context.
      */
     @Nonnull
-    private static final String NULLABLE_VALUE =
-            "the value of #nullable must have the type that its context requires, without the nullability";
+    private static final String NULLABLE_VALUE = "the value of #nullable must have the type that its context "
+            + "requires without the nullability, or a subtype of that type";
 
     /**
      * The message of the exception if an argument of a call of a declared function does not have the label of its
@@ -233,8 +243,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      * state states.
      */
     @Nonnull
-    private static final String CONSUME_STATE =
-            "the initial value of the state of a consume must be of the type stated for the state";
+    private static final String CONSUME_STATE = "the initial value of the state of a consume must be of the type "
+            + "stated for the state or of a subtype of it";
 
     /**
      * The message of the exception if a continue is not in the value case of a consume with a state.
@@ -248,7 +258,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      */
     @Nonnull
     private static final String CONTINUE_VALUE =
-            "the value of a continue must be of the type of the state of its consume";
+            "the value of a continue must be of the type of the state of its consume or of a subtype of it";
 
     /**
      * The message of the exception if the value of an if let does not have a nullable type of its own.
@@ -417,15 +427,15 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      * state for its field.
      */
     @Nonnull
-    private static final String RECORD_CONSTRUCTOR_VALUE_MISMATCH =
-            "a value of a record constructor must be of the type that the type arguments state for its field";
+    private static final String RECORD_CONSTRUCTOR_VALUE_MISMATCH = "a value of a record constructor must be of the "
+            + "type that the type arguments state for its field or of a subtype of it";
 
     /**
      * The message of the exception if an element of an array constructor does not have the element type of the array.
      */
     @Nonnull
     private static final String ARRAY_ELEMENT_MISMATCH =
-            "the elements of an array constructor have one type, the element type of the array";
+            "each element of an array constructor must be of the element type of the array or of a subtype of it";
 
     @Nonnull
     private Scope scope;
@@ -1274,19 +1284,24 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     /**
      * Infers the type of a call. The method makes a new variable for the type of each parameter, one for each
      * argument, and a new variable for the result. It unifies the type of the callee with the function type of these
-     * variables, and the result variable with the expected type. Then it infers the arguments, each with the variable
-     * of its parameter as the expected type. An argument gets a term of its own when the method infers it. The
-     * inference unifies that term with the variable of the parameter. So a closure among the arguments, also a
-     * trailing closure, has the type of its parameter as its context before the visitor examines its body.
+     * variables, and it requires the result type to be a subtype of the expected type. Then it infers the arguments,
+     * each with the variable of its parameter as the expected type. The type of an argument with a type of its own must
+     * be a subtype of the type of its parameter, and the other arguments get the type of their parameter. So a closure
+     * among the arguments, also a trailing closure, has the type of its parameter as its context before the visitor
+     * examines its body.
      *
      * <p>Example: in {@code apply(f: { x in h(x) }, x: 42)} with {@code apply<T, U>(f: (T) -> U, x: T) -> U}, the
      * method makes {@code vP1}, {@code vP2}, and {@code vR}. It unifies {@code ((vT) -> vU, vT) -> vU} with
-     * {@code (vP1, vP2) -> vR}. So the closure gets the expected type {@code vP1}, which stands for
-     * {@code (vT) -> vU}, and {@code 42} gets {@code vP2}, which stands for the same type as {@code vT}.</p>
+     * {@code (vP1, vP2) -> vR}. So the closure gets the expected type {@code vP1}, which denotes
+     * {@code (vT) -> vU}, and {@code 42} gets {@code vP2}, which denotes the same type as {@code vT}.</p>
      *
-     * <p>If the callee writes its type arguments, as {@code lt<int?, int?>} does, the types of the parameters are known
-     * before the arguments. Then an argument with a type of its own can stand for a parameter of a nullable type by
-     * substitution, see {@link #substitutableArgument}.</p>
+     * <p>The variant of an overloaded function without written type arguments is chosen by an exact fit of the types
+     * of the arguments, see {@code TypeInference.choose}. So for such a call, the method states an equation between the
+     * type of each argument with a type of its own and the type of its parameter, not a subtype requirement. The result
+     * type must still be a subtype of the expected type, so that {@code x + x <<int?, int?> y} with {@code x: int}
+     * gives the sum the variant for two ints. With written type arguments, the key of the variant is known before the
+     * arguments, and the type of each argument must be a subtype of the type of its parameter in the variant, as in
+     * {@code x <<int?, int?> y}.</p>
      *
      * @param arguments the arguments in order, each of which is inferred given the type of its parameter
      */
@@ -1300,14 +1315,18 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         final TypeInference.Term resultType = inference.unknown();
         inference.unify(callee.type(), inference.function(parameterTypes, resultType), ARGUMENT_MISMATCH);
         if (expected != null) {
-            inference.unify(resultType, expected, mismatch);
+            inference.requireSubtype(resultType, expected, mismatch);
         }
+        final boolean isExactFit = callee.choosesVariant();
         final ImmutableList.Builder<Inferred> inferredArguments = ImmutableList.builder();
         for (int i = 0; i < parameterTypes.size(); i++) {
             final CallArgument argument = arguments.get(i);
             final TypeInference.Term parameterType = parameterTypes.get(i);
-            if (callee.writesTypeArguments() && argument.hasOwnType() && TypeInference.isNullableType(parameterType)) {
-                inferredArguments.add(substitutableArgument(argument, parameterType));
+            if (isExactFit && argument.hasOwnType()) {
+                // the argument is inferred without its parameter as its context, so that its type is its own
+                final Inferred inferred = argument.inference().apply(null);
+                inference.unify(inferred.type(), parameterType, EXACT_ARGUMENT_MISMATCH);
+                inferredArguments.add(inferred);
             } else {
                 inferredArguments.add(argument.inference().apply(parameterType));
             }
@@ -1318,26 +1337,6 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         return new Inferred(resultType, () -> new IFunctionCallFragment(callee.builder().get(), builtArguments.stream()
                 .map(argument -> argument.builder().get())
                 .collect(ImmutableList.toImmutableList())));
-    }
-
-    /**
-     * Infers an argument of a call that writes its type arguments, for a parameter of a nullable type. The argument has
-     * a type of its own, so the method infers it without the parameter as its context. Its type then stands for the
-     * type of the parameter, either as that type or as that type without the nullability, see
-     * {@code TypeInference.substitute}. In the second case, the argument becomes a nullable conversion. So in
-     * {@code i + j <<int?, int?> n} with {@code i: int} and {@code j: int}, the sum takes its variant from {@code i}
-     * and {@code j}, as it would anywhere else, and the conversion makes the sum an {@code int?}.
-     */
-    @Nonnull
-    private Inferred substitutableArgument(@Nonnull final CallArgument argument,
-                                           @Nonnull final TypeInference.Term parameterType) {
-        final TypeInference inference = inference();
-        final TypeInference.Term ownType = inference.unknown();
-        final Inferred inferred = argument.inference().apply(ownType);
-        if (!inference.substitute(ownType, parameterType, ARGUMENT_MISMATCH)) {
-            return inferred;
-        }
-        return new Inferred(parameterType, () -> new INullableFragment(inferred.builder().get()));
     }
 
     /**
@@ -1411,18 +1410,19 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
 
     /**
      * Returns the type of a reference to a function or an overloaded function, see {@link #functionReference} and
-     * {@link #overloadedReference}. A reference that gives type arguments is marked as such, so that a call of it can
-     * substitute its arguments, see {@link #inferCall}.
+     * {@link #overloadedReference}. A reference to an overloaded function without type arguments is marked as such,
+     * because the inference chooses its variant by an exact fit, see {@link #inferCall}.
      *
      * @param typeArguments the type arguments that the reference gives, or {@code null} if it gives none
      */
     @Nonnull
     private Inferred reference(@Nonnull final Scope.CalleeBinding function,
                                @Nullable final List<IType> typeArguments) {
-        final Inferred reference = function instanceof Scope.OverloadedFunctionBinding overloadedFunction
-                ? overloadedReference(overloadedFunction, typeArguments)
-                : functionReference((Scope.FunctionBinding)function, typeArguments);
-        return typeArguments == null ? reference : reference.withWrittenTypeArguments();
+        if (function instanceof Scope.OverloadedFunctionBinding overloadedFunction) {
+            final Inferred reference = overloadedReference(overloadedFunction, typeArguments);
+            return typeArguments == null ? reference.choosingVariant() : reference;
+        }
+        return functionReference((Scope.FunctionBinding)function, typeArguments);
     }
 
     /**
@@ -2178,8 +2178,10 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             final FrlIrParser.ForLoopContext loop = ctx.forLoop();
             final TypeInference inference = inference();
             final TypeInference.Term elementType = inference.unknown();
-            final Inferred sequence = infer(loop.conditionExpression(), inference.array(elementType),
-                    "a for loop must iterate over an array that is not nullable");
+            // an equation, not a subtype requirement: the variable has the element type of the array itself
+            final String arrayMismatch = "a for loop must iterate over an array that is not nullable";
+            final Inferred sequence = infer(loop.conditionExpression(), null, arrayMismatch);
+            inference.unify(sequence.type(), inference.array(elementType), arrayMismatch);
             final TypeInference.Term variableType;
             if (hasOwnInference) {
                 inference.solve();
@@ -2243,8 +2245,9 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
          * stopped case ends with a yield break on every path once it is built.
          *
          * <p>The initial value of a state has the type stated for the state as its context, or none, as the
-         * expression of an assignment. Its type is then the type of the state, which every case sees, and which is
-         * the context of the value of a continue in the value case, see {@code Scope.enterConsumeCase}. The consume
+         * expression of an assignment. The type of the state is the stated type, or else the type of the initial
+         * value. Every case can read it, and it is the expected type of the value of a continue in the value case, see
+         * {@code Scope.enterConsumeCase}, so a continue can give a value of a subtype of it. The consume
          * itself checks that the value case of a consume with a state ends with a continue or a yield break on every
          * path.</p>
          */
@@ -2257,8 +2260,11 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             final FrlIrParser.ConsumeLoopContext loop = ctx.consumeLoop();
             final TypeInference inference = inference();
             final TypeInference.Term elementType = inference.unknown();
-            final Inferred stream = infer(loop.conditionExpression(), inference.stream(elementType),
-                    "a consume must consume a stream");
+            // an equation, not a subtype requirement: the binding of the value case has the element type of the stream
+            // itself
+            final String streamMismatch = "a consume must consume a stream";
+            final Inferred stream = infer(loop.conditionExpression(), null, streamMismatch);
+            inference.unify(stream.type(), inference.stream(elementType), streamMismatch);
             final FrlIrParser.ConsumeStateContext stateContext = loop.consumeState();
             final String stateName = stateContext == null ? null : name(stateContext.identifier());
             final IType statedType = stateContext == null || stateContext.type() == null
@@ -2604,9 +2610,11 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                                     + "is known");
                     type = TypeInference.known(TypeInference.resolve(variable.type()));
                 }
-                return fit(new Inferred(type, () -> new IVariableReferenceFragment(name, TypeInference.resolve(type))));
+                return requireSubtypeOfExpected(
+                        new Inferred(type, () -> new IVariableReferenceFragment(name, TypeInference.resolve(type))));
             }
-            return fit(reference((Scope.CalleeBinding)binding, optionalTypeArguments(ctx.typeArguments())));
+            return requireSubtypeOfExpected(
+                    reference((Scope.CalleeBinding)binding, optionalTypeArguments(ctx.typeArguments())));
         }
 
         @Nonnull
@@ -2714,7 +2722,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                     fields.add(new IRecordConstructorFragment.Field(builtValues.get(i).builder().get(), labels.get(i),
                             stated == null ? Optional.empty() : stated.fields().get(i).number()));
                 }
-                return new IRecordConstructorFragment(TypeInference.resolve(type).isNullable(), fields.build());
+                // the record has the type of its context, and the values can be of subtypes of the types of the fields
+                return new IRecordConstructorFragment((IRecordType)TypeInference.resolve(type), fields.build());
             });
         }
 
@@ -2799,14 +2808,18 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         @Nonnull
         @Override
         public Inferred visitEnumLiteral(@Nonnull final FrlIrParser.EnumLiteralContext ctx) {
-            Preconditions.checkArgument(expected != null && TypeInference.isResolved(expected),
+            Preconditions.checkArgument(expected != null && TypeInference.hasShape(expected),
                     "the enum type of an enum value must be known where the value is written");
-            if (!(TypeInference.resolve(expected) instanceof IEnumType enumType)) {
+            final IEnumType enumType = TypeInference.enumShape(expected);
+            if (enumType == null) {
                 throw new IllegalArgumentException("an enum value needs an enum type as its context");
             }
             final String name = name(ctx.nameAfterDot());
             final IEnumType.Value value = enumValue(enumType, name);
-            return new Inferred(TypeInference.known(enumType), () -> new ILiteralFragment(value, enumType));
+            // the value takes the type of its context, also its nullability
+            final TypeInference.Term type = inference().enumValue(enumType);
+            inference().unify(type, expected, mismatch);
+            return new Inferred(type, () -> new ILiteralFragment(value, TypeInference.resolve(type)));
         }
 
         /**
@@ -2835,12 +2848,12 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         /**
          * Infers the type of a closure, also of a trailing closure. A parameter or a result without a stated type gets
          * a new variable. The method unifies the function type of the closure with the expected type before it
-         * infers the body. So the context fixes the types that the closure leaves out, and the body sees them. The
+         * infers the body. So the context fixes the types that the closure leaves out, and the body can use them. The
          * closure then needs no {@link #fit}. The scope of the closure uses the inference of the statement that the
          * closure is in, so the statements of the body use it too. The scope has no element type of yields, because a
          * closure cannot yield, and a return in the body leaves the closure. If neither the closure nor the context
-         * states the result type, the result type is the type of the single expression of the body, or the type of the
-         * values of its returns, or {@code void} if the body has neither.
+         * states the result type, the type of the single expression of the body, or the type of the value of each
+         * return, must be a subtype of the result type, and the result type is {@code void} if the body has neither.
          *
          * <p>Example: the closure {@code { x in h(x) }} with the expected type {@code (vT) -> vU} gets the term
          * {@code (vX) -> vC}. The method unifies the two, which gives {@code vX := vT} and {@code vC := vU}. Then the
@@ -2861,7 +2874,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                 final TypeInference.Term resultType = statedResultType == null
                         ? inference.unknown()
                         : TypeInference.known(statedResultType);
-                final TypeInference.Term type = inference.function(parameters.stream()
+                final TypeInference.Term type = inference.closure(parameters.stream()
                         .map(ClosureParameter::type)
                         .collect(ImmutableList.toImmutableList()), resultType);
                 if (expected != null) {
@@ -2886,12 +2899,25 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         }
 
         /**
-         * Requires the type of an expression to be the expected type, if there is one.
+         * Requires the type of an expression to be the expected type, if there is one: an equation, for a literal and
+         * a meta constructor, which take the type of their context.
          */
         @Nonnull
         private Inferred fit(@Nonnull final Inferred inferred) {
             if (expected != null) {
                 inference().unify(inferred.type(), expected, mismatch);
+            }
+            return inferred;
+        }
+
+        /**
+         * Requires the type of an expression with a type of its own to be a subtype of the expected type, if there is
+         * one.
+         */
+        @Nonnull
+        private Inferred requireSubtypeOfExpected(@Nonnull final Inferred inferred) {
+            if (expected != null) {
+                inference().requireSubtype(inferred.type(), expected, mismatch);
             }
             return inferred;
         }
@@ -3088,7 +3114,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                                      @Nullable final TypeInference.Term expectedType) {
             final TypeInference.Term type = inference().fieldType(record.type(), ordinal);
             if (expectedType != null) {
-                inference().unify(type, expectedType, mismatch);
+                inference().requireSubtype(type, expectedType, mismatch);
             }
             return new Inferred(type, () -> new IFieldAccessFragment(record.builder().get(), ordinal));
         }
@@ -3108,7 +3134,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             final Inferred inferredIndex = infer(index,
                     TypeInference.known(new IPrimitiveType(IPrimitiveType.Kind.INT, false)), SUBSCRIPT_INDEX);
             if (expected != null) {
-                inference().unify(elementType, expected, mismatch);
+                inference().requireSubtype(elementType, expected, mismatch);
             }
             return new Inferred(elementType,
                     () -> new ISubscriptFragment(before.builder().get(), inferredIndex.builder().get()));
@@ -3133,7 +3159,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         private Inferred nullableFieldAccess(final int ordinal) {
             final TypeInference.Term type = inference().nullableFieldType(before.type(), ordinal);
             if (expected != null) {
-                inference().unify(type, expected, mismatch);
+                inference().requireSubtype(type, expected, mismatch);
             }
             return new Inferred(type, () -> new INullableFieldAccessFragment(before.builder().get(), ordinal));
         }
@@ -3169,9 +3195,13 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             // a reference to a declared function has the parameters of the function
             final List<IFunctionDefinitionFragment.Parameter> parameters = Objects.requireNonNull(callee.parameters());
             checkLabels(parameters.isEmpty() ? parameters : parameters.subList(1, parameters.size()), arguments);
-            // the receiver is inferred already, without a context, so its type is its own
+            // the receiver is inferred already, without a context, so its type is its own, and it must be a subtype of
+            // the type of the first parameter; the call of an overloaded function states an equation instead, see
+            // inferCall
             final CallArgument receiver = new CallArgument(null, false, true, parameterType -> {
-                inference().unify(before.type(), parameterType, ARGUMENT_MISMATCH);
+                if (parameterType != null) {
+                    inference().requireSubtype(before.type(), parameterType, ARGUMENT_MISMATCH);
+                }
                 return before;
             });
             return inferCall(callee, ImmutableList.<CallArgument>builder()
@@ -3245,7 +3275,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         private Inferred memberReference(@Nonnull final FrlIrParser.NameAfterDotContext name) {
             final Inferred reference = reference(member(name), null);
             if (expected != null) {
-                inference().unify(reference.type(), expected, mismatch);
+                inference().requireSubtype(reference.type(), expected, mismatch);
             }
             return reference;
         }
@@ -3315,13 +3345,13 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      * @param parameters the parameters of the declared function that the expression names, also of an overloaded
      *        one, or {@code null} if the expression does not name one. A call of the expression checks its arguments
      *        against the labels of these parameters.
-     * @param writesTypeArguments whether the expression names a function with type arguments, as {@code id<int>}
-     *        does. A call of such an expression fixes the types of its parameters before its arguments, so an
-     *        argument can stand for a nullable parameter by substitution, see {@code TypeInference.substitute}.
+     * @param choosesVariant whether the expression names an overloaded function without type arguments, whose
+     *        variant the inference chooses by an exact fit of the types of the arguments of a call, see
+     *        {@link FrlIrFragmentVisitor#inferCall}
      */
     private record Inferred(@Nonnull TypeInference.Term type, @Nonnull Supplier<IExpressionFragment> builder,
                             @Nullable List<IFunctionDefinitionFragment.Parameter> parameters,
-                            boolean writesTypeArguments) {
+                            boolean choosesVariant) {
         /**
          * Creates an expression that does not name a declared function.
          *
@@ -3333,7 +3363,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         }
 
         /**
-         * Creates an expression that names a declared function, without type arguments.
+         * Creates an expression that names a declared function, whose variant the inference does not choose.
          *
          * @param type the term of the type of the expression
          * @param builder builds the expression; call it only after the inference is solved
@@ -3345,10 +3375,10 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         }
 
         /**
-         * Returns this expression as one that writes the type arguments of the function it names.
+         * Returns this expression as one whose variant the inference chooses by an exact fit.
          */
         @Nonnull
-        private Inferred withWrittenTypeArguments() {
+        private Inferred choosingVariant() {
             return new Inferred(type, builder, parameters, true);
         }
     }

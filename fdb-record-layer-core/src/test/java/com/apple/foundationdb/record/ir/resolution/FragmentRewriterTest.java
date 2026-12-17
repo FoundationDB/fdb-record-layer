@@ -261,8 +261,7 @@ class FragmentRewriterTest {
      *     }
      * }
      * }</pre>
-     * Checking cannot make such a program before a value of a type that is not nullable can stand for a nullable
-     * value, so the test builds the fragments.
+     * The test builds the fragments, so that it tests the rewriting without the checker.
      */
     @Nonnull
     private static IProgramFragment programWithTypesOfTheirOwn() {

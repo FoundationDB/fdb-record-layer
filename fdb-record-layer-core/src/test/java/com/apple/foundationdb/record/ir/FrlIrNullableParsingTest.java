@@ -21,7 +21,10 @@
 package com.apple.foundationdb.record.ir;
 
 import com.apple.foundationdb.record.ir.fragments.IAnnotationFragment;
+import com.apple.foundationdb.record.ir.fragments.IArrayConstructorFragment;
+import com.apple.foundationdb.record.ir.fragments.IArrayType;
 import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.ICheckedBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
 import com.apple.foundationdb.record.ir.fragments.IFieldAccessFragment;
@@ -36,10 +39,16 @@ import com.apple.foundationdb.record.ir.fragments.ILiteralFragment;
 import com.apple.foundationdb.record.ir.fragments.INullableFragment;
 import com.apple.foundationdb.record.ir.fragments.IOverloadedFunctionFragment;
 import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
+import com.apple.foundationdb.record.ir.fragments.IRecordConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.IRecordType;
+import com.apple.foundationdb.record.ir.fragments.IReturnFragment;
 import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
+import com.apple.foundationdb.record.ir.fragments.IStreamBlockFragment;
+import com.apple.foundationdb.record.ir.fragments.IStreamType;
+import com.apple.foundationdb.record.ir.fragments.ISubscriptFragment;
 import com.apple.foundationdb.record.ir.fragments.IType;
 import com.apple.foundationdb.record.ir.fragments.IVariableReferenceFragment;
+import com.apple.foundationdb.record.ir.fragments.IYieldFragment;
 import com.google.common.collect.ImmutableList;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -52,19 +61,22 @@ import java.util.List;
 import java.util.stream.Stream;
 
 import static com.apple.foundationdb.record.ir.FrlIrParsing.parseProgram;
+import static com.apple.foundationdb.record.ir.FrlIrParsing.parseType;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Tests for parsing FRL-IR nullable conversions: {@code #nullable(x)}, which makes a value of a type that is not
- * nullable a value of the nullable version of the type, and the substitution at a call that writes its type
- * arguments, where an argument of a type that is not nullable stands for a parameter of the nullable version of the
- * type. Both give an {@link INullableFragment}.
+ * Tests for parsing FRL-IR nullable conversions, {@code #nullable(x)}, which state the nullable version of the type of
+ * a value and give an {@link INullableFragment}, and for the subtype rule: a value of a type that is not nullable is
+ * also a value of the nullable version of the type, at every depth of a type, so the checker accepts it wherever a
+ * program expects the nullable version. The tests also check the rule that decides the open nullabilities of a
+ * statement, as Swift does: the fewest nullability differences, then the fewest nullable types.
  */
 class FrlIrNullableParsingTest {
     private static final IType INT = new IPrimitiveType(IPrimitiveType.Kind.INT, false);
     private static final IType BIGINT = new IPrimitiveType(IPrimitiveType.Kind.BIGINT, false);
     private static final IType BOOLEAN = new IPrimitiveType(IPrimitiveType.Kind.BOOLEAN, false);
+    private static final IType STRING = new IPrimitiveType(IPrimitiveType.Kind.STRING, false);
     private static final IType NULLABLE_INT = INT.withNullability(true);
     private static final IType NULLABLE_BOOLEAN = BOOLEAN.withNullability(true);
     private static final IType RECORD_OF_A = new IRecordType(false, ImmutableList.of(IRecordType.Field.of(INT, "a")));
@@ -89,6 +101,22 @@ class FrlIrNullableParsingTest {
             let x: int = 5
             let y: int? = null
             let r: record<a: int> = (a: 1)
+            """;
+
+    /**
+     * The declarations of the examples that the tests compare with Swift: generic functions that take one, two, and
+     * three values of the type {@code T}, a function with a nullable parameter, a generic function that applies a
+     * function, an int {@code k}, and an int? {@code j}. For each example, Swift 6.4 infers the type that the test
+     * expects.
+     */
+    private static final String SWIFT_DECLARATIONS = DECLARATIONS + """
+            extern func id<T>(_ v: T) -> T
+            extern func pick<T>(_ a: T, _ b: T) -> T
+            extern func pick3<T>(_ a: T, _ b: T, _ c: T) -> T
+            extern func f(_ a: int?) -> string
+            extern func apply<T, U>(_ fn: (T) -> U, _ v: T) -> U
+            let k: int = 1
+            let j: int? = null
             """;
     private static final IOverloadedFunctionFragment LT = binaryOperator("lt", "<");
     private static final IOverloadedFunctionFragment ADD = binaryOperator("add", "+");
@@ -117,7 +145,7 @@ class FrlIrNullableParsingTest {
                 Arguments.of("let e = #nullable(r.a)", new INullableFragment(R_A)),
                 // a line break may follow the ( and precede the )
                 Arguments.of("let e = #nullable(\n    x\n)", new INullableFragment(X)),
-                // a function without type parameters takes a value of a nullable type only by a conversion
+                // a nullable conversion is still allowed where the program accepts the value without one
                 Arguments.of("let e = h(#nullable(x))", call(H, ImmutableList.of(new INullableFragment(X)))));
     }
 
@@ -165,83 +193,278 @@ class FrlIrNullableParsingTest {
         assertThatThrownBy(() -> parseProgram(DECLARATIONS + "let e = #nullable(y)"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("a nullable conversion needs a value whose type is not nullable");
+        // the context gives the value the shape int, y makes its nullability "nullable", and the fragment rejects a
+        // nullable value
         assertThatThrownBy(() -> parseProgram(DECLARATIONS + "let e: int? = #nullable(y)"))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("the value of #nullable must have the type that its context requires, without the "
-                        + "nullability");
+                .hasMessage("a nullable conversion needs a value whose type is not nullable");
     }
 
     @Nonnull
-    static Stream<Arguments> substitutedArguments() {
+    static Stream<Arguments> argumentsOfSubtypes() {
         return Stream.of(
-                // the type arguments fix the parameters as int?, so the int x stands for an int? parameter
-                Arguments.of("let e = x <<int?, int?> y",
-                        call(LT_OF_NULLABLE_INTS, ImmutableList.of(new INullableFragment(X), Y))),
-                Arguments.of("let e = y <<int?, int?> x",
-                        call(LT_OF_NULLABLE_INTS, ImmutableList.of(Y, new INullableFragment(X)))),
-                Arguments.of("let e = x <<int?, int?> x", call(LT_OF_NULLABLE_INTS,
-                        ImmutableList.of(new INullableFragment(X), new INullableFragment(X)))),
-                // the call form and the dot call substitute in the same way, the operand of the dot call included
-                Arguments.of("let e = lt<int?, int?>(x, y)",
-                        call(LT_OF_NULLABLE_INTS, ImmutableList.of(new INullableFragment(X), Y))),
-                Arguments.of("let e = x.lt<int?, int?>(y)",
-                        call(LT_OF_NULLABLE_INTS, ImmutableList.of(new INullableFragment(X), Y))),
-                // an argument of the parameter type needs no substitution
+                // the type arguments fix the parameters as int?, and the int x is a valid argument for them as it is
+                Arguments.of("let e = x <<int?, int?> y", call(LT_OF_NULLABLE_INTS, ImmutableList.of(X, Y))),
+                Arguments.of("let e = y <<int?, int?> x", call(LT_OF_NULLABLE_INTS, ImmutableList.of(Y, X))),
+                Arguments.of("let e = x <<int?, int?> x", call(LT_OF_NULLABLE_INTS, ImmutableList.of(X, X))),
+                // the call form and the dot call pass the arguments in the same way, the operand of the dot call
+                // included
+                Arguments.of("let e = lt<int?, int?>(x, y)", call(LT_OF_NULLABLE_INTS, ImmutableList.of(X, Y))),
+                Arguments.of("let e = x.lt<int?, int?>(y)", call(LT_OF_NULLABLE_INTS, ImmutableList.of(X, Y))),
                 Arguments.of("let e = y <<int?, int?> y", call(LT_OF_NULLABLE_INTS, ImmutableList.of(Y, Y))),
-                // a literal becomes nullable itself
+                // a literal takes the type of its parameter, so it becomes nullable itself
                 Arguments.of("let e = 3 <<int?, int?> y", call(LT_OF_NULLABLE_INTS,
                         ImmutableList.of(new ILiteralFragment(3, NULLABLE_INT), Y))),
-                // parentheses, a field access, and a conversion of its own are arguments with a type of their own
-                Arguments.of("let e = (x) <<int?, int?> y",
-                        call(LT_OF_NULLABLE_INTS, ImmutableList.of(new INullableFragment(X), Y))),
-                Arguments.of("let e = r.a <<int?, int?> y",
-                        call(LT_OF_NULLABLE_INTS, ImmutableList.of(new INullableFragment(R_A), Y))),
+                // parentheses and a field access are arguments with a type of their own; a nullable conversion in the
+                // argument stays
+                Arguments.of("let e = (x) <<int?, int?> y", call(LT_OF_NULLABLE_INTS, ImmutableList.of(X, Y))),
+                Arguments.of("let e = r.a <<int?, int?> y", call(LT_OF_NULLABLE_INTS, ImmutableList.of(R_A, Y))),
                 Arguments.of("let e = #nullable(x) <<int?, int?> y",
                         call(LT_OF_NULLABLE_INTS, ImmutableList.of(new INullableFragment(X), Y))),
-                // the sum takes its variant from its own operands, and the conversion makes the sum an int?
+                // the sum gets its variant from its own operands, and the int sum is a valid argument for the int?
+                // parameter
                 Arguments.of("let e = x + x <<int?, int?> y", call(LT_OF_NULLABLE_INTS,
-                        ImmutableList.of(new INullableFragment(call(ADD_OF_INTS, ImmutableList.of(X, X))), Y))),
+                        ImmutableList.of(call(ADD_OF_INTS, ImmutableList.of(X, X)), Y))),
                 // a generic function with its type arguments
                 Arguments.of("let e = orElse<int>(x, 0)", new IFunctionCallFragment(
                         new IFunctionReferenceFragment(OR_ELSE, ImmutableList.of(INT),
                                 new IFunctionType(false, ImmutableList.of(NULLABLE_INT, INT), INT)),
-                        ImmutableList.of(new INullableFragment(X), new ILiteralFragment(0, INT)))));
+                        ImmutableList.of(X, new ILiteralFragment(0, INT)))));
     }
 
     @ParameterizedTest
-    @MethodSource("substitutedArguments")
-    void parseProgramCallWithTypeArgumentsSubstitutesArgument(@Nonnull final String text,
-                                                             @Nonnull final IExpressionFragment expected) {
+    @MethodSource("argumentsOfSubtypes")
+    void parseProgramCallWithTypeArgumentsPassesArgumentOfSubtype(@Nonnull final String text,
+                                                                 @Nonnull final IExpressionFragment expected) {
         assertThat(lastExpression(DECLARATIONS + text)).isEqualTo(expected);
+    }
+
+    @Test
+    void parseProgramValueOfTypeThatIsNotNullableIsAcceptedForNullableType() {
+        // a function without type parameters, a generic function without type arguments, an assignment, and a return
+        // accept the int x where they expect an int?
+        assertThat(lastExpression(DECLARATIONS + "let e = h(x)")).isEqualTo(call(H, ImmutableList.of(X)));
+        assertThat(lastExpression(DECLARATIONS + "let e = orElse(x, 0)")).isEqualTo(new IFunctionCallFragment(
+                new IFunctionReferenceFragment(OR_ELSE, ImmutableList.of(INT),
+                        new IFunctionType(false, ImmutableList.of(NULLABLE_INT, INT), INT)),
+                ImmutableList.of(X, new ILiteralFragment(0, INT))));
+        final List<IStatementFragment> assignment = parseProgram(DECLARATIONS + "let e: int? = x").statements();
+        assertThat(assignment.get(assignment.size() - 1)).isEqualTo(new IAssignmentFragment("e", NULLABLE_INT, X));
+        final List<IStatementFragment> function = parseProgram(DECLARATIONS + "func f() -> int? { x }").statements();
+        assertThat(((IFunctionDefinitionFragment)function.get(function.size() - 1)).body().statements())
+                .containsExactly(X);
+        // the rule applies at every depth: an [int] is a valid argument for an [int?]
+        final IFunctionCallFragment all = (IFunctionCallFragment)lastExpression(DECLARATIONS
+                + "extern func all<T>(_ xs: [T?]) -> boolean\nlet xs: [int] = [1]\nlet e = all<int>(xs)");
+        assertThat(all.arguments())
+                .containsExactly(new IVariableReferenceFragment("xs", new IArrayType(false, INT)));
+        // a closure, which is never null, is a valid argument for a nullable parameter of a function type
+        final IFunctionCallFragment withClosure = (IFunctionCallFragment)lastExpression(DECLARATIONS
+                + "extern func call<T>(_ f: ((T) -> T)?, _ v: T) -> T?\nlet e = call<int>({ v in v }, 1)");
+        assertThat(withClosure.arguments().get(0)).isInstanceOf(IClosureFragment.class);
+        assertThat(withClosure.arguments().get(0).type())
+                .isEqualTo(new IFunctionType(false, ImmutableList.of(INT), INT));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {
-            // without type arguments, there is no substitution, and no variant takes an int and an int?
+            // no variant takes an int and an int?, and without type arguments, the variant of an overloaded function
+            // needs an exact fit of the types of the arguments
             "let e = x < y",
             "let e = lt(x, y)",
             "let e = x.lt(y)",
-            "let e = orElse(x, 0)",
-            // a function without type parameters, an assignment, and a return do not substitute
-            "let e = h(x)",
-            "let e: int? = x",
-            "func f() -> int? { x }",
-            // a nullable value does not stand for a parameter that is not nullable
+            // a nullable value is not accepted where a program expects a type that is not nullable
             "let e = y <<int, int> x",
-            // the substitution applies only to the nullability of the type itself
-            "extern func all<T>(_ xs: [T?]) -> boolean\nlet xs: [int] = [1]\nlet e = all<int>(xs)",
-            // a closure is never nullable, so a nullable parameter of a function type needs a conversion
-            "extern func call<T>(_ f: ((T) -> T)?, _ v: T) -> T?\nlet e = call<int>({ v in v }, 1)",
+            "let e: int = y",
+            "func f() -> int { y }",
+            // a meta type is a subtype of itself only, also for a token
+            "let e: meta<int?> = #meta<int>()",
     })
-    void parseProgramArgumentWithoutSubstitutionFails(@Nonnull final String text) {
+    void parseProgramValueWithoutExactVariantOrOfSupertypeFails(@Nonnull final String text) {
         assertThatThrownBy(() -> parseProgram(DECLARATIONS + text)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Nonnull
+    static Stream<Arguments> swiftExamples() {
+        return Stream.of(
+                // the type of k must be a subtype of T, and T = int gives no nullability difference
+                Arguments.of("let e = id(k)", INT),
+                // the types of the elements must be subtypes of the element type: an int element type gives no
+                // nullability difference for two ints, and the int? j makes the element type an int?, which gives one
+                // nullability difference, for k
+                Arguments.of("let e = [k, k]", new IArrayType(false, INT)),
+                Arguments.of("let e = [k, j]", new IArrayType(false, NULLABLE_INT)),
+                Arguments.of("let e = pick(k, j)", NULLABLE_INT),
+                // the type of x must be a subtype of int?: an int? x gives no nullability difference, and an int x
+                // gives one
+                Arguments.of("let e = { x in f(x) }", new IFunctionType(false, ImmutableList.of(NULLABLE_INT), STRING)),
+                // T = int gives no nullability difference for k, and v = int gives none for v
+                Arguments.of("let e = { v in pick(v, k) }", new IFunctionType(false, ImmutableList.of(INT), INT)),
+                // the int? j makes T an int?, so an int? v gives no nullability difference, and an int v gives one
+                Arguments.of("let e = { v in pick(v, j) }",
+                        new IFunctionType(false, ImmutableList.of(NULLABLE_INT), NULLABLE_INT)),
+                // k gives a nullability difference in each case, and an int? v gives no other one
+                Arguments.of("let e = { v in pick3(v, k, j) }",
+                        new IFunctionType(false, ImmutableList.of(NULLABLE_INT), NULLABLE_INT)));
+    }
+
+    @ParameterizedTest
+    @MethodSource("swiftExamples")
+    void parseProgramOpenNullabilitiesGiveFewestNullabilityDifferences(@Nonnull final String text,
+                                                                       @Nonnull final IType expected) {
+        assertThat(lastExpression(SWIFT_DECLARATIONS + text).type()).isEqualTo(expected);
+    }
+
+    @Test
+    void parseProgramOpenNullabilitiesGiveFewestNullableTypesOnTie() {
+        // the literal 42 gets the type T, so only v can give a nullability difference, and T = int? gives none
+        assertThat(typeArgumentsOfCall(SWIFT_DECLARATIONS + "let e = apply({ v in f(v) }, 42)"))
+                .containsExactly(NULLABLE_INT, STRING);
+        // T = int gives a nullability difference for v, and T = int? gives one for k: on this tie, T is not nullable
+        assertThat(typeArgumentsOfCall(SWIFT_DECLARATIONS + "let e = apply({ v in f(v) }, k)"))
+                .containsExactly(INT, STRING);
+    }
+
+    @Nonnull
+    static Stream<Arguments> subtypes() {
+        return Stream.of(
+                // the element of an array, the field of a record, and the element of a stream
+                Arguments.of("[int]", "[int?]"),
+                Arguments.of("record<a: int>", "record<a: int?>"),
+                Arguments.of("stream<int>", "stream<int?>"),
+                // the type itself, and parts at every depth
+                Arguments.of("[int]", "[int]?"),
+                Arguments.of("record<a: record<b: [int]>>", "record<a: record<b: [int?]?>?>?"),
+                // a function of a subtype takes each value that a parameter of the supertype takes, and its result is
+                // a value of the result of the supertype
+                Arguments.of("(int?) -> int", "(int) -> int?"),
+                Arguments.of("(int?) -> int", "((int) -> int?)?"),
+                // the parameter of a parameter is in the direction of a result again
+                Arguments.of("((int) -> int?) -> [int]", "((int?) -> int) -> [int?]"),
+                // a meta type is a subtype of itself only
+                Arguments.of("meta<int?>", "meta<int?>"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("subtypes")
+    void parseProgramValueOfSubtypeIsAcceptedForSupertype(@Nonnull final String subtype,
+                                                          @Nonnull final String supertype) {
+        final IAssignmentFragment assignment = (IAssignmentFragment)lastStatement(
+                "extern func v() -> " + subtype + "\nlet e: " + supertype + " = v()");
+        assertThat(assignment.type()).isEqualTo(parseType(supertype));
+        assertThat(assignment.expression().type()).isEqualTo(parseType(subtype));
+    }
+
+    @Nonnull
+    static Stream<Arguments> typesThatAreNotSubtypes() {
+        return Stream.of(
+                // the reverse of a subtype
+                Arguments.of("[int?]", "[int]"),
+                Arguments.of("[int]?", "[int]"),
+                Arguments.of("record<a: int?>", "record<a: int>"),
+                Arguments.of("stream<int?>", "stream<int>"),
+                // the shapes are different: another field name, another kind, another number of parameters
+                Arguments.of("record<a: int>", "record<b: int?>"),
+                Arguments.of("[int]", "[bigint?]"),
+                Arguments.of("(int) -> int", "(int, int) -> int"),
+                // a parameter that takes fewer values, a result that gives more values, and a parameter of a
+                // parameter that gives more values
+                Arguments.of("(int) -> int", "(int?) -> int"),
+                Arguments.of("(int) -> int?", "(int) -> int"),
+                Arguments.of("((int?) -> int) -> int", "((int) -> int) -> int"),
+                // the type of a meta type takes an equation
+                Arguments.of("meta<int>", "meta<int?>"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("typesThatAreNotSubtypes")
+    void parseProgramValueOfTypeThatIsNotSubtypeFails(@Nonnull final String type, @Nonnull final String expected) {
+        assertThatThrownBy(() -> parseProgram("extern func v() -> " + type + "\nlet e: " + expected + " = v()"))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void parseProgramValueOfSubtypeIsAcceptedWhereverSupertypeIsExpected() {
+        // the element of a stream block, the field of a record constructor, which then has the stated type, and the
+        // element of an array constructor
+        assertThat(lastExpression(DECLARATIONS + "let e: stream<int?> = stream { yield x }")).isEqualTo(
+                new IStreamBlockFragment(NULLABLE_INT, new ICheckedBlockFragment(ImmutableList.of(
+                        new IYieldFragment(X)))));
+        assertThat(lastExpression(DECLARATIONS + "let e: record<a: int?> = (a: x)")).isEqualTo(
+                new IRecordConstructorFragment((IRecordType)parseType("record<a: int?>"),
+                        ImmutableList.of(IRecordConstructorFragment.Field.of(X, "a"))));
+        assertThat(lastExpression(DECLARATIONS + "let e: [int?] = [x, y]")).isEqualTo(
+                new IArrayConstructorFragment(new IArrayType(false, NULLABLE_INT), ImmutableList.of(X, Y)));
+        // without a context, the types of the yielded values must be subtypes of the element type, which the int? y
+        // makes nullable
+        assertThat(lastExpression(DECLARATIONS + "let e = stream { yield x; yield y }").type())
+                .isEqualTo(new IStreamType(NULLABLE_INT));
+        // a field access, a subscript, and the operand of a dot call
+        assertThat(lastStatement(DECLARATIONS + "let e: int? = r.a")).isEqualTo(
+                new IAssignmentFragment("e", NULLABLE_INT, R_A));
+        assertThat(lastStatement(DECLARATIONS + "let xs: [int] = [1]\nlet e: int? = xs[0]")).isEqualTo(
+                new IAssignmentFragment("e", NULLABLE_INT, new ISubscriptFragment(
+                        new IVariableReferenceFragment("xs", new IArrayType(false, INT)),
+                        new ILiteralFragment(0, INT))));
+        assertThat(lastExpression(DECLARATIONS + "let e = x.h()")).isEqualTo(call(H, ImmutableList.of(X)));
+        // a return, the result of a closure, and the argument of a call of a closure
+        final IFunctionDefinitionFragment function =
+                (IFunctionDefinitionFragment)lastStatement(DECLARATIONS + "func g() -> int? { return x }");
+        assertThat(function.body().statements()).containsExactly(new IReturnFragment(X));
+        assertThat(lastExpression(DECLARATIONS + "let e: () -> int? = { x }")).isEqualTo(new IClosureFragment(
+                ImmutableList.of(), NULLABLE_INT, new ICheckedBlockFragment(ImmutableList.of(X))));
+        final IFunctionType closureType = new IFunctionType(false, ImmutableList.of(NULLABLE_INT), NULLABLE_INT);
+        assertThat(lastExpression(DECLARATIONS + "let g = { (p: int?) -> int? in p }\nlet e = g(x)")).isEqualTo(
+                new IFunctionCallFragment(new IVariableReferenceFragment("g", closureType), ImmutableList.of(X)));
+    }
+
+    @Test
+    void parseProgramArgumentOfOverloadedFunctionWithoutTypeArgumentsNeedsExactType() {
+        // the int x is a subtype of the int? parameter, but without type arguments, the types of the arguments choose
+        // the variant, so each argument needs exactly the type of its parameter
+        final String pick = DECLARATIONS + """
+                overloaded func pick<A>(_ a: A, _ b: int?)
+                extern variant func pick<int>(_ a: int, _ b: int?) -> int
+                """;
+        assertThatThrownBy(() -> parseProgram(pick + "let e = pick(1, x)"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("without type arguments, a call of an overloaded function needs arguments of exactly the "
+                        + "types of its parameters, because their types choose the variant");
+        // with the type argument, the type of the argument must only be a subtype of the type of the parameter
+        assertThat(lastExpression(pick + "let e = pick<int>(1, x)").type()).isEqualTo(INT);
+    }
+
+    @Test
+    void parseProgramTypeThatCannotBeNullableIsNotSubtypeOfNullableTypeParameter() {
+        // a stream type cannot be nullable, so T? cannot be a stream type, and the stream is not a valid argument
+        assertThatThrownBy(() -> parseProgram(DECLARATIONS
+                + "extern func g<T>(_ x: T?) -> boolean\nextern func s() -> stream<int>\nlet e = g(s())"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("a call must call a function that is not nullable with arguments of the types of its "
+                        + "parameters or of subtypes of them");
+    }
+
+    @Test
+    void parseProgramVariantForTypeThatCannotBeNullableDoesNotFitNullableTypeParameter() {
+        // the type of v must be a subtype of T?, so the variant of pick for a stream does not fit, and the one for an
+        // int does
+        final IExpressionFragment closure = lastExpression(DECLARATIONS + """
+                overloaded func pick<A>(_ a: A)
+                extern variant func pick<stream<int>>(_ a: stream<int>) -> int
+                extern variant func pick<int>(_ a: int) -> int
+                extern func g<T>(_ x: T?) -> boolean
+                let e = { v in
+                    g(v)
+                    return pick(v)
+                }""");
+        assertThat(closure.type()).isEqualTo(new IFunctionType(false, ImmutableList.of(INT), INT));
     }
 
     @Test
     void parseProgramClosureForNullableParameterTakesConversion() {
         final IFunctionCallFragment call = (IFunctionCallFragment)lastExpression(DECLARATIONS
                 + "extern func call<T>(_ f: ((T) -> T)?, _ v: T) -> T?\nlet e = call<int>(#nullable({ v in v }), 1)");
-        // the conversion gives the closure its type without the nullability, so the closure gets its context
+        // the nullable conversion gives the closure its type without the nullability, so the closure gets its context
         final IExpressionFragment closure = call.arguments().get(0);
         assertThat(closure).isInstanceOf(INullableFragment.class);
         assertThat(((INullableFragment)closure).expression()).isInstanceOf(IClosureFragment.class);
@@ -249,8 +472,9 @@ class FrlIrNullableParsingTest {
     }
 
     @Test
-    void parseProgramTypeArgumentOfParameterWithNullableTypeParameterSubstitutes() {
-        // with T = int, the parameter T? is an int?, so the int x stands for it, and the parameter T is an int
+    void parseProgramTypeArgumentOfParameterWithNullableTypeParameterTakesValueOfSubtype() {
+        // with T = int, the parameter T? is an int?, so the int x is a valid argument for it, and the parameter T is an
+        // int
         final String foo = DECLARATIONS + "extern func foo<T>(_ x: T?, _ y: T) -> boolean\n";
         final IFunctionDeclarationFragment fooDeclaration = new IFunctionDeclarationFragment("foo",
                 ImmutableList.of(T), ImmutableList.of(unlabeled("x", T.withNullability(true)), unlabeled("y", T)),
@@ -258,7 +482,7 @@ class FrlIrNullableParsingTest {
         assertThat(lastExpression(foo + "let e = foo<int>(x, x)")).isEqualTo(new IFunctionCallFragment(
                 new IFunctionReferenceFragment(fooDeclaration, ImmutableList.of(INT),
                         new IFunctionType(false, ImmutableList.of(NULLABLE_INT, INT), BOOLEAN)),
-                ImmutableList.of(new INullableFragment(X), X)));
+                ImmutableList.of(X, X)));
     }
 
     @ParameterizedTest
@@ -303,13 +527,30 @@ class FrlIrNullableParsingTest {
     }
 
     /**
+     * Returns the last statement of a program.
+     */
+    @Nonnull
+    private static IStatementFragment lastStatement(@Nonnull final String text) {
+        final List<IStatementFragment> statements = parseProgram(text).statements();
+        return statements.get(statements.size() - 1);
+    }
+
+    /**
      * Returns the expression of the last statement of a program, which is an assignment or an expression.
      */
     @Nonnull
     private static IExpressionFragment lastExpression(@Nonnull final String text) {
-        final List<IStatementFragment> statements = parseProgram(text).statements();
-        final IStatementFragment last = statements.get(statements.size() - 1);
+        final IStatementFragment last = lastStatement(text);
         return last instanceof IAssignmentFragment assignment ? assignment.expression() : (IExpressionFragment)last;
+    }
+
+    /**
+     * Returns the type arguments of the reference that the call of the last statement of a program calls.
+     */
+    @Nonnull
+    private static List<IType> typeArgumentsOfCall(@Nonnull final String text) {
+        final IFunctionCallFragment call = (IFunctionCallFragment)lastExpression(text);
+        return ((IFunctionReferenceFragment)call.callee()).typeArguments();
     }
 
     /**

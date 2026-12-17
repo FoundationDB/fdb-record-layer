@@ -74,7 +74,7 @@ public final class IMetaType implements IType {
 
     @Override
     public boolean isSubtypeOf(@Nonnull final IType other) {
-        // a token names exactly one type, so a meta type stands only for itself
+        // a token names exactly one type, so a meta type is a subtype only of itself
         return equals(other);
     }
 

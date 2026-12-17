@@ -263,9 +263,9 @@ class LinkingTest {
     @Test
     void linkRegistersTypeOfStateThatNoExpressionHas() {
         // a state can have a supertype of the type of its initial value, and a resume decodes the state in its own
-        // type, so linking registers that type also if no expression has it. Checking cannot make such a program
-        // before a value of a type that is not nullable can stand for a nullable value, so the test builds the
-        // fragments of
+        // type, so linking registers that type also if no expression has it. The test builds the fragments, because
+        // checking would give the record constructors the type of the state, which would then be the type of an
+        // expression:
         //     let s = stream { yield 1 }
         //     stream {
         //         consume s with n: record<id: int?> = (id: 1) {

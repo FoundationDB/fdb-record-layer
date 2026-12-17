@@ -153,7 +153,7 @@ public final class IResolvedConsumeFragment implements IControlFlowFragment {
 
     /**
      * Returns the type of the state. The initial value and the value of each continue are of subtypes of it, and a
-     * continuation holds the state in the tuple form of this type.
+     * continuation stores the state in the tuple form of this type.
      *
      * @return the type of the state, or empty if the consume has no state
      */

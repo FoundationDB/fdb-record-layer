@@ -32,8 +32,9 @@ import java.util.function.Supplier;
 
 /**
  * An array constructor, {@code [1, 2, 3]}: an expression whose value is an array of the values of its elements, in
- * order, and whose type is an array type, {@code [int]}. Every element has the element type of the array, because
- * there is no promotion. The array type is nullable if the context of the constructor requires a nullable array, as in
+ * order, and whose type is an array type, {@code [int]}. Every element is of a subtype of the element type of the
+ * array, see {@link IType#isSubtypeOf}: in {@code [x, y]} with {@code x: int} and {@code y: int?}, the array is an
+ * {@code [int?]}. The array type is nullable if the context of the constructor requires a nullable array, as in
  * {@code let xs: [int]? = [1, 2]}. A literal becomes nullable in the same way. The type is a part of the fragment,
  * since the empty array, {@code []}, has no element that gives its element type. The Cascades planner builds arrays
  * with {@code AbstractArrayConstructorValue}.

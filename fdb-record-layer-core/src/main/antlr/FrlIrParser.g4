@@ -60,10 +60,14 @@ program
 //
 // Types
 //
-// FRL-IR is strictly and statically typed: there is no type promotion and there are no subtypes, so the type system has
-// no placeholder types such as unknown, null, or none. A value of a type that is not nullable becomes a value of the
-// nullable version of the type only explicitly: by `#nullable(x)`, see `nullableConstructor`, or as an argument of a
-// call that writes its type arguments, see `typeArguments`.
+// FRL-IR is strictly and statically typed. There is no type promotion, and the type system has no placeholder types
+// such as unknown, null, or none. Nullability gives the only subtypes: a value of a type that is not nullable is also
+// a value of the nullable version of the type. So `int` is a subtype of `int?`. The rule applies at every depth: in the
+// element type of an array or a stream, in the types of the fields of a record, and in the result type of a function
+// type. For the parameters of a function type, the rule is reversed: `(int?) -> int` is a subtype of `(int) -> int?`.
+// A meta type has no subtypes. The checker accepts a value of a subtype where a program expects a type, and nothing
+// converts the value, because a value of a nullable type is a value of the type or null. `#nullable(x)` states the
+// nullable type of a value where no context gives it, see `nullableConstructor`.
 //
 
 type
@@ -416,17 +420,11 @@ typeParameters
 // see `variantDefinition`. A type parameter that occurs without the `?`, as in `id<T>(x: T)` or `[T]?`, can take a
 // nullable type argument: `id<int?>`.
 //
-// A call that writes its type arguments fixes its function, and so the types of the parameters, before its arguments
-// are inferred. So an argument of a type that is not nullable can stand for a parameter of the nullable version of
-// that type: with `x: int` and `y: int?`, `x <<int?, int?> y` passes `x` as `#nullable(x)`, see `nullableConstructor`.
-// This is the only substitution of FRL-IR, and it has three limits. It applies only to the arguments of such a call,
-// the operand of a dot call included, as in `x.lt<int?, int?>(y)`. It applies only to the nullability of the type
-// itself, so an `[int]` cannot stand for an `[int?]`. And it applies only to an argument that has a type of its own: a
-// name, a call, a field access, an operation, or `#nullable(x)`. Such an argument is inferred without the parameter as
-// its context, so in `i + j <<int?, int?> n`, the sum takes its variant from `i` and `j`, and then stands for the
-// `int?` parameter. A literal, `null`, an enum value, and a record or an array constructor take their type from the
-// parameter, so they become nullable themselves where it is nullable. A closure also takes its type from the
-// parameter, but a closure is never nullable, so a nullable parameter needs `#nullable({ … })`.
+// A call that writes its type arguments fixes its function, and so the types of its parameters, before its arguments
+// are inferred. Then the type of each argument must be a subtype of the type of its parameter, as in every call: with
+// `x: int` and `y: int?`, `x <<int?, int?> y` passes `x` as it is. Without type arguments, a call of an overloaded
+// function chooses the variant whose key the types of the arguments fit exactly, so `x < y` needs the type arguments:
+// no variant of the module Logic takes an `int` and an `int?`.
 typeArguments
     : LT NL* type (NL* COMMA NL* type)* NL* GT
     ;
@@ -443,9 +441,10 @@ parameter
 // `{ (x: int, y: int) -> bigint in x }`. A closure is an expression whose type is a function type, `(int, int) -> bigint`
 // for this one. As in Swift, a closure may leave out the types of its parameters and its result type, `{ x, y in x }`,
 // and without parameters its signature and `in` altogether, `{ 42 }`; the types it leaves out are inferred from where
-// the closure is used, as in `apply({ x in x }, 1)`. A result type that neither the closure nor its context states is
-// the type of the single expression of the body, or the type that the values of its returns agree on, and `void` if
-// the body returns no value. A closure has no type parameters of its own. The name `_` is an ordinary name.
+// the closure is used, as in `apply({ x in x }, 1)`. A result type that neither the closure nor its context states
+// comes from the body: the type of the single expression of the body, or the type of the value of each return, must be
+// a subtype of it, see Expressions. It is `void` if the body returns no value. A closure has no type parameters of its
+// own. The name `_` is an ordinary name.
 closure
     : LBRACE (NL* closureSignature NL* IN)? statements RBRACE
     ;
@@ -509,8 +508,10 @@ statement
     ;
 
 // `let x = f(1)` names the value of an expression; the type of the variable is the type of the expression. A type after
-// the name, `let x: bigint = 42`, must be that type, and it is how a literal or a generic function gets a type other
-// than the one it would get on its own. The variable is in scope from the next statement on.
+// the name, `let x: int? = f(1)`, is the type of the variable, and the value must be of that type or of a subtype of
+// it: with `f(_ v: int) -> int`, the variable is an `int?`. A stated type is also how a literal or a generic function
+// gets a type other than the one it would get on its own, as in `let x: bigint = 42`. The variable is in scope from the
+// next statement on.
 assignment
     : LET NL* identifier (NL* COLON NL* type)? NL* EQUAL NL* expression
     ;
@@ -642,9 +643,21 @@ defaultCase
 // Every expression has a type. As in Swift, a literal takes the type that its context requires: in `let x: bigint = 42`
 // and in `f(42)` for `func f(x: bigint)`, `42` is a bigint. A literal without such a context has a default type: an
 // integer literal is an int, a floating-point literal a double. The type arguments of a generic function are inferred
-// in the same way. There is no promotion: the type of an argument is the type of its parameter, and a value of type int
-// is not one of type int?, unless the call writes its type arguments, see `typeArguments`. Elsewhere, `#nullable(x)`
-// makes a value nullable, see `nullableConstructor`.
+// in the same way. A literal, `null`, an enum value, a constructor, a closure, and a stream block get the type of
+// their context. Every other expression has a type of its own, which must be a subtype of the type of its context, see
+// Types: an argument of type int is a valid argument for a parameter of type int?. There is no promotion: an argument
+// of type int is not a valid argument for a parameter of type bigint.
+//
+// The inference can have a choice whether a part of a type is nullable. Then it chooses as Swift does. A nullability
+// difference is a part of a type that is not nullable in the type of a value and nullable in the expected type. The
+// inference chooses the types with the fewest nullability differences. On a tie, it chooses the types with the fewest
+// nullable parts. Examples with `k: int`, `j: int?`, and `func f(_ a: int?) -> string`:
+// - `[k, k]` is an `[int]`, without a nullability difference. `[k, j]` is an `[int?]`, with one nullability
+//   difference, for `k`.
+// - The parameter `x` of `{ x in f(x) }` is an `int?`, without a nullability difference. An `int` would give one.
+// - In `apply({ v in f(v) }, k)` with `apply<T, U>(_ fn: (T) -> U, _ v: T) -> U`, `T` is an `int`. An `int` gives one
+//   nullability difference, for `v`, and an `int?` gives one, for `k`. On this tie, the inference chooses the type that
+//   is not nullable.
 //
 // A symbolic operator is a shorter way to write a call: `a + b` calls the function that an `@infix("+")` annotation
 // in scope gives to `+`, with the arguments `a` and `b` in this order and without labels. The operators bind as in
@@ -720,9 +733,10 @@ primaryExpression
 // its yields add, in order. Its block runs as the stream is consumed, from one yield to the next, while the code around
 // the stream block runs when it is reached: in `func f() -> stream<int> { let x = g(); return stream { yield x } }`,
 // `g()` is called when `f` is. The element type `T` is the one that the context requires, such as the result type of
-// `f`, and otherwise the type that the yielded values agree on. The block sees the names of the enclosing scopes, as a
-// closure does, and it has no value: a single expression in it is a statement. `stream` cannot stand on its own, so
-// the `{` may follow on the next line.
+// `f`. Otherwise, the type of each yielded value must be a subtype of the element type, see Expressions: with `x: int`
+// and `y: int?`, `stream { yield x; yield y }` is a `stream<int?>`. The block can use the names of the enclosing
+// scopes, as a closure can, and it has no value: a single expression in it is a statement. `stream` is not an
+// expression without its block, so the `{` may follow on the next line.
 streamBlock
     : STREAM NL* block
     ;
@@ -747,7 +761,9 @@ streamBlock
 // record nullable, as it can make a literal nullable: the record in `let r: record<int, int>? = (1, 2)` is nullable,
 // and without such a context a record is not. This holds for all forms, also with type arguments, because they state
 // the fields but not the nullability. The field names must be those of the type that the context requires, so
-// `(1, "a")` is not a `record<id: int, name: string>`. The line breaks are those of the arguments of a call.
+// `(1, "a")` is not a `record<id: int, name: string>`. A value with a type of its own can be of a subtype of the type
+// of its field: with `x: int`, the record in `let r: record<a: int?> = (a: x)` is a `record<a: int?>`. The line breaks
+// are those of the arguments of a call.
 recordConstructor
     : LPAREN NL* recordConstructorField (NL* COMMA NL* recordConstructorField)+ NL* RPAREN
     | LPAREN NL* label=identifier NL* COLON NL* expression NL* RPAREN
@@ -759,9 +775,10 @@ recordConstructorField
     : (label=identifier NL* COLON NL*)? expression
     ;
 
-// `[1, 2, 3]` constructs an array, as in Swift: an array of the values of its elements, in order. The elements have
-// one type, the element type of the array, so `[1, 2]` is an `[int]`, and `[1, "a"]` is an error, because there is no
-// promotion. As for a record constructor, the context comes first: it gives the elements their type, so in
+// `[1, 2, 3]` constructs an array, as in Swift: an array of the values of its elements, in order. Each element is of
+// the element type of the array or of a subtype of it, so `[1, 2]` is an `[int]`, `[x, y]` with `x: int` and `y: int?`
+// is an `[int?]`, and `[1, "a"]` is an error, because there is no promotion. As for a record constructor, the context
+// comes first: it gives the elements their type, so in
 // `let xs: [bigint] = [1, 2]` the elements are bigints, and a closure among the elements has the element type as its
 // context. The context can also make the array nullable, as in `let xs: [int]? = [1, 2]`, and without such a context
 // an array is not nullable. `[]` is the empty array, which needs a context for its element type:
@@ -783,10 +800,9 @@ metaConstructor
     ;
 
 // `#nullable(x)` is the value of `x`, and its type is the type of `x` made nullable: with `x: int`, it is an `int?`.
-// FRL-IR has no type promotion, so this is how a value of a type that is not nullable becomes a value of a nullable
-// type where a context requires one, as in `let y: int? = #nullable(x)` and in `h(#nullable(x))` for
-// `extern func h(_ a: int?)`. The only other way is the argument of a call that writes its type arguments, see
-// `typeArguments`. The context gives the value its type without the nullability, so in
+// Where a context requires a nullable type, the checker accepts the value of `x` without a nullable conversion, as in
+// `let y: int? = x`, see Types. So `#nullable` states a nullable type where no context gives one, as in
+// `let y = #nullable(x)`. The context gives the value its type without the nullability, so in
 // `let y: int? = #nullable(5)`, the literal is an int. The type of the value must not be nullable, and it must be a
 // type that can be nullable, which void, a stream type, and a meta type are not. Like `#record` and `#meta`,
 // `#nullable` is a construct that FRL-IR provides, not a function. As in a call, no line break comes before the `(`.

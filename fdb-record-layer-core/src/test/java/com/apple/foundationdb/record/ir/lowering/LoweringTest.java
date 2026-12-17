@@ -209,8 +209,7 @@ class LoweringTest {
     void lowerGivesLetOfParameterTypeOfParameterWhereArgumentIsOfSubtype() {
         // an argument can be of a subtype of the type of its parameter. The let of the parameter has the type of the
         // parameter, which the references in the body have, so the let is no copy of its argument, and the program
-        // still resolves. Checking cannot make such a call before a value of a type that is not nullable can stand for
-        // a nullable value, so the test builds the fragments of
+        // still resolves. The test builds the fragments, so that it tests lowering without the checker:
         //     let a = 1
         //     let y = { (p: int?) -> int? in p }(a)
         final IType nullableInt = INT.withNullability(true);

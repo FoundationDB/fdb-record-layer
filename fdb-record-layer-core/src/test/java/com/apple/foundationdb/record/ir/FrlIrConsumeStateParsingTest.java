@@ -52,6 +52,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class FrlIrConsumeStateParsingTest {
     private static final IType BIGINT = new IPrimitiveType(IPrimitiveType.Kind.BIGINT, false);
     private static final IType BOOLEAN = new IPrimitiveType(IPrimitiveType.Kind.BOOLEAN, false);
+    private static final IType INT = new IPrimitiveType(IPrimitiveType.Kind.INT, false);
+    private static final IType NULLABLE_INT = INT.withNullability(true);
 
     /**
      * The start of a function whose stream block holds the consume of a test, with streams {@code s} and {@code t}, a
@@ -120,6 +122,31 @@ class FrlIrConsumeStateParsingTest {
                     }
                 }""");
         assertThat(flagging.state().orElseThrow().type()).isEqualTo(BOOLEAN);
+    }
+
+    @Test
+    void parseProgramStateOfNullableTypeTakesValuesOfSubtype() {
+        // the initial value and the value of the continue are ints, which a state of type int? accepts, and in the end
+        // case, the state has the type int?
+        final IConsumeFragment consume = consume("""
+                func f(s: stream<int>, a: int) -> stream<int?> {
+                    stream {
+                        consume s with best: int? = a {
+                            case .value(x):
+                                continue x
+                            case .end:
+                                yield best
+                            case .stopped(reason):
+                                yield break reason
+                        }
+                    }
+                }""");
+        assertThat(consume.state()).contains(new IConsumeFragment.State("best", NULLABLE_INT,
+                new IVariableReferenceFragment("a", INT)));
+        assertThat(consume.valueCase().body().statements())
+                .containsExactly(new IContinueFragment(new IVariableReferenceFragment("x", INT)));
+        assertThat(consume.endCase().orElseThrow().body()).isEqualTo(new ICheckedBlockFragment(ImmutableList.of(
+                new IYieldFragment(new IVariableReferenceFragment("best", NULLABLE_INT)))));
     }
 
     @Test
@@ -201,9 +228,11 @@ class FrlIrConsumeStateParsingTest {
                     + "case .stopped(r): yield break r }" + END,
             "func g() {\n    continue 1\n}",
             "continue 1",
-            // its value has the type of the state
+            // its value has the type of the state or a subtype of it
             START + "consume s with n: bigint = 0 { case .value(x): continue true; case .stopped(r): yield break r }"
                     + END,
+            START + "consume s with n: int = 0 { case .value(x): continue #nullable(x); "
+                    + "case .stopped(r): yield break r }" + END,
             // with a state, every path through the value case ends with a continue or a yield break
             START + "consume s with n: bigint = 0 { case .value(x): yield x; case .stopped(r): yield break r }" + END,
             START + "consume s with n: bigint = 0 { case .value(x): if c { continue n }; "

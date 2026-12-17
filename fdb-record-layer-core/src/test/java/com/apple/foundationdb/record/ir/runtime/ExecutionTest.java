@@ -27,22 +27,7 @@ import com.apple.foundationdb.record.RecordCursor;
 import com.apple.foundationdb.record.RecordCursorResult;
 import com.apple.foundationdb.record.ir.FrlIrLibrary;
 import com.apple.foundationdb.record.ir.FrlIrResources;
-import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
-import com.apple.foundationdb.record.ir.fragments.ICheckedBlockFragment;
-import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
-import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
-import com.apple.foundationdb.record.ir.fragments.IContinueFragment;
-import com.apple.foundationdb.record.ir.fragments.IFunctionCallFragment;
-import com.apple.foundationdb.record.ir.fragments.IIfLetFragment;
-import com.apple.foundationdb.record.ir.fragments.ILiteralFragment;
-import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
-import com.apple.foundationdb.record.ir.fragments.IStreamBlockFragment;
-import com.apple.foundationdb.record.ir.fragments.IStreamType;
-import com.apple.foundationdb.record.ir.fragments.IType;
-import com.apple.foundationdb.record.ir.fragments.IVariableReferenceFragment;
-import com.apple.foundationdb.record.ir.fragments.IYieldBreakFragment;
-import com.apple.foundationdb.record.ir.fragments.IYieldFragment;
 import com.apple.foundationdb.record.ir.lowering.Lowering;
 import com.apple.foundationdb.record.ir.resolution.Resolution;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordContext;
@@ -1127,61 +1112,42 @@ class ExecutionTest extends FDBRecordStoreTestBase {
 
     @Test
     void executeValueOfSubtypeWhereSupertypeIsExpectedGivesValue() throws Exception {
-        // a value of a type that is not nullable can stand for a nullable value, and nothing converts it: here as the
-        // argument of a closure, and as the initial value of a state. Checking cannot make such programs before it
-        // accepts subtypes, so the test builds the fragments of
-        //     let a = 1
-        //     { (p: int?) -> int? in p }(a)
-        final IType intType = new IPrimitiveType(IPrimitiveType.Kind.INT, false);
-        final IType nullableInt = intType.withNullability(true);
-        final IAssignmentFragment letA = new IAssignmentFragment("a", new ILiteralFragment(1, intType));
-        final IVariableReferenceFragment a = new IVariableReferenceFragment("a", intType);
-        final IClosureFragment closure = new IClosureFragment(
-                ImmutableList.of(new IClosureFragment.Parameter("p", nullableInt)), nullableInt,
-                new ICheckedBlockFragment(ImmutableList.of(new IVariableReferenceFragment("p", nullableInt))));
-        assertThat(run(compile(new IProgramFragment(
-                ImmutableList.of(letA, new IFunctionCallFragment(closure, ImmutableList.of(a))))))).isEqualTo(1);
+        // a value of a type that is not nullable is also a value of the nullable version of the type, and nothing
+        // converts it: here as the argument of a closure
+        assertThat(run("""
+                let a = 1
+                let f = { (p: int?) -> int? in p }
+                f(a)""")).isEqualTo(1);
+        // a record of a subtype in a field of a record type with nullable fields: building the outer record copies the
+        // inner record into the descriptor of the field type, also with its nested record
+        assertThat(run("""
+                let inner: record<x: int, m: record<y: int>> = (x: 1, m: (y: 2))
+                let outer: record<n: record<x: int?, m: record<y: int>>> = (n: inner)
+                outer.n.m.y""")).isEqualTo(2);
         // the state is an int? whose initial value is an int, and it is null after the first element; a resume after
-        // the second result decodes that null in the type of the state:
-        //     let a = 1
-        //     let s = stream { yield 10; yield 20; yield 30 }
-        //     stream {
-        //         consume s with n: int? = a {
-        //             case .value(v):
-        //                 if let m = n { yield m } else { yield 0 }
-        //                 continue null
-        //             case .stopped(reason):
-        //                 yield break reason
-        //         }
-        //     }
-        final IConsumeFragment consume = new IConsumeFragment(new IVariableReferenceFragment("s",
-                new IStreamType(intType)), new IConsumeFragment.State("n", nullableInt, a),
-                new IConsumeFragment.Case("v", new ICheckedBlockFragment(ImmutableList.of(
-                        new IIfLetFragment("m", new IVariableReferenceFragment("n", nullableInt),
-                                new ICheckedBlockFragment(ImmutableList.of(
-                                        new IYieldFragment(new IVariableReferenceFragment("m", intType)))),
-                                new ICheckedBlockFragment(ImmutableList.of(
-                                        new IYieldFragment(new ILiteralFragment(0, intType))))),
-                        new IContinueFragment(new ILiteralFragment(null, nullableInt))))),
-                null,
-                new IConsumeFragment.Case("reason", new ICheckedBlockFragment(ImmutableList.of(new IYieldBreakFragment(
-                        new IVariableReferenceFragment("reason", IConsumeFragment.STOP_REASON_TYPE))))));
-        final ExecutableProgram stream = compile(new IProgramFragment(ImmutableList.of(letA,
-                new IAssignmentFragment("s", new IStreamBlockFragment(intType, new ICheckedBlockFragment(
-                        ImmutableList.of(new IYieldFragment(new ILiteralFragment(10, intType)),
-                                new IYieldFragment(new ILiteralFragment(20, intType)),
-                                new IYieldFragment(new ILiteralFragment(30, intType)))))),
-                new IStreamBlockFragment(intType, new ICheckedBlockFragment(ImmutableList.of(consume))))));
+        // the second result decodes that null in the type of the state
+        final ExecutableProgram stream = link("""
+                let a = 1
+                let s = stream {
+                    yield 10
+                    yield 20
+                    yield 30
+                }
+                stream {
+                    consume s with n: int? = a {
+                        case .value(v):
+                            if let m = n {
+                                yield m
+                            } else {
+                                yield 0
+                            }
+                            continue null
+                        case .stopped(reason):
+                            yield break reason
+                    }
+                }""");
         assertThat(elements(results(stream))).containsExactly(1, 0, 0);
         assertResumesAfterEveryResult(stream);
-    }
-
-    /**
-     * Compiles a checked program: lowering, resolution, and linking.
-     */
-    @Nonnull
-    private static ExecutableProgram compile(@Nonnull final IProgramFragment program) {
-        return ExecutableProgram.link(Resolution.resolve(Lowering.lower(program)));
     }
 
     /**

@@ -71,8 +71,8 @@ public final class IFunctionCallFragment implements IExpressionFragment {
     }
 
     /**
-     * Returns whether the arguments of a call can stand for the parameters of its function: one argument for each
-     * parameter, of a subtype of the type of the parameter, see {@link IType#isSubtypeOf}.
+     * Returns whether the arguments of a call fit the parameters of its function: one argument for each parameter, of
+     * a subtype of the type of the parameter, see {@link IType#isSubtypeOf}.
      */
     private static boolean fitParameters(@Nonnull final List<IExpressionFragment> arguments,
                                          @Nonnull final List<IType> parameterTypes) {

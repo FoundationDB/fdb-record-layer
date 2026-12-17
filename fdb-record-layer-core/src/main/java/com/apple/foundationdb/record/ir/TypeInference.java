@@ -20,7 +20,9 @@
 
 package com.apple.foundationdb.record.ir;
 
+import com.apple.foundationdb.record.ir.Nullabilities.Nullability;
 import com.apple.foundationdb.record.ir.fragments.IArrayType;
+import com.apple.foundationdb.record.ir.fragments.IEnumType;
 import com.apple.foundationdb.record.ir.fragments.IFunctionFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionType;
 import com.apple.foundationdb.record.ir.fragments.IGenericType;
@@ -38,9 +40,11 @@ import com.google.common.collect.Sets;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Infers the types of one statement, together with the closures and stream blocks in it. The visitor makes one
@@ -54,17 +58,40 @@ import java.util.Optional;
  * </ul>
  *
  * <p>A type that the visitor does not know yet is an inference variable, a {@link Variable}. A {@link Term} is a type
- * that can contain inference variables. FRL-IR has no subtypes and no type promotion. So each requirement on types is
- * an equation: two terms must stand for the same type. {@link #unify} solves each equation immediately. It binds open
- * variables, or it fails if the two terms cannot stand for the same type. The order of the equations does not change
- * the result. The only exception is an argument of a call that writes its type arguments, which can also be of the
- * type of its parameter without the nullability, see {@link #substitute}.</p>
+ * that can contain inference variables. FRL-IR has no type promotion. Nullability gives the only subtypes: a value of
+ * a type that is not nullable is also a value of the nullable version of the type, at every depth, see
+ * {@link IType#isSubtypeOf}. So the visitor states two kinds of requirements:</p>
+ * <ul>
+ *     <li>An equation requires two terms to denote the same type, see {@link #unify}. A literal, a constructor, a
+ *     closure, and a stream block get the expected type with an equation.</li>
+ *     <li>A subtype requirement requires the type of a value to be a subtype of the expected type, see
+ *     {@link #requireSubtype}. The visitor states one for each value with a type of its own, such as a name or a
+ *     call.</li>
+ * </ul>
+ *
+ * <p>Both kinds of requirements make the shapes of two types equal: the kinds of the types and of their parts,
+ * without their nullabilities. Unification binds open variables for the shapes, or it fails. The nullability of each
+ * part of a type is a {@link Nullability}, see {@link Nullabilities}. An equation makes the matching nullabilities of
+ * two types equal. A subtype requirement adds a nullability constraint between them instead: if the nullability of
+ * the value is "nullable", then the matching nullability of the expected type is "nullable". The direction is
+ * reversed for the parameters of a function type, and the type of a meta type gets an equation. If one of the two
+ * terms is an open variable, the inference binds it to the shape of the other term, with new open nullabilities. So
+ * the variable can be nullable where the other term is not. If both terms are open variables, the inference defers
+ * the requirement, and it checks the requirement when one of the two variables is bound.</p>
+ *
+ * <p>A nullability constraint from a value that is not nullable does not decide its target. So nullabilities can be
+ * open at the end of the statement. Then {@link #solve()} decides them by the rule of Swift, see
+ * {@link Nullabilities#decide}. A nullability constraint has a nullability difference if its source is "not nullable"
+ * and its target is "nullable". The rule chooses the values with the fewest nullability differences, and on a tie the
+ * values with the fewest "nullable". Without a nullability difference, the two types of each subtype requirement are
+ * equal. So a program that equations alone can type gets the types that the equations give.</p>
  *
  * <p>An inference has three phases:</p>
  * <ol>
- *     <li>The visitor makes terms, and it states equations between them with {@link #unify}.</li>
- *     <li>The visitor calls {@link #solve()}, which chooses the open variants of overloaded functions, and which gives
- *     a default type to each open variable with a literal constraint.</li>
+ *     <li>The visitor makes terms, and it states equations with {@link #unify} and subtype requirements with
+ *     {@link #requireSubtype}.</li>
+ *     <li>The visitor calls {@link #solve()}. It chooses the open variants of overloaded functions, it gives a default
+ *     type to each open variable with a literal constraint, and it decides the open nullabilities.</li>
  *     <li>The builders of the fragments call {@link #resolve}, which converts each term to an {@link IType}.</li>
  * </ol>
  *
@@ -75,7 +102,7 @@ import java.util.Optional;
  * let s = apply({ x in h(x) }, 42)
  * }</pre>
  * In the steps below, {@code vT}, {@code vU}, and the other names that start with {@code v} are inference variables.
- * {@code A := B} means that {@link #unify} binds the variable {@code A} to the term {@code B}.
+ * {@code A := B} means that the inference binds the variable {@code A} to the term {@code B}.
  * <ol>
  *     <li>The reference to {@code apply} gets the term {@code ((vT) -> vU, vT) -> vU}, see {@link #instantiate}.</li>
  *     <li>The call unifies this term with {@code (vP1, vP2) -> vR}, which gives {@code vP1 := (vT) -> vU},
@@ -83,11 +110,14 @@ import java.util.Optional;
  *     has an expected type.</li>
  *     <li>The closure gets the term {@code (vX) -> vC}. The visitor unifies it with the expected type {@code vP1},
  *     which gives {@code vX := vP2} and {@code vC := vR}.</li>
- *     <li>The body {@code h(x)} gives a string, and this value is the result of the closure: {@code vR := string}. The
- *     argument {@code x} must be a bigint: {@code vP2 := bigint}.</li>
+ *     <li>The body {@code h(x)} gives a string. Its type must be a subtype of the result type of the closure, so
+ *     {@code vR} gets the shape {@code string} with an open nullability. The type of the argument {@code x} must be a
+ *     subtype of the type of the parameter {@code y}, a bigint: {@code vP2} gets the shape {@code bigint}, and its
+ *     nullability is "not nullable", because the parameter takes no nullable value.</li>
  *     <li>The literal {@code 42} gets {@code vL}, whose constraint permits only numeric types. Its expected type is
  *     {@code vP2}, which is a bigint now: {@code vL := bigint}.</li>
- *     <li>{@link #solve()} changes nothing, because no variable is open.</li>
+ *     <li>{@link #solve()} decides the open nullability of {@code vR}: "not nullable". The type of {@code h(x)} is a
+ *     string that is not nullable, so "not nullable" gives no nullability difference.</li>
  *     <li>{@link #resolve} gives the types: {@code x} is a bigint, the closure is {@code (bigint) -> string},
  *     {@code 42} is a bigint, the type arguments of {@code apply} are {@code bigint} and {@code string}, and {@code s}
  *     is a string.</li>
@@ -100,25 +130,26 @@ import java.util.Optional;
  * int. In a closure, a later {@code let b: bigint = a} can still make {@code a} a bigint.</p>
  *
  * <p>Nullability is a property of a type, not a wrapper around a type. So a type parameter {@code T} that occurs as
- * {@code T?} stands for its type, made nullable. The equation {@code T? = int?} makes {@code T} an {@code int}, unless
- * {@code T} must be nullable itself. Then the reference to the function fails when its fragment is built, since
- * {@code T?} would be nullable twice, see {@code IGenericType.checkNotNullableTwice}.</p>
+ * {@code T?} denotes its type, made nullable. The equation {@code T? = int?} gives {@code T} the shape {@code int}
+ * with a nullability of its own, which is "not nullable" unless another requirement makes {@code T} nullable. Then the
+ * reference to the function fails when its fragment is built, since {@code T?} would be nullable twice, see
+ * {@code IGenericType.checkNotNullableTwice}.</p>
  *
- * <p>A literal, a record constructor, and an array constructor are nullable only if an equation requires it. So
- * {@code let x = 42} makes {@code 42} an {@code int}, and {@code let x: int? = 42} makes it an {@code int?}. The
- * variable of a record constructor has the record of its fields as its structure, see {@link #recordConstructor}:
+ * <p>A literal, a record constructor, and an array constructor are nullable only if a requirement makes them nullable.
+ * So {@code let x = 42} makes {@code 42} an {@code int}, and {@code let x: int? = 42} makes it an {@code int?}. A
+ * record constructor gets the record term of its fields with an open nullability, see {@link #recordConstructor}:
  * {@code (1, 2)} is a {@code record<int, int>}, and in {@code let r: record<int, int>? = (1, 2)} it is a
- * {@code record<int, int>?}. The variable of an array constructor has the array of its elements as its structure, see
+ * {@code record<int, int>?}. An array constructor gets the array term of its elements with an open nullability, see
  * {@link #arrayConstructor}.</p>
  *
  * <p>A call or a reference of an overloaded function needs one more step: the choice of its variant, see
  * {@link #choose}. The reference gets the types of the overloaded function, with a new variable for each type
  * parameter, as for a generic function, and a new variable for the result type, which each variant states. The
- * choice waits until exactly one variant fits these variables, that is, until the key of the variant and its result
- * type can be the types of the variables. A trial unification that is undone afterwards tests each variant. The choice
- * then binds the variables to the types of the variant. If more than one variant still fits at the end, the default
- * types of the literals decide, see {@link #solve()}. There is no other ranking, so {@link #solve()} fails if a choice
- * is still open then.</p>
+ * inference makes the choice when exactly one variant fits these variables, that is, when the key of the variant and
+ * its result type can be the types of the variables. A trial unification that is undone afterwards tests each variant.
+ * The choice then binds the variables to the types of the variant. If more than one variant still fits at the end,
+ * the default types of the literals decide, and then the rule of Swift for the open nullabilities of the choices, see
+ * {@link #solve()}. There is no other ranking, so {@link #solve()} fails if a choice is still open then.</p>
  *
  * <p>Example: after {@code overloaded func add<A, B>(a: A, b: B)} with the variants {@code add<int, int> -> int} and
  * {@code add<bigint, bigint> -> bigint}, the call {@code x + 1} with {@code x: int} gives the term
@@ -182,16 +213,29 @@ final class TypeInference {
     private final List<Choice> choices = new ArrayList<>();
 
     /**
-     * The earlier states of the variables that the current trial unification changed, the latest last, or
-     * {@code null} if no trial unification is running, see {@link #wouldUnify}.
+     * The subtype requirements between two open variables, which the inference defers until one of the two variables
+     * is bound, see {@link #requireSubtype}.
      */
-    @Nullable
-    private List<VariableState> trail;
+    @Nonnull
+    private final List<DeferredSubtypeRequirement> deferredRequirements = new ArrayList<>();
 
     /**
-     * Returns a term for a known type. Such a term contains no variables, so each inference can use it, and no
-     * inference can change it. The visitor uses it, for example, for a stated type, as in {@code let x: bigint = 42},
-     * and for the type of a function parameter.
+     * The nullabilities of the terms of this inference, and their equalities and constraints.
+     */
+    @Nonnull
+    private final Nullabilities nullabilities = new Nullabilities(this::remember);
+
+    /**
+     * The actions that undo the changes of the current trial unification, the latest last, or {@code null} if no
+     * trial unification is running, see {@link #wouldUnify}.
+     */
+    @Nullable
+    private List<Runnable> trail;
+
+    /**
+     * Returns a term for a known type. Such a term contains no variables, and all its nullabilities are fixed. So each
+     * inference can use it, and no inference can change it. The visitor uses it, for example, for a stated type, as in
+     * {@code let x: bigint = 42}, and for the type of a function parameter.
      *
      * @param type the type
      * @return a term without inference variables
@@ -202,8 +246,8 @@ final class TypeInference {
     }
 
     /**
-     * Returns whether a term contains no open variable, so that {@link #resolve} cannot fail for it. The visitor uses
-     * this method before it copies the type of a variable of another inference.
+     * Returns whether a term contains no open variable and no open nullability, so that {@link #resolve} cannot fail
+     * for it. The visitor uses this method before it copies the type of a variable of another inference.
      *
      * @param term the term
      * @return {@code true} if the term can be resolved without solving anything
@@ -213,14 +257,19 @@ final class TypeInference {
         if (pruned instanceof Known) {
             return true;
         }
+        if (pruned instanceof LeafTerm leafTerm) {
+            return Nullabilities.isDecided(leafTerm.nullability());
+        }
         if (pruned instanceof ArrayTerm arrayTerm) {
-            return isResolved(arrayTerm.elementType());
+            return Nullabilities.isDecided(arrayTerm.nullability()) && isResolved(arrayTerm.elementType());
         }
         if (pruned instanceof RecordTerm recordTerm) {
-            return recordTerm.fields().stream().allMatch(field -> isResolved(field.type()));
+            return Nullabilities.isDecided(recordTerm.nullability())
+                    && recordTerm.fields().stream().allMatch(field -> isResolved(field.type()));
         }
         if (pruned instanceof FunctionTerm functionTerm) {
-            return functionTerm.parameterTypes().stream().allMatch(TypeInference::isResolved)
+            return Nullabilities.isDecided(functionTerm.nullability())
+                    && functionTerm.parameterTypes().stream().allMatch(TypeInference::isResolved)
                     && isResolved(functionTerm.resultType());
         }
         if (pruned instanceof StreamTerm streamTerm) {
@@ -247,12 +296,11 @@ final class TypeInference {
     }
 
     /**
-     * Returns a term for the type of a record constructor: a new variable whose constraint has the record of the
-     * fields as its structure. The variable can become that record, or that record made nullable. So an equation can
-     * make the record nullable, as it can make a literal nullable, and without one, {@link #solve()} makes it the
-     * record that is not nullable. A field access needs a record that is not nullable, so it makes the record not
-     * nullable, see {@link #fieldType}. Example: {@code (1, null)} gets a variable that can become
-     * {@code record<vA, vB>} or {@code record<vA, vB>?}, where {@code vA} and {@code vB} are the variables of the two
+     * Returns a term for the type of a record constructor: the record of the fields, with an open nullability. An
+     * equation with the context can make the record nullable, as it can make a literal nullable, and without one,
+     * {@link #solve()} makes it the record that is not nullable. A field access needs a record that is not nullable,
+     * so it decides the nullability, see {@link #fieldType}. Example: {@code (1, null)} gets the term
+     * {@code record<vA, vB>}, with an open nullability, where {@code vA} and {@code vB} are the variables of the two
      * literals.
      *
      * @param fieldTypes the terms of the types of the fields, in order
@@ -265,39 +313,89 @@ final class TypeInference {
         for (int i = 0; i < fieldTypes.size(); i++) {
             fields.add(new FieldTerm(fieldTypes.get(i), names.get(i), Optional.empty()));
         }
-        return new VariableTerm(newVariable(new Constraint(null, new RecordTerm(false, fields.build()), false)),
-                false);
+        return new RecordTerm(nullabilities.newNullability(), fields.build());
     }
 
     /**
      * Returns a term for the type of a record constructor whose type arguments state its fields, as in
-     * {@code #record<id(1): bigint>(id: 5)}: a new variable whose constraint has the stated record type as its
-     * structure. The type arguments state the types, the names, and the numbers of the fields, but not the
-     * nullability, so the context can still make the record nullable, as for {@link #recordConstructor(List, List)}.
+     * {@code #record<id(1): bigint>(id: 5)}: the stated record type with an open nullability. The type arguments state
+     * the types, the names, and the numbers of the fields, but not the nullability, so the context can still make the
+     * record nullable, as for {@link #recordConstructor(List, List)}.
      *
      * @param type the record type that the type arguments state; its nullability does not count
      * @return a term for the type of the record constructor
      */
     @Nonnull
     Term recordConstructor(@Nonnull final IRecordType type) {
-        // a known record type decomposes to a record term
-        final RecordTerm structure = (RecordTerm)decompose(new Known(type.withNullability(false)));
-        return new VariableTerm(newVariable(new Constraint(null, structure, false)), false);
+        return withTop(decompose(new Known(type.withNullability(false))), nullabilities.newNullability());
     }
 
     /**
-     * Returns a term for the type of an array constructor: a new variable whose constraint has the array of the
-     * elements as its structure. As for a record constructor, the variable can become that array, or that array made
-     * nullable, so an equation can make the array nullable, and without one, {@link #solve()} makes it the array that is
-     * not nullable. Example: {@code [1, 2]} gets a variable that can become {@code [vE]} or {@code [vE]?}, where
-     * {@code vE} is the variable of the elements, which each element is unified with.
+     * Returns a term for the type of an array constructor: the array of the elements, with an open nullability. As for
+     * a record constructor, an equation can make the array nullable, and without one, {@link #solve()} makes it the
+     * array that is not nullable. Example: {@code [1, 2]} gets the term {@code [vE]}, with an open nullability, where
+     * {@code vE} is the variable of the elements.
      *
      * @param elementType the term of the type of the elements
      * @return a term for the type of the array constructor
      */
     @Nonnull
     Term arrayConstructor(@Nonnull final Term elementType) {
-        return new VariableTerm(newVariable(new Constraint(null, new ArrayTerm(false, elementType), false)), false);
+        return new ArrayTerm(nullabilities.newNullability(), elementType);
+    }
+
+    /**
+     * Returns a term for the type of a closure: the function type of its parameters and its result, with an open
+     * nullability. A closure gets the expected type with an equation. Its value is never null, so the expected type can
+     * also be a nullable function type. Its fragment then has the function type that is not nullable, a subtype of the
+     * nullable one.
+     *
+     * @param parameterTypes the terms for the types of the parameters
+     * @param resultType the term for the result type
+     * @return a term for the type of the closure
+     */
+    @Nonnull
+    Term closure(@Nonnull final List<Term> parameterTypes, @Nonnull final Term resultType) {
+        return new FunctionTerm(nullabilities.newNullability(), ImmutableList.copyOf(parameterTypes), resultType);
+    }
+
+    /**
+     * Returns a term for the type of an enum value of an enum type, with an open nullability. Like a literal, the
+     * value takes the type of its context, nullable or not.
+     *
+     * @param type the enum type
+     * @return a term for the type of the enum value
+     */
+    @Nonnull
+    Term enumValue(@Nonnull final IEnumType type) {
+        return new LeafTerm(type.withNullability(false), nullabilities.newNullability());
+    }
+
+    /**
+     * Returns whether the shape of the type that a term denotes is known: whether the term is not an open variable.
+     * The nullabilities of the term can still be open.
+     *
+     * @param term the term
+     * @return {@code true} if the term has a shape
+     */
+    static boolean hasShape(@Nonnull final Term term) {
+        return !(prune(term) instanceof VariableTerm);
+    }
+
+    /**
+     * Returns the enum type that a term denotes, without its nullability, if its shape is known to be an enum type.
+     * The nullability of the term can still be open.
+     *
+     * @param term the term
+     * @return the enum type that is not nullable, or {@code null} if the term does not denote a known enum type
+     */
+    @Nullable
+    static IEnumType enumShape(@Nonnull final Term term) {
+        final Term decomposed = decompose(prune(term));
+        if (decomposed instanceof LeafTerm leafTerm && leafTerm.type() instanceof IEnumType enumType) {
+            return enumType;
+        }
+        return null;
     }
 
     /**
@@ -312,7 +410,7 @@ final class TypeInference {
     }
 
     /**
-     * Returns a term for a function type that is not nullable.
+     * Returns a term for a function type that is not nullable, the type that the callee of a call must have.
      *
      * @param parameterTypes the terms for the types of the parameters
      * @param resultType the term for the result type
@@ -320,7 +418,7 @@ final class TypeInference {
      */
     @Nonnull
     Term function(@Nonnull final List<Term> parameterTypes, @Nonnull final Term resultType) {
-        return new FunctionTerm(false, ImmutableList.copyOf(parameterTypes), resultType);
+        return new FunctionTerm(Nullabilities.NOT_NULLABLE, ImmutableList.copyOf(parameterTypes), resultType);
     }
 
     /**
@@ -337,7 +435,7 @@ final class TypeInference {
     /**
      * Returns a term for a meta type, the type of a type token. A token is never nullable.
      *
-     * @param type the term for the type that the token stands for
+     * @param type the term for the type that the token denotes
      * @return a term for the meta type
      */
     @Nonnull
@@ -353,18 +451,18 @@ final class TypeInference {
      */
     @Nonnull
     Term array(@Nonnull final Term elementType) {
-        return new ArrayTerm(false, elementType);
+        return new ArrayTerm(Nullabilities.NOT_NULLABLE, elementType);
     }
 
     /**
      * Returns the type of a reference to a generic function. The method makes a new variable for each type parameter,
-     * and it puts this variable in each place of the type parameter. These variables are the type arguments of the
+     * and it puts this variable at each occurrence of the type parameter. These variables are the type arguments of the
      * reference. Each reference makes new variables, so each call can have different type arguments.
      *
      * <p>Example: for {@code apply<T, U>(f: (T) -> U, x: T) -> U}, the method makes {@code vT} and {@code vU}. It
      * returns the term {@code ((vT) -> vU, vT) -> vU} and the type arguments {@code vT} and {@code vU}. The two
-     * places of {@code T} hold two different {@code VariableTerm} records, but both refer to {@code vT}. So one
-     * binding of {@code vT} changes both places.</p>
+     * occurrences of {@code T} are two different {@code VariableTerm} records, but both refer to {@code vT}. So one
+     * binding of {@code vT} changes both occurrences.</p>
      *
      * @param typeParameters the type parameters of the function
      * @param type the type of the function, in terms of its type parameters
@@ -394,7 +492,7 @@ final class TypeInference {
     Instantiation instantiate(@Nonnull final List<IGenericType> typeParameters,
                               @Nonnull final List<IType> parameterTypes, @Nonnull final Term resultType) {
         final Map<String, Variable> substitution = substitution(typeParameters);
-        return new Instantiation(new FunctionTerm(false, parameterTypes.stream()
+        return new Instantiation(new FunctionTerm(Nullabilities.NOT_NULLABLE, parameterTypes.stream()
                 .map(parameterType -> toTerm(parameterType, substitution))
                 .collect(ImmutableList.toImmutableList()), resultType), typeArguments(typeParameters, substitution));
     }
@@ -425,9 +523,9 @@ final class TypeInference {
     /**
      * Starts the choice of the variant of an overloaded function for a call or a reference of it. The choice is made
      * as soon as exactly one variant fits, see {@link #propagate()}, and at the latest in {@link #solve()}, where the
-     * default types of the literals can decide, and which fails if no variant or more than one variant fits then. A
-     * variant fits if its key can be the type arguments of the reference and its result type can be the result type
-     * of the reference.
+     * default types of the literals and the open nullabilities can decide, and which fails if no variant or more than
+     * one variant fits then. A variant fits if its key can be the type arguments of the reference and its result type
+     * can be the result type of the reference.
      *
      * <p>Example: in {@code x + 1} with {@code x: int} and the variants {@code add<int, int> -> int} and
      * {@code add<bigint, bigint> -> bigint}, only the first variant fits once the argument {@code x} gives
@@ -454,8 +552,8 @@ final class TypeInference {
      * so that the type of a call of an overloaded function is known as early as possible, for example for a field
      * access on its result.
      *
-     * <p>More equations can only remove variants from those that fit, so a choice that one variant fits now stays with
-     * that variant, and a choice that no variant fits fails at once.</p>
+     * <p>More requirements can only remove variants from those that fit, so a choice that one variant fits now stays
+     * with that variant, and a choice that no variant fits fails at once.</p>
      *
      * @throws IllegalArgumentException if no variant fits an open choice
      */
@@ -484,8 +582,7 @@ final class TypeInference {
      * Makes the first open choice that exactly one variant fits once each literal in its terms has its default type.
      * More than one variant fits each open choice, since {@link #propagate()} ran before. On trial, each open variable
      * in the terms of the choice that has a default type gets it, see {@link Constraint#defaultType()}: the variable
-     * of a literal, and the variable of a record or an array constructor together with the variables in its structure.
-     * Other open variables stay open, such as the variable of {@code null}, which has no default type.
+     * of a literal. Other open variables stay open, such as the variable of {@code null}, which has no default type.
      *
      * <p>Example: in {@code 1 + 2} with the variants {@code add<int, int> -> int} and
      * {@code add<bigint, bigint> -> bigint}, both variants fit. With the default type {@code int} for both literals,
@@ -506,6 +603,55 @@ final class TypeInference {
             }
         }
         return false;
+    }
+
+    /**
+     * Decides the open nullabilities in the terms of the open choices by the rule of Swift, see
+     * {@link Nullabilities#decide}. More than one variant can fit a choice while a nullability in its terms is open:
+     * in {@code id(k) < id(k)} with {@code k: int}, the results of the two calls can be {@code int} or {@code int?}.
+     * The rule considers all open nullabilities of the inference, so the decided ones fit the others. Afterwards,
+     * {@link #propagate()} can make the choices.
+     *
+     * @return whether the method decided a nullability, which can decide choices
+     */
+    private boolean chooseByNullabilities() {
+        final Set<Nullability> open = new LinkedHashSet<>();
+        for (final Choice choice : choices) {
+            if (choice.chosen == null) {
+                choice.terms().forEach(term -> collectOpenNullabilities(term, open));
+            }
+        }
+        return !open.isEmpty() && nullabilities.decide(open);
+    }
+
+    /**
+     * Adds the open nullabilities of a term to a set, also those of its parts.
+     */
+    private static void collectOpenNullabilities(@Nonnull final Term term, @Nonnull final Set<Nullability> open) {
+        final Term pruned = prune(term);
+        if (pruned instanceof LeafTerm leafTerm) {
+            addIfOpen(leafTerm.nullability(), open);
+        } else if (pruned instanceof ArrayTerm arrayTerm) {
+            addIfOpen(arrayTerm.nullability(), open);
+            collectOpenNullabilities(arrayTerm.elementType(), open);
+        } else if (pruned instanceof RecordTerm recordTerm) {
+            addIfOpen(recordTerm.nullability(), open);
+            recordTerm.fields().forEach(field -> collectOpenNullabilities(field.type(), open));
+        } else if (pruned instanceof FunctionTerm functionTerm) {
+            addIfOpen(functionTerm.nullability(), open);
+            functionTerm.parameterTypes().forEach(parameterType -> collectOpenNullabilities(parameterType, open));
+            collectOpenNullabilities(functionTerm.resultType(), open);
+        } else if (pruned instanceof StreamTerm streamTerm) {
+            collectOpenNullabilities(streamTerm.elementType(), open);
+        } else if (pruned instanceof MetaTerm metaTerm) {
+            collectOpenNullabilities(metaTerm.type(), open);
+        }
+    }
+
+    private static void addIfOpen(@Nonnull final Nullability nullability, @Nonnull final Set<Nullability> open) {
+        if (!Nullabilities.isDecided(nullability)) {
+            open.add(nullability);
+        }
     }
 
     /**
@@ -534,15 +680,15 @@ final class TypeInference {
     }
 
     /**
-     * Returns whether each pair of terms can stand for the same type, all pairs at once. The method unifies the pairs
-     * on trial, and it then undoes every change, so it binds no variable, also if the unification fails. With default
-     * types, it first gives each open variable in the first terms that has a default type its default type, also on
-     * trial, see {@link #bindDefaultTypes}.
+     * Returns whether each pair of terms can denote the same type, all pairs at once. The method unifies the pairs
+     * on trial, and it then undoes every change, so it binds no variable and decides no nullability, also if the
+     * unification fails. With default types, it first gives each open variable in the first terms that has a default
+     * type its default type, also on trial, see {@link #bindDefaultTypes}.
      */
     private boolean wouldUnify(@Nonnull final List<Term> firsts, @Nonnull final List<Term> seconds,
                                final boolean withDefaultTypes) {
         Preconditions.checkState(trail == null, "a trial unification cannot start within another one");
-        final List<VariableState> changes = new ArrayList<>();
+        final List<Runnable> changes = new ArrayList<>();
         trail = changes;
         try {
             if (withDefaultTypes) {
@@ -553,30 +699,25 @@ final class TypeInference {
                     return false;
                 }
             }
-            return true;
+            // a binding can make a deferred subtype requirement fail
+            return checkDeferredRequirements() == null;
         } finally {
             trail = null;
             for (int i = changes.size() - 1; i >= 0; i--) {
-                final VariableState state = changes.get(i);
-                state.variable().binding = state.binding();
-                state.variable().constraint = state.constraint();
+                changes.get(i).run();
             }
         }
     }
 
     /**
      * Gives each open variable in a term that has a default type its default type, as {@link #solve()} does at its
-     * end, and goes on into the default type, which can contain more such variables: the structure of a record
-     * constructor contains the variables of its fields.
+     * end.
      */
     private void bindDefaultTypes(@Nonnull final Term term) {
         final Term pruned = prune(term);
         if (pruned instanceof VariableTerm variableTerm) {
             final Optional<Term> defaultType = variableTerm.variable().constraint.defaultType();
-            if (defaultType.isPresent()) {
-                setBinding(variableTerm.variable(), defaultType.get());
-                bindDefaultTypes(defaultType.get());
-            }
+            defaultType.ifPresent(type -> setBinding(variableTerm.variable(), type));
         } else if (pruned instanceof ArrayTerm arrayTerm) {
             bindDefaultTypes(arrayTerm.elementType());
         } else if (pruned instanceof RecordTerm recordTerm) {
@@ -592,10 +733,11 @@ final class TypeInference {
     }
 
     /**
-     * Requires two terms to stand for the same type. The method binds open variables of the two terms where
-     * necessary. It changes only variables, and it binds each variable one time at most. One call can bind several
-     * variables. Example: the equation {@code (vA, vB) -> vC = (int, vD) -> [string]} gives {@code vA := int},
-     * {@code vB := vD}, and {@code vC := [string]}.
+     * Requires two terms to denote the same type. The method binds open variables of the two terms where
+     * necessary, and it makes the matching nullabilities of the two terms equal. It changes only variables and
+     * nullabilities, and it binds each variable one time at most. One call can bind several variables. Example: the
+     * equation {@code (vA, vB) -> vC = (int, vD) -> [string]} gives {@code vA := int}, {@code vB := vD}, and
+     * {@code vC := [string]}.
      *
      * <p>If the equation fails, the method does not undo the bindings that it made before the failure. The exception
      * then stops the parse, so no code uses that state.</p>
@@ -606,105 +748,92 @@ final class TypeInference {
      * @param first a term
      * @param second another term
      * @param message the message of the exception if the two cannot be the same type
-     * @throws IllegalArgumentException if the two terms cannot stand for the same type
+     * @throws IllegalArgumentException if the two terms cannot denote the same type
      */
     void unify(@Nonnull final Term first, @Nonnull final Term second, @Nonnull final String message) {
         if (!tryUnify(first, second)) {
             throw new IllegalArgumentException(message);
         }
+        checkDeferredRequirementsOrThrow();
     }
 
     /**
-     * Requires the type of an argument to stand for the type of its parameter in a call that writes its type
-     * arguments: to be that type, as {@link #unify} requires, or else to be that type without its nullability. In the
-     * second case, the argument is a value of a type that is not nullable, and it stands for its parameter of the
-     * nullable version of that type, which the builder of the argument makes explicit with a nullable conversion. This
-     * is the only substitution of FRL-IR. The method changes nothing if neither applies.
+     * Requires the type of a value to be a subtype of an expected type, see {@link IType#isSubtypeOf}. The two types
+     * have the same shape, which the method unifies as {@link #unify} does. For each pair of matching nullabilities,
+     * it adds a nullability constraint: if the nullability of the value is "nullable", then the nullability of the
+     * expected type is "nullable". The direction is reversed for the parameters of a function type, and the type of a
+     * meta type gets an equation. If one of the two terms is an open variable, the method binds it to the shape of the
+     * other term, with new open nullabilities. If both terms are open variables, the method defers the requirement
+     * until one of the two variables is bound.
      *
-     * <p>Example: in {@code x <<int?, int?> y} with {@code x: int}, the type arguments fix the parameters as
-     * {@code int?}. The argument {@code x} is not an {@code int?}, but it is an {@code int}, so the method returns
-     * {@code true}.</p>
+     * <p>Example: with {@code k: int}, the call {@code id(k)} with {@code id<T>(x: T) -> T} requires the type of the
+     * argument to be a subtype of the type of the parameter. So {@code vT} gets the shape {@code int} with an open
+     * nullability, and the nullability constraint from the nullability of {@code k} to it is met for both values.
+     * {@link #solve()} then decides it as "not nullable", which gives no nullability difference.</p>
      *
-     * @param argumentType the term of the type of the argument, inferred without the parameter as its context
-     * @param parameterType the term of the type of the parameter
-     * @param message the message of the exception if the argument can stand for the parameter in neither way
-     * @return whether the argument stands for its parameter by substitution
-     * @throws IllegalArgumentException if the argument can stand for the parameter in neither way
+     * @param value the term of the type of the value
+     * @param expected the term of the expected type
+     * @param message the message of the exception if the type of the value cannot be a subtype of the expected type
+     * @throws IllegalArgumentException if the type of the value cannot be a subtype of the expected type
      */
-    boolean substitute(@Nonnull final Term argumentType, @Nonnull final Term parameterType,
-                       @Nonnull final String message) {
-        if (wouldUnify(ImmutableList.of(argumentType), ImmutableList.of(parameterType), false)) {
-            unify(argumentType, parameterType, message);
-            return false;
-        }
-        final Term nonNullableParameterType = withoutNullability(prune(parameterType));
-        if (nonNullableParameterType == null
-                || !wouldUnify(ImmutableList.of(argumentType), ImmutableList.of(nonNullableParameterType), false)) {
+    void requireSubtype(@Nonnull final Term value, @Nonnull final Term expected, @Nonnull final String message) {
+        if (!tryRequireSubtype(value, expected, message)) {
             throw new IllegalArgumentException(message);
         }
-        unify(argumentType, nonNullableParameterType, message);
-        return true;
+        checkDeferredRequirementsOrThrow();
     }
 
     /**
-     * Returns whether a term stands for a nullable type at its top level, as far as the term is known: a known type
-     * that is nullable, or an array, a record, or a function term that is nullable. An open variable is not known to be
-     * nullable, also if it occurs as {@code T?}.
-     *
-     * @param term the term
-     * @return whether the term stands for a nullable type
-     */
-    static boolean isNullableType(@Nonnull final Term term) {
-        final Term pruned = prune(term);
-        if (pruned instanceof Known known) {
-            return known.type().isNullable();
-        }
-        return isNullable(pruned);
-    }
-
-    /**
-     * Makes the open choices of variants, and then gives a default type to each open variable whose constraint has a
-     * default type, see {@link #DEFAULT_KINDS}. Only the constraints of number, string, and boolean literals, and of
-     * record constructors, have one: the default type of a record constructor is its record, not nullable unless the
-     * constraint requires that. The visitor calls this method after the statement stated all of its equations, and
-     * before the builders resolve the terms. The method can run more than one time, and each call changes only the
-     * variables that are open at that time. A for loop with its own inference uses this, because it must know the
-     * type of its variable before it infers its body.
+     * Makes the open choices of variants, gives a default type to each open variable whose constraint has a default
+     * type, see {@link #DEFAULT_KINDS}, and decides the open nullabilities. Only the constraints of number, string, and
+     * boolean literals have a default type, which is not nullable unless the constraint requires that. The visitor
+     * calls this method after the statement stated all of its requirements, and before the builders resolve the
+     * terms. The method can run more than one time, and each call changes only the variables and the nullabilities
+     * that are open at that time. A for loop with its own inference uses this, because it must know the type of its
+     * variable before it infers its body.
      *
      * <p>The choices come first, see {@link #propagate()}. If more than one variant still fits a choice, the default
      * types of the literals decide: the choice takes the one variant that fits once each literal in its terms has its
-     * default type, see {@link #chooseByDefaultTypes()}. The method decides one choice at a time, in the order of the
-     * choices, and each decision can decide other choices. There is no other ranking. A default type is not nullable
-     * unless the constraint requires that: in {@code b + 1} with {@code b: bigint} and the variants
-     * {@code add<bigint, bigint>} and {@code add<bigint, int?>}, the literal would be an {@code int}, which neither
-     * variant takes, so the method fails.</p>
+     * default type, see {@link #chooseByDefaultTypes()}. Then the rule of Swift decides the open nullabilities in the
+     * terms of the open choices, see {@link #chooseByNullabilities()}. The method decides one step at a time, and each
+     * decision can decide other choices. There is no other ranking. A default type is not nullable unless the
+     * constraint requires that: in {@code b + 1} with {@code b: bigint} and the variants {@code add<bigint, bigint>}
+     * and {@code add<bigint, int?>}, the literal would be an {@code int}, which neither variant takes, so the method
+     * fails.</p>
      *
-     * <p>Example: in {@code let x = 42}, no equation fixes the variable of {@code 42}, so this method binds it to
+     * <p>At the end, the rule of Swift decides all other open nullabilities, see {@link Nullabilities#decide}.</p>
+     *
+     * <p>Example: in {@code let x = 42}, no requirement fixes the variable of {@code 42}, so this method binds it to
      * {@code int}. In {@code let x = null}, the variable of {@code null} has no default type. It stays open, and
      * {@link #resolve} fails.</p>
      *
      * @throws IllegalArgumentException if no variant fits a choice, or if more than one variant fits a choice also
-     *         once the literals have their default types
+     *         once the literals have their default types and the nullabilities of the choice are decided
      */
     void solve() {
         propagate();
-        while (chooseByDefaultTypes()) {
+        while (chooseByDefaultTypes() || chooseByNullabilities()) {
             propagate();
         }
         Preconditions.checkArgument(choices.stream().allMatch(choice -> choice.chosen != null), AMBIGUOUS_VARIANT);
-        for (final Variable variable : variables) {
+        // the check of a deferred subtype requirement can make new variables, so the loop reads the list by its index
+        int index = 0;
+        while (index < variables.size()) {
+            final Variable variable = variables.get(index++);
             final Optional<Term> defaultType = variable.constraint.defaultType();
             if (variable.binding == null && defaultType.isPresent()) {
-                variable.binding = defaultType.get();
+                setBinding(variable, defaultType.get());
+                checkDeferredRequirementsOrThrow();
             }
         }
+        nullabilities.decide(null);
     }
 
     /**
-     * Returns the type that a term stands for. The method follows the bindings of the variables in the term, and it
-     * converts the result to an {@link IType}. Call it only after {@link #solve()} ran for the inference of these
-     * variables. Example: if {@code vX := vP2} and {@code vP2 := bigint}, the term {@code (vX) -> vX} resolves to
-     * {@code (bigint) -> bigint}.
+     * Returns the type that a term denotes. The method follows the bindings of the variables in the term, it reads
+     * the values of its nullabilities, and it converts the result to an {@link IType}. Call it only after
+     * {@link #solve()} ran for the inference of these variables. Example: if {@code vX := vP2} and
+     * {@code vP2 := bigint}, the term {@code (vX) -> vX} resolves to {@code (bigint) -> bigint}.
      *
      * @param term the term
      * @return the type of the term
@@ -716,17 +845,20 @@ final class TypeInference {
         if (pruned instanceof Known known) {
             return known.type();
         }
+        if (pruned instanceof LeafTerm leafTerm) {
+            return leafTerm.type().withNullability(Nullabilities.isNullable(leafTerm.nullability()));
+        }
         if (pruned instanceof ArrayTerm arrayTerm) {
-            return new IArrayType(arrayTerm.isNullable(), resolve(arrayTerm.elementType()));
+            return new IArrayType(Nullabilities.isNullable(arrayTerm.nullability()), resolve(arrayTerm.elementType()));
         }
         if (pruned instanceof RecordTerm recordTerm) {
-            return new IRecordType(recordTerm.isNullable(), recordTerm.fields()
+            return new IRecordType(Nullabilities.isNullable(recordTerm.nullability()), recordTerm.fields()
                     .stream()
                     .map(field -> new IRecordType.Field(resolve(field.type()), field.name(), field.number()))
                     .collect(ImmutableList.toImmutableList()));
         }
         if (pruned instanceof FunctionTerm functionTerm) {
-            return new IFunctionType(functionTerm.isNullable(), functionTerm.parameterTypes()
+            return new IFunctionType(Nullabilities.isNullable(functionTerm.nullability()), functionTerm.parameterTypes()
                     .stream()
                     .map(TypeInference::resolve)
                     .collect(ImmutableList.toImmutableList()), resolve(functionTerm.resultType()));
@@ -737,18 +869,18 @@ final class TypeInference {
         if (pruned instanceof MetaTerm metaTerm) {
             return new IMetaType(resolve(metaTerm.type()));
         }
-        // an open variable: no equation of the statement determines it, and it has no default
+        // an open variable: no requirement of the statement determines it, and it has no default
         throw new IllegalArgumentException("the type cannot be inferred");
     }
 
     /**
-     * Returns the ordinal of the field with the given name in the record that a term stands for. Example: in
+     * Returns the ordinal of the field with the given name in the record that a term denotes. Example: in
      * {@code record<id: bigint, name: string?>}, the field {@code name} has the ordinal 1.
      *
-     * @param record the term of the record, which must stand for a record structure, see {@link #recordFields}
+     * @param record the term of the record, which must denote a record structure, see {@link #recordFields}
      * @param name the name of the field
      * @return the ordinal of the field, its position in the record type
-     * @throws IllegalArgumentException if the term does not stand for a record that is not nullable, or if the record
+     * @throws IllegalArgumentException if the term does not denote a record that is not nullable, or if the record
      *         has no field of this name
      */
     int fieldOrdinal(@Nonnull final Term record, @Nonnull final String name) {
@@ -756,13 +888,13 @@ final class TypeInference {
     }
 
     /**
-     * Returns the ordinal of the field of the given name in the nullable record that a term stands for, the record of
+     * Returns the ordinal of the field of the given name in the nullable record that a term denotes, the record of
      * a nullable field access, {@code x?.name}, see {@link #nullableFieldType}.
      *
-     * @param record the term of the record, which must stand for a nullable record type
+     * @param record the term of the record, which must denote a nullable record type
      * @param name the name of the field
      * @return the position of the field in the record type
-     * @throws IllegalArgumentException if the term does not stand for a nullable record, or if the record has no field
+     * @throws IllegalArgumentException if the term does not denote a nullable record, or if the record has no field
      *         of this name
      */
     int nullableFieldOrdinal(@Nonnull final Term record, @Nonnull final String name) {
@@ -779,14 +911,14 @@ final class TypeInference {
     }
 
     /**
-     * Returns the term of the type of the field at an ordinal of the record that a term stands for. The term of the
+     * Returns the term of the type of the field at an ordinal of the record that a term denotes. The term of the
      * field can still contain variables. Example: if the record has the term {@code record<a: vT, b: int>}, the field
-     * at ordinal 0 has the term {@code vT}, and a later equation of the statement can bind {@code vT}.
+     * at ordinal 0 has the term {@code vT}, and a later requirement of the statement can bind {@code vT}.
      *
-     * @param record the term of the record, which must stand for a record structure, see {@link #recordFields}
+     * @param record the term of the record, which must denote a record structure, see {@link #recordFields}
      * @param ordinal the position of the field in the record type, starting at 0
      * @return the term of the type of the field
-     * @throws IllegalArgumentException if the term does not stand for a record that is not nullable, or if the record
+     * @throws IllegalArgumentException if the term does not denote a record that is not nullable, or if the record
      *         has no field at this ordinal
      */
     @Nonnull
@@ -798,15 +930,13 @@ final class TypeInference {
 
     /**
      * Returns the term of the type of a nullable field access, {@code x?.f}: the type of the field at an ordinal of the
-     * nullable record that a term stands for, made nullable, since the access gives null for a null record. A field
-     * that is nullable already keeps its type. Unlike a field access, a nullable field access needs a record type that
-     * is known: a record constructor makes its record nullable only by its context, so its record is not nullable
-     * here.
+     * nullable record that a term denotes, made nullable, since the access gives null for a null record. A field
+     * that is nullable already keeps its type.
      *
-     * @param record the term of the record, which must stand for a nullable record type
+     * @param record the term of the record, which must denote a nullable record type
      * @param ordinal the position of the field in the record type, starting at 0
      * @return the term of the type of the field, made nullable
-     * @throws IllegalArgumentException if the term does not stand for a nullable record, if the record has no field at
+     * @throws IllegalArgumentException if the term does not denote a nullable record, if the record has no field at
      *         this ordinal, or if the type of the field cannot be nullable
      */
     @Nonnull
@@ -817,51 +947,36 @@ final class TypeInference {
     }
 
     /**
-     * Returns the fields of the nullable record that a term stands for: a known nullable record type, a nullable record
-     * term whose field types can still contain variables, or {@code T?} of the variable of a record constructor. The
-     * last one is the element type of {@code onEmpty} after a closure that constructs the record: the constructor makes
-     * a record, which is not null, so the access binds the variable to the structure of the constructor, and {@code T?}
-     * is then that record made nullable.
+     * Returns the fields of the nullable record that a term denotes: a record term whose nullability is decided as
+     * "nullable" at the access. A record whose nullability is still open is not enough: a record constructor makes its
+     * record nullable only by its context, so without a nullable context, its record is never null, and
+     * {@code (a: 1)?.a} fails. The record structure must be known at the access too, because many record types can
+     * have a field with a given name.
      */
     @Nonnull
-    private List<FieldTerm> nullableRecordFields(@Nonnull final Term record) {
+    private static List<FieldTerm> nullableRecordFields(@Nonnull final Term record) {
         final Term decomposed = decompose(prune(record));
-        if (decomposed instanceof VariableTerm variableTerm && variableTerm.isNullable()
-                && variableTerm.variable().constraint.kinds() == null
-                && !variableTerm.variable().constraint.isNullable()
-                && variableTerm.variable().constraint.structure() instanceof RecordTerm structure) {
-            setBinding(variableTerm.variable(), structure);
-            return structure.fields();
-        }
-        if (!(decomposed instanceof RecordTerm recordTerm) || !recordTerm.isNullable()) {
+        if (!(decomposed instanceof RecordTerm recordTerm) || !Nullabilities.isDecided(recordTerm.nullability())
+                || !Nullabilities.isNullable(recordTerm.nullability())) {
             throw new IllegalArgumentException(NULLABLE_FIELD_ACCESS);
         }
         return recordTerm.fields();
     }
 
     /**
-     * Returns the fields of the record that a term stands for. The term must stand for a record structure: a known
-     * record type, a record term whose field types can still contain variables, or the type of a record constructor,
-     * which the access makes not nullable. An open variable is not enough otherwise, because many record types can
-     * have a field with a given name. So the visitor requires the record structure to be known where a program
-     * accesses a field, as Swift does.
+     * Returns the fields of the record that a term denotes. The term must denote a record structure: a known
+     * record type, or a record term whose field types can still contain variables. A field access needs a record that
+     * is not nullable, so it decides an open nullability of the record, as for a record constructor whose context left
+     * its nullability open. An open variable is not enough, because many record types can have a field with a given
+     * name. So the visitor requires the record structure to be known where a program accesses a field, as Swift does.
      */
     @Nonnull
     private List<FieldTerm> recordFields(@Nonnull final Term record) {
         final Term decomposed = decompose(prune(record));
         if (decomposed instanceof VariableTerm variableTerm && canBeRecord(variableTerm)) {
-            // a variable that can be a record has no structure, or the structure of a record constructor
-            final RecordTerm structure = (RecordTerm)variableTerm.variable().constraint.structure();
-            if (structure == null) {
-                throw new IllegalArgumentException("the type of a record must be known where a field of it is "
-                        + "accessed");
-            }
-            // the variable of a record constructor, whose context left its nullability open: a field access needs a
-            // record that is not nullable, which the structure is
-            setBinding(variableTerm.variable(), structure);
-            return structure.fields();
+            throw new IllegalArgumentException("the type of a record must be known where a field of it is accessed");
         }
-        if (!(decomposed instanceof RecordTerm recordTerm) || recordTerm.isNullable()) {
+        if (!(decomposed instanceof RecordTerm recordTerm) || !nullabilities.require(recordTerm.nullability(), false)) {
             throw new IllegalArgumentException("a field access needs a record that is not nullable");
         }
         return recordTerm.fields();
@@ -869,15 +984,14 @@ final class TypeInference {
 
     /**
      * Returns whether an open variable can still get a record type that is not nullable. It cannot if it occurs as
-     * {@code T?}, if its constraint permits only primitive types or only nullable types, or if it is the variable of
-     * an array constructor. Examples: the literal {@code 1} gets a variable whose constraint permits only numeric
-     * types, and {@code null} gets a variable whose constraint permits only nullable types. So {@code 1.f} and
-     * {@code null.f} fail because the value is not a record that is not nullable, not because its type is not known.
+     * {@code T?}, or if its constraint permits only primitive types or only nullable types. Examples: the literal
+     * {@code 1} gets a variable whose constraint permits only numeric types, and {@code null} gets a variable whose
+     * constraint permits only nullable types. So {@code 1.f} and {@code null.f} fail because the value is not a record
+     * that is not nullable, not because its type is not known.
      */
     private static boolean canBeRecord(@Nonnull final VariableTerm variableTerm) {
         final Constraint constraint = variableTerm.variable().constraint;
-        return !variableTerm.isNullable() && constraint.kinds() == null && !constraint.isNullable()
-                && !(constraint.structure() instanceof ArrayTerm);
+        return !variableTerm.isNullable() && constraint.kinds() == null && !constraint.isNullable();
     }
 
     @Nonnull
@@ -891,7 +1005,7 @@ final class TypeInference {
         final Term a = prune(first);
         final Term b = prune(second);
         if (a instanceof VariableTerm variableTerm) {
-            return bind(variableTerm, b);
+            return b instanceof VariableTerm other ? link(variableTerm, other) : bind(variableTerm, b);
         }
         if (b instanceof VariableTerm variableTerm) {
             return bind(variableTerm, a);
@@ -903,14 +1017,19 @@ final class TypeInference {
     }
 
     /**
-     * Unifies two terms of the same structure part by part.
+     * Unifies two terms of the same structure part by part, with equal nullabilities.
      */
     private boolean unifyParts(@Nonnull final Term a, @Nonnull final Term b) {
+        if (a instanceof LeafTerm leafA && b instanceof LeafTerm leafB) {
+            return leafA.type().equals(leafB.type()) && nullabilities.equate(leafA.nullability(), leafB.nullability());
+        }
         if (a instanceof ArrayTerm arrayA && b instanceof ArrayTerm arrayB) {
-            return arrayA.isNullable() == arrayB.isNullable() && tryUnify(arrayA.elementType(), arrayB.elementType());
+            return nullabilities.equate(arrayA.nullability(), arrayB.nullability())
+                    && tryUnify(arrayA.elementType(), arrayB.elementType());
         }
         if (a instanceof RecordTerm recordA && b instanceof RecordTerm recordB) {
-            if (recordA.isNullable() != recordB.isNullable() || recordA.fields().size() != recordB.fields().size()) {
+            if (recordA.fields().size() != recordB.fields().size()
+                    || !nullabilities.equate(recordA.nullability(), recordB.nullability())) {
                 return false;
             }
             for (int i = 0; i < recordA.fields().size(); i++) {
@@ -924,8 +1043,8 @@ final class TypeInference {
             return true;
         }
         if (a instanceof FunctionTerm functionA && b instanceof FunctionTerm functionB) {
-            if (functionA.isNullable() != functionB.isNullable()
-                    || functionA.parameterTypes().size() != functionB.parameterTypes().size()) {
+            if (functionA.parameterTypes().size() != functionB.parameterTypes().size()
+                    || !nullabilities.equate(functionA.nullability(), functionB.nullability())) {
                 return false;
             }
             for (int i = 0; i < functionA.parameterTypes().size(); i++) {
@@ -945,36 +1064,177 @@ final class TypeInference {
     }
 
     /**
-     * Binds the variable of a variable term so that the term stands for the target, if the constraint of the variable
-     * and the absence of promotions allow that.
+     * Requires the type of a value to be a subtype of an expected type, see {@link #requireSubtype}.
+     *
+     * @param message the message of the exception if the requirement is deferred and fails when it is checked
+     */
+    private boolean tryRequireSubtype(@Nonnull final Term value, @Nonnull final Term expected,
+                                      @Nonnull final String message) {
+        final Term source = prune(value);
+        final Term target = prune(expected);
+        if (source instanceof VariableTerm sourceVariable && target instanceof VariableTerm targetVariable) {
+            if (sourceVariable.variable() == targetVariable.variable()) {
+                // T? is a subtype of T only if T is nullable itself; T is a subtype of T and of T?
+                return !sourceVariable.isNullable() || targetVariable.isNullable()
+                        || constrain(sourceVariable.variable(), Constraint.NULLABLE);
+            }
+            deferRequirement(new DeferredSubtypeRequirement(source, target, message));
+            return true;
+        }
+        if (source instanceof VariableTerm sourceVariable) {
+            return bindToShape(sourceVariable, target)
+                    && requireSubtypeByParts(decompose(prune(source)), decompose(target), message);
+        }
+        if (target instanceof VariableTerm targetVariable) {
+            return bindToShape(targetVariable, source)
+                    && requireSubtypeByParts(decompose(source), decompose(prune(target)), message);
+        }
+        if (source instanceof Known knownSource && target instanceof Known knownTarget) {
+            return knownSource.type().isSubtypeOf(knownTarget.type());
+        }
+        return requireSubtypeByParts(decompose(source), decompose(target), message);
+    }
+
+    /**
+     * Adds the nullability constraints of a subtype requirement between two terms of the same structure, part by part.
+     */
+    private boolean requireSubtypeByParts(@Nonnull final Term a, @Nonnull final Term b, @Nonnull final String message) {
+        if (a instanceof LeafTerm leafA && b instanceof LeafTerm leafB) {
+            return leafA.type().equals(leafB.type())
+                    && nullabilities.constrain(leafA.nullability(), leafB.nullability());
+        }
+        if (a instanceof ArrayTerm arrayA && b instanceof ArrayTerm arrayB) {
+            return nullabilities.constrain(arrayA.nullability(), arrayB.nullability())
+                    && tryRequireSubtype(arrayA.elementType(), arrayB.elementType(), message);
+        }
+        if (a instanceof RecordTerm recordA && b instanceof RecordTerm recordB) {
+            if (recordA.fields().size() != recordB.fields().size()
+                    || !nullabilities.constrain(recordA.nullability(), recordB.nullability())) {
+                return false;
+            }
+            for (int i = 0; i < recordA.fields().size(); i++) {
+                final FieldTerm fieldA = recordA.fields().get(i);
+                final FieldTerm fieldB = recordB.fields().get(i);
+                if (!fieldA.name().equals(fieldB.name()) || !fieldA.number().equals(fieldB.number())
+                        || !tryRequireSubtype(fieldA.type(), fieldB.type(), message)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        if (a instanceof FunctionTerm functionA && b instanceof FunctionTerm functionB) {
+            if (functionA.parameterTypes().size() != functionB.parameterTypes().size()
+                    || !nullabilities.constrain(functionA.nullability(), functionB.nullability())) {
+                return false;
+            }
+            for (int i = 0; i < functionA.parameterTypes().size(); i++) {
+                // the order is reversed: the function must take each argument that the other function takes
+                if (!tryRequireSubtype(functionB.parameterTypes().get(i), functionA.parameterTypes().get(i),
+                        message)) {
+                    return false;
+                }
+            }
+            return tryRequireSubtype(functionA.resultType(), functionB.resultType(), message);
+        }
+        if (a instanceof StreamTerm streamA && b instanceof StreamTerm streamB) {
+            return tryRequireSubtype(streamA.elementType(), streamB.elementType(), message);
+        }
+        if (a instanceof MetaTerm metaA && b instanceof MetaTerm metaB) {
+            // a token names exactly one type, so a meta type has no subtypes
+            return tryUnify(metaA.type(), metaB.type());
+        }
+        return false;
+    }
+
+    /**
+     * Binds the variable of a variable term to the shape of another term, with new open nullabilities, so that a
+     * subtype requirement can relate the nullabilities of the two. If the variable occurs as {@code T?}, the
+     * nullability of {@code T} itself is new too, and the variable term is nullable at its top. So {@code T?} cannot
+     * get the shape of a type that cannot be nullable.
+     */
+    private boolean bindToShape(@Nonnull final VariableTerm variableTerm, @Nonnull final Term other) {
+        final Variable variable = variableTerm.variable();
+        if (occurs(variable, other)) {
+            return false;
+        }
+        final Term shape = copyShape(other);
+        if ((variableTerm.isNullable() && !canBeNullable(shape)) || !allowsKinds(variable.constraint, shape)
+                || (variable.constraint.isNullable() && !nullabilities.require(top(shape), true))) {
+            return false;
+        }
+        setBinding(variable, shape);
+        return true;
+    }
+
+    /**
+     * Returns a term of the shape of a term that is not a variable term, with a new open nullability for each part.
+     * An open variable in the term becomes a new open variable, which the subtype requirement of the parts relates to
+     * it. A meta type has no subtypes, so its copy is the term itself.
+     */
+    @Nonnull
+    private Term copyShape(@Nonnull final Term term) {
+        final Term decomposed = decompose(term);
+        if (decomposed instanceof LeafTerm leafTerm) {
+            // void has no values, so it is never nullable
+            return new LeafTerm(leafTerm.type(),
+                    leafTerm.type().isVoid() ? Nullabilities.NOT_NULLABLE : nullabilities.newNullability());
+        }
+        if (decomposed instanceof ArrayTerm arrayTerm) {
+            return new ArrayTerm(nullabilities.newNullability(), copyPart(arrayTerm.elementType()));
+        }
+        if (decomposed instanceof RecordTerm recordTerm) {
+            return new RecordTerm(nullabilities.newNullability(), recordTerm.fields()
+                    .stream()
+                    .map(field -> new FieldTerm(copyPart(field.type()), field.name(), field.number()))
+                    .collect(ImmutableList.toImmutableList()));
+        }
+        if (decomposed instanceof FunctionTerm functionTerm) {
+            return new FunctionTerm(nullabilities.newNullability(), functionTerm.parameterTypes()
+                    .stream()
+                    .map(this::copyPart)
+                    .collect(ImmutableList.toImmutableList()), copyPart(functionTerm.resultType()));
+        }
+        if (decomposed instanceof StreamTerm streamTerm) {
+            return new StreamTerm(copyPart(streamTerm.elementType()));
+        }
+        return decomposed;
+    }
+
+    @Nonnull
+    private Term copyPart(@Nonnull final Term part) {
+        final Term pruned = prune(part);
+        return pruned instanceof VariableTerm
+                ? new VariableTerm(newVariable(Constraint.ANY), false)
+                : copyShape(pruned);
+    }
+
+    /**
+     * Binds the variable of a variable term so that the term denotes the target, if the constraint of the variable
+     * allows that.
      */
     private boolean bind(@Nonnull final VariableTerm variableTerm, @Nonnull final Term target) {
-        if (target instanceof VariableTerm targetVariableTerm) {
-            return link(variableTerm, targetVariableTerm);
-        }
         final Variable variable = variableTerm.variable();
         if (occurs(variable, target)) {
             return false;
         }
+        final Term decomposed = decompose(target);
         final Term value;
         if (variableTerm.isNullable()) {
-            // T? stands for the target, which must be nullable then; T is the target itself only if T must be
-            // nullable, and the target without its nullability otherwise
-            final Term nonNullableTarget = withoutNullability(target);
-            if (nonNullableTarget == null) {
+            // T? denotes the target, which must be nullable then; T has the parts of the target and a nullability
+            // of its own, which is "nullable" only if T must be nullable
+            if (!canBeNullable(decomposed) || !nullabilities.require(top(decomposed), true)) {
                 return false;
             }
-            value = variable.constraint.isNullable() ? target : nonNullableTarget;
+            final Nullability own =
+                    variable.constraint.isNullable() ? Nullabilities.NULLABLE : nullabilities.newNullability();
+            value = withTop(decomposed, own);
         } else {
+            if (variable.constraint.isNullable() && !nullabilities.require(top(decomposed), true)) {
+                return false;
+            }
             value = target;
         }
-        if (!allows(variable.constraint, value)) {
-            return false;
-        }
-        // the variable of a record or an array constructor stands for its structure, made nullable or not
-        final Term structure = variable.constraint.structure();
-        final Term nonNullableValue = withoutNullability(value);
-        if (structure != null && !tryUnify(structure, nonNullableValue == null ? value : nonNullableValue)) {
+        if (!allowsKinds(variable.constraint, value)) {
             return false;
         }
         setBinding(variable, value);
@@ -1000,13 +1260,10 @@ final class TypeInference {
 
     /**
      * Binds a variable to a term over another variable. The constraint of the variable moves to the other variable,
-     * without the requirement to be nullable if the term is the nullable version of the other variable, which meets it.
-     * The binding fails if the variable occurs in the structure of the other variable, as in {@code T = (a: T)}.
+     * without the requirement to be nullable if the term is the nullable version of the other variable, which satisfies
+     * it.
      */
     private boolean bindToVariable(@Nonnull final Variable variable, @Nonnull final VariableTerm target) {
-        if (occurs(variable, target)) {
-            return false;
-        }
         final Constraint moved = target.isNullable() ? variable.constraint.withoutNullability() : variable.constraint;
         if (!constrain(target.variable(), moved)) {
             return false;
@@ -1016,25 +1273,15 @@ final class TypeInference {
     }
 
     /**
-     * Adds a constraint to a variable, if a type can meet both the new and the existing one. If both constraints have
-     * a structure, the two structures must stand for the same record or array. The variable must not occur in its
-     * structure, which would be an infinite type.
+     * Adds a constraint to a variable, if a type can satisfy both the new and the existing one.
      */
     private boolean constrain(@Nonnull final Variable variable, @Nonnull final Constraint constraint) {
         final Optional<Constraint> combined = variable.constraint.and(constraint);
         if (combined.isEmpty()) {
             return false;
         }
-        final Term structure = variable.constraint.structure();
-        final Term otherStructure = constraint.structure();
-        if (structure != null && otherStructure != null && !tryUnify(structure, otherStructure)) {
-            return false;
-        }
-        final Term combinedStructure = combined.get().structure();
-        if (combinedStructure != null && occurs(variable, combinedStructure)) {
-            return false;
-        }
-        remember(variable);
+        final Constraint previous = variable.constraint;
+        remember(() -> variable.constraint = previous);
         variable.constraint = combined.get();
         return true;
     }
@@ -1043,101 +1290,183 @@ final class TypeInference {
      * Binds a variable, which a running trial unification undoes later.
      */
     private void setBinding(@Nonnull final Variable variable, @Nonnull final Term binding) {
-        remember(variable);
+        final Term previous = variable.binding;
+        remember(() -> variable.binding = previous);
         variable.binding = binding;
     }
 
     /**
-     * Records the state of a variable before a change, if a trial unification is running, see {@link #wouldUnify}.
+     * Records an action that undoes a change, if a trial unification is running, see {@link #wouldUnify}.
      */
-    private void remember(@Nonnull final Variable variable) {
+    private void remember(@Nonnull final Runnable undo) {
         if (trail != null) {
-            trail.add(new VariableState(variable, variable.binding, variable.constraint));
+            trail.add(undo);
         }
     }
 
     /**
-     * Returns whether a constraint allows a term that is not a variable term, as far as its kinds and its nullability
-     * go. {@link #bind} checks the structure of a constraint.
+     * Defers a subtype requirement between two open variables until one of the two variables is bound.
      */
-    private static boolean allows(@Nonnull final Constraint constraint, @Nonnull final Term term) {
-        if (term instanceof Known known) {
-            return constraint.allows(known.type());
-        }
-        // an array, record, function, or stream type: only a constraint without kinds allows one, such as the one of
-        // null or of a record constructor
-        return constraint.kinds() == null && (!constraint.isNullable() || isNullable(term));
-    }
-
-    private static boolean isNullable(@Nonnull final Term term) {
-        if (term instanceof ArrayTerm arrayTerm) {
-            return arrayTerm.isNullable();
-        }
-        if (term instanceof RecordTerm recordTerm) {
-            return recordTerm.isNullable();
-        }
-        if (term instanceof FunctionTerm functionTerm) {
-            return functionTerm.isNullable();
-        }
-        // a stream type or a meta type, which is never nullable
-        return false;
+    private void deferRequirement(@Nonnull final DeferredSubtypeRequirement requirement) {
+        deferredRequirements.add(requirement);
+        remember(() -> deferredRequirements.remove(deferredRequirements.size() - 1));
     }
 
     /**
-     * Returns a term that is not a variable term without its nullability, or {@code null} if it is not nullable.
+     * Checks each deferred subtype requirement of which one term is not an open variable now, see
+     * {@link #requireSubtype}. A check can bind more variables, so the method repeats until each deferred requirement
+     * is between two different open variables.
+     *
+     * @return the requirement that fails, or {@code null} if none does
      */
     @Nullable
-    private static Term withoutNullability(@Nonnull final Term term) {
-        if (term instanceof Known known) {
-            return known.type().isNullable() ? new Known(known.type().withNullability(false)) : null;
+    private DeferredSubtypeRequirement checkDeferredRequirements() {
+        int index = 0;
+        while (index < deferredRequirements.size()) {
+            final DeferredSubtypeRequirement requirement = deferredRequirements.get(index);
+            if (prune(requirement.value()) instanceof VariableTerm value
+                    && prune(requirement.expected()) instanceof VariableTerm expected
+                    && value.variable() != expected.variable()) {
+                index++;
+            } else {
+                final int removedIndex = index;
+                deferredRequirements.remove(removedIndex);
+                remember(() -> deferredRequirements.add(removedIndex, requirement));
+                if (!tryRequireSubtype(requirement.value(), requirement.expected(), requirement.message())) {
+                    return requirement;
+                }
+                index = 0;
+            }
         }
-        if (term instanceof ArrayTerm arrayTerm) {
-            return arrayTerm.isNullable() ? new ArrayTerm(false, arrayTerm.elementType()) : null;
+        return null;
+    }
+
+    private void checkDeferredRequirementsOrThrow() {
+        final DeferredSubtypeRequirement failed = checkDeferredRequirements();
+        if (failed != null) {
+            throw new IllegalArgumentException(failed.message());
         }
-        if (term instanceof RecordTerm recordTerm) {
-            return recordTerm.isNullable() ? new RecordTerm(false, recordTerm.fields()) : null;
+    }
+
+    /**
+     * Returns whether a constraint allows a term that is not a variable term, as far as its kinds go: a constraint
+     * with kinds allows only a primitive type of one of them.
+     */
+    private static boolean allowsKinds(@Nonnull final Constraint constraint, @Nonnull final Term term) {
+        final ImmutableSet<IPrimitiveType.Kind> kinds = constraint.kinds();
+        if (kinds == null) {
+            return true;
         }
-        if (term instanceof FunctionTerm functionTerm) {
-            return functionTerm.isNullable()
-                    ? new FunctionTerm(false, functionTerm.parameterTypes(), functionTerm.resultType())
-                    : null;
+        return decompose(term) instanceof LeafTerm leafTerm && leafTerm.type() instanceof IPrimitiveType primitiveType
+                && kinds.contains(primitiveType.kind());
+    }
+
+    /**
+     * Returns whether the type of a term that is not a variable term and not a known term has a nullable version.
+     * Void, a stream type, and a meta type have none, see {@link #nullable}.
+     */
+    private static boolean canBeNullable(@Nonnull final Term decomposed) {
+        return !(decomposed instanceof StreamTerm || decomposed instanceof MetaTerm
+                || (decomposed instanceof LeafTerm leafTerm && leafTerm.type().isVoid()));
+    }
+
+    /**
+     * Returns the nullability of the top of a term that is not a variable term and not a known term.
+     */
+    @Nonnull
+    private static Nullability top(@Nonnull final Term decomposed) {
+        if (decomposed instanceof LeafTerm leafTerm) {
+            return leafTerm.nullability();
+        }
+        if (decomposed instanceof ArrayTerm arrayTerm) {
+            return arrayTerm.nullability();
+        }
+        if (decomposed instanceof RecordTerm recordTerm) {
+            return recordTerm.nullability();
+        }
+        if (decomposed instanceof FunctionTerm functionTerm) {
+            return functionTerm.nullability();
         }
         // a stream type or a meta type, which is never nullable
-        return null;
+        return Nullabilities.NOT_NULLABLE;
+    }
+
+    /**
+     * Returns a term that is not a variable term and not a known term with another nullability at its top. A stream
+     * type and a meta type have no nullability, so they stay as they are.
+     */
+    @Nonnull
+    private static Term withTop(@Nonnull final Term decomposed, @Nonnull final Nullability nullability) {
+        if (decomposed instanceof LeafTerm leafTerm) {
+            return new LeafTerm(leafTerm.type(), nullability);
+        }
+        if (decomposed instanceof ArrayTerm arrayTerm) {
+            return new ArrayTerm(nullability, arrayTerm.elementType());
+        }
+        if (decomposed instanceof RecordTerm recordTerm) {
+            return new RecordTerm(nullability, recordTerm.fields());
+        }
+        if (decomposed instanceof FunctionTerm functionTerm) {
+            return new FunctionTerm(nullability, functionTerm.parameterTypes(), functionTerm.resultType());
+        }
+        return decomposed;
     }
 
     /**
      * Returns whether a variable occurs in a term. A variable must not be bound to a term it occurs in, as in
-     * {@code T = [T]}: that would be an infinite type. The structure of an open variable is a part of its type, so the
-     * variable also occurs in a term if it occurs in the structure of an open variable of the term.
+     * {@code T = [T]}: that would be an infinite type. A deferred subtype requirement between two open variables makes
+     * their shapes equal. So the variable also occurs in the term if a variable that such requirements relate to it
+     * occurs there. Example: in {@code pair(a: x, b: (a: x))} with {@code pair<T>(a: T, b: T)}, where the type of
+     * {@code x} is open, the type of {@code x} must be a subtype of {@code T} and of the type of the field of the
+     * record. So {@code T} cannot be that record.
      */
-    private static boolean occurs(@Nonnull final Variable variable, @Nonnull final Term term) {
+    private boolean occurs(@Nonnull final Variable variable, @Nonnull final Term term) {
+        final Set<Variable> connected = new LinkedHashSet<>();
+        connected.add(variable);
+        boolean changed = true;
+        while (changed) {
+            changed = false;
+            for (final DeferredSubtypeRequirement requirement : deferredRequirements) {
+                if (prune(requirement.value()) instanceof VariableTerm value
+                        && prune(requirement.expected()) instanceof VariableTerm expected
+                        && connected.contains(value.variable()) != connected.contains(expected.variable())) {
+                    connected.add(value.variable());
+                    connected.add(expected.variable());
+                    changed = true;
+                }
+            }
+        }
+        return occursAny(connected, term);
+    }
+
+    private static boolean occursAny(@Nonnull final Set<Variable> variables, @Nonnull final Term term) {
         final Term pruned = prune(term);
         if (pruned instanceof VariableTerm variableTerm) {
-            final Term structure = variableTerm.variable().constraint.structure();
-            return variableTerm.variable() == variable || (structure != null && occurs(variable, structure));
+            return variables.contains(variableTerm.variable());
         }
         if (pruned instanceof ArrayTerm arrayTerm) {
-            return occurs(variable, arrayTerm.elementType());
+            return occursAny(variables, arrayTerm.elementType());
         }
         if (pruned instanceof RecordTerm recordTerm) {
-            return recordTerm.fields().stream().anyMatch(field -> occurs(variable, field.type()));
+            return recordTerm.fields().stream().anyMatch(field -> occursAny(variables, field.type()));
         }
         if (pruned instanceof FunctionTerm functionTerm) {
-            return functionTerm.parameterTypes().stream().anyMatch(parameterType -> occurs(variable, parameterType))
-                    || occurs(variable, functionTerm.resultType());
+            return functionTerm.parameterTypes()
+                    .stream()
+                    .anyMatch(parameterType -> occursAny(variables, parameterType))
+                    || occursAny(variables, functionTerm.resultType());
         }
         if (pruned instanceof StreamTerm streamTerm) {
-            return occurs(variable, streamTerm.elementType());
+            return occursAny(variables, streamTerm.elementType());
         }
         if (pruned instanceof MetaTerm metaTerm) {
-            return occurs(variable, metaTerm.type());
+            return occursAny(variables, metaTerm.type());
         }
         return false;
     }
 
     /**
-     * Returns the term that a term stands for at its top level. The method follows the bindings of variables until it
+     * Returns the term that a term denotes at its top level. The method follows the bindings of variables until it
      * gets a term that is not a bound variable. It does not go into the parts of a compound term, and it changes
      * nothing. For a variable that occurs as {@code T?}, it makes the result nullable. Example: if
      * {@code vX := vP2} and {@code vP2 := [vT]}, the term {@code vX} prunes to {@code [vT]}, also if {@code vT} is
@@ -1156,12 +1485,13 @@ final class TypeInference {
 
     /**
      * Returns a term for the type of a term made nullable. For a variable term, that is the variable as {@code T?}, so
-     * the result stands for the type of the variable made nullable once the variable is bound. The visitor uses it for
-     * {@code #nullable(x)}, whose type is the type of {@code x} made nullable.
+     * the result denotes the type of the variable made nullable once the variable is bound. The visitor uses it for
+     * {@code #nullable(x)}, whose type is the type of {@code x} made nullable, and for the value of an {@code if let},
+     * which must be nullable.
      *
-     * @param term the term, which must not stand for a stream type or a meta type
+     * @param term the term, which must not denote a stream type, a meta type, or {@code void}
      * @return the term of the nullable version of the type
-     * @throws IllegalArgumentException if the term stands for a stream type or a meta type
+     * @throws IllegalArgumentException if the term denotes a stream type, a meta type, or {@code void}
      */
     @Nonnull
     static Term nullable(@Nonnull final Term term) {
@@ -1171,22 +1501,26 @@ final class TypeInference {
         if (term instanceof VariableTerm variableTerm) {
             return new VariableTerm(variableTerm.variable(), true);
         }
+        if (term instanceof LeafTerm leafTerm) {
+            Preconditions.checkArgument(!leafTerm.type().isVoid(), "void cannot be nullable");
+            return new LeafTerm(leafTerm.type(), Nullabilities.NULLABLE);
+        }
         if (term instanceof ArrayTerm arrayTerm) {
-            return new ArrayTerm(true, arrayTerm.elementType());
+            return new ArrayTerm(Nullabilities.NULLABLE, arrayTerm.elementType());
         }
         if (term instanceof RecordTerm recordTerm) {
-            return new RecordTerm(true, recordTerm.fields());
+            return new RecordTerm(Nullabilities.NULLABLE, recordTerm.fields());
         }
         if (term instanceof FunctionTerm functionTerm) {
-            return new FunctionTerm(true, functionTerm.parameterTypes(), functionTerm.resultType());
+            return new FunctionTerm(Nullabilities.NULLABLE, functionTerm.parameterTypes(), functionTerm.resultType());
         }
         throw new IllegalArgumentException("a stream type or a meta type cannot be nullable");
     }
 
     /**
-     * Returns a term of the structure of a known array, record, function, stream, or meta type, whose parts are terms
-     * of their own, so that it can be unified part by part with a term that contains variables. Other terms are
-     * returned as they are.
+     * Returns a term of the structure of a known type, whose parts are terms of their own and whose nullabilities are
+     * the constants of the known type, so that it can be unified part by part with a term that contains variables. A
+     * known type without parts becomes a {@code LeafTerm}. Other terms are returned as they are.
      */
     @Nonnull
     private static Term decompose(@Nonnull final Term term) {
@@ -1194,17 +1528,18 @@ final class TypeInference {
             return term;
         }
         final IType type = known.type();
+        final Nullability nullability = Nullabilities.of(type.isNullable());
         if (type instanceof IArrayType arrayType) {
-            return new ArrayTerm(arrayType.isNullable(), new Known(arrayType.elementType()));
+            return new ArrayTerm(nullability, new Known(arrayType.elementType()));
         }
         if (type instanceof IRecordType recordType) {
-            return new RecordTerm(recordType.isNullable(), recordType.fields()
+            return new RecordTerm(nullability, recordType.fields()
                     .stream()
                     .map(field -> new FieldTerm(new Known(field.type()), field.name(), field.number()))
                     .collect(ImmutableList.toImmutableList()));
         }
         if (type instanceof IFunctionType functionType) {
-            return new FunctionTerm(functionType.isNullable(), functionType.parameterTypes()
+            return new FunctionTerm(nullability, functionType.parameterTypes()
                     .stream()
                     .<Term>map(Known::new)
                     .collect(ImmutableList.toImmutableList()), new Known(functionType.resultType()));
@@ -1215,7 +1550,7 @@ final class TypeInference {
         if (type instanceof IMetaType metaType) {
             return new MetaTerm(new Known(metaType.type()));
         }
-        return term;
+        return new LeafTerm(type.withNullability(false), nullability);
     }
 
     /**
@@ -1230,17 +1565,18 @@ final class TypeInference {
             final Variable variable = substitution.get(genericType.name());
             return variable == null ? new Known(type) : new VariableTerm(variable, genericType.isNullable());
         }
+        final Nullability nullability = Nullabilities.of(type.isNullable());
         if (type instanceof IArrayType arrayType) {
-            return new ArrayTerm(arrayType.isNullable(), toTerm(arrayType.elementType(), substitution));
+            return new ArrayTerm(nullability, toTerm(arrayType.elementType(), substitution));
         }
         if (type instanceof IRecordType recordType) {
-            return new RecordTerm(recordType.isNullable(), recordType.fields()
+            return new RecordTerm(nullability, recordType.fields()
                     .stream()
                     .map(field -> new FieldTerm(toTerm(field.type(), substitution), field.name(), field.number()))
                     .collect(ImmutableList.toImmutableList()));
         }
         if (type instanceof IFunctionType functionType) {
-            return new FunctionTerm(functionType.isNullable(), functionType.parameterTypes()
+            return new FunctionTerm(nullability, functionType.parameterTypes()
                     .stream()
                     .map(parameterType -> toTerm(parameterType, substitution))
                     .collect(ImmutableList.toImmutableList()), toTerm(functionType.resultType(), substitution));
@@ -1270,28 +1606,31 @@ final class TypeInference {
         private final Constraint constraint;
 
         LiteralKind(@Nullable final ImmutableSet<IPrimitiveType.Kind> kinds, final boolean isNullable) {
-            this.constraint = new Constraint(kinds, null, isNullable);
+            this.constraint = new Constraint(kinds, isNullable);
         }
     }
 
     /**
-     * A type that can contain inference variables. An {@link IType} cannot contain them, so the fragments contain no
-     * terms. The visitor gets terms from {@link TypeInference#known}, {@link TypeInference#unknown},
-     * {@link TypeInference#literal}, {@link TypeInference#recordConstructor}, {@link TypeInference#function},
-     * {@link TypeInference#array}, {@link TypeInference#stream}, {@link TypeInference#meta}, and
-     * {@link TypeInference#instantiate}. It gives the terms back to {@link TypeInference}, and it does not look into
-     * them. Only {@link TypeInference} does that.
+     * A type that can contain inference variables and open nullabilities. An {@link IType} cannot contain them, so the
+     * fragments contain no terms. The visitor gets terms from {@link TypeInference#known},
+     * {@link TypeInference#unknown}, {@link TypeInference#literal}, {@link TypeInference#recordConstructor},
+     * {@link TypeInference#arrayConstructor}, {@link TypeInference#closure}, {@link TypeInference#enumValue},
+     * {@link TypeInference#function}, {@link TypeInference#array}, {@link TypeInference#stream},
+     * {@link TypeInference#meta}, and {@link TypeInference#instantiate}. It gives the terms back to
+     * {@link TypeInference}, and it does not read their parts. Only {@link TypeInference} does that.
      *
-     * <p>A {@code Known} term holds a type without variables. A {@code VariableTerm} refers to a variable. Each type
-     * that contains other types has a compound term kind, with a term for each part: {@code ArrayTerm},
-     * {@code RecordTerm}, {@code FunctionTerm}, {@code StreamTerm}, and {@code MetaTerm}. A {@code VariableTerm} can be
-     * in each part position. So a term can describe a type with unknown parts, for example {@code [vT]}, an array of an
-     * unknown element type. The interface is sealed, and these seven records in this file are its only
-     * implementations.</p>
+     * <p>A {@code Known} term contains a type without variables, whose nullabilities are fixed. A {@code VariableTerm}
+     * refers to a variable. A {@code LeafTerm} contains a type without parts and its nullability, which can be open.
+     * Each type that contains other types has a compound term kind, with a term for each part: {@code ArrayTerm},
+     * {@code RecordTerm}, {@code FunctionTerm}, {@code StreamTerm}, and {@code MetaTerm}; the first three also have a
+     * nullability. Each part of a term can be a {@code VariableTerm}. So a term can describe a type with unknown
+     * parts, for example {@code [vT]}, an array of an unknown element type. The interface is sealed, and these eight
+     * records in this file are its only implementations.</p>
      *
-     * <p>All terms are immutable records. But a {@code VariableTerm} refers to a {@link Variable}, which is mutable. So
-     * the type that a term stands for changes when {@link TypeInference#unify} binds a variable in it. Example: after
-     * {@code vT := int}, the term {@code [vT]} stands for {@code [int]}, and the term itself is unchanged.</p>
+     * <p>All terms are immutable records. But a {@code VariableTerm} refers to a {@link Variable}, and a term refers to
+     * {@link Nullability} objects, which are mutable. So the type that a term denotes changes when the inference
+     * binds a variable in it or decides one of its nullabilities. Example: after {@code vT := int}, the term
+     * {@code [vT]} denotes an array of ints, and the term itself is unchanged.</p>
      */
     sealed interface Term {
     }
@@ -1353,39 +1692,51 @@ final class TypeInference {
     }
 
     /**
-     * The state of a variable before a trial unification changed it, see {@link TypeInference#wouldUnify}.
+     * A subtype requirement between two open variables, which the inference defers until one of the two variables is
+     * bound, see {@link TypeInference#requireSubtype}.
      *
-     * @param variable the variable
-     * @param binding the binding of the variable before the change
-     * @param constraint the constraint of the variable before the change
+     * @param value the term of the type of the value
+     * @param expected the term of the expected type
+     * @param message the message of the exception if the requirement fails when the inference checks it
      */
-    private record VariableState(@Nonnull Variable variable, @Nullable Term binding, @Nonnull Constraint constraint) {
+    private record DeferredSubtypeRequirement(@Nonnull Term value, @Nonnull Term expected, @Nonnull String message) {
     }
 
     /**
-     * A type without inference variables. No inference can change it.
+     * A type without inference variables, whose nullabilities are fixed. No inference can change it.
      */
     private record Known(@Nonnull IType type) implements Term {
     }
 
     /**
-     * A reference to an inference variable. It stands for the type of the variable, made nullable if
+     * A type without parts and with a nullability that can be open: a primitive type, a vector type, an enum type, an
+     * extern type, or a type parameter of a function, which a statement in the body of the function uses as a type.
+     *
+     * @param type the type, not nullable
+     * @param nullability the nullability of the type
+     */
+    private record LeafTerm(@Nonnull IType type, @Nonnull Nullability nullability) implements Term {
+    }
+
+    /**
+     * A reference to an inference variable. It denotes the type of the variable, made nullable if
      * {@code isNullable}, as {@code T?} does. Several terms can refer to one variable, so one binding changes all of
      * them.
      */
     private record VariableTerm(@Nonnull Variable variable, boolean isNullable) implements Term {
     }
 
-    private record ArrayTerm(boolean isNullable, @Nonnull Term elementType) implements Term {
+    private record ArrayTerm(@Nonnull Nullability nullability, @Nonnull Term elementType) implements Term {
     }
 
-    private record RecordTerm(boolean isNullable, @Nonnull ImmutableList<FieldTerm> fields) implements Term {
+    private record RecordTerm(@Nonnull Nullability nullability, @Nonnull ImmutableList<FieldTerm> fields)
+            implements Term {
     }
 
     private record FieldTerm(@Nonnull Term type, @Nonnull Optional<String> name, @Nonnull Optional<Integer> number) {
     }
 
-    private record FunctionTerm(boolean isNullable, @Nonnull ImmutableList<Term> parameterTypes,
+    private record FunctionTerm(@Nonnull Nullability nullability, @Nonnull ImmutableList<Term> parameterTypes,
                                 @Nonnull Term resultType) implements Term {
     }
 
@@ -1396,16 +1747,15 @@ final class TypeInference {
     }
 
     /**
-     * An inference variable: a type that the inference does not know yet. It is the only mutable object of an
-     * inference, and only {@link TypeInference} changes it.
+     * An inference variable: a type that the inference does not know yet. It and the nullabilities are the only mutable
+     * objects of an inference, and only {@link TypeInference} changes them.
      * <ul>
-     *     <li>{@code binding} is null while the variable is open. {@link TypeInference#unify} sets it one time, to a
-     *     term of any kind: a {@code Known} term, a {@code VariableTerm} that links the variable to another open
-     *     variable, or a compound term that can contain other variables. {@link TypeInference#solve()} can set it to
-     *     a default type.</li>
-     *     <li>{@code constraint} limits the terms that the variable can get. While the variable is open,
-     *     {@link TypeInference#unify} can narrow it. When {@link TypeInference#unify} links two open variables, the
-     *     constraint of the first variable moves to the second.</li>
+     *     <li>{@code binding} is null while the variable is open. The inference sets it one time, to a term of any
+     *     kind: a {@code Known} term, a {@code VariableTerm} that links the variable to another open variable, or a
+     *     term that can contain other variables. {@link TypeInference#solve()} can set it to a default type.</li>
+     *     <li>{@code constraint} limits the terms that the variable can get. While the variable is open, the inference
+     *     can narrow it. When the inference links two open variables, the constraint of the first variable moves to
+     *     the second.</li>
      * </ul>
      * Example: the literal {@code 42} gets a variable whose constraint permits only numeric types. So {@code bigint} is
      * a permitted binding, and {@code string} is not.
@@ -1423,36 +1773,20 @@ final class TypeInference {
 
     /**
      * What an inference variable requires of its type: a primitive type of one of the given kinds, or any type if there
-     * are no kinds; if there is a structure, the record or the array of that structure, nullable or not; and a
-     * nullable type if {@code isNullable}. The variable of a record constructor has its record as its structure, and
-     * the variable of an array constructor its array, so that the context can make the record or the array nullable,
-     * as it can make a literal nullable.
+     * are no kinds; and a nullable type if {@code isNullable}.
      *
      * @param kinds the kinds of primitive types allowed, or {@code null} for any type
-     * @param structure the record term or the array term, not nullable, that the type must be, made nullable or not,
-     *        or {@code null} for any type; a constraint has kinds or a structure, never both
      * @param isNullable whether the type must be nullable
      */
-    private record Constraint(@Nullable ImmutableSet<IPrimitiveType.Kind> kinds, @Nullable Term structure,
-                              boolean isNullable) {
+    private record Constraint(@Nullable ImmutableSet<IPrimitiveType.Kind> kinds, boolean isNullable) {
         @Nonnull
-        private static final Constraint ANY = new Constraint(null, null, false);
+        private static final Constraint ANY = new Constraint(null, false);
         @Nonnull
-        private static final Constraint NULLABLE = new Constraint(null, null, true);
+        private static final Constraint NULLABLE = new Constraint(null, true);
 
         /**
-         * Returns whether a type meets the kinds and the nullability of this constraint. {@link TypeInference#bind}
-         * checks the structure.
-         */
-        private boolean allows(@Nonnull final IType type) {
-            return (!isNullable || type.isNullable())
-                    && (kinds == null || (type instanceof IPrimitiveType primitiveType && kinds.contains(primitiveType.kind())));
-        }
-
-        /**
-         * Returns the constraint of a type that meets both this constraint and the other one, or empty if no type does.
-         * If both have a structure, the result has the structure of this one, and {@link TypeInference#constrain}
-         * unifies the two.
+         * Returns the constraint of a type that satisfies both this constraint and the other one, or empty if no type
+         * does.
          */
         @Nonnull
         private Optional<Constraint> and(@Nonnull final Constraint other) {
@@ -1467,28 +1801,20 @@ final class TypeInference {
             if (commonKinds != null && commonKinds.isEmpty()) {
                 return Optional.empty();
             }
-            final Term commonStructure = structure == null ? other.structure : structure;
-            if (commonKinds != null && commonStructure != null) {
-                // a primitive type is not a record or an array
-                return Optional.empty();
-            }
-            return Optional.of(new Constraint(commonKinds, commonStructure, isNullable || other.isNullable));
+            return Optional.of(new Constraint(commonKinds, isNullable || other.isNullable));
         }
 
         @Nonnull
         private Constraint withoutNullability() {
-            return new Constraint(kinds, structure, false);
+            return new Constraint(kinds, false);
         }
 
         /**
-         * Returns the type of a literal, a record constructor, or an array constructor that no equation determines: the
-         * first allowed kind in {@link #DEFAULT_KINDS}, or the structure, nullable only if this constraint requires it.
+         * Returns the type of a literal that no requirement determines: the first allowed kind in
+         * {@link #DEFAULT_KINDS}, nullable only if this constraint requires it.
          */
         @Nonnull
         private Optional<Term> defaultType() {
-            if (structure != null) {
-                return Optional.of(isNullable ? nullable(structure) : structure);
-            }
             if (kinds == null) {
                 return Optional.empty();
             }
