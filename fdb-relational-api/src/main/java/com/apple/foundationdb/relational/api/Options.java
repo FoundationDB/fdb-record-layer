@@ -245,14 +245,21 @@ public final class Options {
         CASE_SENSITIVE_IDENTIFIERS,
 
         /**
-         * Current plan hash mode. Must be a valid version or assumed current if not set.
+         * Current plan hash mode.
+         *
+         * @deprecated The engine decides the plan hash mode in which it produces continuations, and ignores this
+         * option.
          */
+        @Deprecated
         CURRENT_PLAN_HASH_MODE,
 
         /**
-         * Acceptable plan hash modes (string-delimited list). Allows the plan validation to utilize and accept
-         * an older plan hash mode.
+         * Acceptable plan hash modes (string-delimited list).
+         *
+         * @deprecated The engine decides which plan hash modes it accepts in a continuation, and ignores this
+         * option.
          */
+        @Deprecated
         VALID_PLAN_HASH_MODES,
 
         /**

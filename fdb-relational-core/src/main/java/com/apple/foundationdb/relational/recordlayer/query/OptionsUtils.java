@@ -31,30 +31,47 @@ import com.google.common.collect.ImmutableSet;
 
 import javax.annotation.Nonnull;
 import java.time.Instant;
-import java.util.Arrays;
 import java.util.Set;
 
 @API(API.Status.INTERNAL)
 public final class OptionsUtils {
 
+    /**
+     * The plan hash modes this engine accepts in a continuation. It contains {@link #CURRENT_PLAN_HASH_MODE}, and
+     * may contain a mode the engine does not produce yet, so that a later release can produce it without this one
+     * rejecting its continuations.
+     */
     @Nonnull
-    public static PlanHashable.PlanHashMode getCurrentPlanHashMode(@Nonnull final Options options) {
-        final String planHashModeAsString = options.getOption(Options.Name.CURRENT_PLAN_HASH_MODE);
-        return planHashModeAsString == null ?
-                PlanHashable.CURRENT_FOR_CONTINUATION :
-                PlanHashable.PlanHashMode.valueOf(planHashModeAsString);
+    private static final Set<PlanHashable.PlanHashMode> SUPPORTED_PLAN_HASH_MODES =
+            ImmutableSet.of(PlanHashable.PlanHashMode.VC0, PlanHashable.PlanHashMode.VC1);
+
+    /**
+     * The plan hash mode in which this engine produces continuations.
+     */
+    @Nonnull
+    private static final PlanHashable.PlanHashMode CURRENT_PLAN_HASH_MODE = PlanHashable.PlanHashMode.VC0;
+
+    /**
+     * Returns the plan hash mode in which this engine produces continuations. It is fixed by the engine: the
+     * deprecated option {@link Options.Name#CURRENT_PLAN_HASH_MODE} is ignored.
+     *
+     * @return the plan hash mode to produce continuations in
+     */
+    @Nonnull
+    public static PlanHashable.PlanHashMode getCurrentPlanHashMode() {
+        return CURRENT_PLAN_HASH_MODE;
     }
 
+    /**
+     * Returns the plan hash modes this engine accepts in a continuation. The set always contains
+     * {@link #getCurrentPlanHashMode()}. It is fixed by the engine: the deprecated option
+     * {@link Options.Name#VALID_PLAN_HASH_MODES} is ignored.
+     *
+     * @return the plan hash modes accepted in a continuation
+     */
     @Nonnull
-    public static Set<PlanHashable.PlanHashMode> getValidPlanHashModes(@Nonnull final Options options) {
-        final String planHashModesAsString = options.getOption(Options.Name.VALID_PLAN_HASH_MODES);
-        if (planHashModesAsString == null) {
-            return ImmutableSet.of(PlanHashable.CURRENT_FOR_CONTINUATION);
-        }
-
-        return Arrays.stream(planHashModesAsString.split(","))
-                .map(planHashModeAsString -> PlanHashable.PlanHashMode.valueOf(planHashModeAsString.trim()))
-                .collect(ImmutableSet.toImmutableSet());
+    public static Set<PlanHashable.PlanHashMode> getValidPlanHashModes() {
+        return SUPPORTED_PLAN_HASH_MODES;
     }
 
     @Nonnull

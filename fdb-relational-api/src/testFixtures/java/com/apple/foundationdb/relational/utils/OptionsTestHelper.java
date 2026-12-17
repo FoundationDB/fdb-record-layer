@@ -31,6 +31,7 @@ import java.util.List;
  */
 public class OptionsTestHelper {
 
+    @SuppressWarnings("deprecation") // every option, including deprecated ones, must still round-trip
     public static Options nonDefaultOptions() throws SQLException {
         Options.Builder builder = Options.builder();
         // Cannot do CONTINUATION, since the Impl class is in -core and not -api.
