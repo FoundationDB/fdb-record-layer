@@ -183,12 +183,28 @@ class ArraySortValueTest {
         }
     }
 
+    /**
+     * Tests the round trip through a fresh context, as a plan read from a continuation is: a record type is written in
+     * full where it first occurs and by reference after that, so it must be read back in the same order.
+     */
     @Test
     void serializationRoundTripPreservesValue() {
-        for (final ArraySortValue value : List.of(arraySort(Type.primitiveType(Type.TypeCode.LONG), null),
-                arraySort(ELEMENT_TYPE, null, sortKey("k", Direction.DESC_NULLS_FIRST), sortKey("v", Direction.ASC_NULLS_LAST)))) {
-            final PlanSerializationContext context = PlanSerializationContext.newForCurrentMode();
-            final Value deserialized = Value.fromValueProto(context, value.toValueProto(context));
+        final Type.Record nestedType = Type.Record.fromFields(false, List.of(
+                Type.Record.Field.of(ELEMENT_TYPE, Optional.of("e")),
+                Type.Record.Field.of(Type.primitiveType(Type.TypeCode.LONG), Optional.of("w"))));
+        final ArraySortValue.SortKey nestedKey = new ArraySortValue.SortKey(
+                FieldValue.resolveFieldPath(nestedType,
+                        List.of(new FieldValue.Accessor("e", -1), new FieldValue.Accessor("k", -1))),
+                Direction.DESC_NULLS_LAST);
+        final ArraySortValue.SortKey topLevelKey = new ArraySortValue.SortKey(
+                FieldValue.resolveFieldPath(nestedType, List.of(new FieldValue.Accessor("w", -1))),
+                Direction.ASC_NULLS_FIRST);
+        for (final ArraySortValue value : List.of(
+                arraySort(Type.primitiveType(Type.TypeCode.LONG), null),
+                arraySort(ELEMENT_TYPE, null, sortKey("k", Direction.DESC_NULLS_FIRST), sortKey("v", Direction.ASC_NULLS_LAST)),
+                arraySort(nestedType, null, nestedKey, topLevelKey))) {
+            final Value deserialized = Value.fromValueProto(PlanSerializationContext.newForCurrentMode(),
+                    value.toValueProto(PlanSerializationContext.newForCurrentMode()));
 
             assertThat(deserialized).isEqualTo(value);
             assertThat(deserialized.getResultType()).isEqualTo(value.getResultType());

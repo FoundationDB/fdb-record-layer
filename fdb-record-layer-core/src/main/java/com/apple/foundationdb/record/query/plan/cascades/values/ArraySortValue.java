@@ -210,14 +210,15 @@ public class ArraySortValue extends AbstractValue implements ValueWithChild {
     @Nonnull
     public static ArraySortValue fromProto(@Nonnull final PlanSerializationContext serializationContext,
                                            @Nonnull final PArraySortValue arraySortValueProto) {
+        // In the order toProto() writes them: a record type is written in full where it first occurs, which is the child.
+        final Value childValue =
+                Value.fromValueProto(serializationContext, Objects.requireNonNull(arraySortValueProto.getChildValue()));
         final List<SortKey> sortKeys = arraySortValueProto.getSortKeysList().stream()
                 .map(sortKeyProto -> new SortKey(
                         FieldValue.FieldPath.fromProto(serializationContext, sortKeyProto.getFieldPath()),
                         OrderedBytesHelpers.fromDirectionProto(sortKeyProto.getDirection())))
                 .collect(ImmutableList.toImmutableList());
-        return new ArraySortValue(
-                Value.fromValueProto(serializationContext, Objects.requireNonNull(arraySortValueProto.getChildValue())),
-                sortKeys);
+        return new ArraySortValue(childValue, sortKeys);
     }
 
     /**
