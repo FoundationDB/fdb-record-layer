@@ -23,7 +23,9 @@ package com.apple.foundationdb.record.query.plan.cascades;
 import com.apple.foundationdb.record.expressions.RecordKeyExpressionProto;
 import com.apple.foundationdb.record.metadata.expressions.NestingKeyExpression;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
+import com.apple.foundationdb.record.query.plan.cascades.typing.TypeRepository;
 import com.apple.foundationdb.record.query.plan.cascades.values.MessageHelpers;
+import com.google.common.base.Verify;
 import com.google.protobuf.Descriptors;
 import com.google.protobuf.Message;
 
@@ -64,6 +66,27 @@ public final class NullableArrayTypeUtils {
     public static Type.Record wrapperTypeFor(@Nonnull final Type elementType) {
         return Type.Record.fromFields(List.of(
                 Type.Record.Field.of(new Type.Array(elementType), Optional.of(getRepeatedFieldName()))));
+    }
+
+    /**
+     * Resolves the descriptor of the wrapper message for an array of {@code elementType} (see {@link #wrapperTypeFor}).
+     * Accumulators that collect elements into an array, such as those of {@code ARRAY_AGG()} and
+     * {@code ARRAY_CONCAT_AGG()}, wrap the collected elements in this message to serialize their partial state.
+     *
+     * <p>The descriptor is taken from the given plan-wide repository rather than built on the side, so that a restored
+     * element is backed by the same descriptor as a freshly collected one. The repository is guaranteed to hold the
+     * wrapper type, since it is built from the plan’s used types, and registering a (nullable) array type will register
+     * the wrapper along with it; see {@link Type.Array#defineProtoType} and {@link Type.Array#addProtoField}. A
+     * repository without it would be a plan-construction bug, which the repository itself reports.
+     *
+     * @param typeRepository the plan-wide repository to resolve the wrapper type in
+     * @param elementType the type of the array elements
+     * @return the descriptor of the wrapper message for {@code elementType}
+     */
+    @Nonnull
+    public static Descriptors.Descriptor wrapperDescriptorIn(@Nonnull final TypeRepository typeRepository,
+                                                             @Nonnull final Type elementType) {
+        return Verify.verifyNotNull(typeRepository.getMessageDescriptor(wrapperTypeFor(elementType)));
     }
 
     /**

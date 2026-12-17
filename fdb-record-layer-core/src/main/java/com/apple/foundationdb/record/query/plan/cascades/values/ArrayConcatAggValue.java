@@ -104,21 +104,6 @@ public class ArrayConcatAggValue extends AbstractValue implements AggregateValue
                 () -> new Type.Array(true, Verify.verifyNotNull(((Type.Array)child.getResultType()).getElementType())));
     }
 
-    /**
-     * Resolves the descriptor of the message the accumulator wraps its collected elements in for serialization. This is
-     * the same nullable-array wrapper {@link ArrayAggValue} uses, resolved the same way from the plan-wide repository.
-     *
-     * @param typeRepository the plan-wide repository to resolve the wrapper type in
-     * @param elementType the type of the collected elements
-     * @return the descriptor of the wrapper message for {@code elementType}
-     */
-    @Nonnull
-    private static Descriptors.Descriptor wrapperDescriptorIn(@Nonnull final TypeRepository typeRepository,
-                                                             @Nonnull final Type elementType) {
-        final Type.Record wrapperType = NullableArrayTypeUtils.wrapperTypeFor(elementType);
-        return Verify.verifyNotNull(typeRepository.getMessageDescriptor(wrapperType));
-    }
-
     @Nullable
     @Override
     public <M extends Message> Object eval(@Nullable final FDBRecordStoreBase<M> store,
@@ -144,7 +129,8 @@ public class ArrayConcatAggValue extends AbstractValue implements AggregateValue
             @Nonnull final TypeRepository typeRepository,
             @Nullable final List<RecordCursorProto.AccumulatorState> initialState) {
         final Type elementType = getElementType();
-        final Descriptors.Descriptor wrapperDescriptor = wrapperDescriptorIn(typeRepository, elementType);
+        final Descriptors.Descriptor wrapperDescriptor =
+                NullableArrayTypeUtils.wrapperDescriptorIn(typeRepository, elementType);
         if (initialState == null) {
             return new ArrayConcatAccumulator(wrapperDescriptor, typeRepository, elementType);
         } else {
