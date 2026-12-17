@@ -37,6 +37,7 @@ import com.apple.foundationdb.record.TestRecordsImportFlatProto;
 import com.apple.foundationdb.record.TestRecordsImportProto;
 import com.apple.foundationdb.record.TestRecordsIndexCompatProto;
 import com.apple.foundationdb.record.TestRecordsMultiProto;
+import com.apple.foundationdb.record.TestRecordsNestedMapProto;
 import com.apple.foundationdb.record.TestRecordsParentChildRelationshipProto;
 import com.apple.foundationdb.record.TestRecordsWithHeaderProto;
 import com.apple.foundationdb.record.TestRecordsWithUnionProto;
@@ -51,6 +52,7 @@ import com.apple.foundationdb.record.query.plan.cascades.predicates.ValuePredica
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
 import com.apple.foundationdb.record.query.plan.cascades.values.FieldValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.QuantifiedObjectValue;
+import com.apple.test.BooleanSource;
 import com.google.protobuf.Descriptors;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtensionContext;
@@ -61,8 +63,10 @@ import org.junit.jupiter.params.provider.ArgumentsSource;
 import org.junit.jupiter.params.support.ParameterDeclarations;
 
 import javax.annotation.Nonnull;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -72,6 +76,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import static com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper.OUTER_ENTRY;
 import static com.apple.foundationdb.record.metadata.Key.Expressions.field;
 import static org.hamcrest.MatcherAssert.assertThat;
 import static org.hamcrest.Matchers.is;
@@ -421,5 +426,62 @@ public class MetaDataProtoTest {
             assertEquals(expectedParameter1, LiteralKeyExpression.fromProtoValue(actualParameter1));
             assertEquals(expectedParameter2, LiteralKeyExpression.fromProtoValue(actualParameter2));
         }
+    }
+
+    @ParameterizedTest
+    @BooleanSource("constituentsFirst")
+    void protoRoundTripResolvesSyntheticConstituentsInAnyOrder(boolean constituentsFirst) {
+        final RecordMetaDataBuilder metaDataBuilder = CompositeSyntheticRecordTypesHelper.newMetaDataBuilder();
+        CompositeSyntheticRecordTypesHelper.addAll(metaDataBuilder);
+        // A joined type with joined and unnested constituents, and an unnested type with an unnested parent, so that
+        // the order within each list of the proto matters, and not only the order between the lists.
+        CompositeSyntheticRecordTypesHelper.addOtherPair(metaDataBuilder);
+        CompositeSyntheticRecordTypesHelper.addEntryOtherPair(metaDataBuilder);
+        final UnnestedRecordTypeBuilder outerEntryUnnestEntry = metaDataBuilder.addUnnestedRecordType("OuterEntryUnnestEntry");
+        outerEntryUnnestEntry.addParentConstituent("oe", metaDataBuilder.getSyntheticRecordType(OUTER_ENTRY));
+        outerEntryUnnestEntry.addNestedConstituent("entry", TestRecordsNestedMapProto.MapRecord.Entry.getDescriptor(), "oe",
+                field("outer").nest(field("map").nest(field("entry", KeyExpression.FanType.FanOut))));
+        final RecordMetaData metaData = metaDataBuilder.build();
+        final RecordMetaDataProto.MetaData metaDataProto = metaData.toProto();
+
+        // Order both lists explicitly rather than relying on the order toProto writes them in: either every type comes
+        // after its synthetic constituents, or every type comes before them.
+        final List<String> dependencyOrder = new ArrayList<>(metaData.getSyntheticRecordTypesInDependencyOrder());
+        if (!constituentsFirst) {
+            Collections.reverse(dependencyOrder);
+        }
+        final RecordMetaDataProto.MetaData ordered = metaDataProto.toBuilder()
+                .clearJoinedRecordTypes()
+                .addAllJoinedRecordTypes(metaDataProto.getJoinedRecordTypesList().stream()
+                        .sorted(Comparator.comparingInt(type -> dependencyOrder.indexOf(type.getName())))
+                        .collect(Collectors.toList()))
+                .clearUnnestedRecordTypes()
+                .addAllUnnestedRecordTypes(metaDataProto.getUnnestedRecordTypesList().stream()
+                        .sorted(Comparator.comparingInt(type -> dependencyOrder.indexOf(type.getName())))
+                        .collect(Collectors.toList()))
+                .build();
+
+        final RecordMetaData deserialized = RecordMetaData.newBuilder()
+                .addDependencies(new Descriptors.FileDescriptor[] {
+                        RecordMetaDataProto.getDescriptor(),
+                        RecordMetaDataOptionsProto.getDescriptor()
+                })
+                .setRecords(ordered)
+                .build();
+        assertEquals(metaData.getSyntheticRecordTypes().keySet(), deserialized.getSyntheticRecordTypes().keySet());
+        for (SyntheticRecordType<?> syntheticRecordType : metaData.getSyntheticRecordTypes().values()) {
+            final SyntheticRecordType<?> deserializedType = deserialized.getSyntheticRecordType(syntheticRecordType.getName());
+            assertEquals(syntheticRecordType.getRecordTypeKey(), deserializedType.getRecordTypeKey());
+            assertEquals(syntheticRecordType.getPrimaryKey(), deserializedType.getPrimaryKey());
+            assertEquals(constituentTypeNames(syntheticRecordType), constituentTypeNames(deserializedType));
+        }
+        assertEquals(metaDataProto, deserialized.toProto());
+    }
+
+    @Nonnull
+    private static List<String> constituentTypeNames(@Nonnull SyntheticRecordType<?> syntheticRecordType) {
+        return syntheticRecordType.getConstituents().stream()
+                .map(constituent -> constituent.getName() + ":" + constituent.getRecordType().getName())
+                .collect(Collectors.toList());
     }
 }

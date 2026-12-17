@@ -20,6 +20,8 @@
 
 package com.apple.foundationdb.record.metadata;
 
+import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
+
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
@@ -27,15 +29,7 @@ import java.util.List;
 
 /**
  * A base builder for {@link RecordType}.
- *
- * <p>Contains:
- * <ul>
- * <li>name.</li>
- * <li>optional secondary indexes.</li>
- * <li>record type key.</li>
- * </ul>
  */
-@SuppressWarnings("PMD.AbstractClassWithoutAbstractMethod")
 public abstract class RecordTypeIndexesBuilder {
     @Nonnull
     protected final String name;
@@ -78,6 +72,14 @@ public abstract class RecordTypeIndexesBuilder {
     public List<Index> getMultiTypeIndexes() {
         return multiTypeIndexes;
     }
+
+    /**
+     * Get the primary key of this record type.
+     *
+     * @return the primary key of this record type, or {@code null} if it has not been set yet
+     */
+    @Nullable
+    public abstract KeyExpression getPrimaryKey();
 
     @Nullable
     public Object getRecordTypeKey() {

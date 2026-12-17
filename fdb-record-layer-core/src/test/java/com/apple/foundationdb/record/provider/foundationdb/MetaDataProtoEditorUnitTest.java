@@ -31,6 +31,7 @@ import com.apple.foundationdb.record.TestRecordsImportProto;
 import com.apple.foundationdb.record.TestRecordsImportedAndNewProto;
 import com.apple.foundationdb.record.TestRecordsIndexCompatProto;
 import com.apple.foundationdb.record.logging.LogMessageKeys;
+import com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper;
 import com.apple.foundationdb.record.metadata.Index;
 import com.apple.foundationdb.record.metadata.Key;
 import com.apple.foundationdb.record.metadata.MetaDataEvolutionValidator;
@@ -945,6 +946,79 @@ public class MetaDataProtoEditorUnitTest {
                 RecordMetaDataBuilder.getDependencies(originalProto, Map.of()),
                 expectedMessage);
         assertRenameRecordTypeRejected(originalProto, recordType, syntheticTypeName, expectedMessage);
+    }
+
+    /**
+     * Tests renaming every stored record type of metadata whose synthetic record types have other synthetic record
+     * types as constituents. A constituent that names a stored record type follows the rename, and one that names a
+     * synthetic record type keeps its name, as synthetic record types are not renamed.
+     */
+    @Test
+    void renameStoredTypesUnderComposedSyntheticTypes() {
+        final RecordMetaData original = composedMetaData();
+        final RecordMetaData renamed = runRename(original.toProto(),
+                MetaDataProtoEditorUnitTest::simpleRename,
+                MetaDataProtoEditorUnitTest::simpleRenameUndo);
+
+        assertEquals(original.getSyntheticRecordTypes().keySet(), renamed.getSyntheticRecordTypes().keySet());
+        for (final SyntheticRecordType<?> originalType : original.getSyntheticRecordTypes().values()) {
+            final Map<String, String> expected = originalType.getConstituents().stream()
+                    .collect(Collectors.toMap(SyntheticRecordType.Constituent::getName, constituent -> {
+                        final String typeName = constituent.getRecordType().getName();
+                        return original.getRecordTypes().containsKey(typeName) ? simpleRename(typeName) : typeName;
+                    }));
+            assertEquals(expected, constituentTypeNames(renamed.getSyntheticRecordType(originalType.getName())),
+                    originalType.getName());
+        }
+        assertEquals(Map.of("oe", CompositeSyntheticRecordTypesHelper.OUTER_ENTRY, "other", simpleRename("OtherRecord")),
+                constituentTypeNames(renamed.getSyntheticRecordType(CompositeSyntheticRecordTypesHelper.ENTRY_OTHER)));
+        assertEquals(original.getSyntheticRecordTypeDependencies().getDependencyMap(),
+                renamed.getSyntheticRecordTypeDependencies().getDependencyMap());
+    }
+
+    /**
+     * Tests that renaming a stored record type onto the name of a synthetic record type that has a synthetic
+     * constituent, or that is a synthetic constituent, is rejected, both batched and one by one.
+     */
+    @ParameterizedTest(name = "{0} -> {1}")
+    @CsvSource({
+            "OtherRecord, " + CompositeSyntheticRecordTypesHelper.OUTER_ENTRY,
+            "OtherRecord, " + CompositeSyntheticRecordTypesHelper.ENTRY_OTHER,
+            "OuterRecord, " + CompositeSyntheticRecordTypesHelper.OUTER_OTHER_ENTRY,
+            "OuterRecord, " + CompositeSyntheticRecordTypesHelper.ENTRY_OTHER_PAIR,
+    })
+    void renameRejectsNameOfComposedSyntheticType(String recordType, String syntheticTypeName) {
+        final RecordMetaDataProto.MetaData originalProto = composedMetaData().toProto();
+        final String expectedMessage =
+                "Cannot rename record type as a synthetic record type of the new name already exists";
+        crossCheckRenameRecordTypesIsRejected(originalProto,
+                typeName -> typeName.equals(recordType) ? syntheticTypeName : typeName,
+                RecordMetaDataBuilder.getDependencies(originalProto, Map.of()),
+                expectedMessage);
+        assertRenameRecordTypeRejected(originalProto, recordType, syntheticTypeName, expectedMessage);
+    }
+
+    /**
+     * Meta-data with every synthetic record type of {@link CompositeSyntheticRecordTypesHelper}, including ones whose
+     * constituents are other synthetic record types.
+     */
+    @Nonnull
+    private static RecordMetaData composedMetaData() {
+        final RecordMetaDataBuilder metaDataBuilder = CompositeSyntheticRecordTypesHelper.newMetaDataBuilder();
+        CompositeSyntheticRecordTypesHelper.addAll(metaDataBuilder);
+        CompositeSyntheticRecordTypesHelper.addOtherPair(metaDataBuilder);
+        CompositeSyntheticRecordTypesHelper.addEntryOtherPair(metaDataBuilder);
+        return metaDataBuilder.build();
+    }
+
+    /**
+     * Maps each constituent of {@code syntheticRecordType} to the name of the record type it names.
+     */
+    @Nonnull
+    private static Map<String, String> constituentTypeNames(@Nonnull SyntheticRecordType<?> syntheticRecordType) {
+        return syntheticRecordType.getConstituents().stream()
+                .collect(Collectors.toMap(SyntheticRecordType.Constituent::getName,
+                        constituent -> constituent.getRecordType().getName()));
     }
 
     /**

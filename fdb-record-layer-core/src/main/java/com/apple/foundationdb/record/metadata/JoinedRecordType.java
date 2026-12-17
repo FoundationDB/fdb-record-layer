@@ -158,7 +158,7 @@ public class JoinedRecordType extends SyntheticRecordType<JoinedRecordType.JoinC
     @Override
     public Set<RecordType> getStoredRecordTypes() {
         return getConstituents().stream()
-                .map(JoinConstituent::getRecordType)
+                .flatMap(constituent -> storedRecordTypesOf(constituent.getRecordType()).stream())
                 .collect(ImmutableSet.toImmutableSet());
     }
 
@@ -246,6 +246,11 @@ public class JoinedRecordType extends SyntheticRecordType<JoinedRecordType.JoinC
         for (final JoinConstituent constituent : getConstituents()) {
             if (constituent.isOuterJoined()) {
                 throw new UnsupportedOperationException("cannot expand an outer-joined constituent of a " +
+                        getClass().getSimpleName());
+            }
+            // We do not (yet) support planning a "composed" synthetic record type
+            if (constituent.getRecordType().isSynthetic()) {
+                throw new UnsupportedOperationException("cannot expand a synthetic constituent of a " +
                         getClass().getSimpleName());
             }
             final GraphExpansion constituentExpansion = constituent.getRecordType().expand(accessHint);

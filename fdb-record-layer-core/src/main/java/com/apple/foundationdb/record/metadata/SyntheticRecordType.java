@@ -32,6 +32,7 @@ import com.apple.foundationdb.tuple.Tuple;
 import com.google.protobuf.Descriptors;
 
 import javax.annotation.Nonnull;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -99,6 +100,30 @@ public abstract class SyntheticRecordType<C extends SyntheticRecordType.Constitu
     @Override
     public boolean isSynthetic() {
         return true;
+    }
+
+    /**
+     * Whether any constituent of this type is itself of a synthetic record type.
+     *
+     * @return {@code true} if this type is composed of at least one other synthetic record type
+     */
+    public boolean hasSyntheticConstituent() {
+        return constituents.stream().anyMatch(constituent -> constituent.getRecordType().isSynthetic());
+    }
+
+    /**
+     * Get the stored record types that records of the given type are generated from. A stored type is its own stored
+     * type, and a synthetic type has the stored types of its constituents, transitively.
+     *
+     * @param recordType a stored or synthetic record type
+     * @return the stored record types records of {@code recordType} are made of
+     */
+    @Nonnull
+    protected static Set<RecordType> storedRecordTypesOf(@Nonnull RecordType recordType) {
+        if (recordType instanceof SyntheticRecordType<?>) {
+            return ((SyntheticRecordType<?>)recordType).getStoredRecordTypes();
+        }
+        return Collections.singleton(recordType);
     }
 
     @API(API.Status.INTERNAL)
