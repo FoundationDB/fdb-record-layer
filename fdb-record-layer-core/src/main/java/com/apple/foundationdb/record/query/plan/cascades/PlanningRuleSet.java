@@ -76,6 +76,7 @@ import com.apple.foundationdb.record.query.plan.cascades.rules.PushRequestedOrde
 import com.apple.foundationdb.record.query.plan.cascades.rules.PushRequestedOrderingThroughUnionRule;
 import com.apple.foundationdb.record.query.plan.cascades.rules.PushRequestedOrderingThroughUniqueRule;
 import com.apple.foundationdb.record.query.plan.cascades.rules.PushRequestedOrderingThroughUpdateRule;
+import com.apple.foundationdb.record.query.plan.cascades.rules.PushSetOperationThroughFetchGroupedRule;
 import com.apple.foundationdb.record.query.plan.cascades.rules.PushSetOperationThroughFetchRule;
 import com.apple.foundationdb.record.query.plan.cascades.rules.PushTypeFilterBelowFilterRule;
 import com.apple.foundationdb.record.query.plan.cascades.rules.RemoveProjectionRule;
@@ -158,6 +159,10 @@ public class PlanningRuleSet extends CascadesRuleSet {
             new PushSetOperationThroughFetchRule<>(RecordQueryUnionOnValuesPlan.class),
             new PushSetOperationThroughFetchRule<>(RecordQueryUnorderedUnionPlan.class),
             new PushSetOperationThroughFetchRule<>(RecordQueryInUnionOnValuesPlan.class),
+            new PushSetOperationThroughFetchGroupedRule<>(RecordQueryIntersectionOnValuesPlan.class),
+            new PushSetOperationThroughFetchGroupedRule<>(RecordQueryUnionOnValuesPlan.class),
+            new PushSetOperationThroughFetchGroupedRule<>(RecordQueryUnorderedUnionPlan.class),
+            new PushSetOperationThroughFetchGroupedRule<>(RecordQueryInUnionOnValuesPlan.class),
             new RemoveProjectionRule(),
             new MergeProjectionAndFetchRule(),
             new ImplementInJoinRule(),

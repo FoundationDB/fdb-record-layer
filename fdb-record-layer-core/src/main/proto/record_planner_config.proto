@@ -61,4 +61,5 @@ message PlannerConfiguration {
     optional int32 orToUnionMaxNumConjuncts = 13;
     optional int32 maxNumReplansForInUnion = 14;
     optional VectorIndexEnginePreference vectorIndexEnginePreference = 15;
+    repeated string enabledTransformationRules = 16;
 }
