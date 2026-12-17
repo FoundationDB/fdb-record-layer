@@ -69,9 +69,9 @@ class FrlIrRuntimeLibraryTest {
         final FrlIrLibrary library = FrlIrResources.runtimeLibrary();
         assertThat(library.programs()).containsKeys(Path.of(RUNTIME + "Aggregates.frlir"),
                 Path.of(RUNTIME + "Comparisons.frlir"), Path.of(RUNTIME + "Fetch.frlir"),
-                Path.of(RUNTIME + "Functions.frlir"), Path.of(RUNTIME + "Logic.frlir"), Path.of(RUNTIME + "Scan.frlir"),
-                Path.of(RUNTIME + "Sets.frlir"), Path.of(RUNTIME + "Streams.frlir"), Path.of(RUNTIME + "Try.frlir"),
-                Path.of(RUNTIME + "ValueIndex.frlir"));
+                Path.of(RUNTIME + "Functions.frlir"), Path.of(RUNTIME + "IndexScan.frlir"),
+                Path.of(RUNTIME + "Logic.frlir"), Path.of(RUNTIME + "Scan.frlir"), Path.of(RUNTIME + "Sets.frlir"),
+                Path.of(RUNTIME + "Streams.frlir"), Path.of(RUNTIME + "Try.frlir"));
     }
 
     @Test
