@@ -27,6 +27,7 @@ import com.apple.foundationdb.record.RecordMetaData;
 import com.apple.foundationdb.record.RecordMetaDataBuilder;
 import com.apple.foundationdb.record.TestRecordsNestedMapProto;
 import com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper;
+import com.apple.foundationdb.record.metadata.Index;
 import com.apple.foundationdb.record.metadata.JoinedRecordType;
 import com.apple.foundationdb.record.metadata.SyntheticRecordType;
 import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
@@ -35,6 +36,7 @@ import com.apple.foundationdb.record.provider.foundationdb.FDBRecordContext;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStore;
 import com.apple.foundationdb.record.provider.foundationdb.FDBStoreTimer;
 import com.apple.foundationdb.record.provider.foundationdb.FDBSyntheticRecord;
+import com.apple.foundationdb.record.provider.foundationdb.IndexOrphanBehavior;
 import com.apple.foundationdb.record.query.expressions.Comparisons;
 import com.apple.foundationdb.record.query.expressions.QueryComponent;
 import com.apple.foundationdb.record.query.plan.RecordQueryPlanner;
@@ -45,6 +47,7 @@ import org.junit.jupiter.api.Test;
 import javax.annotation.Nonnull;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.BiConsumer;
@@ -55,6 +58,10 @@ import static com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTyp
 import static com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper.OUTER_ENTRY;
 import static com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper.OUTER_OTHER;
 import static com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper.OUTER_OTHER_ENTRY;
+import static com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper.entryOtherKey;
+import static com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper.outerEntryKey;
+import static com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper.outerOtherEntryKey;
+import static com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper.outerOtherKey;
 import static com.apple.foundationdb.record.metadata.Key.Expressions.field;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -63,12 +70,25 @@ import static org.assertj.core.api.Assertions.assertThat;
  * record types as constituents.
  */
 class SyntheticRecordPlannerCompositeTest extends AbstractSyntheticRecordPlannerTest {
-
+    private static final String OUTER_ENTRY_INT_VALUE_INDEX = "OuterEntry$int_value";
 
     @Nonnull
     private static RecordMetaData compositeMetaData() {
         final RecordMetaDataBuilder metaDataBuilder = CompositeSyntheticRecordTypesHelper.newMetaDataBuilder();
         CompositeSyntheticRecordTypesHelper.addAll(metaDataBuilder);
+        return metaDataBuilder.build();
+    }
+
+    /**
+     * The meta-data of {@link #compositeMetaData()} with an index on {@value CompositeSyntheticRecordTypesHelper#OUTER_ENTRY}
+     * by {@code entry.int_value}, which a join from {@code OtherRecord} to {@value CompositeSyntheticRecordTypesHelper#OUTER_ENTRY}
+     * could use, but does not.
+     */
+    @Nonnull
+    private static RecordMetaData compositeMetaDataWithOuterEntryIndex() {
+        final RecordMetaDataBuilder metaDataBuilder = CompositeSyntheticRecordTypesHelper.newMetaDataBuilder();
+        CompositeSyntheticRecordTypesHelper.addAll(metaDataBuilder);
+        metaDataBuilder.addIndex(OUTER_ENTRY, new Index(OUTER_ENTRY_INT_VALUE_INDEX, field("entry").nest("int_value")));
         return metaDataBuilder.build();
     }
 
@@ -219,7 +239,9 @@ class SyntheticRecordPlannerCompositeTest extends AbstractSyntheticRecordPlanner
 
     @Test
     void joinToSyntheticConstituentGeneratesItsRecordsFromStoredRecords() {
-        withPlanner((planner, metaData) -> {
+        withStore(compositeMetaDataWithOuterEntryIndex(), recordStore -> {
+            final SyntheticRecordPlanner planner = new SyntheticRecordPlanner(recordStore);
+            final RecordMetaData metaData = recordStore.getRecordMetaData();
             final JoinedRecordType entryOther = (JoinedRecordType)metaData.getSyntheticRecordType(ENTRY_OTHER);
             // Join from OtherRecord to OuterEntry: OuterEntry records are generated from all OuterRecord records, and
             // the filter keeps those with that int_value. No index on OuterEntry is used.
@@ -229,7 +251,7 @@ class SyntheticRecordPlannerCompositeTest extends AbstractSyntheticRecordPlanner
             assertThat(lookup.plan()).isInstanceOf(UnnestStoredRecordPlan.class);
             assertThat(lookup.filter()).isNotNull();
             final QueryLookupPlan seedLookup = (QueryLookupPlan)lookup.seed();
-            assertThat(seedLookup.query().getUsedIndexes()).doesNotContain(CompositeSyntheticRecordTypesHelper.OUTER_ENTRY_INT_VALUE_INDEX);
+            assertThat(seedLookup.query().getUsedIndexes()).doesNotContain(OUTER_ENTRY_INT_VALUE_INDEX);
             assertThat(seedLookup.query()).hasToString(seedLookup.toString());
         });
     }
@@ -344,5 +366,110 @@ class SyntheticRecordPlannerCompositeTest extends AbstractSyntheticRecordPlanner
                 assertThat(lookup).hasToString(((QueryLookupPlan)lookup).query().toString());
             }
         });
+    }
+
+    /**
+     * The primary keys of every record of each composed type for the records saved by {@link #saveRecords}.
+     */
+    @Nonnull
+    private static Map<String, Set<Tuple>> expectedPrimaryKeys(@Nonnull RecordMetaData metaData) {
+        return Map.of(
+                OUTER_ENTRY, Set.of(outerEntryKey(metaData, 1L, 0), outerEntryKey(metaData, 1L, 1),
+                        outerEntryKey(metaData, 2L, 0), outerEntryKey(metaData, 2L, 1)),
+                ENTRY_OTHER, Set.of(entryOtherKey(metaData, 1L, 0, 100L), entryOtherKey(metaData, 2L, 0, 10L),
+                        entryOtherKey(metaData, 2L, 1, 100L)),
+                OUTER_OTHER, Set.of(outerOtherKey(metaData, 1L, 10L), outerOtherKey(metaData, 2L, 100L)),
+                OUTER_OTHER_ENTRY, Set.of(outerOtherEntryKey(metaData, 1L, 10L, 0), outerOtherEntryKey(metaData, 1L, 10L, 1),
+                        outerOtherEntryKey(metaData, 2L, 100L, 0), outerOtherEntryKey(metaData, 2L, 100L, 1)));
+    }
+
+    @Nonnull
+    private static List<FDBSyntheticRecord> execute(@Nonnull FDBRecordStore recordStore,
+                                                    @Nonnull SyntheticRecordFromStoredRecordPlan plan,
+                                                    @Nonnull FDBIndexableRecord<Message> record) {
+        return recordStore.getContext().asyncToSync(FDBStoreTimer.Waits.WAIT_EXECUTE_QUERY, plan.execute(recordStore, record).asList());
+    }
+
+    @Nonnull
+    private static FDBSyntheticRecord loadSynthetic(@Nonnull FDBRecordStore recordStore, @Nonnull Tuple primaryKey) {
+        return Objects.requireNonNull(recordStore.getContext().asyncToSync(FDBStoreTimer.Waits.WAIT_LOAD_RECORD,
+                recordStore.loadSyntheticRecord(primaryKey, IndexOrphanBehavior.ERROR)));
+    }
+
+    @Test
+    void scanForTypeGeneratesRecordsOfComposedTypes() {
+        withStore(compositeMetaData(), recordStore -> {
+            saveRecords(recordStore);
+            final RecordMetaData metaData = recordStore.getRecordMetaData();
+            final SyntheticRecordPlanner planner = new SyntheticRecordPlanner(recordStore);
+            for (Map.Entry<String, Set<Tuple>> expected : expectedPrimaryKeys(metaData).entrySet()) {
+                final List<FDBSyntheticRecord> records = recordStore.getContext().asyncToSync(FDBStoreTimer.Waits.WAIT_EXECUTE_QUERY,
+                        planner.scanForType(metaData.getSyntheticRecordType(expected.getKey())).execute(recordStore).asList());
+                assertThat(primaryKeys(records)).as(expected.getKey()).isEqualTo(expected.getValue());
+                for (FDBSyntheticRecord record : records) {
+                    assertThat(record).isEqualTo(loadSynthetic(recordStore, record.getPrimaryKey()));
+                }
+            }
+        });
+    }
+
+    @Test
+    void joinFromSyntheticConstituent() {
+        withStore(compositeMetaData(), recordStore -> {
+            saveRecords(recordStore);
+            final RecordMetaData metaData = recordStore.getRecordMetaData();
+            final JoinedRecordType entryOther = (JoinedRecordType)metaData.getSyntheticRecordType(ENTRY_OTHER);
+            final SyntheticRecordFromStoredRecordPlan plan = new SyntheticRecordPlanner(recordStore)
+                    .forJoinConstituent(entryOther, entryOther.getConstituents().get(0));
+            final FDBSyntheticRecord outerEntry = loadSynthetic(recordStore, outerEntryKey(metaData, 2L, 1));
+            assertThat(primaryKeys(execute(recordStore, plan, outerEntry))).containsExactly(entryOtherKey(metaData, 2L, 1, 100L));
+        });
+    }
+
+    /**
+     * Join from {@code OtherRecord} 100 to the {@code OuterEntry} records whose {@code entry.int_value} is 100.
+     */
+    private static void assertJoinToSyntheticConstituent(@Nonnull FDBRecordStore recordStore) {
+        final RecordMetaData metaData = recordStore.getRecordMetaData();
+        final JoinedRecordType entryOther = (JoinedRecordType)metaData.getSyntheticRecordType(ENTRY_OTHER);
+        final SyntheticRecordFromStoredRecordPlan plan = new SyntheticRecordPlanner(recordStore)
+                .forJoinConstituent(entryOther, entryOther.getConstituents().get(1));
+        final List<FDBSyntheticRecord> records = execute(recordStore, plan,
+                Objects.requireNonNull(recordStore.loadRecord(Tuple.from(100L))));
+        assertThat(primaryKeys(records)).containsExactlyInAnyOrder(entryOtherKey(metaData, 1L, 0, 100L), entryOtherKey(metaData, 2L, 1, 100L));
+        for (FDBSyntheticRecord record : records) {
+            assertThat(record.getConstituent("oe")).isInstanceOf(FDBSyntheticRecord.class);
+        }
+    }
+
+    @Test
+    void joinToSyntheticConstituentLooksUpStoredRecords() {
+        withStore(compositeMetaData(), recordStore -> {
+            saveRecords(recordStore);
+            assertJoinToSyntheticConstituent(recordStore);
+        });
+    }
+
+    @Test
+    void joinToSyntheticConstituentWithDisabledIndexStillJoins() {
+        withStore(compositeMetaDataWithOuterEntryIndex(), recordStore -> {
+            saveRecords(recordStore);
+            // The lookup generates OuterEntry records from OuterRecord records, so it does not need the index on OuterEntry.
+            recordStore.getContext().asyncToSync(FDBStoreTimer.Waits.WAIT_INDEX_OPERATION,
+                    recordStore.markIndexDisabled(OUTER_ENTRY_INT_VALUE_INDEX));
+            assertJoinToSyntheticConstituent(recordStore);
+        });
+    }
+
+    @Test
+    void storedRecordTypesForIndexOnComposedTypes() {
+        final RecordMetaData metaData = compositeMetaDataWithOuterEntryIndex();
+        final Index index = metaData.getIndex(OUTER_ENTRY_INT_VALUE_INDEX);
+        // Records of EntryOther are generated from OtherRecord, and those of OuterOtherEntry from the OuterRecord that
+        // OuterOther records are generated from.
+        assertThat(SyntheticRecordPlanner.storedRecordTypesForIndex(metaData, index, List.of(metaData.getSyntheticRecordType(ENTRY_OTHER))))
+                .containsExactly(metaData.getRecordType("OtherRecord"));
+        assertThat(SyntheticRecordPlanner.storedRecordTypesForIndex(metaData, index, List.of(metaData.getSyntheticRecordType(OUTER_OTHER_ENTRY))))
+                .containsExactly(metaData.getRecordType("OuterRecord"));
     }
 }
