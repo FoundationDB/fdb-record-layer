@@ -40,6 +40,7 @@ import com.apple.foundationdb.record.TestRecordsDoublyImportedMapProto;
 import com.apple.foundationdb.record.TestRecordsImportedMapProto;
 import com.apple.foundationdb.record.TestRecordsNestedMapProto;
 import com.apple.foundationdb.record.TupleRange;
+import com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper;
 import com.apple.foundationdb.record.metadata.Index;
 import com.apple.foundationdb.record.metadata.IndexComparison;
 import com.apple.foundationdb.record.metadata.IndexPredicate;
@@ -863,7 +864,7 @@ class UnnestedRecordTypeTest extends FDBRecordStoreQueryTestBase {
             assertEquals(storedRecord, rec.getConstituent(PARENT_CONSTITUENT));
             assertEquals(rec.getPrimaryKey(), syntheticType.getPrimaryKey().evaluateSingleton(rec).toTuple());
 
-            Map<String, FDBStoredRecord<? extends Message>> checkedConstituents = Maps.newHashMapWithExpectedSize(syntheticType.getConstituents().size());
+            Map<String, FDBIndexableRecord<? extends Message>> checkedConstituents = Maps.newHashMapWithExpectedSize(syntheticType.getConstituents().size());
             checkedConstituents.put(PARENT_CONSTITUENT, storedRecord);
             boolean done = false;
             while (!done) {
@@ -875,13 +876,13 @@ class UnnestedRecordTypeTest extends FDBRecordStoreQueryTestBase {
                         // Validate the constituent by looking at its parent, evaluating the nesting expression, and then
                         // checking that the entry at the position specified in the primary key matches the value in the
                         // synthetic record
-                        FDBStoredRecord<? extends Message> parent = checkedConstituents.get(constituent.getParentName());
+                        FDBIndexableRecord<? extends Message> parent = checkedConstituents.get(constituent.getParentName());
                         List<Key.Evaluated> evaluatedList = constituent.getNestingExpression().evaluate(parent);
                         int primaryKeyIndex = unnestedRecordType.getConstituents().indexOf(constituent) + 1;
                         int pos = (int) rec.getPrimaryKey().getNestedTuple(primaryKeyIndex).getLong(0);
                         assertThat("Constituent " + constituent.getName() + " has index out of bounds for parent " + storedRecord + " and synthetic record " + rec, evaluatedList.size(), greaterThan(pos));
                         Message unnestedMessage = evaluatedList.get(pos).getObject(0, Message.class);
-                        FDBStoredRecord<? extends Message> returnedConstituent = rec.getConstituent(constituent.getName());
+                        FDBIndexableRecord<? extends Message> returnedConstituent = rec.getConstituent(constituent.getName());
                         assertNotNull(returnedConstituent);
                         assertEquals(unnestedMessage, returnedConstituent.getRecord());
                         checkedConstituents.put(constituent.getName(), returnedConstituent);
@@ -2452,4 +2453,26 @@ class UnnestedRecordTypeTest extends FDBRecordStoreQueryTestBase {
         assertThat(err.getMessage(), containsString("deleteRecordsWhere not supported by index " + indexName));
     }
 
+    @Test
+    void loadUnnestedRecordWithJoinedParent() {
+        final RecordMetaData metaData = CompositeSyntheticRecordTypesHelper.buildAll();
+        try (FDBRecordContext context = openContext()) {
+            createOrOpenRecordStore(context, metaData);
+            CompositeSyntheticRecordTypesHelper.sampleRecords().forEach(recordStore::saveRecord);
+            commit(context);
+        }
+        try (FDBRecordContext context = openContext()) {
+            createOrOpenRecordStore(context, metaData);
+            final Tuple primaryKey = CompositeSyntheticRecordTypesHelper.outerOtherEntryKey(metaData, 1L, 10L, 1);
+            final FDBSyntheticRecord outerOtherEntry = recordStore.loadSyntheticRecord(primaryKey).join();
+            final FDBSyntheticRecord outerOther = recordStore.loadSyntheticRecord(
+                    CompositeSyntheticRecordTypesHelper.outerOtherKey(metaData, 1L, 10L)).join();
+            assertEquals(primaryKey, outerOtherEntry.getPrimaryKey());
+            assertEquals(outerOther, outerOtherEntry.getConstituent("oo"));
+            final FDBIndexableRecord<? extends Message> entry = outerOtherEntry.getConstituent("entry");
+            assertNotNull(entry);
+            assertEquals(CompositeSyntheticRecordTypesHelper.outerRecord(1L, 10L, 100L, 200L).getMap().getEntry(1), entry.getRecord());
+            commit(context);
+        }
+    }
 }

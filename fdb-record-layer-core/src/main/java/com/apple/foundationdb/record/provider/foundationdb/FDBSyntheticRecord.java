@@ -32,6 +32,7 @@ import com.google.protobuf.Message;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -53,18 +54,18 @@ public class FDBSyntheticRecord implements FDBIndexableRecord<Message> {
     @Nonnull
     private final Message protoRecord;
     @Nonnull
-    private final Map<String, FDBStoredRecord<? extends Message>> constituents;
+    private final Map<String, FDBIndexableRecord<? extends Message>> constituents;
 
     private final int keyCount;
     private final int keySize;
     private final int valueSize;
 
     protected FDBSyntheticRecord(@Nonnull Tuple primaryKey, @Nonnull SyntheticRecordType<?> recordType, @Nonnull Message protoRecord,
-                                 @Nonnull FDBStoredSizes size, @Nonnull Map<String, FDBStoredRecord<? extends Message>> constituents) {
+                                 @Nonnull FDBStoredSizes size, @Nonnull Map<String, ? extends FDBIndexableRecord<? extends Message>> constituents) {
         this.primaryKey = primaryKey;
         this.recordType = recordType;
         this.protoRecord = protoRecord;
-        this.constituents = constituents;
+        this.constituents = Collections.unmodifiableMap(constituents);
         this.keyCount = size.getKeyCount();
         this.keySize = size.getKeySize();
         this.valueSize = size.getValueSize();
@@ -72,7 +73,7 @@ public class FDBSyntheticRecord implements FDBIndexableRecord<Message> {
     
     @Nonnull
     public static FDBSyntheticRecord of(@Nonnull SyntheticRecordType<?> recordType,
-                                        @Nonnull Map<String, FDBStoredRecord<? extends Message>> constituents) {
+                                        @Nonnull Map<String, ? extends FDBIndexableRecord<? extends Message>> constituents) {
         // Each constituent's primary key goes into a subtuple.
         final List<Object> constituentPrimaryKeys = new ArrayList<>(recordType.getConstituents().size() + 1);
         constituentPrimaryKeys.add(recordType.getRecordTypeKey());
@@ -80,7 +81,7 @@ public class FDBSyntheticRecord implements FDBIndexableRecord<Message> {
         SplitHelper.SizeInfo size = new SplitHelper.SizeInfo();
         for (int i = 0; i < recordType.getConstituents().size(); i++) {
             final SyntheticRecordType.Constituent constituent = recordType.getConstituents().get(i);
-            final FDBStoredRecord<? extends Message> constituentRecord = constituents.get(constituent.getName());
+            final FDBIndexableRecord<? extends Message> constituentRecord = constituents.get(constituent.getName());
             if (constituentRecord == null) {
                 constituentPrimaryKeys.add(null);
             } else {
@@ -97,7 +98,7 @@ public class FDBSyntheticRecord implements FDBIndexableRecord<Message> {
             Descriptors.FieldDescriptor positionsField = recordType.getDescriptor().findFieldByName(UnnestedRecordType.POSITIONS_FIELD);
             Descriptors.Descriptor positionsDescriptor = positionsField.getMessageType();
             DynamicMessage.Builder positionsBuilder = DynamicMessage.newBuilder(positionsDescriptor);
-            for (Map.Entry<String, FDBStoredRecord<? extends Message>> constituent : constituents.entrySet()) {
+            for (Map.Entry<String, ? extends FDBIndexableRecord<? extends Message>> constituent : constituents.entrySet()) {
                 if (parentName.equals(constituent.getKey())) {
                     continue;
                 }
@@ -191,13 +192,13 @@ public class FDBSyntheticRecord implements FDBIndexableRecord<Message> {
 
     @Nonnull
     @SuppressWarnings("squid:S1452")
-    public Map<String, FDBStoredRecord<? extends Message>> getConstituents() {
+    public Map<String, FDBIndexableRecord<? extends Message>> getConstituents() {
         return constituents;
     }
 
     @Nullable
     @SuppressWarnings("squid:S1452")
-    public FDBStoredRecord<? extends Message> getConstituent(@Nonnull String name) {
+    public FDBIndexableRecord<? extends Message> getConstituent(@Nonnull String name) {
         return constituents.get(name);
     }
 
