@@ -21,6 +21,7 @@
 package com.apple.foundationdb.record.query.plan.cascades;
 
 import com.apple.foundationdb.annotation.API;
+import com.apple.foundationdb.record.RecordCoreException;
 import com.apple.foundationdb.record.logging.LogMessageKeys;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Typed;
@@ -190,22 +191,18 @@ public abstract class CatalogedFunction {
     }
 
     /**
-     * Rejects an in-call {@code ORDER BY} that this function does not {@linkplain #supportsOrderingParts() take}.
-     * Every implementation of {@link #encapsulate(CallSiteArguments)} must call it.
+     * Whether this function takes a window specification ({@link CallSiteArguments#getWindowSpecification()}).
      *
-     * @param arguments the call-site arguments
+     * @return {@code false} unless overridden
      */
-    protected final void validateOrderingParts(@Nonnull final CallSiteArguments arguments) {
-        if (arguments.hasOrderingParts() && !supportsOrderingParts()) {
-            throw SemanticException.newException(SemanticException.ErrorCode.FUNCTION_UNDEFINED_FOR_GIVEN_ARGUMENT_TYPES,
-                    "function does not support an ORDER BY clause").addLogInfo(LogMessageKeys.FUNCTION, functionName);
-        }
+    public boolean supportsWindowSpecification() {
+        return false;
     }
 
     /**
      * Resolves the options supplied at a call site against the options this function declares, rejecting any option
-     * this function does not understand and converting each remaining value to its declared type. Implementors of
-     * {@link #encapsulate(CallSiteArguments)} must pass the arguments through this method before reading any option.
+     * this function does not understand and converting each remaining value to its declared type.
+     * {@link #encapsulate(CallSiteArguments)} calls it.
      *
      * @param arguments the call-site arguments
      * @return {@code arguments}, with the option values converted to their declared types
@@ -400,6 +397,40 @@ public abstract class CatalogedFunction {
         return functionName + "(" + parameterTypes.stream().map(Object::toString).collect(Collectors.joining(",")) + variadicSuffixString + ")";
     }
 
+    /**
+     * Encapsulates a call of this function. A call site's in-call {@code ORDER BY}, window specification and options
+     * are checked here, once for every function: each is rejected unless this function takes it (see
+     * {@link #supportsOrderingParts()}, {@link #supportsWindowSpecification()} and {@link #getSupportedOptions()}),
+     * and the options are converted to their declared types. The function itself is built by
+     * {@link #encapsulateValidated(CallSiteArguments)}.
+     *
+     * @param arguments the call-site arguments
+     * @return the encapsulated call
+     */
     @Nonnull
-    public abstract Typed encapsulate(@Nonnull CallSiteArguments arguments);
+    public final Typed encapsulate(@Nonnull final CallSiteArguments arguments) {
+        if (arguments.hasOrderingParts() && !supportsOrderingParts()) {
+            throw unsupportedClause("function does not support an ORDER BY clause");
+        }
+        if (arguments.isWindowed() && !supportsWindowSpecification()) {
+            throw unsupportedClause("function does not support a window specification");
+        }
+        return encapsulateValidated(validateAndNormalizeOptions(arguments));
+    }
+
+    /**
+     * Builds a call of this function from call-site arguments that {@link #encapsulate(CallSiteArguments)} has checked.
+     *
+     * @param arguments the call-site arguments, with an {@code ORDER BY} and a window specification only if this
+     *        function takes them, and with the options converted to their declared types
+     * @return the encapsulated call
+     */
+    @Nonnull
+    protected abstract Typed encapsulateValidated(@Nonnull CallSiteArguments arguments);
+
+    @Nonnull
+    private RecordCoreException unsupportedClause(@Nonnull final String message) {
+        return SemanticException.newException(SemanticException.ErrorCode.FUNCTION_UNDEFINED_FOR_GIVEN_ARGUMENT_TYPES,
+                message).addLogInfo(LogMessageKeys.FUNCTION, functionName);
+    }
 }

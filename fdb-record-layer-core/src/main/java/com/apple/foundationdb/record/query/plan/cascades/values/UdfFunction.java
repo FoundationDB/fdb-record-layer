@@ -56,8 +56,7 @@ public abstract class UdfFunction extends BuiltInFunction<Value> {
 
     @Nonnull
     @Override
-    public final Typed encapsulate(@Nonnull final CallSiteArguments callSiteArguments) {
-        validateOrderingParts(callSiteArguments);
+    protected final Typed encapsulateValidated(@Nonnull final CallSiteArguments callSiteArguments) {
         final List<Value> arguments = callSiteArguments.getArgumentsList();
         final List<Type> parameterTypes = getParameterTypes();
         if (arguments.size() != parameterTypes.size()) {

@@ -49,7 +49,7 @@ public class RawSqlFunction extends UserDefinedFunction {
 
     @Nonnull
     @Override
-    public Typed encapsulate(@Nonnull final CallSiteArguments arguments) {
+    protected Typed encapsulateValidated(@Nonnull final CallSiteArguments arguments) {
         throw new RecordCoreException("attempt to encapsulate raw sql function");
     }
 

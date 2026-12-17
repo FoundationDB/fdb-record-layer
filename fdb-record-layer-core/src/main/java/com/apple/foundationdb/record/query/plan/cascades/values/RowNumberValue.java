@@ -429,6 +429,11 @@ public class RowNumberValue extends WindowedValue implements Value.IndexOnlyValu
             return SUPPORTED_OPTIONS;
         }
 
+        @Override
+        public boolean supportsWindowSpecification() {
+            return true;
+        }
+
         @Nonnull
         private static RowNumberValue encapsulateInternal(@Nonnull final BuiltInFunction<RowNumberValue> ignored,
                                                           @Nonnull final CallSiteArguments callSiteArguments) {

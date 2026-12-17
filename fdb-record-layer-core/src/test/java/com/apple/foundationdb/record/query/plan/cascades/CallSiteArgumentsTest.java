@@ -408,6 +408,40 @@ class CallSiteArgumentsTest {
                 "the function should see the ordering parts of its call site");
     }
 
+    @Test
+    void functionThatDoesNotSupportAWindowRejectsAWindowedCallSite() {
+        // a function that does not override supportsWindowSpecification() takes no window specification
+        final var function = new BuiltInFunction<Value>("aFunction", ImmutableList.of(),
+                (builtInFunction, arguments) -> ONE) {
+        };
+        Assertions.assertFalse(function.supportsWindowSpecification(), "the default should be to take no window");
+
+        final var callSite = CallSiteArguments.ofPositional(ONE).withWindowSpecification(windowSpecification());
+        final var semanticException = Assertions.assertThrows(SemanticException.class,
+                () -> function.encapsulate(callSite),
+                "a window specification should be rejected rather than silently dropped");
+
+        Assertions.assertEquals(SemanticException.ErrorCode.FUNCTION_UNDEFINED_FOR_GIVEN_ARGUMENT_TYPES,
+                semanticException.getErrorCode());
+        Assertions.assertEquals("aFunction",
+                semanticException.getLogInfo().get(LogMessageKeys.FUNCTION.toString()));
+    }
+
+    @Test
+    void functionThatSupportsAWindowReceivesTheWindowSpecification() {
+        final var function = new BuiltInFunction<Value>("aFunction", ImmutableList.of(),
+                (builtInFunction, arguments) -> arguments.getWindowSpecification().partitioningValues().get(0)) {
+            @Override
+            public boolean supportsWindowSpecification() {
+                return true;
+            }
+        };
+
+        final var callSite = CallSiteArguments.ofPositional(TWO).withWindowSpecification(windowSpecification());
+        Assertions.assertEquals(ONE, function.encapsulate(callSite),
+                "the function should see the window specification of its call site");
+    }
+
     /**
      * Tests for {@link CallSiteOrderingPart}, an {@code ORDER BY} column of a window specification or of a call site.
      */
