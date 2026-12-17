@@ -50,7 +50,7 @@ import java.util.Objects;
  * closure, and linearization gives that body more statements, see {@link Linearization}. So the statements of the
  * closure take the place of the statement of the call, in this order:
  * <ol>
- *     <li>a {@code let} for each parameter, with the argument as its value;</li>
+ *     <li>a {@code let} for each parameter, of the type of the parameter, with the argument as its value;</li>
  *     <li>the statements of the body, without its final return;</li>
  *     <li>the value of the closure in a statement of the same kind as the statement of the call: the {@code let},
  *     the expression statement, or the return.</li>
@@ -164,7 +164,10 @@ final class Inlining extends FragmentRewriter {
         final CopyRenaming renaming = new CopyRenaming("@" + ++copies);
         final ImmutableList.Builder<IStatementFragment> statements = ImmutableList.builder();
         for (int i = 0; i < closure.parameters().size(); i++) {
-            statements.add(new IAssignmentFragment(renaming.declare(closure.parameters().get(i).name()),
+            // the variable has the type of the parameter, which the references in the body have, also if the type of
+            // the argument is a subtype of it
+            final IClosureFragment.Parameter parameter = closure.parameters().get(i);
+            statements.add(new IAssignmentFragment(renaming.declare(parameter.name()), parameter.type(),
                     call.arguments().get(i)));
         }
         final List<IStatementFragment> body = renaming.rewriteStatements(closure.body().statements());
@@ -183,7 +186,8 @@ final class Inlining extends FragmentRewriter {
         }
         if (statement instanceof IAssignmentFragment assignment) {
             statements.addAll(before);
-            statements.add(new IAssignmentFragment(assignment.name(), Objects.requireNonNull(value)));
+            statements.add(new IAssignmentFragment(assignment.name(), assignment.type(),
+                    Objects.requireNonNull(value)));
         } else if (statement instanceof IReturnFragment) {
             // the return leaves the enclosing closure with the value of the inlined body
             statements.addAll(before);
@@ -271,7 +275,7 @@ final class Inlining extends FragmentRewriter {
         @Override
         protected IStatementFragment rewriteAssignment(@Nonnull final IAssignmentFragment assignment) {
             final IExpressionFragment expression = rewriteExpression(assignment.expression());
-            return new IAssignmentFragment(declare(assignment.name()), expression);
+            return new IAssignmentFragment(declare(assignment.name()), assignment.type(), expression);
         }
 
         @Nonnull
@@ -300,7 +304,8 @@ final class Inlining extends FragmentRewriter {
             if (consume.state().isPresent()) {
                 // the initial value of the state is outside of the cases, so it cannot name the state
                 final IExpressionFragment initialValue = rewriteExpression(consume.state().get().initialValue());
-                state = new IConsumeFragment.State(declare(consume.state().get().name()), initialValue);
+                state = new IConsumeFragment.State(declare(consume.state().get().name()), consume.state().get().type(),
+                        initialValue);
             }
             final IConsumeFragment.Case valueCase = rewriteConsumeCase(consume.valueCase());
             final IConsumeFragment.Case endCase = consume.endCase().map(this::rewriteConsumeCase).orElse(null);

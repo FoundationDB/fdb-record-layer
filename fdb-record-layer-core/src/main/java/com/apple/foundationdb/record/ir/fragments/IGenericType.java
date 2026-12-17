@@ -82,6 +82,11 @@ public final class IGenericType implements IType {
     }
 
     @Override
+    public boolean isSubtypeOf(@Nonnull final IType other) {
+        return other instanceof IGenericType that && name.equals(that.name) && (!isNullable || that.isNullable);
+    }
+
+    @Override
     public boolean equals(final Object other) {
         if (this == other) {
             return true;

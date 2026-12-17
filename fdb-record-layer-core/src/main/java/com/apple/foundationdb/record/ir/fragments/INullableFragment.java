@@ -30,13 +30,16 @@ import java.util.function.Supplier;
 
 /**
  * A nullable conversion: an expression whose value is the value of another expression, and whose type is the type of
- * that expression made nullable. FRL-IR has no type promotion, so this fragment is the only way in which a value of a
- * type that is not nullable becomes a value of the nullable version of that type. The parser makes one for
- * {@code #nullable(x)}. It also makes one for an argument of a type that is not nullable, where a call that writes its
- * type arguments has a parameter of the nullable version of that type: with {@code x: int}, the call
- * {@code x <<int?, int?> y} passes {@code #nullable(x)}. So each conversion is a fragment of its own, and the other
- * fragments keep their exact types. A runtime that represents a nullable value as the value itself passes the value
- * on; a lowering that represents a nullable value in another way converts the value here.
+ * that expression made nullable. The parser makes one for {@code #nullable(x)}. The conversion states the nullable
+ * type where no context gives it, as in {@code let x = #nullable(y)}. Where a context gives the nullable type, a value
+ * of the type that is not nullable can stand for a value of the nullable type without a conversion, see
+ * {@link IType#isSubtypeOf}. The parser also makes a conversion for an argument of a type that is not nullable, where
+ * a call that writes its type arguments has a parameter of the nullable version of that type: with {@code x: int}, the
+ * call {@code x <<int?, int?> y} passes {@code #nullable(x)}.
+ *
+ * <p>A runtime that represents a nullable value as the value itself passes the value on. A lowering that represents a
+ * nullable value in another way converts the value here. It also converts the value where a fragment accepts a value
+ * of a subtype of the type that the fragment expects.</p>
  */
 @API(API.Status.EXPERIMENTAL)
 public final class INullableFragment implements IExpressionFragment {

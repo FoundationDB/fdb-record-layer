@@ -82,6 +82,23 @@ public final class IRecordType implements IType {
     }
 
     @Override
+    public boolean isSubtypeOf(@Nonnull final IType other) {
+        if (!(other instanceof IRecordType that) || (isNullable && !that.isNullable)
+                || fields.size() != that.fields.size()) {
+            return false;
+        }
+        for (int i = 0; i < fields.size(); i++) {
+            final Field field = fields.get(i);
+            final Field otherField = that.fields.get(i);
+            if (!field.name().equals(otherField.name()) || !field.number().equals(otherField.number())
+                    || !field.type().isSubtypeOf(otherField.type())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    @Override
     public boolean equals(final Object other) {
         if (this == other) {
             return true;

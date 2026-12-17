@@ -471,13 +471,20 @@ public class FragmentRewriter {
     @Nonnull
     protected IStatementFragment rewriteConsume(@Nonnull final IConsumeFragment consume) {
         final IExpressionFragment stream = rewriteExpression(consume.stream());
-        final IConsumeFragment.State state = consume.state()
-                .map(aState -> rebuildConsumeState(aState, rewriteExpression(aState.initialValue())))
-                .orElse(null);
+        final IConsumeFragment.State state = consume.state().map(this::rewriteConsumeState).orElse(null);
         final IConsumeFragment.Case valueCase = rewriteConsumeCase(consume.valueCase());
         final IConsumeFragment.Case endCase = consume.endCase().map(this::rewriteConsumeCase).orElse(null);
         final IConsumeFragment.Case stoppedCase = rewriteConsumeCase(consume.stoppedCase());
         return rebuildConsume(consume, stream, state, valueCase, endCase, stoppedCase);
+    }
+
+    /**
+     * Rewrites the state of a consume: its initial value. The type of the state stays, as the types of the other
+     * fragments do.
+     */
+    @Nonnull
+    protected IConsumeFragment.State rewriteConsumeState(@Nonnull final IConsumeFragment.State state) {
+        return rebuildConsumeState(state, rewriteExpression(state.initialValue()));
     }
 
     @Nonnull
@@ -667,7 +674,7 @@ public class FragmentRewriter {
                                                            @Nonnull final IExpressionFragment expression) {
         return expression == assignment.expression()
                 ? assignment
-                : new IAssignmentFragment(assignment.name(), expression);
+                : new IAssignmentFragment(assignment.name(), assignment.type(), expression);
     }
 
     @Nonnull
@@ -742,7 +749,9 @@ public class FragmentRewriter {
     @Nonnull
     protected static IConsumeFragment.State rebuildConsumeState(@Nonnull final IConsumeFragment.State state,
                                                                 @Nonnull final IExpressionFragment initialValue) {
-        return initialValue == state.initialValue() ? state : new IConsumeFragment.State(state.name(), initialValue);
+        return initialValue == state.initialValue()
+                ? state
+                : new IConsumeFragment.State(state.name(), state.type(), initialValue);
     }
 
     @Nonnull
@@ -775,8 +784,8 @@ public class FragmentRewriter {
                 && valueCase == consume.valueCase() && sameChild(endCase, consume.endCase())
                 && stoppedCase == consume.stoppedCase()
                 ? consume
-                : new IResolvedConsumeFragment(stream, initialState, valueCase, endCase, stoppedCase,
-                        consume.isGuarded());
+                : new IResolvedConsumeFragment(stream, consume.stateType().orElse(null), initialState, valueCase,
+                        endCase, stoppedCase, consume.isGuarded());
     }
 
     @Nonnull
@@ -847,7 +856,7 @@ public class FragmentRewriter {
             @Nonnull final List<IRecordConstructorFragment.Field> fields) {
         return sameElements(fields, constructor.fields())
                 ? constructor
-                : new IRecordConstructorFragment(constructor.isNullable(), fields);
+                : new IRecordConstructorFragment(constructor.type(), fields);
     }
 
     @Nonnull

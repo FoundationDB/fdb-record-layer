@@ -136,15 +136,15 @@ public sealed interface IBlockFragment extends IFragment permits ICheckedBlockFr
     /**
      * Returns whether this block can implement a function or a closure of the given result type. If the result type is
      * {@code void}, the returns have no value, and the block discards the value of a single expression. Otherwise each
-     * return has a value of the result type, and the block is a single expression of that type or cannot complete
-     * normally, so that every path gives a value. Neither kind of body can yield, consume, or continue, also not in the
-     * blocks of its statements of control flow: a yield belongs to a stream block, a consume stops the stream block it
-     * is in when the consumed stream stops, and a continue belongs to a consume, while a function or a closure can be
-     * called when no stream block is running.
+     * return has a value of a subtype of the result type, see {@link IType#isSubtypeOf}. The block is a single
+     * expression of such a type, or it cannot complete normally, so that every path gives a value. Neither kind of body
+     * can yield, consume, or continue, also not in the blocks of its statements of control flow: a yield belongs to a
+     * stream block, a consume stops the stream block it is in when the consumed stream stops, and a continue belongs to
+     * a consume, while a function or a closure can be called when no stream block is running.
      *
      * @param resultType the result type of the function or the closure
-     * @return {@code true} if this block does not yield or consume, and if it gives a value of the result type on every
-     *         path, or the result type is {@code void} and no return has a value
+     * @return {@code true} if this block does not yield or consume, and if it gives a value of a subtype of the result
+     *         type on every path, or the result type is {@code void} and no return has a value
      */
     default boolean isBodyOf(@Nonnull final IType resultType) {
         if (Statements.hasStreamStatements(statements())) {
@@ -156,9 +156,9 @@ public sealed interface IBlockFragment extends IFragment permits ICheckedBlockFr
         }
         return returns.stream().allMatch(returnStatement -> returnStatement.value()
                         .map(IExpressionFragment::type)
-                        .filter(resultType::equals)
+                        .filter(type -> type.isSubtypeOf(resultType))
                         .isPresent())
-                && (value().map(IExpressionFragment::type).filter(resultType::equals).isPresent()
+                && (value().map(IExpressionFragment::type).filter(type -> type.isSubtypeOf(resultType)).isPresent()
                         || !completesNormally());
     }
 }

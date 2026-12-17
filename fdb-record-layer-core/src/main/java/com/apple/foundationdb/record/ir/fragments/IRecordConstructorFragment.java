@@ -41,10 +41,15 @@ import java.util.function.Supplier;
  * one field without a name, {@code #record(1)}. Only its type arguments can give a field a number, as in
  * {@code #record<id(1): int, string>(id: 1, "a")}. The Cascades planner builds records with
  * {@code RecordConstructorValue}.
+ *
+ * <p>A record constructor can state its type. Then the value of each field is of a subtype of the type of its field,
+ * see {@link IType#isSubtypeOf}, and the record has the stated type. So {@code (a: x)} with {@code x: int} can make a
+ * record of type {@code record<a: int?>}, as {@code (a: 5)} does where its context is of that type. At run time, the
+ * record then has the descriptor of the stated type. Without a stated type, the type is the record type of the
+ * fields.</p>
  */
 @API(API.Status.EXPERIMENTAL)
 public final class IRecordConstructorFragment implements IExpressionFragment {
-    private final boolean isNullable;
     @Nonnull
     private final ImmutableList<Field> fields;
     @Nonnull
@@ -53,24 +58,65 @@ public final class IRecordConstructorFragment implements IExpressionFragment {
     private final Supplier<Integer> hashCodeSupplier = Suppliers.memoize(this::computeHashCode);
 
     /**
-     * Creates a record constructor.
+     * Creates a record constructor of the record type of its fields.
      *
      * @param isNullable whether the type of the record is nullable
      * @param fields the fields in order, any number of them; the named fields must have distinct names
      */
     public IRecordConstructorFragment(final boolean isNullable, @Nonnull final List<Field> fields) {
-        this.isNullable = isNullable;
+        this(typeOfFields(isNullable, fields), fields);
+    }
+
+    /**
+     * Creates a record constructor of a stated type.
+     *
+     * @param type the type of the record, with a field of the same name and number for each field, in order
+     * @param fields the fields in order, any number of them, each with a value of a subtype of the type of its field
+     */
+    public IRecordConstructorFragment(@Nonnull final IRecordType type, @Nonnull final List<Field> fields) {
+        this.type = Objects.requireNonNull(type);
         this.fields = ImmutableList.copyOf(fields);
-        this.type = new IRecordType(isNullable, this.fields.stream()
+        Preconditions.checkArgument(fitType(this.fields, type),
+                "each field of a record constructor must have the name and the number of the field of its type, and a "
+                        + "value of a subtype of the type of that field");
+    }
+
+    /**
+     * Returns the record type of the types, the names, and the numbers of the fields of a record constructor, in
+     * order.
+     */
+    @Nonnull
+    private static IRecordType typeOfFields(final boolean isNullable, @Nonnull final List<Field> fields) {
+        return new IRecordType(isNullable, fields.stream()
                 .map(field -> new IRecordType.Field(field.value().type(), field.name(), field.number()))
                 .collect(ImmutableList.toImmutableList()));
+    }
+
+    /**
+     * Returns whether the fields of a record constructor fit a record type: one field for each field of the type, in
+     * order, with the same name and number, and with a value of a subtype of the type of that field.
+     */
+    private static boolean fitType(@Nonnull final List<Field> fields, @Nonnull final IRecordType type) {
+        final List<IRecordType.Field> typeFields = type.fields();
+        if (fields.size() != typeFields.size()) {
+            return false;
+        }
+        for (int i = 0; i < fields.size(); i++) {
+            final Field field = fields.get(i);
+            final IRecordType.Field typeField = typeFields.get(i);
+            if (!field.name().equals(typeField.name()) || !field.number().equals(typeField.number())
+                    || !field.value().type().isSubtypeOf(typeField.type())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
      * {@return whether the type of the record is nullable}
      */
     public boolean isNullable() {
-        return isNullable;
+        return type.isNullable();
     }
 
     /**
@@ -82,8 +128,8 @@ public final class IRecordConstructorFragment implements IExpressionFragment {
     }
 
     /**
-     * Returns the type of the record constructor: the record type of the types, the names, and the numbers of the
-     * fields, in order.
+     * Returns the type of the record constructor: the stated type, or else the record type of the types, the names,
+     * and the numbers of the fields, in order.
      *
      * @return the type of the record constructor
      */
@@ -103,8 +149,7 @@ public final class IRecordConstructorFragment implements IExpressionFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IRecordConstructorFragment that && isNullable == that.isNullable
-                && fields.equals(that.fields);
+        return other instanceof IRecordConstructorFragment that && type.equals(that.type) && fields.equals(that.fields);
     }
 
     @Override
@@ -113,13 +158,22 @@ public final class IRecordConstructorFragment implements IExpressionFragment {
     }
 
     private int computeHashCode() {
-        return Objects.hash("record constructor", isNullable, fields);
+        // a record constructor of the record type of its fields keeps the hash code that it had before a record
+        // constructor could state its type
+        return hasTypeOfFields()
+                ? Objects.hash("record constructor", type.isNullable(), fields)
+                : Objects.hash("record constructor", type, fields);
     }
 
     @Nonnull
     @Override
     public String toString() {
-        return "IRecordConstructorFragment[isNullable=" + isNullable + ", fields=" + fields + "]";
+        return "IRecordConstructorFragment[isNullable=" + type.isNullable()
+                + (hasTypeOfFields() ? "" : ", type=" + type) + ", fields=" + fields + "]";
+    }
+
+    private boolean hasTypeOfFields() {
+        return type.equals(typeOfFields(type.isNullable(), fields));
     }
 
     /**

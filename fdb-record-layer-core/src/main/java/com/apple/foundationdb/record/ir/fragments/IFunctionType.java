@@ -89,6 +89,21 @@ public final class IFunctionType implements IType {
     }
 
     @Override
+    public boolean isSubtypeOf(@Nonnull final IType other) {
+        if (!(other instanceof IFunctionType that) || (isNullable && !that.isNullable)
+                || parameterTypes.size() != that.parameterTypes.size()) {
+            return false;
+        }
+        for (int i = 0; i < parameterTypes.size(); i++) {
+            // the order is reversed: this function must take each argument that the other function takes
+            if (!that.parameterTypes.get(i).isSubtypeOf(parameterTypes.get(i))) {
+                return false;
+            }
+        }
+        return resultType.isSubtypeOf(that.resultType);
+    }
+
+    @Override
     public boolean equals(final Object other) {
         if (this == other) {
             return true;

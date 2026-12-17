@@ -33,10 +33,15 @@ import com.apple.foundationdb.record.ir.fragments.IFunctionCallFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionDeclarationFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionType;
+import com.apple.foundationdb.record.ir.fragments.IGenericType;
 import com.apple.foundationdb.record.ir.fragments.IIfFragment;
 import com.apple.foundationdb.record.ir.fragments.ILiteralFragment;
 import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
+import com.apple.foundationdb.record.ir.fragments.IRecordConstructorFragment;
+import com.apple.foundationdb.record.ir.fragments.IRecordType;
+import com.apple.foundationdb.record.ir.fragments.IResolvedAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IReturnFragment;
 import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IStreamBlockFragment;
@@ -168,6 +173,59 @@ class LoweringTest {
         assertThat(array.elements())
                 .allSatisfy(element -> assertThat(((IFunctionCallFragment)element).callee().type())
                         .isEqualTo(INT_TO_INT));
+    }
+
+    @Test
+    void typeSubstitutionReplacesTypeParametersInTypesOfVariablesStatesAndRecordConstructors() {
+        // a variable, a state, and a record constructor can have a type of their own, a supertype of the type of their
+        // value, and that type can name a type parameter of the function too
+        final IGenericType t = new IGenericType("T", false);
+        final IType nullableInt = INT.withNullability(true);
+        final TypeSubstitution substitution = TypeSubstitution.of(ImmutableList.of(t), ImmutableList.of(INT));
+        final IVariableReferenceFragment v = new IVariableReferenceFragment("v", t);
+        final IAssignmentFragment assignment = (IAssignmentFragment)substitution.rewriteAssignment(
+                new IAssignmentFragment("x", t.withNullability(true), v));
+        assertThat(assignment.type()).isEqualTo(nullableInt);
+        assertThat(assignment.expression()).isEqualTo(new IVariableReferenceFragment("v", INT));
+        final IConsumeFragment.State state =
+                substitution.rewriteConsumeState(new IConsumeFragment.State("n", t.withNullability(true), v));
+        assertThat(state.type()).isEqualTo(nullableInt);
+        assertThat(state.initialValue()).isEqualTo(new IVariableReferenceFragment("v", INT));
+        final IRecordConstructorFragment record = (IRecordConstructorFragment)substitution.rewriteExpression(
+                new IRecordConstructorFragment(
+                        new IRecordType(false, ImmutableList.of(IRecordType.Field.of(t.withNullability(true), "id"))),
+                        ImmutableList.of(IRecordConstructorFragment.Field.of(v, "id"))));
+        assertThat(record.type())
+                .isEqualTo(new IRecordType(false, ImmutableList.of(IRecordType.Field.of(nullableInt, "id"))));
+        assertThat(record.fields().get(0).value()).isEqualTo(new IVariableReferenceFragment("v", INT));
+        // a record constructor of the record type of its fields keeps that form
+        final IRecordConstructorFragment ofFields = (IRecordConstructorFragment)substitution.rewriteExpression(
+                new IRecordConstructorFragment(false, ImmutableList.of(IRecordConstructorFragment.Field.of(v, "id"))));
+        assertThat(ofFields).isEqualTo(new IRecordConstructorFragment(false,
+                ImmutableList.of(IRecordConstructorFragment.Field.of(new IVariableReferenceFragment("v", INT), "id"))));
+    }
+
+    @Test
+    void lowerGivesLetOfParameterTypeOfParameterWhereArgumentIsOfSubtype() {
+        // an argument can be of a subtype of the type of its parameter. The let of the parameter has the type of the
+        // parameter, which the references in the body have, so the let is no copy of its argument, and the program
+        // still resolves. Checking cannot make such a call before a value of a type that is not nullable can stand for
+        // a nullable value, so the test builds the fragments of
+        //     let a = 1
+        //     let y = { (p: int?) -> int? in p }(a)
+        final IType nullableInt = INT.withNullability(true);
+        final IClosureFragment closure = new IClosureFragment(
+                ImmutableList.of(new IClosureFragment.Parameter("p", nullableInt)), nullableInt,
+                new ICheckedBlockFragment(ImmutableList.of(new IVariableReferenceFragment("p", nullableInt))));
+        final IProgramFragment lowered = Lowering.lower(new IProgramFragment(ImmutableList.of(
+                new IAssignmentFragment("a", literal(1)),
+                new IAssignmentFragment("y", new IFunctionCallFragment(closure, ImmutableList.of(reference("a")))))));
+        final IAssignmentFragment parameter = (IAssignmentFragment)lowered.statements().get(1);
+        assertThat(parameter.type()).isEqualTo(nullableInt);
+        assertThat(parameter.expression().type()).isEqualTo(INT);
+        final IResolvedProgramFragment resolved = Resolution.resolve(lowered);
+        assertThat(((IResolvedAssignmentFragment)resolved.statements().get(2)).expression().type())
+                .isEqualTo(nullableInt);
     }
 
     @Test

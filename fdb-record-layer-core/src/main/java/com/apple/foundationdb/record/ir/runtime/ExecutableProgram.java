@@ -512,7 +512,12 @@ public final class ExecutableProgram {
         protected IStatementFragment rewriteResolvedConsume(@Nonnull final IResolvedConsumeFragment consume) {
             // the stopped case binds a reason also if no expression reads it, so the run needs the enum of the reasons
             types.add(IConsumeFragment.STOP_REASON_TYPE);
-            consume.initialState().ifPresent(initialState -> stateTypes.add(initialState.type()));
+            // the type of the state can be a supertype of the type of its initial value, and a resume decodes the
+            // state in the type of the state
+            consume.stateType().ifPresent(stateType -> {
+                types.add(stateType);
+                stateTypes.add(stateType);
+            });
             if (Activation.holdsElement(consume)) {
                 heldElementTypes.add(consume.elementType());
             }

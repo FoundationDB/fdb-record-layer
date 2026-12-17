@@ -21,13 +21,28 @@
 package com.apple.foundationdb.record.ir.resolution;
 
 import com.apple.foundationdb.record.ir.FrlIrPrinter;
+import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.ICheckedBlockFragment;
+import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
+import com.apple.foundationdb.record.ir.fragments.IContinueFragment;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
+import com.apple.foundationdb.record.ir.fragments.ILiteralFragment;
+import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
+import com.apple.foundationdb.record.ir.fragments.IRecordConstructorFragment;
+import com.apple.foundationdb.record.ir.fragments.IRecordType;
 import com.apple.foundationdb.record.ir.fragments.IResolvedCaptureReferenceFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedConsumeFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedLocalReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedReferenceFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedStreamBlockFragment;
+import com.apple.foundationdb.record.ir.fragments.IStreamBlockFragment;
+import com.apple.foundationdb.record.ir.fragments.IStreamType;
+import com.apple.foundationdb.record.ir.fragments.IType;
 import com.apple.foundationdb.record.ir.fragments.IVariableReferenceFragment;
+import com.apple.foundationdb.record.ir.fragments.IYieldBreakFragment;
+import com.apple.foundationdb.record.ir.fragments.IYieldFragment;
 import com.google.common.collect.ImmutableList;
 import org.junit.jupiter.api.Test;
 
@@ -46,6 +61,11 @@ import static org.assertj.core.api.Assertions.assertThat;
  * rebuild keeps the other parts and the kind of a fragment, and a rewritten tree shares what did not change.
  */
 class FragmentRewriterTest {
+    private static final IType INT = new IPrimitiveType(IPrimitiveType.Kind.INT, false);
+    private static final IType NULLABLE_INT = INT.withNullability(true);
+    private static final IRecordType RECORD_OF_NULLABLE_ID =
+            new IRecordType(false, ImmutableList.of(IRecordType.Field.of(NULLABLE_INT, "id")));
+
     /**
      * A program with every kind of statement and expression that runs. Each child that holds an expression holds a
      * reference to a variable, so a rewriting of the references shows which children it reaches.
@@ -199,6 +219,69 @@ class FragmentRewriterTest {
         assertThat(renamed.statements().get(0)).isSameAs(program.statements().get(0));
         assertThat(renamed.statements().get(1)).isSameAs(program.statements().get(1));
         assertThat(references(renamed)).containsExactly("a_");
+    }
+
+    @Test
+    void rewriteProgramKeepsTypesOfVariablesStatesAndRecordConstructors() {
+        // a variable, a state, and a record constructor can have a supertype of the type of their value; a rebuild
+        // keeps that type, as it keeps every part of a fragment that is not a rewritten child
+        final IProgramFragment program = programWithTypesOfTheirOwn();
+        final IProgramFragment renamed = new Renaming(name -> name + "_").rewriteProgram(program);
+        assertThat(references(renamed)).containsExactly("a_", "a_", "s_", "a_", "n_");
+        assertThat(((IAssignmentFragment)renamed.statements().get(2)).type()).isEqualTo(NULLABLE_INT);
+        assertThat(((IRecordConstructorFragment)renamed.statements().get(3)).type()).isEqualTo(RECORD_OF_NULLABLE_ID);
+        final IConsumeFragment consume =
+                (IConsumeFragment)((IStreamBlockFragment)renamed.statements().get(4)).body().statements().get(0);
+        assertThat(consume.state().orElseThrow().type()).isEqualTo(NULLABLE_INT);
+        assertThat(new Renaming(name -> name.substring(0, name.length() - 1)).rewriteProgram(renamed))
+                .isEqualTo(program);
+        // the rebuild of a resolved consume keeps the type of its state too
+        final IResolvedProgramFragment resolved = Resolution.resolve(program);
+        final IResolvedProgramFragment moved = new AddressShift(1000).rewriteResolvedProgram(resolved);
+        final IResolvedConsumeFragment movedConsume = (IResolvedConsumeFragment)
+                ((IResolvedStreamBlockFragment)moved.statements().get(4)).body().statements().get(0);
+        assertThat(movedConsume.stateType()).contains(NULLABLE_INT);
+        assertThat(new AddressShift(-1000).rewriteResolvedProgram(moved)).isEqualTo(resolved);
+    }
+
+    /**
+     * Returns a program whose variable, state, and record constructor have types of their own, supertypes of the types
+     * of their values:
+     * <pre>{@code
+     * let a = 1
+     * let s = stream { yield 1 }
+     * let x: int? = a
+     * #record<id: int?>(id: a)
+     * stream {
+     *     consume s with n: int? = a {
+     *         case .value(v):
+     *             continue n
+     *         case .stopped(reason):
+     *             yield break
+     *     }
+     * }
+     * }</pre>
+     * Checking cannot make such a program before a value of a type that is not nullable can stand for a nullable
+     * value, so the test builds the fragments.
+     */
+    @Nonnull
+    private static IProgramFragment programWithTypesOfTheirOwn() {
+        final IVariableReferenceFragment a = new IVariableReferenceFragment("a", INT);
+        final IConsumeFragment consume = new IConsumeFragment(new IVariableReferenceFragment("s", new IStreamType(INT)),
+                new IConsumeFragment.State("n", NULLABLE_INT, a),
+                new IConsumeFragment.Case("v", new ICheckedBlockFragment(ImmutableList.of(
+                        new IContinueFragment(new IVariableReferenceFragment("n", NULLABLE_INT))))),
+                null,
+                new IConsumeFragment.Case("reason",
+                        new ICheckedBlockFragment(ImmutableList.of(new IYieldBreakFragment(null)))));
+        return new IProgramFragment(ImmutableList.of(
+                new IAssignmentFragment("a", new ILiteralFragment(1, INT)),
+                new IAssignmentFragment("s", new IStreamBlockFragment(INT,
+                        new ICheckedBlockFragment(ImmutableList.of(new IYieldFragment(new ILiteralFragment(1, INT)))))),
+                new IAssignmentFragment("x", NULLABLE_INT, a),
+                new IRecordConstructorFragment(RECORD_OF_NULLABLE_ID,
+                        ImmutableList.of(IRecordConstructorFragment.Field.of(a, "id"))),
+                new IStreamBlockFragment(INT, new ICheckedBlockFragment(ImmutableList.of(consume)))));
     }
 
     /**

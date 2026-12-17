@@ -21,6 +21,7 @@
 package com.apple.foundationdb.record.ir.resolution;
 
 import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.ICheckedBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
 import com.apple.foundationdb.record.ir.fragments.IContinueFragment;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
@@ -42,6 +43,7 @@ import com.apple.foundationdb.record.ir.fragments.IResolvedProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedStreamBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IReturnFragment;
 import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
+import com.apple.foundationdb.record.ir.fragments.IStreamBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IStreamType;
 import com.apple.foundationdb.record.ir.fragments.IType;
 import com.apple.foundationdb.record.ir.fragments.IVariableReferenceFragment;
@@ -284,6 +286,49 @@ class ResolutionTest {
         final IResolvedProgramFragment streamBlock = resolve(parseProgram("let s = stream {\n    yield 1\n}"));
         assertThatThrownBy(() -> resolve(new IProgramFragment(
                 ImmutableList.of(value(streamBlock.statements().get(0)))))).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void resolveGivesVariableAndStateTheirOwnTypes() {
+        // a variable and a state can have a supertype of the type of their value, and a reference to them has their
+        // type; resolution declares their slots with that type, so the references resolve. Checking cannot make such
+        // a program before a value of a type that is not nullable can stand for a nullable value, so the test builds
+        // the fragments of
+        //     let a = 1
+        //     let s = stream { yield 1 }
+        //     let x: int? = a
+        //     let y = x
+        //     stream { consume s with n: int? = a { case .value(v): continue n case .stopped(reason): yield break } }
+        final IType nullableInt = INT.withNullability(true);
+        final IVariableReferenceFragment a = new IVariableReferenceFragment("a", INT);
+        final IConsumeFragment consume = new IConsumeFragment(new IVariableReferenceFragment("s", new IStreamType(INT)),
+                new IConsumeFragment.State("n", nullableInt, a),
+                new IConsumeFragment.Case("v", new ICheckedBlockFragment(ImmutableList.of(
+                        new IContinueFragment(new IVariableReferenceFragment("n", nullableInt))))),
+                null,
+                new IConsumeFragment.Case("reason",
+                        new ICheckedBlockFragment(ImmutableList.of(new IYieldBreakFragment(null)))));
+        final IResolvedProgramFragment program = resolve(new IProgramFragment(ImmutableList.of(
+                new IAssignmentFragment("a", new ILiteralFragment(1, INT)),
+                new IAssignmentFragment("s", new IStreamBlockFragment(INT,
+                        new ICheckedBlockFragment(ImmutableList.of(new IYieldFragment(new ILiteralFragment(1, INT)))))),
+                new IAssignmentFragment("x", nullableInt, a),
+                new IAssignmentFragment("y", new IVariableReferenceFragment("x", nullableInt)),
+                new IStreamBlockFragment(INT, new ICheckedBlockFragment(ImmutableList.of(consume))))));
+        assertThat(value(program.statements().get(2)).type()).isEqualTo(INT);
+        assertThat(value(program.statements().get(3))).isEqualTo(new IResolvedLocalReferenceFragment(nullableInt, 0, 2));
+        final IResolvedConsumeFragment resolvedConsume = (IResolvedConsumeFragment)
+                ((IResolvedStreamBlockFragment)program.statements().get(4)).body().statements().get(0);
+        assertThat(resolvedConsume.stateType()).contains(nullableInt);
+        assertThat(resolvedConsume.initialState().orElseThrow().type()).isEqualTo(INT);
+        assertThat(resolvedConsume.valueCase().statements())
+                .containsExactly(new IContinueFragment(new IResolvedLocalReferenceFragment(nullableInt, 0, 0)));
+        // a reference of the type of the value, not of the variable, does not resolve
+        assertThatThrownBy(() -> resolve(new IProgramFragment(ImmutableList.of(
+                new IAssignmentFragment("a", new ILiteralFragment(1, INT)),
+                new IAssignmentFragment("x", nullableInt, a),
+                new IAssignmentFragment("y", new IVariableReferenceFragment("x", INT))))))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Nonnull

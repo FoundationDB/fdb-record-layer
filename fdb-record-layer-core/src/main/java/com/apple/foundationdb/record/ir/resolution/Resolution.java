@@ -169,7 +169,7 @@ public final class Resolution extends FragmentRewriter {
     protected IStatementFragment rewriteAssignment(@Nonnull final IAssignmentFragment assignment) {
         // the variable is in scope from the next statement on, so the expression cannot name it
         final IExpressionFragment expression = rewriteExpression(assignment.expression());
-        currentBlock().declare(assignment.name(), expression.type());
+        currentBlock().declare(assignment.name(), assignment.type());
         return new IResolvedAssignmentFragment(expression);
     }
 
@@ -220,8 +220,8 @@ public final class Resolution extends FragmentRewriter {
         final IResolvedBlockFragment endCase =
                 consume.endCase().map(aCase -> rewriteCaseOf(consume, aCase)).orElse(null);
         final IResolvedBlockFragment stoppedCase = rewriteCaseOf(consume, consume.stoppedCase());
-        return new IResolvedConsumeFragment(stream, initialState, valueCase, endCase, stoppedCase,
-                consume.isGuarded());
+        return new IResolvedConsumeFragment(stream, consume.state().map(IConsumeFragment.State::type).orElse(null),
+                initialState, valueCase, endCase, stoppedCase, consume.isGuarded());
     }
 
     @Nonnull

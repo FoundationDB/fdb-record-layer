@@ -1994,18 +1994,22 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
 
         /**
          * Infers an assignment. The variable is declared after its expression is inferred, so the expression cannot
-         * refer to it, and the type of the variable is the type of the expression.
+         * refer to it. The type of the variable is the type that the text states, or else the type of the expression.
          */
         @Nonnull
         @Override
         public PendingStatement visitAssignmentStatement(@Nonnull final FrlIrParser.AssignmentStatementContext ctx) {
             final FrlIrParser.AssignmentContext assignment = ctx.assignment();
+            final IType statedType = assignment.type() == null ? null : type(assignment.type());
             final Inferred value = infer(assignment.expression(),
-                    assignment.type() == null ? null : TypeInference.known(type(assignment.type())),
+                    statedType == null ? null : TypeInference.known(statedType),
                     "the expression of an assignment must be of the type stated for the variable");
             final String name = name(assignment.identifier());
-            scope.declareVariable(name, value.type());
-            return new PendingStatement(() -> new IAssignmentFragment(name, value.builder().get()), null);
+            scope.declareVariable(name, statedType == null ? value.type() : TypeInference.known(statedType));
+            return new PendingStatement(() -> {
+                final IExpressionFragment expression = value.builder().get();
+                return new IAssignmentFragment(name, statedType == null ? expression.type() : statedType, expression);
+            }, null);
         }
 
         /**
@@ -2257,12 +2261,19 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                     "a consume must consume a stream");
             final FrlIrParser.ConsumeStateContext stateContext = loop.consumeState();
             final String stateName = stateContext == null ? null : name(stateContext.identifier());
+            final IType statedType = stateContext == null || stateContext.type() == null
+                    ? null
+                    : type(stateContext.type());
             final Inferred initialValue = stateContext == null
                     ? null
                     : infer(stateContext.conditionExpression(),
-                            stateContext.type() == null ? null : TypeInference.known(type(stateContext.type())),
-                            CONSUME_STATE);
-            final TypeInference.Term stateType = initialValue == null ? null : initialValue.type();
+                            statedType == null ? null : TypeInference.known(statedType), CONSUME_STATE);
+            final TypeInference.Term stateType;
+            if (initialValue == null) {
+                stateType = null;
+            } else {
+                stateType = statedType == null ? initialValue.type() : TypeInference.known(statedType);
+            }
             Supplier<IConsumeFragment.Case> valueCase = null;
             Supplier<IConsumeFragment.Case> endCase = null;
             Supplier<IConsumeFragment.Case> stoppedCase = null;
@@ -2290,11 +2301,19 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             final Supplier<IConsumeFragment.Case> stopped = stoppedCase;
             final boolean isGuarded = loop.GUARDED() != null;
             return new PendingStatement(() -> new IConsumeFragment(stream.builder().get(),
-                    initialValue == null
-                            ? null
-                            : new IConsumeFragment.State(Objects.requireNonNull(stateName),
-                                    initialValue.builder().get()),
+                    initialValue == null ? null : state(Objects.requireNonNull(stateName), statedType, initialValue),
                     value.get(), end == null ? null : end.get(), stopped.get(), isGuarded), null);
+        }
+
+        /**
+         * Builds the state of a consume. Its type is the type that the text states, or else the type of the initial
+         * value.
+         */
+        @Nonnull
+        private IConsumeFragment.State state(@Nonnull final String name, @Nullable final IType statedType,
+                                             @Nonnull final Inferred initialValue) {
+            final IExpressionFragment value = initialValue.builder().get();
+            return new IConsumeFragment.State(name, statedType == null ? value.type() : statedType, value);
         }
 
         /**

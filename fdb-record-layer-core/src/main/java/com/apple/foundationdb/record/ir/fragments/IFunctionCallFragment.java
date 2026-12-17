@@ -35,9 +35,10 @@ import java.util.function.Supplier;
  * expression of a function type that is not nullable, so {@code f(1)(2)} calls the result of a call. The type of a call
  * is the result type of its callee. Like every expression, a call is also a statement: {@code f(1)} on its own.
  *
- * <p>A call is well-typed by construction: the type of every argument is the type of its parameter. There is no
- * promotion, so an argument of type {@code int} cannot be passed for a parameter of type {@code int?}. Where the
- * program converts such an argument, the argument is an {@link INullableFragment}, whose type is {@code int?}.</p>
+ * <p>A call is well-typed by construction: the type of every argument is a subtype of the type of its parameter, see
+ * {@link IType#isSubtypeOf}. So an argument of type {@code int} can be passed for a parameter of type {@code int?}, and
+ * nothing converts it. There is no promotion: an argument of type {@code int} cannot be passed for a parameter of type
+ * {@code bigint}.</p>
  */
 @API(API.Status.EXPERIMENTAL)
 public final class IFunctionCallFragment implements IExpressionFragment {
@@ -54,7 +55,7 @@ public final class IFunctionCallFragment implements IExpressionFragment {
      * Creates a call.
      *
      * @param callee the expression to call, of a function type that is not nullable
-     * @param arguments the arguments in order, each of the type of its parameter
+     * @param arguments the arguments in order, each of a subtype of the type of its parameter
      */
     public IFunctionCallFragment(@Nonnull final IExpressionFragment callee,
                                  @Nonnull final List<IExpressionFragment> arguments) {
@@ -63,12 +64,27 @@ public final class IFunctionCallFragment implements IExpressionFragment {
         if (!(callee.type() instanceof IFunctionType functionType) || functionType.isNullable()) {
             throw new IllegalArgumentException("only a function that is not nullable can be called");
         }
-        Preconditions.checkArgument(functionType.parameterTypes()
-                        .equals(this.arguments.stream()
-                                .map(IExpressionFragment::type)
-                                .collect(ImmutableList.toImmutableList())),
-                "the types of the arguments of a call must be the types of the parameters of the function");
+        Preconditions.checkArgument(fitParameters(this.arguments, functionType.parameterTypes()),
+                "a call must have one argument for each parameter of the function, of a subtype of the type of the "
+                        + "parameter");
         this.type = functionType.resultType();
+    }
+
+    /**
+     * Returns whether the arguments of a call can stand for the parameters of its function: one argument for each
+     * parameter, of a subtype of the type of the parameter, see {@link IType#isSubtypeOf}.
+     */
+    private static boolean fitParameters(@Nonnull final List<IExpressionFragment> arguments,
+                                         @Nonnull final List<IType> parameterTypes) {
+        if (arguments.size() != parameterTypes.size()) {
+            return false;
+        }
+        for (int i = 0; i < arguments.size(); i++) {
+            if (!arguments.get(i).type().isSubtypeOf(parameterTypes.get(i))) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**

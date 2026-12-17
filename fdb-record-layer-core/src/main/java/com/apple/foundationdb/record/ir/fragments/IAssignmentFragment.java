@@ -29,30 +29,49 @@ import java.util.Objects;
 import java.util.function.Supplier;
 
 /**
- * An assignment, {@code let x = f(1)}: a statement that names the value of an expression. The variable is immutable,
- * and its type is the type of the expression. A type stated in the text, {@code let x: bigint = 42}, only guides the
- * inference of the expression's type, which it then equals, so the assignment does not keep it. An expression of type
- * {@code void} has no value to name.
+ * An assignment, {@code let x = f(1)}: a statement that names the value of an expression. The variable is immutable.
+ * Its type is the type that the text states, as in {@code let x: int? = f(1)}, or else the type of the expression. The
+ * type of the expression is a subtype of the type of the variable, see {@link IType#isSubtypeOf}. So the assignment
+ * keeps the type of the variable: the expression can be of a type that is not nullable, and the variable still has the
+ * nullable type, which a later {@code if let} on the variable needs. An expression of type {@code void} has no value to
+ * name.
  */
 @API(API.Status.EXPERIMENTAL)
 public final class IAssignmentFragment implements IStatementFragment {
     @Nonnull
     private final String name;
     @Nonnull
+    private final IType type;
+    @Nonnull
     private final IExpressionFragment expression;
     @Nonnull
     private final Supplier<Integer> hashCodeSupplier = Suppliers.memoize(this::computeHashCode);
 
     /**
-     * Creates an assignment.
+     * Creates an assignment whose variable has the type of its expression.
      *
      * @param name the name of the variable
      * @param expression the expression whose value the variable names, which cannot be of type {@code void}
      */
     public IAssignmentFragment(@Nonnull final String name, @Nonnull final IExpressionFragment expression) {
+        this(name, expression.type(), expression);
+    }
+
+    /**
+     * Creates an assignment.
+     *
+     * @param name the name of the variable
+     * @param type the type of the variable, which cannot be {@code void}
+     * @param expression the expression whose value the variable names, of a subtype of the type of the variable
+     */
+    public IAssignmentFragment(@Nonnull final String name, @Nonnull final IType type,
+                               @Nonnull final IExpressionFragment expression) {
         this.name = Objects.requireNonNull(name);
+        this.type = Objects.requireNonNull(type);
         this.expression = Objects.requireNonNull(expression);
-        Preconditions.checkArgument(!expression.type().isVoid(), "void is only a result type");
+        Preconditions.checkArgument(!type.isVoid(), "void is only a result type");
+        Preconditions.checkArgument(expression.type().isSubtypeOf(type),
+                "the type of the expression of an assignment must be a subtype of the type of its variable");
     }
 
     /**
@@ -64,7 +83,15 @@ public final class IAssignmentFragment implements IStatementFragment {
     }
 
     /**
-     * {@return the expression whose value the variable names; its type is the type of the variable}
+     * {@return the type of the variable: the type that the text states, or else the type of the expression}
+     */
+    @Nonnull
+    public IType type() {
+        return type;
+    }
+
+    /**
+     * {@return the expression whose value the variable names; its type is a subtype of the type of the variable}
      */
     @Nonnull
     public IExpressionFragment expression() {
@@ -81,7 +108,7 @@ public final class IAssignmentFragment implements IStatementFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IAssignmentFragment that && name.equals(that.name)
+        return other instanceof IAssignmentFragment that && name.equals(that.name) && type.equals(that.type)
                 && expression.equals(that.expression);
     }
 
@@ -91,12 +118,21 @@ public final class IAssignmentFragment implements IStatementFragment {
     }
 
     private int computeHashCode() {
-        return Objects.hash("assignment", name, expression);
+        // an assignment whose variable has the type of its expression keeps the hash code that it had before a
+        // variable could have a type of its own
+        return hasTypeOfExpression()
+                ? Objects.hash("assignment", name, expression)
+                : Objects.hash("assignment", name, type, expression);
     }
 
     @Nonnull
     @Override
     public String toString() {
-        return "IAssignmentFragment[name=" + name + ", expression=" + expression + "]";
+        return "IAssignmentFragment[name=" + name + (hasTypeOfExpression() ? "" : ", type=" + type) + ", expression="
+                + expression + "]";
+    }
+
+    private boolean hasTypeOfExpression() {
+        return type.equals(expression.type());
     }
 }

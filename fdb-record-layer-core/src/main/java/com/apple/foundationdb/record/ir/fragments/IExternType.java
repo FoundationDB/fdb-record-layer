@@ -81,6 +81,12 @@ public final class IExternType implements IType {
     }
 
     @Override
+    public boolean isSubtypeOf(@Nonnull final IType other) {
+        return other instanceof IExternType that && declaration.equals(that.declaration)
+                && (!isNullable || that.isNullable);
+    }
+
+    @Override
     public boolean equals(final Object other) {
         if (this == other) {
             return true;

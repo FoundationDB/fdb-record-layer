@@ -77,7 +77,9 @@ final class CopyLets extends FragmentRewriter {
     protected IStatementFragment rewriteAssignment(@Nonnull final IAssignmentFragment assignment) {
         final IAssignmentFragment rewritten =
                 rebuildAssignment(assignment, rewriteExpression(assignment.expression()));
-        if (rewritten.expression() instanceof IVariableReferenceFragment source) {
+        // a reference has the type of the variable that it names, so only a let of the type of its source is a copy
+        if (rewritten.expression() instanceof IVariableReferenceFragment source
+                && source.type().equals(rewritten.type())) {
             sources.put(rewritten.name(), source.name());
         }
         return rewritten;

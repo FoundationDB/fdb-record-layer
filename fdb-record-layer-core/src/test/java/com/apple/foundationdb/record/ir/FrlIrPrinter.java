@@ -309,7 +309,11 @@ public final class FrlIrPrinter {
 
         @Override
         public String visitAssignment(@Nonnull final IAssignmentFragment assignment) {
-            return "let " + assignment.name() + " = " + expression(assignment.expression());
+            // the text states the type of the variable only where the expression has another type
+            final String type = assignment.type().equals(assignment.expression().type())
+                    ? ""
+                    : ": " + assignment.type();
+            return "let " + assignment.name() + type + " = " + expression(assignment.expression());
         }
 
         @Override
@@ -388,7 +392,7 @@ public final class FrlIrPrinter {
             final StringBuilder text = new StringBuilder(consume.isGuarded() ? "guarded consume " : "consume ")
                     .append(expression(consume.stream()));
             consume.initialState().ifPresent(initialState -> text.append(" with ").append(slot(0)).append(": ")
-                    .append(initialState.type()).append(" = ").append(expression(initialState)));
+                    .append(consume.stateType().orElseThrow()).append(" = ").append(expression(initialState)));
             text.append(" {\n");
             final int stateCount = consume.initialState().isPresent() ? 1 : 0;
             depth++;

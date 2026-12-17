@@ -786,10 +786,8 @@ final class Activation {
      */
     @Nullable
     private Object decodeState(@Nonnull final IResolvedConsumeFragment consume, @Nullable final Object element) {
-        final Optional<IExpressionFragment> initialState = consume.initialState();
-        return initialState.isEmpty()
-                ? null
-                : TupleValues.decode(initialState.get().type(), element, execution.program());
+        final Optional<IType> stateType = consume.stateType();
+        return stateType.isEmpty() ? null : TupleValues.decode(stateType.get(), element, execution.program());
     }
 
     /**
@@ -1526,10 +1524,8 @@ final class Activation {
          */
         @Nullable
         private Object state(@Nonnull final ConsumeCase consumeCase) {
-            final Optional<IExpressionFragment> initialState = consumeCase.consume().initialState();
-            return initialState.isEmpty()
-                    ? null
-                    : TupleValues.encode(initialState.get().type(), consumeCase.state(), program);
+            final Optional<IType> stateType = consumeCase.consume().stateType();
+            return stateType.isEmpty() ? null : TupleValues.encode(stateType.get(), consumeCase.state(), program);
         }
     }
 

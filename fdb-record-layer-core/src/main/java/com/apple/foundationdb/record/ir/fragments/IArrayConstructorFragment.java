@@ -51,14 +51,16 @@ public final class IArrayConstructorFragment implements IExpressionFragment {
      * Creates an array constructor.
      *
      * @param type the type of the array
-     * @param elements the elements in order, any number of them, each of the element type of the array
+     * @param elements the elements in order, any number of them, each of a subtype of the element type of the array,
+     *        see {@link IType#isSubtypeOf}
      */
     public IArrayConstructorFragment(@Nonnull final IArrayType type, @Nonnull final List<IExpressionFragment> elements) {
         this.type = Objects.requireNonNull(type);
         this.elements = ImmutableList.copyOf(elements);
         Preconditions.checkArgument(this.elements.stream()
-                        .allMatch(element -> element.type().equals(type.elementType())),
-                "an element of an array constructor has the element type of the array");
+                        .allMatch(element -> element.type().isSubtypeOf(type.elementType())),
+                "the type of each element of an array constructor must be a subtype of the element type of the "
+                        + "array");
     }
 
     /**

@@ -22,14 +22,19 @@ package com.apple.foundationdb.record.ir.lowering;
 
 import com.apple.foundationdb.record.ir.fragments.IArrayConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.IArrayType;
+import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
 import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
+import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionType;
 import com.apple.foundationdb.record.ir.fragments.IGenericType;
 import com.apple.foundationdb.record.ir.fragments.ILiteralFragment;
 import com.apple.foundationdb.record.ir.fragments.IMetaConstructorFragment;
+import com.apple.foundationdb.record.ir.fragments.IRecordConstructorFragment;
+import com.apple.foundationdb.record.ir.fragments.IRecordType;
+import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IStreamBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IType;
 import com.apple.foundationdb.record.ir.fragments.IVariableReferenceFragment;
@@ -126,6 +131,40 @@ final class TypeSubstitution extends FragmentRewriter {
     protected IExpressionFragment rewriteMetaConstructor(@Nonnull final IMetaConstructorFragment constructor) {
         final IType typeArgument = substitute(constructor.typeArgument());
         return typeArgument == constructor.typeArgument() ? constructor : new IMetaConstructorFragment(typeArgument);
+    }
+
+    @Nonnull
+    @Override
+    protected IStatementFragment rewriteAssignment(@Nonnull final IAssignmentFragment assignment) {
+        final IType type = substitute(assignment.type());
+        final IExpressionFragment expression = rewriteExpression(assignment.expression());
+        return type == assignment.type() && expression == assignment.expression()
+                ? assignment
+                : new IAssignmentFragment(assignment.name(), type, expression);
+    }
+
+    @Nonnull
+    @Override
+    protected IConsumeFragment.State rewriteConsumeState(@Nonnull final IConsumeFragment.State state) {
+        final IType type = substitute(state.type());
+        final IExpressionFragment initialValue = rewriteExpression(state.initialValue());
+        return type == state.type() && initialValue == state.initialValue()
+                ? state
+                : new IConsumeFragment.State(state.name(), type, initialValue);
+    }
+
+    @Nonnull
+    @Override
+    protected IExpressionFragment rewriteRecordConstructor(@Nonnull final IRecordConstructorFragment constructor) {
+        final IType type = substitute(constructor.type());
+        final ImmutableList.Builder<IRecordConstructorFragment.Field> fields = ImmutableList.builder();
+        for (final IRecordConstructorFragment.Field field : constructor.fields()) {
+            fields.add(rebuildRecordField(field, rewriteExpression(field.value())));
+        }
+        final List<IRecordConstructorFragment.Field> rewrittenFields = fields.build();
+        return type == constructor.type() && sameObjects(rewrittenFields, constructor.fields())
+                ? constructor
+                : new IRecordConstructorFragment((IRecordType)type, rewrittenFields);
     }
 
     @Nonnull

@@ -21,6 +21,7 @@
 package com.apple.foundationdb.record.ir.fragments;
 
 import com.apple.foundationdb.annotation.API;
+import com.google.common.base.Preconditions;
 import com.google.common.base.Suppliers;
 import com.google.common.collect.ImmutableList;
 
@@ -32,9 +33,9 @@ import java.util.Optional;
 import java.util.function.Supplier;
 
 /**
- * A consume as resolution creates it, see {@link IConsumeFragment}: the stream, the initial value of the state, and
- * the resolved block of each case, without the names that the consume binds. Each run of a case gets the values that
- * the case binds in the first slots of its environment, see
+ * A consume as resolution creates it, see {@link IConsumeFragment}: the stream, the type and the initial value of the
+ * state, and the resolved block of each case, without the names that the consume binds. Each run of a case gets the
+ * values that the case binds in the first slots of its environment, see
  * {@link com.apple.foundationdb.record.ir.resolution.SlotLayout}:
  * <ul>
  *     <li>the state in slot 0, if the consume has a state;</li>
@@ -49,6 +50,8 @@ import java.util.function.Supplier;
 public final class IResolvedConsumeFragment implements IControlFlowFragment {
     @Nonnull
     private final IExpressionFragment stream;
+    @Nullable
+    private final IType stateType;
     @Nullable
     private final IExpressionFragment initialState;
     @Nonnull
@@ -82,7 +85,7 @@ public final class IResolvedConsumeFragment implements IControlFlowFragment {
     }
 
     /**
-     * Creates a resolved consume that can be guarded.
+     * Creates a resolved consume that can be guarded, whose state has the type of its initial value.
      *
      * @param stream the stream whose elements the consume pulls, which must be of a stream type
      * @param initialState the value of the state before the first element, or {@code null} if the consume has no
@@ -100,14 +103,44 @@ public final class IResolvedConsumeFragment implements IControlFlowFragment {
                                     @Nonnull final IResolvedBlockFragment valueCase,
                                     @Nullable final IResolvedBlockFragment endCase,
                                     @Nonnull final IResolvedBlockFragment stoppedCase, final boolean isGuarded) {
+        this(stream, initialState == null ? null : initialState.type(), initialState, valueCase, endCase, stoppedCase,
+                isGuarded);
+    }
+
+    /**
+     * Creates a resolved consume that can be guarded, with the type of its state.
+     *
+     * @param stream the stream whose elements the consume pulls, which must be of a stream type
+     * @param stateType the type of the state, see {@link IConsumeFragment.State#type()}, or {@code null} if the
+     *        consume has no state
+     * @param initialState the value of the state before the first element, of a subtype of the type of the state, or
+     *        {@code null} if the consume has no state; with a state, the value case ends with a continue of a subtype
+     *        of the type of the state or a yield break on every path
+     * @param valueCase the resolved block that runs for every element
+     * @param endCase the resolved block that runs at the end of the stream, or {@code null} if there is none
+     * @param stoppedCase the resolved block that runs if the stream stops before its end, which ends with a yield
+     *        break on every path
+     * @param isGuarded whether a resume compares the element of a continuation with the element at its position, see
+     *        {@link IConsumeFragment#isGuarded()}
+     */
+    public IResolvedConsumeFragment(@Nonnull final IExpressionFragment stream, @Nullable final IType stateType,
+                                    @Nullable final IExpressionFragment initialState,
+                                    @Nonnull final IResolvedBlockFragment valueCase,
+                                    @Nullable final IResolvedBlockFragment endCase,
+                                    @Nonnull final IResolvedBlockFragment stoppedCase, final boolean isGuarded) {
         this.stream = Objects.requireNonNull(stream);
+        this.stateType = stateType;
         this.initialState = initialState;
         this.valueCase = Objects.requireNonNull(valueCase);
         this.endCase = endCase;
         this.stoppedCase = Objects.requireNonNull(stoppedCase);
         this.isGuarded = isGuarded;
-        Statements.checkConsume(stream, initialState == null ? null : initialState.type(), valueCase, endCase,
-                stoppedCase);
+        Preconditions.checkArgument((stateType == null) == (initialState == null),
+                "a consume has a type of its state exactly if it has a state");
+        Preconditions.checkArgument(stateType == null || !stateType.isVoid(), "void is only a result type");
+        Preconditions.checkArgument(initialState == null || initialState.type().isSubtypeOf(stateType),
+                "the type of the initial value of a state must be a subtype of the type of the state");
+        Statements.checkConsume(stream, stateType, valueCase, endCase, stoppedCase);
     }
 
     /**
@@ -119,7 +152,18 @@ public final class IResolvedConsumeFragment implements IControlFlowFragment {
     }
 
     /**
-     * Returns the value of the state before the first element. Its type is the type of the state.
+     * Returns the type of the state. The initial value and the value of each continue are of subtypes of it, and a
+     * continuation holds the state in the tuple form of this type.
+     *
+     * @return the type of the state, or empty if the consume has no state
+     */
+    @Nonnull
+    public Optional<IType> stateType() {
+        return Optional.ofNullable(stateType);
+    }
+
+    /**
+     * Returns the value of the state before the first element. Its type is a subtype of the type of the state.
      *
      * @return the initial value of the state, or empty if the consume has no state
      */
@@ -193,7 +237,8 @@ public final class IResolvedConsumeFragment implements IControlFlowFragment {
             return true;
         }
         return other instanceof IResolvedConsumeFragment that && stream.equals(that.stream)
-                && Objects.equals(initialState, that.initialState) && valueCase.equals(that.valueCase)
+                && Objects.equals(stateType, that.stateType) && Objects.equals(initialState, that.initialState)
+                && valueCase.equals(that.valueCase)
                 && Objects.equals(endCase, that.endCase) && stoppedCase.equals(that.stoppedCase)
                 && isGuarded == that.isGuarded;
     }
@@ -204,15 +249,28 @@ public final class IResolvedConsumeFragment implements IControlFlowFragment {
     }
 
     private int computeHashCode() {
-        // a consume without the guard keeps the hash code that it had before a consume could be guarded
-        return Objects.hash(isGuarded ? "resolved guarded consume" : "resolved consume", stream, initialState,
-                valueCase, endCase, stoppedCase);
+        // a consume without the guard keeps the hash code that it had before a consume could be guarded, and a consume
+        // whose state has the type of its initial value keeps the hash code that it had before a state could have a
+        // type of its own
+        final String kind = isGuarded ? "resolved guarded consume" : "resolved consume";
+        return hasStateOfTypeOfInitialValue()
+                ? Objects.hash(kind, stream, initialState, valueCase, endCase, stoppedCase)
+                : Objects.hash(kind, stream, stateType, initialState, valueCase, endCase, stoppedCase);
+    }
+
+    /**
+     * Returns whether the consume has no state, or a state of the type of its initial value.
+     */
+    private boolean hasStateOfTypeOfInitialValue() {
+        return initialState == null || initialState.type().equals(stateType);
     }
 
     @Nonnull
     @Override
     public String toString() {
-        return "IResolvedConsumeFragment[stream=" + stream + ", initialState=" + initialState + ", valueCase="
+        return "IResolvedConsumeFragment[stream=" + stream
+                + (hasStateOfTypeOfInitialValue() ? "" : ", stateType=" + stateType)
+                + ", initialState=" + initialState + ", valueCase="
                 + valueCase + ", endCase=" + endCase + ", stoppedCase=" + stoppedCase
                 + (isGuarded ? ", isGuarded=true" : "") + "]";
     }

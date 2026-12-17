@@ -25,9 +25,11 @@ import com.apple.foundationdb.annotation.API;
 import javax.annotation.Nonnull;
 
 /**
- * A type of FRL-IR. FRL-IR is strictly typed: there is no type promotion and there are no subtypes, so two types are
- * interchangeable exactly when they are equal. A value becomes a value of the nullable version of its type only by an
- * explicit conversion, an {@link INullableFragment}.
+ * A type of FRL-IR. FRL-IR is strictly typed: there is no type promotion. Nullability gives the only subtypes. A value
+ * of a type that is not nullable can stand where a value of the nullable version of the type is expected, also inside
+ * arrays, records, streams, and functions, see {@link #isSubtypeOf}. Nothing converts the value, because a value of a
+ * nullable type is a value of the type or null. An {@link INullableFragment} states the nullable type of a value where
+ * no context gives that type.
  *
  * <p>Types are immutable values. {@link Object#toString() toString()} renders a type in FRL-IR syntax, and parsing that
  * text yields an equal type, provided the type parameters ({@link IGenericType}) and the extern types
@@ -52,6 +54,29 @@ public sealed interface IType extends IFragment permits IPrimitiveType, IRecordT
      */
     @Nonnull
     IType withNullability(boolean isNullable);
+
+    /**
+     * Returns whether a value of this type can stand where a value of another type is expected. This holds if the two
+     * types have the same form, and if this type is nullable only where the other type is nullable. The rule applies
+     * at every depth: an {@code int} can stand for an {@code int?}, and a {@code [int]} for a {@code [int?]}, but not
+     * the other way. A fragment that expects a value of a type also accepts a value of a subtype. Nothing converts the
+     * value. The form depends on the kind of the type:
+     * <ul>
+     *     <li>A primitive type, a vector type, an enum type, an extern type, and a type parameter: the same type,
+     *     apart from the nullability. So a type parameter {@code T} can stand for {@code T?}.</li>
+     *     <li>An array type and a stream type: the element type is a subtype of the other element type.</li>
+     *     <li>A record type: the same number of fields, with the same names and numbers in the same order. Each field
+     *     type is a subtype of the other field type.</li>
+     *     <li>A function type: the same number of parameters. Each parameter type of the other function is a subtype
+     *     of the parameter type of this function, and the result type is a subtype of the other result type. So a
+     *     function can stand for another one if it takes each argument that the other one takes.</li>
+     *     <li>A meta type: the same type, because a token names exactly one type.</li>
+     * </ul>
+     *
+     * @param other the type that is expected
+     * @return {@code true} if a value of this type can stand where a value of {@code other} is expected
+     */
+    boolean isSubtypeOf(@Nonnull IType other);
 
     /**
      * Returns whether this type is {@code void}, the result type of a function or a closure that produces no value.

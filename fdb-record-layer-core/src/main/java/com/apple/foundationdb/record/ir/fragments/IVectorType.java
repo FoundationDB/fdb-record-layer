@@ -86,6 +86,12 @@ public final class IVectorType implements IType {
     }
 
     @Override
+    public boolean isSubtypeOf(@Nonnull final IType other) {
+        return other instanceof IVectorType that && elementKind == that.elementKind && dimensions == that.dimensions
+                && (!isNullable || that.isNullable);
+    }
+
+    @Override
     public boolean equals(final Object other) {
         if (this == other) {
             return true;

@@ -122,8 +122,8 @@ final class Statements {
                             + "path");
             Preconditions.checkArgument(valueCase.continues()
                             .stream()
-                            .allMatch(continueStatement -> continueStatement.value().type().equals(stateType)),
-                    "the value of a continue must be of the type of the state of its consume");
+                            .allMatch(continueStatement -> continueStatement.value().type().isSubtypeOf(stateType)),
+                    "the type of the value of a continue must be a subtype of the type of the state of its consume");
         }
     }
 

@@ -280,24 +280,47 @@ public final class IConsumeFragment implements IControlFlowFragment {
      * state is the only value that a loop carries from one element to the next, since FRL-IR cannot assign a new value
      * to a variable, so a continuation of the stream block includes it, as the continuation of an
      * {@code AggregateCursor} includes the partial aggregate of its group.
+     *
+     * <p>The type of the state is the type that the text states, or else the type of the initial value. The initial
+     * value and the value of each continue are of subtypes of it, see {@link IType#isSubtypeOf}. So the state keeps its
+     * type: {@code with best: int? = start} with {@code start: int} has a nullable state, and a continue can give
+     * {@code null}. A continuation holds the state in the tuple form of this type.</p>
      */
     public static final class State implements IFragment {
         @Nonnull
         private final String name;
+        @Nonnull
+        private final IType type;
         @Nonnull
         private final IExpressionFragment initialValue;
         @Nonnull
         private final Supplier<Integer> hashCodeSupplier = Suppliers.memoize(this::computeHashCode);
 
         /**
-         * Creates a state.
+         * Creates a state of the type of its initial value.
          *
          * @param name the name of the variable that the cases see
          * @param initialValue the value of the state before the first element, whose type is the type of the state
          */
         public State(@Nonnull final String name, @Nonnull final IExpressionFragment initialValue) {
+            this(name, initialValue.type(), initialValue);
+        }
+
+        /**
+         * Creates a state.
+         *
+         * @param name the name of the variable that the cases see
+         * @param type the type of the state, which cannot be {@code void}
+         * @param initialValue the value of the state before the first element, of a subtype of the type of the state
+         */
+        public State(@Nonnull final String name, @Nonnull final IType type,
+                     @Nonnull final IExpressionFragment initialValue) {
             this.name = Objects.requireNonNull(name);
+            this.type = Objects.requireNonNull(type);
             this.initialValue = Objects.requireNonNull(initialValue);
+            Preconditions.checkArgument(!type.isVoid(), "void is only a result type");
+            Preconditions.checkArgument(initialValue.type().isSubtypeOf(type),
+                    "the type of the initial value of a state must be a subtype of the type of the state");
         }
 
         /**
@@ -317,11 +340,11 @@ public final class IConsumeFragment implements IControlFlowFragment {
         }
 
         /**
-         * {@return the type of the state, the type of the initial value and of the value of every continue}
+         * {@return the type of the state: the type that the text states, or else the type of the initial value}
          */
         @Nonnull
         public IType type() {
-            return initialValue.type();
+            return type;
         }
 
         @Override
@@ -329,7 +352,8 @@ public final class IConsumeFragment implements IControlFlowFragment {
             if (this == other) {
                 return true;
             }
-            return other instanceof State that && name.equals(that.name) && initialValue.equals(that.initialValue);
+            return other instanceof State that && name.equals(that.name) && type.equals(that.type)
+                    && initialValue.equals(that.initialValue);
         }
 
         @Override
@@ -338,13 +362,22 @@ public final class IConsumeFragment implements IControlFlowFragment {
         }
 
         private int computeHashCode() {
-            return Objects.hash("consume state", name, initialValue);
+            // a state of the type of its initial value keeps the hash code that it had before a state could have a
+            // type of its own
+            return hasTypeOfInitialValue()
+                    ? Objects.hash("consume state", name, initialValue)
+                    : Objects.hash("consume state", name, type, initialValue);
         }
 
         @Nonnull
         @Override
         public String toString() {
-            return "State[name=" + name + ", initialValue=" + initialValue + "]";
+            return "State[name=" + name + (hasTypeOfInitialValue() ? "" : ", type=" + type) + ", initialValue="
+                    + initialValue + "]";
+        }
+
+        private boolean hasTypeOfInitialValue() {
+            return type.equals(initialValue.type());
         }
     }
 

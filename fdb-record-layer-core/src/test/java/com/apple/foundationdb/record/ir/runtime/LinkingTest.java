@@ -22,13 +22,25 @@ package com.apple.foundationdb.record.ir.runtime;
 
 import com.apple.foundationdb.record.ir.cascades.CascadesTypeConverter;
 import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.ICheckedBlockFragment;
+import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
+import com.apple.foundationdb.record.ir.fragments.IContinueFragment;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionCallFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
+import com.apple.foundationdb.record.ir.fragments.ILiteralFragment;
 import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
+import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
+import com.apple.foundationdb.record.ir.fragments.IRecordConstructorFragment;
+import com.apple.foundationdb.record.ir.fragments.IRecordType;
 import com.apple.foundationdb.record.ir.fragments.IResolvedAssignmentFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedProgramFragment;
+import com.apple.foundationdb.record.ir.fragments.IStreamBlockFragment;
+import com.apple.foundationdb.record.ir.fragments.IStreamType;
 import com.apple.foundationdb.record.ir.fragments.IType;
+import com.apple.foundationdb.record.ir.fragments.IVariableReferenceFragment;
+import com.apple.foundationdb.record.ir.fragments.IYieldBreakFragment;
+import com.apple.foundationdb.record.ir.fragments.IYieldFragment;
 import com.apple.foundationdb.record.ir.lowering.Lowering;
 import com.apple.foundationdb.record.ir.resolution.Resolution;
 import com.google.common.collect.ImmutableList;
@@ -246,6 +258,44 @@ class LinkingTest {
     @Nonnull
     private static ExecutableProgram linkStatementsOf(@Nonnull final String text) {
         return ExecutableProgram.link(new IResolvedProgramFragment(parseProgram(text).statements(), 2));
+    }
+
+    @Test
+    void linkRegistersTypeOfStateThatNoExpressionHas() {
+        // a state can have a supertype of the type of its initial value, and a resume decodes the state in its own
+        // type, so linking registers that type also if no expression has it. Checking cannot make such a program
+        // before a value of a type that is not nullable can stand for a nullable value, so the test builds the
+        // fragments of
+        //     let s = stream { yield 1 }
+        //     stream {
+        //         consume s with n: record<id: int?> = (id: 1) {
+        //             case .value(v): continue (id: v)
+        //             case .stopped(reason): yield break
+        //         }
+        //     }
+        final IRecordType stateType =
+                new IRecordType(false, ImmutableList.of(IRecordType.Field.of(INT.withNullability(true), "id")));
+        final IConsumeFragment consume = new IConsumeFragment(new IVariableReferenceFragment("s", new IStreamType(INT)),
+                new IConsumeFragment.State("n", stateType, recordOfId(new ILiteralFragment(1, INT))),
+                new IConsumeFragment.Case("v", new ICheckedBlockFragment(ImmutableList.of(
+                        new IContinueFragment(recordOfId(new IVariableReferenceFragment("v", INT)))))),
+                null,
+                new IConsumeFragment.Case("reason",
+                        new ICheckedBlockFragment(ImmutableList.of(new IYieldBreakFragment(null)))));
+        final ExecutableProgram program = ExecutableProgram.link(Resolution.resolve(new IProgramFragment(
+                ImmutableList.of(
+                        new IAssignmentFragment("s", new IStreamBlockFragment(INT, new ICheckedBlockFragment(
+                                ImmutableList.of(new IYieldFragment(new ILiteralFragment(1, INT)))))),
+                        new IStreamBlockFragment(INT, new ICheckedBlockFragment(ImmutableList.of(consume)))))));
+        assertThat(program.cascadesRecordType(stateType).getFields()).hasSize(1);
+    }
+
+    /**
+     * Returns {@code (id: value)}, a record constructor of the record type of its field.
+     */
+    @Nonnull
+    private static IRecordConstructorFragment recordOfId(@Nonnull final IExpressionFragment value) {
+        return new IRecordConstructorFragment(false, ImmutableList.of(IRecordConstructorFragment.Field.of(value, "id")));
     }
 
     /**

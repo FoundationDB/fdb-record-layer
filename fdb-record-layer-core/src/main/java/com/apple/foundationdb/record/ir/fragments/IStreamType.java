@@ -70,6 +70,11 @@ public final class IStreamType implements IType {
     }
 
     @Override
+    public boolean isSubtypeOf(@Nonnull final IType other) {
+        return other instanceof IStreamType that && elementType.isSubtypeOf(that.elementType);
+    }
+
+    @Override
     public boolean equals(final Object other) {
         if (this == other) {
             return true;

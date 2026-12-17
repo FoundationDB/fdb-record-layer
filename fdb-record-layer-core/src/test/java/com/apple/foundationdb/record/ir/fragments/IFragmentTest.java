@@ -434,7 +434,21 @@ class IFragmentTest {
                 }, 1059157279),
                 pinned(() -> new ITypeAliasFragment("row", intType()), 1049354873),
                 pinned(() -> new ITypeAliasFragment("list", ImmutableList.of(new IGenericType("T", false)),
-                        new IArrayType(false, new IGenericType("T", false)), null), -1519759256));
+                        new IArrayType(false, new IGenericType("T", false)), null), -1519759256),
+                // a variable, a state, and a record of the type of their values keep the hash codes of the fragments
+                // above; with a supertype of the type of their values, the type is a part of the hash code
+                pinned(() -> new IAssignmentFragment("x", intType(), literal42()), -405760496),
+                pinned(() -> new IAssignmentFragment("x", intType().withNullability(true), literal42()), -1046276938),
+                pinned(() -> new IConsumeFragment.State("n", intType(), literal42()), 23481722),
+                pinned(() -> new IConsumeFragment.State("n", intType().withNullability(true), literal42()),
+                        -624670068),
+                pinned(() -> new IRecordConstructorFragment(recordConstructor().type(), recordConstructor().fields()),
+                        -272755463),
+                pinned(() -> new IRecordConstructorFragment(recordOfNullableId(),
+                        ImmutableList.of(IRecordConstructorFragment.Field.of(literal42(), "id"))), -552231745),
+                pinned(() -> withStateType(resolvedConsumeWithState(), intType()), -1160283372),
+                pinned(() -> withStateType(resolvedConsumeWithState(), intType().withNullability(true)),
+                        -1669329608));
     }
 
     @ParameterizedTest
@@ -766,8 +780,10 @@ class IFragmentTest {
                         new IFunctionCallFragment(new IVariableReferenceFragment("id", intToInt), call.arguments())),
                 Arguments.of(call,
                         new IFunctionCallFragment(reference, ImmutableList.of(new ILiteralFragment(43, intType)))),
-                // assignments: the name, the expression
+                // assignments: the name, the type of the variable, the expression
                 Arguments.of(new IAssignmentFragment("x", literal), new IAssignmentFragment("y", literal)),
+                Arguments.of(new IAssignmentFragment("x", literal),
+                        new IAssignmentFragment("x", intType.withNullability(true), literal)),
                 Arguments.of(new IAssignmentFragment("x", literal), new IAssignmentFragment("x", call)),
                 // resolved assignments: the expression; a resolved assignment differs from a checked one
                 Arguments.of(new IResolvedAssignmentFragment(literal), new IResolvedAssignmentFragment(call)),
@@ -776,8 +792,11 @@ class IFragmentTest {
                 Arguments.of(new IFieldAccessFragment(r, 1),
                         new IFieldAccessFragment(new IVariableReferenceFragment("q", r.type()), 1)),
                 Arguments.of(new IFieldAccessFragment(r, 1), new IFieldAccessFragment(r, 0)),
-                // record constructors: the nullability, the fields; their fields: the value, the name, the number
+                // record constructors: the nullability, the stated type, the fields; their fields: the value, the
+                // name, the number
                 Arguments.of(aRecord, new IRecordConstructorFragment(false, aRecord.fields())),
+                Arguments.of(new IRecordConstructorFragment(false, ImmutableList.of(idField)),
+                        new IRecordConstructorFragment(recordOfNullableId(), ImmutableList.of(idField))),
                 Arguments.of(aRecord, new IRecordConstructorFragment(true, aRecord.fields().subList(0, 1))),
                 Arguments.of(idField, IRecordConstructorFragment.Field.of(new ILiteralFragment(43, intType), "id")),
                 Arguments.of(idField, IRecordConstructorFragment.Field.of(literal, "key")),
@@ -839,15 +858,20 @@ class IFragmentTest {
                 Arguments.of(valueCase, new IConsumeFragment.Case(null, emptyBlock)),
                 Arguments.of(valueCase, new IConsumeFragment.Case("x", nonEmptyBlock)),
                 // consumes with a state: the state, whose value case breaks on every path in both; their states: the
-                // name, the initial value
+                // name, the type, the initial value
                 Arguments.of(new IConsumeFragment(s, null, breakingCase, null, stoppedCase),
                         new IConsumeFragment(s, new IConsumeFragment.State("n", literal), breakingCase, null,
                                 stoppedCase)),
                 Arguments.of(new IConsumeFragment.State("n", literal), new IConsumeFragment.State("m", literal)),
                 Arguments.of(new IConsumeFragment.State("n", literal),
+                        new IConsumeFragment.State("n", intType.withNullability(true), literal)),
+                Arguments.of(new IConsumeFragment.State("n", literal),
                         new IConsumeFragment.State("n", new ILiteralFragment(43, intType))),
-                // resolved consumes: the stream, the initial state, whose value case breaks on every path in both, the
-                // value case, the end case, the stopped case; a resolved consume differs from a checked one
+                // resolved consumes: the stream, the type of the state, the initial state, whose value case breaks on
+                // every path in both, the value case, the end case, the stopped case; a resolved consume differs from a
+                // checked one
+                Arguments.of(resolvedConsumeWithState(),
+                        withStateType(resolvedConsumeWithState(), intType.withNullability(true))),
                 Arguments.of(resolvedConsume, new IResolvedConsumeFragment(new IResolvedLocalReferenceFragment(s.type(),
                         0, 1), null, resolvedConsume.valueCase(), null, resolvedConsume.stoppedCase())),
                 Arguments.of(new IResolvedConsumeFragment(resolvedConsume.stream(), null, resolvedBreakingCase, null,
@@ -1011,11 +1035,16 @@ class IFragmentTest {
                                 intType()))))))), intType(), true),
                 Arguments.of(new ICheckedBlockFragment(ImmutableList.of(new IIfFragment(condition,
                         new ICheckedBlockFragment(ImmutableList.of(return42)), null), return42)), intType(), true),
-                // no value, or a value of another type: there is no promotion
+                // a value of a subtype of the result type: an int stands for an int?, also as the value of a return
+                Arguments.of(valueIsLiteral, intType().withNullability(true), true),
+                Arguments.of(new ICheckedBlockFragment(ImmutableList.of(return42)), intType().withNullability(true),
+                        true),
+                // no value, or a value of another type: there is no promotion, and a value of a nullable type does not
+                // stand for a value of the type that is not nullable
                 Arguments.of(emptyBlock(), intType(), false),
                 Arguments.of(new ICheckedBlockFragment(ImmutableList.of(assignment)), intType(), false),
                 Arguments.of(valueIsLiteral, bigintType(), false),
-                Arguments.of(valueIsLiteral, intType().withNullability(true), false),
+                Arguments.of(new ICheckedBlockFragment(ImmutableList.of(nullableX())), intType(), false),
                 Arguments.of(new ICheckedBlockFragment(ImmutableList.of(return42)), bigintType(), false),
                 Arguments.of(new ICheckedBlockFragment(ImmutableList.of(returnNothing)), intType(), false),
                 // as in Swift, a block of more than one statement gives its value with a return
@@ -1619,13 +1648,197 @@ class IFragmentTest {
 
     @Test
     void constructorArrayElementOfOtherTypeFails() {
-        // there is no promotion, so an element has the element type of the array itself
+        // there is no promotion, so an element of another kind does not fit, and a nullable element does not fit an
+        // array whose elements are not nullable
         assertThatThrownBy(() -> new IArrayConstructorFragment(new IArrayType(false, bigintType()),
                 ImmutableList.of(literal42()))).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new IArrayConstructorFragment(new IArrayType(false, intType().withNullability(true)),
-                ImmutableList.of(literal42()))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new IArrayConstructorFragment(new IArrayType(false, intType()),
+                ImmutableList.of(nullableX()))).isInstanceOf(IllegalArgumentException.class);
         assertThat(new IArrayConstructorFragment(new IArrayType(false, intType()), ImmutableList.of(literal42()))
                 .type()).isEqualTo(new IArrayType(false, intType()));
+    }
+
+    /**
+     * Returns pairs of types, and whether a value of the first type can stand where a value of the second type is
+     * expected, see {@link IType#isSubtypeOf}.
+     */
+    @Nonnull
+    static Stream<Arguments> typesAndSubtyping() {
+        final IType intType = intType();
+        final IType nullableInt = intType.withNullability(true);
+        final IVectorType vector = new IVectorType(false, IPrimitiveType.Kind.FLOAT, 3);
+        final IExternType range = new IExternType(rangeDeclaration(), false);
+        final IGenericType t = typeParameter("T");
+        final IRecordType recordOfA = new IRecordType(false, ImmutableList.of(IRecordType.Field.of(intType, "a")));
+        final IRecordType recordOfNullableA =
+                new IRecordType(false, ImmutableList.of(IRecordType.Field.of(nullableInt, "a")));
+        final IFunctionType intToInt = new IFunctionType(false, ImmutableList.of(intType), intType);
+        final IFunctionType nullableIntToInt = new IFunctionType(false, ImmutableList.of(nullableInt), intType);
+        final IFunctionType intToNullableInt = new IFunctionType(false, ImmutableList.of(intType), nullableInt);
+        return Stream.of(
+                // a type stands for itself and for its nullable version, but a nullable type does not stand for the
+                // type that is not nullable
+                Arguments.of(intType, intType, true),
+                Arguments.of(intType, nullableInt, true),
+                Arguments.of(nullableInt, nullableInt, true),
+                Arguments.of(nullableInt, intType, false),
+                Arguments.of(voidType(), voidType(), true),
+                // there is no promotion: the kinds of the types are the same
+                Arguments.of(intType, bigintType(), false),
+                Arguments.of(intType, bigintType().withNullability(true), false),
+                Arguments.of(intType, voidType(), false),
+                Arguments.of(intType, new IArrayType(false, intType), false),
+                // a vector, an enum, an extern type, and a type parameter: the same type, apart from the nullability
+                Arguments.of(vector, vector.withNullability(true), true),
+                Arguments.of(vector.withNullability(true), vector, false),
+                Arguments.of(vector, new IVectorType(false, IPrimitiveType.Kind.FLOAT, 4), false),
+                Arguments.of(vector, new IVectorType(false, IPrimitiveType.Kind.DOUBLE, 3), false),
+                Arguments.of(colorType(), colorType().withNullability(true), true),
+                Arguments.of(colorType().withNullability(true), colorType(), false),
+                Arguments.of(colorType(), new IEnumType(true, ImmutableList.of(new IEnumType.Value("RED", 0))), false),
+                Arguments.of(range, range.withNullability(true), true),
+                Arguments.of(range.withNullability(true), range, false),
+                Arguments.of(t, t.withNullability(true), true),
+                Arguments.of(t.withNullability(true), t, false),
+                Arguments.of(t, typeParameter("U").withNullability(true), false),
+                // an array and a stream: the element type is a subtype of the other element type, at every depth
+                Arguments.of(new IArrayType(false, intType), new IArrayType(false, nullableInt), true),
+                Arguments.of(new IArrayType(false, intType), new IArrayType(true, intType), true),
+                Arguments.of(new IArrayType(false, new IArrayType(false, intType)),
+                        new IArrayType(false, new IArrayType(true, nullableInt)), true),
+                Arguments.of(new IArrayType(false, nullableInt), new IArrayType(false, intType), false),
+                Arguments.of(new IArrayType(true, intType), new IArrayType(false, intType), false),
+                Arguments.of(new IStreamType(intType), new IStreamType(nullableInt), true),
+                Arguments.of(new IStreamType(nullableInt), new IStreamType(intType), false),
+                Arguments.of(new IArrayType(false, intType), new IStreamType(intType), false),
+                // a record: the same fields with the same names and numbers in the same order, and each field type is
+                // a subtype of the other field type
+                Arguments.of(recordOfA, recordOfNullableA, true),
+                Arguments.of(recordOfA, recordOfA.withNullability(true), true),
+                Arguments.of(new IRecordType(false, ImmutableList.of(IRecordType.Field.unnamedOf(intType))),
+                        new IRecordType(false, ImmutableList.of(IRecordType.Field.unnamedOf(nullableInt))), true),
+                Arguments.of(recordOfNullableA, recordOfA, false),
+                Arguments.of(recordOfA.withNullability(true), recordOfA, false),
+                Arguments.of(recordOfA,
+                        new IRecordType(false, ImmutableList.of(IRecordType.Field.of(nullableInt, "b"))), false),
+                Arguments.of(recordOfA,
+                        new IRecordType(false, ImmutableList.of(IRecordType.Field.of(nullableInt, "a", 1))), false),
+                Arguments.of(recordOfA,
+                        new IRecordType(false, ImmutableList.of(IRecordType.Field.unnamedOf(nullableInt))), false),
+                Arguments.of(recordOfA, new IRecordType(false, ImmutableList.of(IRecordType.Field.of(intType, "a"),
+                        IRecordType.Field.of(intType, "b"))), false),
+                // a function: a function stands for another one if it takes each argument that the other one takes,
+                // and if its result stands for the result of the other one
+                Arguments.of(nullableIntToInt, intToNullableInt, true),
+                Arguments.of(intToInt, intToInt.withNullability(true), true),
+                Arguments.of(intToInt, nullableIntToInt, false),
+                Arguments.of(intToNullableInt, intToInt, false),
+                Arguments.of(intToInt.withNullability(true), intToInt, false),
+                Arguments.of(intToInt, new IFunctionType(false, ImmutableList.of(), intType), false),
+                // a meta type: only the same type, because a token names exactly one type
+                Arguments.of(new IMetaType(intType), new IMetaType(intType), true),
+                Arguments.of(new IMetaType(intType), new IMetaType(nullableInt), false));
+    }
+
+    @ParameterizedTest
+    @MethodSource("typesAndSubtyping")
+    void isSubtypeOfHoldsWhereOnlyNullabilityIsAdded(@Nonnull final IType type, @Nonnull final IType other,
+                                                     final boolean expected) {
+        assertThat(type.isSubtypeOf(other)).isEqualTo(expected);
+    }
+
+    @Test
+    void constructorPartOfSubtypeOfExpectedTypeSucceeds() {
+        // an int stands for an int? without a conversion: as an argument, an element, a yielded value, a continue,
+        // the value of a variable or of a state, and the value of a field
+        final IType nullableInt = intType().withNullability(true);
+        final IFunctionCallFragment call = new IFunctionCallFragment(new IVariableReferenceFragment("f",
+                new IFunctionType(false, ImmutableList.of(nullableInt), intType())), ImmutableList.of(literal42()));
+        assertThat(call.arguments()).containsExactly(literal42());
+        assertThat(new IArrayConstructorFragment(new IArrayType(false, nullableInt), ImmutableList.of(literal42()))
+                .type()).isEqualTo(new IArrayType(false, nullableInt));
+        final IBlockFragment yieldsLiteral =
+                new ICheckedBlockFragment(ImmutableList.of(new IYieldFragment(literal42())));
+        assertThat(new IStreamBlockFragment(nullableInt, yieldsLiteral).type()).isEqualTo(new IStreamType(nullableInt));
+        assertThat(new IResolvedStreamBlockFragment(nullableInt,
+                new IResolvedBlockFragment(yieldsLiteral.statements(), 0), ImmutableList.of()).type())
+                .isEqualTo(new IStreamType(nullableInt));
+        // the variable, the state, and the record keep their types, which are not the types of their values
+        final IAssignmentFragment assignment = new IAssignmentFragment("x", nullableInt, literal42());
+        assertThat(assignment.type()).isEqualTo(nullableInt);
+        assertThat(assignment.expression().type()).isEqualTo(intType());
+        final IConsumeFragment consume = new IConsumeFragment(
+                new IVariableReferenceFragment("s", new IStreamType(intType())),
+                new IConsumeFragment.State("n", nullableInt, literal42()), new IConsumeFragment.Case("x",
+                        new ICheckedBlockFragment(ImmutableList.of(new IContinueFragment(literal42())))), null,
+                stoppedCase());
+        assertThat(consume.state().orElseThrow().type()).isEqualTo(nullableInt);
+        final IResolvedConsumeFragment resolvedConsume = withStateType(resolvedConsumeWithState(), nullableInt);
+        assertThat(resolvedConsume.stateType()).contains(nullableInt);
+        assertThat(resolvedConsume.initialState().orElseThrow().type()).isEqualTo(intType());
+        assertThat(resolvedConsumeWithState().stateType()).contains(intType());
+        assertThat(resolvedConsume().stateType()).isEmpty();
+        final IRecordConstructorFragment record = new IRecordConstructorFragment(recordOfNullableId(),
+                ImmutableList.of(IRecordConstructorFragment.Field.of(literal42(), "id")));
+        assertThat(record.type()).isEqualTo(recordOfNullableId());
+        assertThat(record.isNullable()).isFalse();
+        // without a type of its own, a record constructor has the record type of its fields
+        assertThat(new IRecordConstructorFragment(true,
+                ImmutableList.of(IRecordConstructorFragment.Field.of(literal42(), "id"))).type())
+                .isEqualTo(new IRecordType(true, ImmutableList.of(IRecordType.Field.of(intType(), "id"))));
+    }
+
+    @Test
+    void constructorPartOfSupertypeOfExpectedTypeFails() {
+        // a value of a nullable type does not stand for a value of the type that is not nullable, so each place that
+        // accepts a subtype rejects a supertype
+        final IFunctionType intToInt = new IFunctionType(false, ImmutableList.of(intType()), intType());
+        assertThatThrownBy(() -> new IFunctionCallFragment(new IVariableReferenceFragment("f", intToInt),
+                ImmutableList.of(nullableX()))).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new IFunctionCallFragment(new IVariableReferenceFragment("f", intToInt),
+                ImmutableList.of(literal42(), literal42()))).isInstanceOf(IllegalArgumentException.class);
+        final IBlockFragment yieldsNullable =
+                new ICheckedBlockFragment(ImmutableList.of(new IYieldFragment(nullableX())));
+        assertThatThrownBy(() -> new IStreamBlockFragment(intType(), yieldsNullable))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new IResolvedStreamBlockFragment(intType(),
+                new IResolvedBlockFragment(yieldsNullable.statements(), 0), ImmutableList.of()))
+                .isInstanceOf(IllegalArgumentException.class);
+        final IVariableReferenceFragment s = new IVariableReferenceFragment("s", new IStreamType(intType()));
+        assertThatThrownBy(() -> new IConsumeFragment(s, new IConsumeFragment.State("n", literal42()),
+                new IConsumeFragment.Case("x",
+                        new ICheckedBlockFragment(ImmutableList.of(new IContinueFragment(nullableX())))), null,
+                stoppedCase())).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new IAssignmentFragment("x", intType(), nullableX()))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new IAssignmentFragment("x", voidType(), literal42()))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new IConsumeFragment.State("n", intType(), nullableX()))
+                .isInstanceOf(IllegalArgumentException.class);
+        // a resolved consume has the type of its state exactly if it has a state
+        final IResolvedConsumeFragment consume = resolvedConsumeWithState();
+        assertThatThrownBy(() -> new IResolvedConsumeFragment(consume.stream(), null, literal42(), consume.valueCase(),
+                null, consume.stoppedCase(), false)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new IResolvedConsumeFragment(consume.stream(), intType(), null,
+                resolvedConsume().valueCase(), null, resolvedConsume().stoppedCase(), false))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new IResolvedConsumeFragment(consume.stream(), intType(), nullableX(),
+                consume.valueCase(), null, consume.stoppedCase(), false)).isInstanceOf(IllegalArgumentException.class);
+        // the stated type of a record has a field of the same name and number for each field, in order, of a
+        // supertype of the type of its value
+        final ImmutableList<IRecordConstructorFragment.Field> idField =
+                ImmutableList.of(IRecordConstructorFragment.Field.of(nullableX(), "id"));
+        assertThatThrownBy(() -> new IRecordConstructorFragment(new IRecordType(false,
+                ImmutableList.of(IRecordType.Field.of(intType(), "id"))), idField))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new IRecordConstructorFragment(new IRecordType(false,
+                ImmutableList.of(IRecordType.Field.of(intType().withNullability(true), "key"))), idField))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new IRecordConstructorFragment(new IRecordType(false,
+                ImmutableList.of(IRecordType.Field.of(intType().withNullability(true), "id", 1))), idField))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new IRecordConstructorFragment(new IRecordType(false, ImmutableList.of()), idField))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
@@ -2202,6 +2415,26 @@ class IFragmentTest {
         return new IResolvedConsumeFragment(new IResolvedLocalReferenceFragment(new IStreamType(intType()), 0, 0),
                 literal42(), new IResolvedBlockFragment(ImmutableList.of(new IContinueFragment(literal42())), 2), null,
                 resolvedStoppedCase(1));
+    }
+
+    /**
+     * Returns a resolved consume with the parts of another resolved consume with a state, and with a state of the
+     * given type.
+     */
+    @Nonnull
+    private static IResolvedConsumeFragment withStateType(@Nonnull final IResolvedConsumeFragment consume,
+                                                          @Nonnull final IType stateType) {
+        return new IResolvedConsumeFragment(consume.stream(), stateType, consume.initialState().orElseThrow(),
+                consume.valueCase(), consume.endCase().orElse(null), consume.stoppedCase(), consume.isGuarded());
+    }
+
+    /**
+     * Returns {@code record<id: int?>}, the stated type of the record constructors of the tests whose field has a value
+     * of type {@code int}.
+     */
+    @Nonnull
+    private static IRecordType recordOfNullableId() {
+        return new IRecordType(false, ImmutableList.of(IRecordType.Field.of(intType().withNullability(true), "id")));
     }
 
     /**

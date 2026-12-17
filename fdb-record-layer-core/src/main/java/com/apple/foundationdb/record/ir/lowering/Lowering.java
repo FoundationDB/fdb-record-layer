@@ -176,7 +176,7 @@ public final class Lowering extends FragmentRewriter {
     protected IStatementFragment rewriteAssignment(@Nonnull final IAssignmentFragment assignment) {
         // the variable is in scope from the next statement on, so the expression cannot name it
         final IExpressionFragment expression = rewriteExpression(assignment.expression());
-        return new IAssignmentFragment(declare(assignment.name()), expression);
+        return new IAssignmentFragment(declare(assignment.name()), assignment.type(), expression);
     }
 
     @Nonnull
@@ -212,7 +212,8 @@ public final class Lowering extends FragmentRewriter {
         if (consume.state().isPresent()) {
             final IConsumeFragment.State checkedState = consume.state().get();
             final String name = newName(checkedState.name());
-            state = new IConsumeFragment.State(name, rewriteExpression(checkedState.initialValue()));
+            state = new IConsumeFragment.State(name, checkedState.type(),
+                    rewriteExpression(checkedState.initialValue()));
         }
         final IConsumeFragment.Case valueCase = lowerCase(consume, consume.valueCase(), state);
         final IConsumeFragment.Case endCase = consume.endCase().isPresent()

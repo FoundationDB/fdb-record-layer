@@ -76,6 +76,11 @@ public final class IPrimitiveType implements IType {
     }
 
     @Override
+    public boolean isSubtypeOf(@Nonnull final IType other) {
+        return other instanceof IPrimitiveType that && kind == that.kind && (!isNullable || that.isNullable);
+    }
+
+    @Override
     public boolean equals(final Object other) {
         if (this == other) {
             return true;
