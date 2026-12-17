@@ -40,6 +40,11 @@ class DocumentationQueriesTests {
     }
 
     @TestTemplate
+    void arrayConcatAggDocumentationQueriesTests(YamlTest.Runner runner) throws Exception {
+        runner.runYamsql(PREFIX + "/array-concat-agg-documentation-queries.yamsql");
+    }
+
+    @TestTemplate
     void bitwiseAggregateDocumentationQueriesTests(YamlTest.Runner runner) throws Exception {
         runner.runYamsql(PREFIX + "/bitwise-aggregate-documentation-queries.yamsql");
     }

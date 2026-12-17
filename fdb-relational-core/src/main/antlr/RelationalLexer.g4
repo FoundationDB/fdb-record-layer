@@ -368,6 +368,7 @@ JSON_OBJECTAGG:                      'JSON_OBJECTAGG';
 // Group function Keywords
 
 ARRAY_AGG:                           'ARRAY_AGG';
+ARRAY_CONCAT_AGG:                    'ARRAY_CONCAT_AGG';
 AVG:                                 'AVG';
 BIT_AND:                             'BIT_AND';
 BITMAP_BIT_POSITION:                 'BITMAP_BIT_POSITION';

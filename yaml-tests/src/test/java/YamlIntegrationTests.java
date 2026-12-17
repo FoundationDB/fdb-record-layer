@@ -71,6 +71,11 @@ public class YamlIntegrationTests {
     }
 
     @TestTemplate
+    void arrayConcatAggTests(YamlTest.Runner runner) throws Exception {
+        runner.runYamsql("array-concat-agg-tests.yamsql");
+    }
+
+    @TestTemplate
     void arrayJoinAt(YamlTest.Runner runner) throws Exception {
         runner.runYamsql("array-join-at.yamsql");
     }

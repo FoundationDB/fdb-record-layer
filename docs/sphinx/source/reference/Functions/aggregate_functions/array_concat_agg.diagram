@@ -1,0 +1,10 @@
+Diagram(
+    Terminal('ARRAY_CONCAT_AGG'),
+    Terminal('('),
+    Optional(
+        Terminal('ALL'),
+        'skip'
+    ),
+    NonTerminal('expression'),
+    Terminal(')'),
+)

@@ -1,0 +1,69 @@
+#
+# array-concat-agg-documentation-queries.yamsql
+#
+# This source file is part of the FoundationDB open source project
+#
+# Copyright 2021-2026 Apple Inc. and the FoundationDB project authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+options:
+  supported_version: !current_version
+---
+# The `doc_version` table and its `doc_version_by_doc` index are the ones shown in the ARRAY_CONCAT_AGG() documentation
+# page. The index is what allows the GROUP BY queries below to be planned.
+schema_template:
+    CREATE TABLE doc_version(id BIGINT, doc STRING, tags STRING ARRAY, PRIMARY KEY(id))
+    CREATE INDEX doc_version_by_doc AS SELECT doc FROM doc_version ORDER BY doc
+---
+setup:
+  steps:
+    - query: INSERT INTO doc_version VALUES
+             (1, 'd1', ['urgent', 'legal']),
+             (2, 'd1', ['legal']),
+             (3, 'd2', NULL),
+             (4, 'd2', []),
+             (5, 'd3', NULL)
+---
+test_block:
+  name: array-concat-agg-documentation-tests
+  preset: single_repetition_ordered
+  tests:
+    # ARRAY_CONCAT_AGG() without GROUP BY
+    -
+      - query: SELECT ARRAY_CONCAT_AGG(tags) AS tags FROM doc_version
+      - result: [{tags: ["urgent", "legal", "legal"]}]
+
+    # ARRAY_CONCAT_AGG() with GROUP BY
+    -
+      - query: SELECT doc, ARRAY_CONCAT_AGG(tags) AS tags
+                 FROM doc_version
+                GROUP BY doc
+      - unorderedResult: [{doc: "d1", tags: ["urgent", "legal", "legal"]},
+                          {doc: "d2", tags: []},
+                          {doc: "d3", tags: !null _}]
+
+    # Unnesting the result
+    -
+      - query: SELECT g.doc, c.n
+                 FROM (SELECT doc, ARRAY_CONCAT_AGG(tags) AS tags FROM doc_version GROUP BY doc) AS g,
+                      (SELECT COUNT(*) AS n FROM g.tags AS t) AS c
+      - unorderedResult: [{doc: "d1", n: 3},
+                          {doc: "d2", n: 0},
+                          {doc: "d3", n: 0}]
+    -
+      - query: SELECT g.doc, k.t, k.n
+                 FROM (SELECT doc, ARRAY_CONCAT_AGG(tags) AS tags FROM doc_version GROUP BY doc) AS g,
+                      (SELECT t, COUNT(*) AS n FROM g.tags AS t GROUP BY t) AS k
+      - error: UNABLE_TO_PLAN
+...

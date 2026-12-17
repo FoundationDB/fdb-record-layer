@@ -1,0 +1,345 @@
+#
+# array-concat-agg-tests.yamsql
+#
+# This source file is part of the FoundationDB open source project
+#
+# Copyright 2021-2026 Apple Inc. and the FoundationDB project authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Tests for the streaming-only aggregate ARRAY_CONCAT_AGG(), which concatenates the arrays of a group. NULL arrays are
+# skipped. A group without any non-NULL array (an empty group, or one of only NULL arrays) yields NULL, and a group
+# whose non-NULL arrays are all empty yields an empty array.
+---
+options:
+    supported_version: !current_version
+    connection_options:
+      CASE_SENSITIVE_IDENTIFIERS: true
+---
+# "ref" mimics a reference (a type and an id), and "entry" a map entry keyed by such a reference. "holder" puts an array
+# one level down in a struct.
+schema_template:
+    CREATE TYPE AS STRUCT ref (reference_type STRING, string_value STRING)
+    CREATE TYPE AS STRUCT entry ("key" ref, "value" BIGINT)
+    CREATE TYPE AS STRUCT holder (label STRING, entries entry ARRAY)
+    CREATE TABLE T1 (id BIGINT, grp BIGINT, val BIGINT, flags BIGINT, nums BIGINT ARRAY, entries entry ARRAY,
+                     h holder, PRIMARY KEY (id))
+    CREATE INDEX T1_grp AS SELECT grp FROM T1 ORDER BY grp
+    CREATE INDEX T1_max_val_by_grp AS SELECT MAX(val) FROM T1 GROUP BY grp
+
+    CREATE TABLE empty_t (id BIGINT, grp BIGINT, nums BIGINT ARRAY, PRIMARY KEY (id))
+    CREATE INDEX empty_t_grp AS SELECT grp FROM empty_t ORDER BY grp
+
+    CREATE TABLE keywords (array_concat_agg BIGINT, PRIMARY KEY (array_concat_agg))
+---
+# Group 1: non-empty arrays and an empty one. Group 2: arrays next to NULL arrays. Group 3: only NULL arrays.
+# Group 4: only empty arrays. Group 5: duplicate elements, and a NULL array last.
+setup:
+  steps:
+    - query: INSERT INTO T1 VALUES
+                 (1,  1,   10,    1, [1, 2], [(('OWNING', 'a'), 1)],                    ('h1', [(('OWNING', 'a'), 1)])),
+                 (2,  1,   20,    4, [3],    [((NULL, 'b'), 2), ((NULL, 'a'), 3)],      ('h2', [((NULL, 'b'), 2), ((NULL, 'a'), 3)])),
+                 (3,  1,   30, NULL, [],     [],                                        ('h3', [])),
+                 (4,  2,   40,    2, NULL,   NULL,                                      ('h4', NULL)),
+                 (5,  2, NULL, NULL, [4, 5], [((NULL, 'c'), 4)],                        ('h5', [((NULL, 'c'), 4)])),
+                 (6,  2,   60,    8, NULL,   NULL,                                      NULL),
+                 (7,  3,   70,    1, NULL,   NULL,                                      ('h7', NULL)),
+                 (8,  3,   80,    1, NULL,   NULL,                                      NULL),
+                 (9,  4, NULL, NULL, [],     [],                                        ('h9', [])),
+                 (10, 4, NULL, NULL, [],     [],                                        ('h10', [])),
+                 (11, 5,  110,   16, [6, 6], [(('WEAK', 'd'), 5)],                      ('h11', [(('WEAK', 'd'), 5)])),
+                 (12, 5,  120,    0, [6],    NULL,                                      ('h12', NULL))
+    - query: INSERT INTO keywords VALUES (1)
+---
+test_block:
+  name: array-concat-agg-tests
+  preset: single_repetition_ordered
+  tests:
+    -
+      # Primitive elements, one array per group, in input order.
+      - query: SELECT grp, ARRAY_CONCAT_AGG(nums) AS a FROM T1 GROUP BY grp
+      - explain: "ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.nums) AS _0) GROUP BY (_._0.grp AS _0) | MAP (_._0._0 AS grp, _._1._0 AS a)"
+      - resultMetadata: [{grp: BIGINT}, {a: {array: BIGINT}}]
+      - result: [{grp: 1, a: [1, 2, 3]},
+                 {grp: 2, a: [4, 5]},
+                 {grp: 3, a: !null _},
+                 {grp: 4, a: []},
+                 {grp: 5, a: [6, 6, 6]}]
+    -
+      # Without GROUP BY, the whole table is a single group.
+      - query: SELECT ARRAY_CONCAT_AGG(nums) AS a FROM T1
+      - explain: "ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.nums) AS _0) GROUP BY () | ON EMPTY NULL | MAP (_._0._0 AS a)"
+      - result: [{a: [1, 2, 3, 4, 5, 6, 6, 6]}]
+    -
+      # A group of only NULL arrays yields NULL.
+      - query: SELECT ARRAY_CONCAT_AGG(nums) AS a FROM T1 WHERE grp = 3
+      - result: [{a: !null _}]
+    -
+      # A group of only empty arrays yields an empty array.
+      - query: SELECT ARRAY_CONCAT_AGG(nums) AS a FROM T1 WHERE grp = 4
+      - result: [{a: []}]
+    -
+      # Empty input without GROUP BY yields a single row whose aggregate is NULL.
+      - query: SELECT ARRAY_CONCAT_AGG(nums) AS a FROM T1 WHERE grp = 999
+      - result: [{a: !null _}]
+    -
+      # Empty input with GROUP BY yields no rows.
+      - query: SELECT grp, ARRAY_CONCAT_AGG(nums) AS a FROM T1 WHERE grp = 999 GROUP BY grp
+      - result: []
+    -
+      # The same on an empty table.
+      - query: SELECT ARRAY_CONCAT_AGG(nums) AS a FROM empty_t
+      - result: [{a: !null _}]
+    -
+      - query: SELECT grp, ARRAY_CONCAT_AGG(nums) AS a FROM empty_t GROUP BY grp
+      - result: []
+    -
+      # Struct elements, whose "key" is itself a struct. The NULL reference types are struct fields, not array elements.
+      - query: SELECT grp, ARRAY_CONCAT_AGG(entries) AS e FROM T1 GROUP BY grp
+      - explain: "ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.entries) AS _0) GROUP BY (_._0.grp AS _0) | MAP (_._0._0 AS grp, _._1._0 AS e)"
+      - resultMetadata: [{grp: BIGINT}, {e: {array: [ENTRY, {key: [REF, {reference_type: STRING}, {string_value: STRING}]}, {value: BIGINT}]}}]
+      - result: [{grp: 1, e: [{key: {reference_type: 'OWNING', string_value: 'a'}, value: 1},
+                              {key: {reference_type: !null _, string_value: 'b'}, value: 2},
+                              {key: {reference_type: !null _, string_value: 'a'}, value: 3}]},
+                 {grp: 2, e: [{key: {reference_type: !null _, string_value: 'c'}, value: 4}]},
+                 {grp: 3, e: !null _},
+                 {grp: 4, e: []},
+                 {grp: 5, e: [{key: {reference_type: 'WEAK', string_value: 'd'}, value: 5}]}]
+    -
+      # An array one level down in a struct. A NULL struct and a NULL array inside a struct are both skipped.
+      - query: SELECT grp, ARRAY_CONCAT_AGG(h.entries) AS e FROM T1 GROUP BY grp
+      - result: [{grp: 1, e: [{key: {reference_type: 'OWNING', string_value: 'a'}, value: 1},
+                              {key: {reference_type: !null _, string_value: 'b'}, value: 2},
+                              {key: {reference_type: !null _, string_value: 'a'}, value: 3}]},
+                 {grp: 2, e: [{key: {reference_type: !null _, string_value: 'c'}, value: 4}]},
+                 {grp: 3, e: !null _},
+                 {grp: 4, e: []},
+                 {grp: 5, e: [{key: {reference_type: 'WEAK', string_value: 'd'}, value: 5}]}]
+    -
+      # The argument can be an expression, such as an array constructor.
+      - query: SELECT ARRAY_CONCAT_AGG([id, grp]) AS a FROM T1 WHERE grp = 1
+      - result: [{a: [1, 1, 2, 1, 3, 1]}]
+    -
+      # The ALL set quantifier is accepted and behaves like the bare form.
+      - query: SELECT ARRAY_CONCAT_AGG(ALL nums) AS a FROM T1 WHERE grp = 1
+      - result: [{a: [1, 2, 3]}]
+    -
+      # The result can be consumed like any other array.
+      - query: SELECT CARDINALITY(sq.a) AS n, sq.a[2] AS elem FROM (SELECT ARRAY_CONCAT_AGG(nums) AS a FROM T1 WHERE grp = 1) sq
+      - result: [{n: 3, elem: 2}]
+    -
+      # Next to ARRAY_AGG(), BIT_OR() and MAX(). MAX() has a grouped aggregate index, which cannot provide the other
+      # aggregates, so the whole GROUP BY is a streaming aggregation. Group 3 has only NULL arrays but non-NULL values,
+      # and group 4 only empty arrays but NULL values.
+      - query: SELECT grp, ARRAY_CONCAT_AGG(nums) AS c, ARRAY_AGG(val IGNORE NULLS) AS a, BIT_OR(flags) AS o, MAX(val) AS m
+               FROM T1 GROUP BY grp
+      - explain: "ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.nums) AS _0, array_agg(_._0.val IGNORE NULLS) AS _1, bit_or_l(_._0.flags) AS _2, max_l(_._0.val) AS _3) GROUP BY (_._0.grp AS _0) | MAP (_._0._0 AS grp, _._1._0 AS c, _._1._1 AS a, _._1._2 AS o, _._1._3 AS m)"
+      - result: [{grp: 1, c: [1, 2, 3], a: [10, 20, 30], o: 5,       m: 30},
+                 {grp: 2, c: [4, 5],    a: [40, 60],     o: 10,      m: 60},
+                 {grp: 3, c: !null _,   a: [70, 80],     o: 1,       m: 80},
+                 {grp: 4, c: [],        a: [],           o: !null _, m: !null _},
+                 {grp: 5, c: [6, 6, 6], a: [110, 120],   o: 16,      m: 120}]
+    -
+      # Grouped results paged with maxRows: one group per page, each fully aggregated.
+      - query: SELECT grp, ARRAY_CONCAT_AGG(nums) AS a FROM T1 GROUP BY grp
+      - maxRows: 1
+      - result: [{grp: 1, a: [1, 2, 3]}]
+      - result: [{grp: 2, a: [4, 5]}]
+      - result: [{grp: 3, a: !null _}]
+      - result: [{grp: 4, a: []}]
+      - result: [{grp: 5, a: [6, 6, 6]}]
+      - result: []
+    -
+      - query: SELECT grp, ARRAY_CONCAT_AGG(entries) AS e FROM T1 GROUP BY grp
+      - maxRows: 2
+      - result: [{grp: 1, e: [{key: {reference_type: 'OWNING', string_value: 'a'}, value: 1},
+                              {key: {reference_type: !null _, string_value: 'b'}, value: 2},
+                              {key: {reference_type: !null _, string_value: 'a'}, value: 3}]},
+                 {grp: 2, e: [{key: {reference_type: !null _, string_value: 'c'}, value: 4}]}]
+      - result: [{grp: 3, e: !null _},
+                 {grp: 4, e: []}]
+      # The last page is not full, so it ends the result set.
+      - result: [{grp: 5, e: [{key: {reference_type: 'WEAK', string_value: 'd'}, value: 5}]}]
+    -
+      # ARRAY_CONCAT_AGG is in `keywordsCanBeId`, so it is usable as an identifier.
+      - query: SELECT array_concat_agg FROM keywords
+      - result: [{array_concat_agg: 1}]
+---
+# Feeding the aggregated array into a correlated FROM. Unnesting the array of a derived table plans; aggregating over
+# that unnested array does not yet (the streaming aggregate needs an ordered input, see the planner work on grouping
+# over an unnested array).
+test_block:
+  name: array-concat-agg-correlated-from
+  preset: single_repetition_ordered
+  tests:
+    -
+      - query: SELECT G.grp, x FROM (SELECT grp, ARRAY_CONCAT_AGG(nums) AS e FROM T1 GROUP BY grp) AS G, G.e AS x
+      - explain: "ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.nums) AS _0) GROUP BY (_._0.grp AS _0) | FLATMAP q0 -> { TF explode(q0._1._0) AS q1 RETURN (q0._0._0 AS grp, q1._0 AS x) }"
+      - result: [{grp: 1, x: 1}, {grp: 1, x: 2}, {grp: 1, x: 3},
+                 {grp: 2, x: 4}, {grp: 2, x: 5},
+                 {grp: 5, x: 6}, {grp: 5, x: 6}, {grp: 5, x: 6}]
+    -
+      - query: SELECT G.grp, C.n
+               FROM (SELECT grp, ARRAY_CONCAT_AGG(nums) AS e FROM T1 GROUP BY grp) AS G,
+                    (SELECT COUNT(*) AS n FROM G.e AS x) AS C
+      - explain: "ISCAN(T1_grp <,>) | MAP (_ AS _0) | AGG (array_concat_agg(_._0.nums) AS _0) GROUP BY (_._0.grp AS _0) | FLATMAP q0 -> { TF explode(q0._1._0) | MAP (_ AS _0) | AGG (count_star(*) AS _0) GROUP BY () | ON EMPTY NULL AS q0 RETURN (q0._0._0 AS grp, coalesce_long(q0._0._0, 0l) AS n) }"
+      - result: [{grp: 1, n: 3}, {grp: 2, n: 2}, {grp: 3, n: 0}, {grp: 4, n: 0}, {grp: 5, n: 3}]
+    -
+      # Grouping over the unnested array, however, does not plan yet: the streaming aggregate needs its input ordered
+      # by the grouping key, and nothing sorts the unnested elements.
+      - query: SELECT G.grp, K.v, K.n
+               FROM (SELECT grp, ARRAY_CONCAT_AGG(nums) AS e FROM T1 GROUP BY grp) AS G,
+                    (SELECT x AS v, COUNT(*) AS n FROM G.e AS x GROUP BY x) AS K
+      - error: UNABLE_TO_PLAN
+---
+# Exercise the continuation that carries the partial ARRAY_CONCAT_AGG() state. A scanned-rows limit stops inside a
+# group (maxRows applies above the aggregate cursor). With a limit of 1, each page reads one row, and a group is
+# emitted when the first row of the next group is read (or the input ends). Group 3 has seen only NULL arrays when the
+# eighth page ends, so this also checks that such a group survives the continuation.
+test_block:
+  name: array-concat-agg-continuation-1
+  preset: single_repetition_ordered
+  options:
+    connection_options:
+      EXECUTION_SCANNED_ROWS_LIMIT: 1
+  tests:
+    -
+      - query: SELECT grp, ARRAY_CONCAT_AGG(nums) AS a FROM T1 GROUP BY grp
+      - result: []
+      - result: []
+      - result: []
+      - result: [{grp: 1, a: [1, 2, 3]}]
+      - result: []
+      - result: []
+      - result: [{grp: 2, a: [4, 5]}]
+      - result: []
+      - result: [{grp: 3, a: !null _}]
+      - result: []
+      - result: [{grp: 4, a: []}]
+      - result: []
+      - result: [{grp: 5, a: [6, 6, 6]}]
+    -
+      # Struct elements, whose partial state is serialized as nested messages.
+      - query: SELECT grp, ARRAY_CONCAT_AGG(entries) AS e FROM T1 GROUP BY grp
+      - result: []
+      - result: []
+      - result: []
+      - result: [{grp: 1, e: [{key: {reference_type: 'OWNING', string_value: 'a'}, value: 1},
+                              {key: {reference_type: !null _, string_value: 'b'}, value: 2},
+                              {key: {reference_type: !null _, string_value: 'a'}, value: 3}]}]
+      - result: []
+      - result: []
+      - result: [{grp: 2, e: [{key: {reference_type: !null _, string_value: 'c'}, value: 4}]}]
+      - result: []
+      - result: [{grp: 3, e: !null _}]
+      - result: []
+      - result: [{grp: 4, e: []}]
+      - result: []
+      - result: [{grp: 5, e: [{key: {reference_type: 'WEAK', string_value: 'd'}, value: 5}]}]
+---
+# With a limit of 2, groups 1 and 2 each span two pages, and group 3 (only NULL arrays) is fully read, but not yet
+# emitted, when the fourth page ends.
+test_block:
+  name: array-concat-agg-continuation-2
+  preset: single_repetition_ordered
+  options:
+    connection_options:
+      EXECUTION_SCANNED_ROWS_LIMIT: 2
+  tests:
+    -
+      - query: SELECT grp, ARRAY_CONCAT_AGG(nums) AS a FROM T1 GROUP BY grp
+      - result: []
+      - result: [{grp: 1, a: [1, 2, 3]}]
+      - result: []
+      - result: [{grp: 2, a: [4, 5]}]
+      - result: [{grp: 3, a: !null _}]
+      - result: [{grp: 4, a: []}]
+      - result: [{grp: 5, a: [6, 6, 6]}]
+    -
+      # Next to ARRAY_AGG(), BIT_OR() and COUNT(*), whose partial states sit next to it in the continuation. Group 4 ends
+      # the fifth page with only NULL values for BIT_OR(). (MAX() is left out here: a MAX() that has seen only NULLs
+      # when a page ends saves no state, so the group cannot be resumed, independently of ARRAY_CONCAT_AGG().)
+      - query: SELECT grp, ARRAY_CONCAT_AGG(nums) AS c, ARRAY_AGG(val IGNORE NULLS) AS a, BIT_OR(flags) AS o, COUNT(*) AS n
+               FROM T1 GROUP BY grp
+      - result: []
+      - result: [{grp: 1, c: [1, 2, 3], a: [10, 20, 30], o: 5, n: 3}]
+      - result: []
+      - result: [{grp: 2, c: [4, 5], a: [40, 60], o: 10, n: 3}]
+      - result: [{grp: 3, c: !null _, a: [70, 80], o: 1, n: 2}]
+      - result: [{grp: 4, c: [], a: [], o: !null _, n: 2}]
+      - result: [{grp: 5, c: [6, 6, 6], a: [110, 120], o: 16, n: 2}]
+---
+test_block:
+  name: array-concat-agg-errors
+  preset: single_repetition_ordered
+  tests:
+    -
+      # DISTINCT is grammatically accepted but rejected at semantic analysis time, as for ARRAY_AGG().
+      - query: SELECT ARRAY_CONCAT_AGG(DISTINCT nums) FROM T1
+      - error: UNSUPPORTED_QUERY
+    -
+      # Using ARRAY_CONCAT_AGG() as a window function is grammatically accepted but rejected.
+      - query: SELECT ARRAY_CONCAT_AGG(nums) OVER () FROM T1
+      - error: UNSUPPORTED_QUERY
+    -
+      # An in-call ORDER BY clause is grammatically accepted but rejected, as for ARRAY_AGG().
+      - query: SELECT ARRAY_CONCAT_AGG(nums ORDER BY id) FROM T1
+      - error: UNSUPPORTED_QUERY
+    -
+      # The ORDER BY expressions are still resolved, so a bogus one is reported as such.
+      - query: SELECT ARRAY_CONCAT_AGG(nums ORDER BY bogus) FROM T1
+      - error: UNDEFINED_COLUMN
+    -
+      # An in-call LIMIT clause is grammatically accepted but rejected.
+      - query: SELECT ARRAY_CONCAT_AGG(nums LIMIT 2) FROM T1
+      - error: UNSUPPORTED_QUERY
+    -
+      # The null treatment clause is ARRAY_AGG()'s only, so it is a parse error here.
+      - query: SELECT ARRAY_CONCAT_AGG(nums IGNORE NULLS) FROM T1
+      - error: SYNTAX_ERROR
+    -
+      # A single argument only.
+      - query: SELECT ARRAY_CONCAT_AGG(nums, nums) FROM T1
+      - error: SYNTAX_ERROR
+    -
+      # The argument must be an array.
+      - query: SELECT ARRAY_CONCAT_AGG(val) FROM T1
+      - error: INVALID_ARGUMENT_FOR_FUNCTION
+    -
+      - query: SELECT ARRAY_CONCAT_AGG(h) FROM T1
+      - error: INVALID_ARGUMENT_FOR_FUNCTION
+    -
+      - query: SELECT ARRAY_CONCAT_AGG(h.label) FROM T1
+      - error: INVALID_ARGUMENT_FOR_FUNCTION
+    -
+      # An untyped NULL argument is rejected, as its type cannot be determined.
+      - query: SELECT ARRAY_CONCAT_AGG(NULL) FROM T1
+      - error: UNKNOWN_TYPE
+    -
+      # An array cannot hold NULL elements currently (Issue #3646). The array constructor rejects the NULL before
+      # ARRAY_CONCAT_AGG() sees it.
+      - query: SELECT ARRAY_CONCAT_AGG([id, val]) FROM T1
+      - error: UNSUPPORTED_OPERATION
+---
+# ARRAY_CONCAT_AGG() cannot back an aggregate index, since there is no index type that materializes it.
+test_block:
+  name: array-concat-agg-not-indexable
+  connect: "jdbc:embed:/__SYS?schema=CATALOG"
+  preset: single_repetition_ordered
+  tests:
+    -
+      - query: CREATE SCHEMA TEMPLATE array_concat_agg_index_template
+               CREATE TABLE tab (id BIGINT, grp BIGINT, nums BIGINT ARRAY, PRIMARY KEY (id))
+               CREATE INDEX idx AS SELECT ARRAY_CONCAT_AGG(nums) FROM tab GROUP BY grp
+      - error: UNSUPPORTED_OPERATION
+...

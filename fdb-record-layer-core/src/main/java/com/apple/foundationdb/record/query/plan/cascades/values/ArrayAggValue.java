@@ -124,28 +124,6 @@ public class ArrayAggValue extends AbstractValue implements AggregateValue, Stre
                 () -> new Type.Array(true, ignoreNulls ? child.getResultType().notNullable() : child.getResultType()));
     }
 
-    /**
-     * Resolves the descriptor of the message the accumulator wraps its collected elements in for serialization.
-     * This is a message with a single repeated {@code values} field, i.e., the same wrapper that a nullable array uses.
-     *
-     * <p>The descriptor is taken from the given plan-wide repository rather than built on the side, so that a restored
-     * element is backed by the same descriptor as a freshly collected one. The repository is guaranteed to hold the
-     * wrapper type, since it is built from the plan’s used types, and registering the (nullable) array result type of
-     * this value will register the wrapper along with it; see {@link Type.Array#defineProtoType} and
-     * {@link Type.Array#addProtoField}. A repository without it would be a plan-construction bug, which the repository
-     * itself reports.
-     *
-     * @param typeRepository the plan-wide repository to resolve the wrapper type in
-     * @param elementType the type of the collected elements
-     * @return the descriptor of the wrapper message for {@code elementType}
-     */
-    @Nonnull
-    private static Descriptors.Descriptor wrapperDescriptorIn(@Nonnull final TypeRepository typeRepository,
-                                                             @Nonnull final Type elementType) {
-        final Type.Record wrapperType = NullableArrayTypeUtils.wrapperTypeFor(elementType);
-        return Verify.verifyNotNull(typeRepository.getMessageDescriptor(wrapperType));
-    }
-
     @Nullable
     @Override
     public <M extends Message> Object eval(@Nullable final FDBRecordStoreBase<M> store,
@@ -171,7 +149,8 @@ public class ArrayAggValue extends AbstractValue implements AggregateValue, Stre
             @Nonnull final TypeRepository typeRepository,
             @Nullable final List<RecordCursorProto.AccumulatorState> initialState) {
         final Type elementType = getElementType();
-        final Descriptors.Descriptor wrapperDescriptor = wrapperDescriptorIn(typeRepository, elementType);
+        final Descriptors.Descriptor wrapperDescriptor =
+                NullableArrayTypeUtils.wrapperDescriptorIn(typeRepository, elementType);
         if (initialState == null) {
             return new ArrayAccumulator(wrapperDescriptor, typeRepository, elementType, ignoreNulls, limit);
         } else {
@@ -375,7 +354,7 @@ public class ArrayAggValue extends AbstractValue implements AggregateValue, Stre
          * Creates an accumulator for a group that has not seen any rows yet.
          *
          * @param wrapperDescriptor descriptor of the message the partial state is serialized through, as built by
-         *        {@link #wrapperDescriptorIn}
+         *        {@link NullableArrayTypeUtils#wrapperDescriptorIn}
          * @param typeRepository the type repository the collected elements are converted against
          * @param elementType the type of the collected elements
          * @param ignoreNulls whether {@code NULL} inputs are skipped rather than collected
@@ -402,7 +381,7 @@ public class ArrayAggValue extends AbstractValue implements AggregateValue, Stre
          * {@link #getAccumulatorStates()}.
          *
          * @param wrapperDescriptor descriptor of the message the partial state is serialized through, as built by
-         *        {@link #wrapperDescriptorIn}
+         *        {@link NullableArrayTypeUtils#wrapperDescriptorIn}
          * @param typeRepository the type repository the collected elements are converted against
          * @param elementType the type of the collected elements
          * @param ignoreNulls whether {@code NULL} inputs are skipped rather than collected
