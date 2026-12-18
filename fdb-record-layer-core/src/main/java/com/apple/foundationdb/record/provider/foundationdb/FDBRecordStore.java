@@ -4130,7 +4130,9 @@ public class FDBRecordStore extends FDBStoreBase implements FDBRecordStoreBase<M
      * so future queries (assuming that they reload the {@link RecordStoreState}) will
      * be able to use that index. This will check to make sure that the index is actually
      * built and ready to go before making it readable. If it is not, the future
-     * will complete exceptionally with an {@link IndexNotBuiltException}. If the
+     * will complete exceptionally with an {@link IndexNotBuiltException}. An index that is
+     * {@link IndexState#WRITE_ONLY_WITH_QUEUE} is not ready while its pending write queue holds writes
+     * that have not been applied to it yet. If the
      * store is modified when marking the index as readable (i.e., if it was previously
      * write-only), then this will return <code>true</code>. Otherwise, it will
      * return <code>false</code>.
@@ -4160,11 +4162,21 @@ public class FDBRecordStore extends FDBStoreBase implements FDBRecordStoreBase<M
         } else {
             uniquenessFuture = CompletableFuture.completedFuture(Optional.empty());
         }
-        return CompletableFuture.allOf(builtFuture, uniquenessFuture).thenApply(vignore -> {
+        // Marking readable erases the pending write queue, so queued writes must have been applied (drained) first.
+        // This is a regular read, so a concurrent enqueue conflicts with marking readable.
+        final CompletableFuture<Boolean> queueEmptyFuture = getIndexState(index).isWriteOnlyWithQueue() ?
+                IndexingPendingWriteQueue.getIndexingQueue(this, index).isQueueEmpty(context) :
+                AsyncUtil.READY_TRUE;
+        return CompletableFuture.allOf(builtFuture, uniquenessFuture, queueEmptyFuture).thenApply(vignore -> {
             Optional<Range> firstUnbuilt = context.join(builtFuture);
             Optional<RecordIndexUniquenessViolation> uniquenessViolation = context.join(uniquenessFuture);
 
-            if (firstUnbuilt.isPresent()) {
+            if (Boolean.FALSE.equals(context.join(queueEmptyFuture))) {
+                throw new IndexNotBuiltException("Attempted to make index with pending writes readable", null,
+                        LogMessageKeys.INDEX_NAME, index.getName(),
+                        subspaceProvider.logKey(), subspaceProvider.toString(context),
+                        LogMessageKeys.SUBSPACE_KEY, index.getSubspaceKey());
+            } else if (firstUnbuilt.isPresent()) {
                 throw new IndexNotBuiltException("Attempted to make unbuilt index readable" , firstUnbuilt.get(),
                         LogMessageKeys.INDEX_NAME, index.getName(),
                         "unbuiltRangeBegin", ByteArrayUtil2.loggable(firstUnbuilt.get().begin),

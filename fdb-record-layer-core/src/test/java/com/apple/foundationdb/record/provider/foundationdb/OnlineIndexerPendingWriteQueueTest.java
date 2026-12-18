@@ -41,6 +41,7 @@ import com.apple.foundationdb.record.metadata.expressions.GroupingKeyExpression;
 import com.apple.foundationdb.record.metadata.expressions.VersionKeyExpression;
 import com.apple.foundationdb.record.provider.foundationdb.indexes.ValueIndexMaintainerFactory;
 import com.apple.foundationdb.record.provider.foundationdb.indexes.ValueIndexMaintainerWithQueue;
+import com.apple.foundationdb.record.provider.foundationdb.indexing.IndexingRangeSet;
 import com.apple.foundationdb.record.provider.foundationdb.properties.RecordLayerPropertyStorage;
 import com.apple.foundationdb.record.provider.foundationdb.queue.PendingWritesQueue;
 import com.apple.foundationdb.record.query.expressions.Query;
@@ -1208,6 +1209,80 @@ class OnlineIndexerPendingWriteQueueTest extends OnlineIndexerTest {
         assertEquals(Set.of(7L), indexRecNosForGroup(index, 1));
         assertEquals(Set.of(3L, 4L, 6L), indexRecNosForGroup(index, 2));
         assertNull(queueSizeCounter(index));
+    }
+
+    @Test
+    void markReadableFromFreshIndexerDrainsQueuedWrites() {
+        // An indexer that only marks a built write-only-with-queue index readable (without building it first) must
+        // drain the pending write queue into the index, not erase the queued writes along with the build data.
+        final List<Integer> queuedRecNos = List.of(1, 3);
+        builtWriteOnlyWithQueueIndexWithQueuedWrites(queuedRecNos);
+
+        try (OnlineIndexer indexer = queueIndexerBuilder(myIndex, List.of(myIndex)).build()) {
+            assertTrue(indexer.markReadable().join());
+        }
+
+        assertReadable(myIndex);
+        assertEquals(queuedRecNos.size(), indexEntryCount(myIndex), "the queued writes must reach the index");
+        assertNull(queueSizeCounter(myIndex));
+        scrubAndValidate(List.of(myIndex));
+    }
+
+    @Test
+    void markReadableIfBuiltLeavesIndexWithQueuedWrites() {
+        // A built write-only-with-queue index whose queue is not empty is not built yet: markReadableIfBuilt must
+        // return false and keep the index and its queued writes, so that a later markReadable drains them.
+        final List<Integer> queuedRecNos = List.of(1, 3);
+        builtWriteOnlyWithQueueIndexWithQueuedWrites(queuedRecNos);
+
+        try (OnlineIndexer indexer = queueIndexerBuilder(myIndex, List.of(myIndex)).build()) {
+            assertFalse(indexer.markReadableIfBuilt().join());
+        }
+        try (FDBRecordContext context = openContext()) {
+            assertEquals(IndexState.WRITE_ONLY_WITH_QUEUE, recordStore.getIndexState(myIndex));
+            context.commit();
+        }
+        assertEquals(queuedRecNos.size(), queueSizeCounter(myIndex).intValue());
+
+        try (OnlineIndexer indexer = queueIndexerBuilder(myIndex, List.of(myIndex)).build()) {
+            assertTrue(indexer.markReadable().join());
+        }
+        assertReadable(myIndex);
+        assertEquals(queuedRecNos.size(), indexEntryCount(myIndex), "the queued writes must reach the index");
+        assertNull(queueSizeCounter(myIndex));
+        scrubAndValidate(List.of(myIndex));
+    }
+
+    @Test
+    void markIndexReadableRejectsIndexWithQueuedWrites() {
+        // Marking a built write-only-with-queue index readable directly on the store must fail while its queue holds
+        // writes, leaving the index and its queued writes unchanged, instead of erasing the queue.
+        final List<Integer> queuedRecNos = List.of(1, 3);
+        builtWriteOnlyWithQueueIndexWithQueuedWrites(queuedRecNos);
+
+        try (FDBRecordContext context = openContext()) {
+            assertThrows(FDBRecordStore.IndexNotBuiltException.class,
+                    () -> context.asyncToSync(FDBStoreTimer.Waits.WAIT_ONLINE_BUILD_INDEX, recordStore.markIndexReadable(myIndex)));
+        }
+        try (FDBRecordContext context = openContext()) {
+            assertEquals(IndexState.WRITE_ONLY_WITH_QUEUE, recordStore.getIndexState(myIndex));
+            context.commit();
+        }
+        assertEquals(queuedRecNos.size(), queueSizeCounter(myIndex).intValue());
+    }
+
+    private void builtWriteOnlyWithQueueIndexWithQueuedWrites(@Nonnull final List<Integer> queuedRecNos) {
+        populateEvenRecords(0);
+        openSimpleMetaData(allIndexesHook(List.of(myIndex)));
+        disableAll(List.of(myIndex));
+        markWriteOnlyWithQueue(myIndex);
+        // There are no records yet, so a complete range set is a correctly built index.
+        try (FDBRecordContext context = openContext()) {
+            IndexingRangeSet.forIndexBuild(recordStore, myIndex).insertRangeAsync(null, null).join();
+            context.commit();
+        }
+        writeNewRecords(queuedRecNos);
+        assertEquals(queuedRecNos.size(), queueSizeCounter(myIndex).intValue());
     }
 
     private void concurrentWritesWhileBuildingWithQueue(final int numInitialRecords, final int limit, final int maxWriteIterations) throws InterruptedException {
