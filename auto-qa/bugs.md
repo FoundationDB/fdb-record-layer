@@ -84,7 +84,7 @@
   ConcurrentModificationException in removeCommitChecks.
 
 ## AQA-11: PendingWriteQueue.replayQueuedOperations fails with exactly maxEntriesToReplay entries
-- status: open
+- status: fixed upstream (2026-12-18, #5045)
 - found: 2026-11-16
 - test: fdb-record-layer-lucene/src/test/java/com/apple/foundationdb/record/lucene/directory/PendingWriteQueueAutoQATest.java#replayQueuedOperationsExactlyAtLimitSucceeds
 - spec: maxEntriesToReplay javadoc: "In case the queue has more than that number of entries, then a replay attempt will fail."
@@ -434,3 +434,46 @@
 - details: JDBCRelationalPreparedStatement.setString -> ParameterHelper.ofString passes null to the protobuf
   Column.Builder.setString, which throws NPE. The embedded driver binds SQL NULL. Positional setString(int, null) uses
   the same path and setBytes(..., null) likely fails the same way (not tested).
+
+## AQA-51: Switching a WRITE_ONLY_WITH_QUEUE index to WRITE_ONLY_WITH_TRACKING loses its queued updates
+- status: open
+- found: 2026-12-18
+- test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/provider/foundationdb/OnlineIndexerWriteOnlyWithTrackingAutoQATest.java#markWriteOnlyWithTrackingFromWriteOnlyWithQueueKeepsQueuedUpdates
+- spec: IndexState.java:67-72 (WRITE_ONLY_WITH_QUEUE: user updates go to the queue rather than the index)
+- details: FDBRecordStore.markIndexWriteOnly accepts queue -> tracking without draining or refusing (markIndexNotReadable
+  only refuses tracking -> other). IndexingBase.cacheQueuedIndexes skips non-WITH_QUEUE indexes, so the queue is never
+  drained and eraseAllIndexingDataButTheLockAndRangeSet clears it at readable time. Same root cause as AQA-28, other entry point.
+
+## AQA-52: clearIndexingHeartbeats with a huge minAgeMilliseconds clears fresh heartbeats (overflow)
+- status: open
+- found: 2026-12-18
+- test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/provider/foundationdb/OnlineIndexingHeartbeatAutoQATest.java#clearIndexingHeartbeatsWithHugeMinAgeKeepsRecentHeartbeats
+- spec: OnlineIndexer.clearIndexingHeartbeats javadoc (~695): "minimum heartbeat age (time elapsed since the last heartbeat) to clear"
+- details: IndexingHeartbeat.clearIndexingHeartbeats (~197) uses `now >= heartbeatTime + minAgeMilliseconds`, which overflows
+  for Long.MAX_VALUE; `now - heartbeatTime >= minAgeMilliseconds` would not. Low severity.
+
+## AQA-53: A REBUILD request is not blocked by the heartbeat of an active exclusive indexing session
+- status: open
+- found: 2026-12-18
+- test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/provider/foundationdb/OnlineIndexerMultiTargetAutoQATest.java#rebuildRequestOfActiveMultiTargetSessionIsLocked, #mismatchRebuildOfOneTargetOfActiveMultiTargetSessionIsLocked
+- spec: IndexingHeartbeat class javadoc (active heartbeat prevents concurrent, conflicting indexing); OnlineIndexerMultiTargetTest#testForbidConversionOfActiveMultiTarget
+- details: IndexingBase.handleStateAndDoBuildIndexAsync (~255) calls clearAndMarkIndexWriteOnly -> clearIndexData ->
+  eraseAllIndexingDataButTheLockAndRangeSet (clears heartbeats, IndexingSubspaces ~269) before checkAndUpdateHeartbeat in the
+  same transaction. Regression from 8742099dd (synchronized runner replaced by heartbeats); the active session then fails.
+
+## AQA-54: rebuildIndex on an idempotent index loses a concurrently inserted record's index entry
+- status: open
+- found: 2026-12-18
+- test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/provider/foundationdb/OnlineIndexerConflictsAutoQATest.java#addRecordInRangeWhileRebuildingKeepsItsIndexEntry
+- spec: OnlineIndexer.rebuildIndexAsync javadoc (463-466): "Transactionally rebuild an entire index ... within a single transaction"
+- details: IndexingBase.rebuildIndexAsync clears the index and, since canUseSnapshotResolution is true for idempotent indexes,
+  scans records as SNAPSHOT with read conflicts only on indexed records. A concurrent insert does not conflict, both commit,
+  and markIndexReadable succeeds with the entry missing. Also reachable via FDBRecordStore.rebuildIndex (~5015).
+
+## AQA-55: The merges limit never grows back after an isolated multi-merge failure
+- status: open
+- found: 2026-12-18
+- test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/provider/foundationdb/OnlineIndexerMergeAutoQATest.java#mergeIndexAfterIsolatedMultiMergeFailureRecoversMergesLimit
+- spec: IndexingMerger.java:135-137 ("increase 25%, case there was an isolated issue")
+- details: handleMultiMergeFailure sets mergesLimit = mergesTried / 2 (1 after a 2-3 merge failure); handleSuccess grows it
+  with (mergesLimit * 5) / 4, which is a no-op for 1-3, so the session stays at 1 merge per transaction.
