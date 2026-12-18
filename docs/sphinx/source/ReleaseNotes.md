@@ -8,6 +8,59 @@ As the [versioning guide](Versioning.md) details, it cannot always be determined
 
 ## 4.19
 
+{#release-4-19-9-0}
+
+### 4.19.9.0
+
+<h4> Breaking Changes </h4>
+
+* Allow synthetic record types as constituents of synthetic record types in meta-data - [PR #4993](https://github.com/FoundationDB/fdb-record-layer/pull/4993)
+<h4> New Features </h4>
+
+* Add `ARRAY_SORT` scalar function - [PR #5027](https://github.com/FoundationDB/fdb-record-layer/pull/5027)
+* Add `ARRAY_CONCAT_AGG` streaming aggregate function - [PR #5026](https://github.com/FoundationDB/fdb-record-layer/pull/5026)
+* Accept `VC1` continuations and deprecate `VALID_PLAN_HASH_MODES` - [PR #5021](https://github.com/FoundationDB/fdb-record-layer/pull/5021)
+* Add BIT_OR and BIT_AND streaming aggregate functions - [PR #5025](https://github.com/FoundationDB/fdb-record-layer/pull/5025)
+* Further refine `Type.maximumType()` - [PR #4943](https://github.com/FoundationDB/fdb-record-layer/pull/4943)
+* Reuse an existing synthetic table when an index definition needs an equivalent one - [PR #4880](https://github.com/FoundationDB/fdb-record-layer/pull/4880)
+* Mark `private` nested classes without constructors as `final` - [PR #5034](https://github.com/FoundationDB/fdb-record-layer/pull/5034)
+* Handle records and arrays correctly in PromoteValue - [PR #4969](https://github.com/FoundationDB/fdb-record-layer/pull/4969)
+* Mark classes with only `private` constructors as `final` - [PR #5032](https://github.com/FoundationDB/fdb-record-layer/pull/5032)
+<h4> Bug Fixes </h4>
+
+* Fix AQA-11: PendingWriteQueue.replayQueuedOperations fails with exactly maxEntriesToReplay entries - [PR #5045](https://github.com/FoundationDB/fdb-record-layer/pull/5045)
+* Compare strings in code point order, the order indexes return them in - [PR #5029](https://github.com/FoundationDB/fdb-record-layer/pull/5029)
+* Fix `ORDER BY ... DESC` over a view failing to plan - [PR #5023](https://github.com/FoundationDB/fdb-record-layer/pull/5023)
+<h4> Performance Improvements </h4>
+
+* Stop tracking `PredicateComplexityProperty` in the rewrite phase - [PR #5038](https://github.com/FoundationDB/fdb-record-layer/pull/5038)
+* Refine `NormalizedConjuctsTiebreaker` in the rewriting cost model - [PR #5047](https://github.com/FoundationDB/fdb-record-layer/pull/5047)
+
+<details>
+<summary>
+
+<h4> Build/Test/Documentation/Style Improvements (click to expand) </h4>
+
+</summary>
+
+* Add the InsertWhileWriteOnlyNotIndexed index scenario - [PR #5011](https://github.com/FoundationDB/fdb-record-layer/pull/5011)
+* Add the InsertWhileWriteOnlyAlreadyIndexed index scenario - [PR #5010](https://github.com/FoundationDB/fdb-record-layer/pull/5010)
+
+</details>
+
+
+**[Full Changelog (4.19.8.0...4.19.9.0)](https://github.com/FoundationDB/fdb-record-layer/compare/4.19.8.0...4.19.9.0)**
+
+<h4> Mixed Mode Test Results </h4>
+
+Mixed mode testing run against the following previous versions:
+
+✅`4.18.5.0`, ✅`4.18.7.0`, ✅`4.19.1.0`, ✅`4.19.2.0`, ✅`4.19.3.0`, ✅`4.19.4.0`, ✅`4.19.5.0`, ✅`4.19.6.0`, ✅`4.19.7.0`, ✅`4.19.8.0`
+
+[See full test run](https://github.com/FoundationDB/fdb-record-layer/actions/runs/50372221876)
+
+
+
 {#release-4-19-8-0}
 
 ### 4.19.8.0
