@@ -227,9 +227,10 @@ class TestHelpers {
                     // with retries is skipped: its elapsed time includes failed attempts and the size already shrank.
                     final long nanosPerRecord = Math.max(1L, (nowTs - batchBeginTs) / usedSize);
                     final long idealSize = TARGET_BATCH_NANOS / nanosPerRecord;
-                    // Growth is capped at doubling per batch: early batches are cheap, but the graph gets costlier.
+                    // Growth is capped at 25% per batch: a cheap early batch on a small graph badly underestimates
+                    // the cost of later ones (a jump from 200 to 325 hit transaction_too_old in the nightly).
                     final int newSize = (int)Math.max(MIN_BATCH_SIZE,
-                            Math.min(Math.min(MAX_BATCH_SIZE, usedSize * 2L), (usedSize + idealSize + 1) / 2));
+                            Math.min(Math.min(MAX_BATCH_SIZE, usedSize * 5L / 4 + 1), (usedSize + idealSize + 1) / 2));
                     if (newSize != batchSize.get()) {
                         logger.info("adjusting batchSize {} -> {} (batch took {}ms, target {}ms)",
                                 batchSize.get(), newSize, TimeUnit.NANOSECONDS.toMillis(nowTs - batchBeginTs),
