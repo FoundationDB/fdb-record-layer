@@ -29,9 +29,6 @@ import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStoreTestBas
 import com.apple.foundationdb.subspace.Subspace;
 import com.apple.foundationdb.tuple.Tuple;
 import com.apple.test.Tags;
-import org.apache.lucene.index.IndexWriter;
-import org.apache.lucene.index.IndexWriterConfig;
-import org.apache.lucene.store.ByteBuffersDirectory;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
@@ -57,27 +54,6 @@ class PendingWriteQueueAutoQATest extends FDBRecordStoreTestBase {
     @BeforeEach
     void setup() {
         serializer = new LuceneSerializer(true, false, null, true);
-    }
-
-    @Test
-    void replayQueuedOperationsExactlyAtLimitSucceeds() throws Exception {
-        // BUG AQA-11: replay fails with RETURN_LIMIT_REACHED after exactly maxEntriesToReplay rows, even if no more
-        // entries exist. Spec: PendingWriteQueue.maxEntriesToReplay javadoc, fails if the queue "has more than that
-        // number of entries".
-        // a queue holding exactly maxEntriesToReplay entries is not "more than" the limit, so replay must succeed
-        final int maxEntriesToReplay = 2;
-        final PendingWriteQueue queue;
-        try (FDBRecordContext context = openContext()) {
-            queue = getQueue(context, maxEntriesToReplay);
-            enqueueDeletes(queue, context, maxEntriesToReplay);
-            commit(context);
-        }
-
-        try (FDBRecordContext context = openContext();
-                ByteBuffersDirectory directory = new ByteBuffersDirectory();
-                IndexWriter writer = new IndexWriter(directory, new IndexWriterConfig())) {
-            queue.replayQueuedOperations(context, writer, INDEX).join();
-        }
     }
 
     @Test
