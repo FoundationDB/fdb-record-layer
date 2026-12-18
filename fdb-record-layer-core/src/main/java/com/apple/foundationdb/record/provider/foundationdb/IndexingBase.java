@@ -487,7 +487,7 @@ public abstract class IndexingBase {
 
     @Nonnull
     private CompletableFuture<Boolean> isPendingWriteQueueEmpty(FDBRecordStore store, Index index) {
-        if (common.getQueuedIndexes().contains(index) || store.getIndexState(index).isWriteOnlyWithQueue()) {
+        if (store.getIndexState(index).isWriteOnlyWithQueue()) {
             return getIndexingDrainer(index).isQueueEmpty(store);
         }
         return AsyncUtil.READY_TRUE;
