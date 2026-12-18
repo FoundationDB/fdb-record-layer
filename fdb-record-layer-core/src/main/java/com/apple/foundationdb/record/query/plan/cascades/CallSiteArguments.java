@@ -39,7 +39,7 @@ import java.util.stream.Collectors;
 
 public sealed interface CallSiteArguments {
 
-    CallSiteArguments EMPTY = new PositionalArguments(List.of(), Options.empty(), WindowSpecification.NONE);
+    CallSiteArguments EMPTY = new PositionalArguments(List.of(), Options.empty(), WindowSpecification.NONE, List.of());
 
     @Nonnull
     Iterable<Value> getArguments();
@@ -63,6 +63,9 @@ public sealed interface CallSiteArguments {
     WindowSpecification getWindowSpecification();
 
     @Nonnull
+    List<CallSiteOrderingPart> getOrderingParts();
+
+    @Nonnull
     CallSiteArguments withArguments(@Nonnull Iterable<Value> newValues);
 
     @Nonnull
@@ -73,6 +76,9 @@ public sealed interface CallSiteArguments {
 
     @Nonnull
     CallSiteArguments withWindowSpecification(@Nonnull WindowSpecification newWindowSpecification);
+
+    @Nonnull
+    CallSiteArguments withOrderingParts(@Nonnull List<CallSiteOrderingPart> newOrderingParts);
 
     /**
      * Reads a call-site option. This is the typed way to get at an option: the value is handed back as the option's
@@ -109,11 +115,11 @@ public sealed interface CallSiteArguments {
     }
 
     default boolean isSimplePositional() {
-        return this instanceof PositionalArguments && !isWindowed() && getOptions().isEmpty();
+        return this instanceof PositionalArguments && !isWindowed() && !hasOrderingParts() && getOptions().isEmpty();
     }
 
     default boolean isSimpleNamed() {
-        return isNamed() && !isWindowed() && getOptions().isEmpty();
+        return isNamed() && !isWindowed() && !hasOrderingParts() && getOptions().isEmpty();
     }
 
     default boolean isNamed() {
@@ -128,8 +134,12 @@ public sealed interface CallSiteArguments {
         return !getOptions().isEmpty();
     }
 
+    default boolean hasOrderingParts() {
+        return !getOrderingParts().isEmpty();
+    }
+
     default boolean isEmpty() {
-        return Iterables.isEmpty(getArguments()) && getOptions().isEmpty() && !isWindowed();
+        return Iterables.isEmpty(getArguments()) && getOptions().isEmpty() && !isWindowed() && !hasOrderingParts();
     }
 
     default int arity() {
@@ -147,32 +157,38 @@ public sealed interface CallSiteArguments {
 
     @Nonnull
     static CallSiteArguments ofPositional(@Nonnull final List<? extends Value> values) {
-        return new PositionalArguments(ImmutableList.copyOf(values), Options.empty(), WindowSpecification.NONE);
+        return new PositionalArguments(ImmutableList.copyOf(values), Options.empty(), WindowSpecification.NONE,
+                List.of());
     }
 
     @Nonnull
     static CallSiteArguments ofPositional(@Nonnull final Value value) {
-        return new PositionalArguments(ImmutableList.of(value), Options.empty(), WindowSpecification.NONE);
+        return new PositionalArguments(ImmutableList.of(value), Options.empty(), WindowSpecification.NONE,
+                List.of());
     }
 
     @Nonnull
     static CallSiteArguments ofPositional(@Nonnull final Value... values) {
-        return new PositionalArguments(ImmutableList.copyOf(values), Options.empty(), WindowSpecification.NONE);
+        return new PositionalArguments(ImmutableList.copyOf(values), Options.empty(), WindowSpecification.NONE,
+                List.of());
     }
 
     @Nonnull
     static CallSiteArguments ofPositional(@Nonnull final Iterable<? extends Value> values) {
-        return new PositionalArguments(ImmutableList.copyOf(values), Options.empty(), WindowSpecification.NONE);
+        return new PositionalArguments(ImmutableList.copyOf(values), Options.empty(), WindowSpecification.NONE,
+                List.of());
     }
 
     @Nonnull
     static CallSiteArguments ofNamed(@Nonnull final Map<String, ? extends Value> namedValues) {
-        return new NamedArguments(ImmutableMap.copyOf(namedValues), Options.empty(), WindowSpecification.NONE);
+        return new NamedArguments(ImmutableMap.copyOf(namedValues), Options.empty(), WindowSpecification.NONE,
+                List.of());
     }
 
     @Nonnull
     static CallSiteArguments ofNamed(@Nonnull final String argumentName, Value argumentValue) {
-        return new NamedArguments(ImmutableMap.of(argumentName, argumentValue), Options.empty(), WindowSpecification.NONE);
+        return new NamedArguments(ImmutableMap.of(argumentName, argumentValue), Options.empty(), WindowSpecification.NONE,
+                List.of());
     }
 
     /**
@@ -671,10 +687,8 @@ public sealed interface CallSiteArguments {
 
     /**
      * Bundles the window-specific components of a call site that are not already modeled by the ordinary call-site
-     * arguments: the {@code PARTITION BY} columns and the {@code ORDER BY} columns (as {@link WindowOrderingPart}s,
-     * which pair each ordering value with its sort direction). Carrying these here lets a windowed function receive
-     * its partitioning and ordering columns directly, rather than encoded positionally as an array of arrays. Use
-     * {@link #NONE} for non-windowed call sites.
+     * arguments: the {@code PARTITION BY} columns and the {@code ORDER BY} columns of the window (as
+     * {@link CallSiteOrderingPart}s, which pair each ordering value with its sort direction).
      *
      * <p>A {@code WindowFrameSpecification} component is intentionally omitted for now and can be added later without
      * disturbing existing call sites.
@@ -683,7 +697,7 @@ public sealed interface CallSiteArguments {
      * @param orderingParts the {@code ORDER BY} columns paired with their sort directions
      */
     record WindowSpecification(@Nonnull List<Value> partitioningValues,
-                               @Nonnull List<WindowOrderingPart> orderingParts) {
+                               @Nonnull List<CallSiteOrderingPart> orderingParts) {
         public static final WindowSpecification NONE = new WindowSpecification(List.of(), List.of());
 
         public boolean isNone() {
@@ -693,7 +707,12 @@ public sealed interface CallSiteArguments {
 
     record PositionalArguments(@Nonnull Iterable<Value> values,
                                @Nonnull Options options,
-                               @Nonnull WindowSpecification windowSpecification) implements CallSiteArguments {
+                               @Nonnull WindowSpecification windowSpecification,
+                               @Nonnull List<CallSiteOrderingPart> orderingParts) implements CallSiteArguments {
+        public PositionalArguments {
+            orderingParts = ImmutableList.copyOf(orderingParts);
+        }
+
         @Nonnull
         @Override
         public Iterable<Value> getArguments() {
@@ -714,32 +733,49 @@ public sealed interface CallSiteArguments {
 
         @Nonnull
         @Override
+        public List<CallSiteOrderingPart> getOrderingParts() {
+            return orderingParts;
+        }
+
+        @Nonnull
+        @Override
         public CallSiteArguments withArguments(@Nonnull final Iterable<Value> newValues) {
-            return new PositionalArguments(newValues, options, windowSpecification);
+            return new PositionalArguments(newValues, options, windowSpecification, orderingParts);
         }
 
         @Nonnull
         @Override
         public CallSiteArguments withNamedArguments(@Nonnull final Map<String, Value> newNamedValues) {
-            return new NamedArguments(newNamedValues, options, windowSpecification);
+            return new NamedArguments(newNamedValues, options, windowSpecification, orderingParts);
         }
 
         @Nonnull
         @Override
         public CallSiteArguments withOptions(@Nonnull final Options newOptions) {
-            return new PositionalArguments(values, newOptions, windowSpecification);
+            return new PositionalArguments(values, newOptions, windowSpecification, orderingParts);
         }
 
         @Nonnull
         @Override
         public CallSiteArguments withWindowSpecification(@Nonnull final WindowSpecification newWindowSpecification) {
-            return new PositionalArguments(values, options, newWindowSpecification);
+            return new PositionalArguments(values, options, newWindowSpecification, orderingParts);
+        }
+
+        @Nonnull
+        @Override
+        public CallSiteArguments withOrderingParts(@Nonnull final List<CallSiteOrderingPart> newOrderingParts) {
+            return new PositionalArguments(values, options, windowSpecification, newOrderingParts);
         }
     }
 
     record NamedArguments(@Nonnull Map<String, Value> namedArguments,
                           @Nonnull Options options,
-                          @Nonnull WindowSpecification windowSpecification) implements CallSiteArguments {
+                          @Nonnull WindowSpecification windowSpecification,
+                          @Nonnull List<CallSiteOrderingPart> orderingParts) implements CallSiteArguments {
+        public NamedArguments {
+            orderingParts = ImmutableList.copyOf(orderingParts);
+        }
+
         @Nonnull
         @Override
         public List<Value> getArguments() {
@@ -760,26 +796,38 @@ public sealed interface CallSiteArguments {
 
         @Nonnull
         @Override
+        public List<CallSiteOrderingPart> getOrderingParts() {
+            return orderingParts;
+        }
+
+        @Nonnull
+        @Override
         public CallSiteArguments withArguments(@Nonnull final Iterable<Value> newValues) {
-            return new PositionalArguments(newValues, options, windowSpecification);
+            return new PositionalArguments(newValues, options, windowSpecification, orderingParts);
         }
 
         @Nonnull
         @Override
         public CallSiteArguments withNamedArguments(@Nonnull final Map<String, Value> newNamedValues) {
-            return new NamedArguments(newNamedValues, options, windowSpecification);
+            return new NamedArguments(newNamedValues, options, windowSpecification, orderingParts);
         }
 
         @Nonnull
         @Override
         public CallSiteArguments withOptions(@Nonnull final Options newOptions) {
-            return new NamedArguments(namedArguments, newOptions, windowSpecification);
+            return new NamedArguments(namedArguments, newOptions, windowSpecification, orderingParts);
         }
 
         @Nonnull
         @Override
         public CallSiteArguments withWindowSpecification(@Nonnull final WindowSpecification newWindowSpecification) {
-            return new NamedArguments(namedArguments, options, newWindowSpecification);
+            return new NamedArguments(namedArguments, options, newWindowSpecification, orderingParts);
+        }
+
+        @Nonnull
+        @Override
+        public CallSiteArguments withOrderingParts(@Nonnull final List<CallSiteOrderingPart> newOrderingParts) {
+            return new NamedArguments(namedArguments, options, windowSpecification, newOrderingParts);
         }
     }
 }

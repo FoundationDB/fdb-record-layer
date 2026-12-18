@@ -1479,6 +1479,12 @@ public class DelegatingVisitor<D extends TypedVisitor> implements TypedVisitor {
 
     @Nonnull
     @Override
+    public Expression visitArraySortFunctionCall(@Nonnull RelationalParser.ArraySortFunctionCallContext ctx) {
+        return getDelegate().visitArraySortFunctionCall(ctx);
+    }
+
+    @Nonnull
+    @Override
     public Expression visitDatetimeValueFunction(final RelationalParser.DatetimeValueFunctionContext ctx) {
         return getDelegate().visitDatetimeValueFunction(ctx);
     }

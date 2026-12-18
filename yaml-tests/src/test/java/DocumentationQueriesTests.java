@@ -45,6 +45,11 @@ class DocumentationQueriesTests {
     }
 
     @TestTemplate
+    void arraySortDocumentationQueriesTests(YamlTest.Runner runner) throws Exception {
+        runner.runYamsql(PREFIX + "/array-sort-documentation-queries.yamsql");
+    }
+
+    @TestTemplate
     void bitwiseAggregateDocumentationQueriesTests(YamlTest.Runner runner) throws Exception {
         runner.runYamsql(PREFIX + "/bitwise-aggregate-documentation-queries.yamsql");
     }

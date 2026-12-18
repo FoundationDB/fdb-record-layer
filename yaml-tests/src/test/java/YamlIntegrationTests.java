@@ -81,6 +81,11 @@ public class YamlIntegrationTests {
     }
 
     @TestTemplate
+    void arraySortTests(YamlTest.Runner runner) throws Exception {
+        runner.runYamsql("array-sort-tests.yamsql");
+    }
+
+    @TestTemplate
     void arrays(YamlTest.Runner runner) throws Exception {
         runner.runYamsql("arrays.yamsql");
     }

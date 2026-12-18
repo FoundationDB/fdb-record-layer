@@ -141,7 +141,7 @@ public abstract class AbstractArrayConstructorValue extends AbstractValue implem
     }
 
     @Nonnull
-    private static Value encapsulateInternal(@Nonnull final List<? extends Typed> typedArgs) {
+    private static Value encapsulateArguments(@Nonnull final List<? extends Typed> typedArgs) {
         final ImmutableList<Value> arguments = typedArgs.stream()
                 .map(typedArg -> {
                     Verify.verify(typedArg.getResultType().getTypeCode() != Type.TypeCode.RELATION && typedArg instanceof Value);
@@ -361,7 +361,7 @@ public abstract class AbstractArrayConstructorValue extends AbstractValue implem
     public static class ArrayFn extends BuiltInFunction<Value> {
         public ArrayFn() {
             super("array",
-                    ImmutableList.of(), new Type.Any(), (builtInFunction, typedArgs) -> encapsulateInternal(typedArgs.getArgumentsList()));
+                    ImmutableList.of(), new Type.Any(), (builtInFunction, typedArgs) -> encapsulateArguments(typedArgs.getArgumentsList()));
         }
     }
 }

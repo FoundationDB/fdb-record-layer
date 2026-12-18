@@ -26,7 +26,7 @@ import com.apple.foundationdb.record.logging.LogMessageKeys;
 import com.apple.foundationdb.record.query.plan.cascades.CallSiteArguments;
 import com.apple.foundationdb.record.query.plan.cascades.OrderingPart;
 import com.apple.foundationdb.record.query.plan.cascades.SemanticException;
-import com.apple.foundationdb.record.query.plan.cascades.WindowOrderingPart;
+import com.apple.foundationdb.record.query.plan.cascades.CallSiteOrderingPart;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
 import com.apple.foundationdb.record.query.plan.serialization.DefaultPlanSerializationRegistry;
 import com.google.common.collect.ImmutableList;
@@ -240,7 +240,7 @@ class RowNumberValueTest {
 
         final var partitioningValues = ImmutableList.<Value>of(LiteralValue.ofScalar(1));
         final var orderingParts = ImmutableList.of(
-                new WindowOrderingPart(LiteralValue.ofScalar(2), OrderingPart.RequestedSortOrder.ASCENDING));
+                new CallSiteOrderingPart(LiteralValue.ofScalar(2), OrderingPart.RequestedSortOrder.ASCENDING));
         final var windowSpecification = new CallSiteArguments.WindowSpecification(partitioningValues, orderingParts);
         final var arguments = CallSiteArguments.empty()
                 .withWindowSpecification(windowSpecification)
@@ -267,7 +267,7 @@ class RowNumberValueTest {
 
         final var windowSpecification = new CallSiteArguments.WindowSpecification(
                 ImmutableList.of(),
-                ImmutableList.of(new WindowOrderingPart(LiteralValue.ofScalar(2), OrderingPart.RequestedSortOrder.ASCENDING)));
+                ImmutableList.of(new CallSiteOrderingPart(LiteralValue.ofScalar(2), OrderingPart.RequestedSortOrder.ASCENDING)));
         final var arguments = CallSiteArguments.empty().withWindowSpecification(windowSpecification);
 
         final var result = fn.encapsulate(arguments);
@@ -347,7 +347,7 @@ class RowNumberValueTest {
                                                                    @Nonnull final Object rawValue) {
         final var windowSpecification = new CallSiteArguments.WindowSpecification(
                 ImmutableList.of(),
-                ImmutableList.of(new WindowOrderingPart(LiteralValue.ofScalar(2), OrderingPart.RequestedSortOrder.ASCENDING)));
+                ImmutableList.of(new CallSiteOrderingPart(LiteralValue.ofScalar(2), OrderingPart.RequestedSortOrder.ASCENDING)));
         return CallSiteArguments.empty()
                 .withWindowSpecification(windowSpecification)
                 .withOptions(CallSiteArguments.Options.builder().putRaw(optionName, rawValue).build());

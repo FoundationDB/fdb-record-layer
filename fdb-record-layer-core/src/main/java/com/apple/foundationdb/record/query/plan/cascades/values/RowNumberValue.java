@@ -30,7 +30,7 @@ import com.apple.foundationdb.record.provider.foundationdb.VectorIndexScanOption
 import com.apple.foundationdb.record.query.expressions.Comparisons;
 import com.apple.foundationdb.record.query.plan.cascades.BuiltInFunction;
 import com.apple.foundationdb.record.query.plan.cascades.CallSiteArguments;
-import com.apple.foundationdb.record.query.plan.cascades.WindowOrderingPart;
+import com.apple.foundationdb.record.query.plan.cascades.CallSiteOrderingPart;
 import com.apple.foundationdb.record.query.plan.cascades.predicates.QueryPredicate;
 import com.apple.foundationdb.record.query.plan.cascades.predicates.ValuePredicate;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
@@ -420,7 +420,7 @@ public class RowNumberValue extends WindowedValue implements Value.IndexOnlyValu
                 ImmutableSet.of(EF_SEARCH, RETURN_VECTORS);
 
         public RowNumberFn() {
-            super("row_number", ImmutableList.of(), RowNumberFn::encapsulateInternal);
+            super("row_number", ImmutableList.of(), RowNumberFn::encapsulateArguments);
         }
 
         @Nonnull
@@ -429,13 +429,18 @@ public class RowNumberValue extends WindowedValue implements Value.IndexOnlyValu
             return SUPPORTED_OPTIONS;
         }
 
+        @Override
+        public boolean supportsWindowSpecification() {
+            return true;
+        }
+
         @Nonnull
-        private static RowNumberValue encapsulateInternal(@Nonnull final BuiltInFunction<RowNumberValue> ignored,
-                                                          @Nonnull final CallSiteArguments callSiteArguments) {
+        private static RowNumberValue encapsulateArguments(@Nonnull final BuiltInFunction<RowNumberValue> ignored,
+                                                           @Nonnull final CallSiteArguments callSiteArguments) {
             final var windowSpecification = callSiteArguments.getWindowSpecification();
             final var partitioningValues = windowSpecification.partitioningValues();
             final var argumentValues = windowSpecification.orderingParts().stream()
-                    .map(WindowOrderingPart::getValue)
+                    .map(CallSiteOrderingPart::getValue)
                     .collect(ImmutableList.toImmutableList());
 
             final Integer efSearch = callSiteArguments.getOption(EF_SEARCH).orElse(null);

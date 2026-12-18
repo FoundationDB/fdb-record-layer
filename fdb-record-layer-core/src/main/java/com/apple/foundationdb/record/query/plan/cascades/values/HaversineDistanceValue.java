@@ -256,8 +256,8 @@ public class HaversineDistanceValue extends AbstractValue {
     }
 
     @Nonnull
-    private static Value encapsulateInternal(@Nonnull final BuiltInFunction<Value> ignored,
-                                             @Nonnull final CallSiteArguments callSiteArguments) {
+    private static Value encapsulateArguments(@Nonnull final BuiltInFunction<Value> ignored,
+                                              @Nonnull final CallSiteArguments callSiteArguments) {
         return encapsulate(callSiteArguments.getArgumentsList());
     }
 
@@ -287,7 +287,7 @@ public class HaversineDistanceValue extends AbstractValue {
         public HaversineDistanceFn() {
             super("haversine_distance",
                     ImmutableList.of(Type.any(), Type.any(), Type.any(), Type.any()),
-                    HaversineDistanceValue::encapsulateInternal);
+                    HaversineDistanceValue::encapsulateArguments);
         }
     }
 }

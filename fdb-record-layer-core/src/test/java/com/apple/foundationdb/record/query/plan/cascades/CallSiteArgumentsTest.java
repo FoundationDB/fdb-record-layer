@@ -37,8 +37,8 @@ import java.util.Set;
 
 /**
  * Tests for {@link CallSiteArguments}, its two calling conventions, and the components a call site carries alongside
- * its arguments: the {@link CallSiteArguments.WindowSpecification} and, through it, the {@link WindowOrderingPart}s of
- * an {@code ORDER BY}.
+ * its arguments: the {@link CallSiteArguments.WindowSpecification}, the in-call {@code ORDER BY}, and the
+ * {@link CallSiteOrderingPart}s that both {@code ORDER BY}s consist of.
  */
 class CallSiteArgumentsTest {
 
@@ -59,6 +59,8 @@ class CallSiteArgumentsTest {
         Assertions.assertEquals(0, empty.size());
         Assertions.assertFalse(empty.isNamed(), "an empty call site uses the positional convention");
         Assertions.assertFalse(empty.isWindowed());
+        Assertions.assertFalse(empty.hasOrderingParts());
+        Assertions.assertTrue(empty.getOrderingParts().isEmpty());
         Assertions.assertFalse(empty.hasOptions());
         Assertions.assertTrue(empty.isSimple(), "a call site without options or a window specification is simple");
     }
@@ -300,11 +302,151 @@ class CallSiteArgumentsTest {
                 "a call site without options should not be affected by the option validation");
     }
 
+    @Test
+    void orderingPartsMakeACallSiteNonSimpleAndNonEmpty() {
+        final var positional = CallSiteArguments.ofPositional(ONE).withOrderingParts(orderingParts());
+        Assertions.assertTrue(positional.hasOrderingParts());
+        Assertions.assertFalse(positional.isSimple(), "an in-call ORDER BY makes a call site non-simple");
+        Assertions.assertFalse(positional.isSimplePositional());
+        Assertions.assertFalse(positional.isWindowed(), "an in-call ORDER BY is not a window");
+
+        final var named = CallSiteArguments.ofNamed("a", ONE).withOrderingParts(orderingParts());
+        Assertions.assertFalse(named.isSimpleNamed(), "an in-call ORDER BY makes a named call site non-simple");
+
+        final var noArguments = CallSiteArguments.empty().withOrderingParts(orderingParts());
+        Assertions.assertFalse(noArguments.isEmpty(), "a call site with an in-call ORDER BY is not empty");
+    }
+
+    @Test
+    void withOrderingPartsKeepsConventionArgumentsOptionsAndWindowSpecification() {
+        final var positional = CallSiteArguments.ofPositional(ONE)
+                .withOption(AN_OPTION, 7)
+                .withWindowSpecification(windowSpecification())
+                .withOrderingParts(orderingParts());
+        Assertions.assertFalse(positional.isNamed());
+        Assertions.assertEquals(ImmutableList.of(ONE), positional.getArgumentsList());
+        assertOptionAndWindowRetained(positional);
+        Assertions.assertEquals(orderingParts(), positional.getOrderingParts());
+
+        final var named = CallSiteArguments.ofNamed("a", ONE)
+                .withOption(AN_OPTION, 7)
+                .withWindowSpecification(windowSpecification())
+                .withOrderingParts(orderingParts());
+        Assertions.assertTrue(named.isNamed());
+        Assertions.assertEquals(ImmutableMap.of("a", ONE), named.asNamedArguments().namedArguments());
+        assertOptionAndWindowRetained(named);
+        Assertions.assertEquals(orderingParts(), named.getOrderingParts());
+    }
+
+    @Test
+    void everyDerivationKeepsTheOrderingParts() {
+        final var positional = CallSiteArguments.ofPositional(ONE).withOrderingParts(orderingParts());
+        final var named = CallSiteArguments.ofNamed("a", ONE).withOrderingParts(orderingParts());
+        final var options = CallSiteArguments.Options.builder().put(AN_OPTION, 7).build();
+
+        for (final var arguments : ImmutableList.of(positional, named)) {
+            Assertions.assertEquals(orderingParts(),
+                    arguments.withArguments(ImmutableList.of(TWO)).getOrderingParts());
+            Assertions.assertEquals(orderingParts(),
+                    arguments.withNamedArguments(ImmutableMap.of("b", TWO)).getOrderingParts());
+            Assertions.assertEquals(orderingParts(), arguments.withOptions(options).getOrderingParts());
+            Assertions.assertEquals(orderingParts(),
+                    arguments.withWindowSpecification(windowSpecification()).getOrderingParts());
+        }
+    }
+
+    @Test
+    void withOrderingPartsCanClearTheOrderingOfACallSite() {
+        final var arguments = CallSiteArguments.ofPositional(ONE).withOrderingParts(orderingParts());
+
+        final var unordered = arguments.withOrderingParts(ImmutableList.of());
+
+        Assertions.assertFalse(unordered.hasOrderingParts());
+        Assertions.assertTrue(unordered.isSimplePositional());
+        Assertions.assertEquals(CallSiteArguments.ofPositional(ONE), unordered);
+        Assertions.assertTrue(arguments.hasOrderingParts(), "the original call site should be unchanged");
+
+        final var windowed = arguments.withWindowSpecification(windowSpecification());
+        Assertions.assertEquals(windowSpecification(),
+                windowed.withOrderingParts(ImmutableList.of()).getWindowSpecification(),
+                "clearing the call's ORDER BY should leave the window's alone");
+    }
+
+    @Test
+    void functionThatDoesNotSupportOrderingRejectsAnOrderedCallSite() {
+        // a function that does not override supportsOrderingParts() takes no in-call ORDER BY
+        final var function = new BuiltInFunction<Value>("aFunction", ImmutableList.of(),
+                (builtInFunction, arguments) -> ONE) {
+        };
+        Assertions.assertFalse(function.supportsOrderingParts(), "the default should be to take no ORDER BY");
+
+        final var callSite = CallSiteArguments.ofPositional(ONE).withOrderingParts(orderingParts());
+        final var semanticException = Assertions.assertThrows(SemanticException.class,
+                () -> function.encapsulate(callSite),
+                "an in-call ORDER BY should be rejected rather than silently dropped");
+
+        Assertions.assertEquals(SemanticException.ErrorCode.FUNCTION_UNDEFINED_FOR_GIVEN_ARGUMENT_TYPES,
+                semanticException.getErrorCode());
+        Assertions.assertEquals("aFunction",
+                semanticException.getLogInfo().get(LogMessageKeys.FUNCTION.toString()));
+    }
+
+    @Test
+    void functionThatSupportsOrderingReceivesTheOrderingParts() {
+        final var function = new BuiltInFunction<Value>("aFunction", ImmutableList.of(),
+                (builtInFunction, arguments) -> arguments.getOrderingParts().get(0).getValue()) {
+            @Override
+            public boolean supportsOrderingParts() {
+                return true;
+            }
+        };
+
+        final var callSite = CallSiteArguments.ofPositional(ONE)
+                .withOrderingParts(ImmutableList.of(
+                        new CallSiteOrderingPart(TWO, OrderingPart.RequestedSortOrder.ASCENDING)));
+        Assertions.assertEquals(TWO, function.encapsulate(callSite),
+                "the function should see the ordering parts of its call site");
+    }
+
+    @Test
+    void functionThatDoesNotSupportAWindowRejectsAWindowedCallSite() {
+        // a function that does not override supportsWindowSpecification() takes no window specification
+        final var function = new BuiltInFunction<Value>("aFunction", ImmutableList.of(),
+                (builtInFunction, arguments) -> ONE) {
+        };
+        Assertions.assertFalse(function.supportsWindowSpecification(), "the default should be to take no window");
+
+        final var callSite = CallSiteArguments.ofPositional(ONE).withWindowSpecification(windowSpecification());
+        final var semanticException = Assertions.assertThrows(SemanticException.class,
+                () -> function.encapsulate(callSite),
+                "a window specification should be rejected rather than silently dropped");
+
+        Assertions.assertEquals(SemanticException.ErrorCode.FUNCTION_UNDEFINED_FOR_GIVEN_ARGUMENT_TYPES,
+                semanticException.getErrorCode());
+        Assertions.assertEquals("aFunction",
+                semanticException.getLogInfo().get(LogMessageKeys.FUNCTION.toString()));
+    }
+
+    @Test
+    void functionThatSupportsAWindowReceivesTheWindowSpecification() {
+        final var function = new BuiltInFunction<Value>("aFunction", ImmutableList.of(),
+                (builtInFunction, arguments) -> arguments.getWindowSpecification().partitioningValues().get(0)) {
+            @Override
+            public boolean supportsWindowSpecification() {
+                return true;
+            }
+        };
+
+        final var callSite = CallSiteArguments.ofPositional(TWO).withWindowSpecification(windowSpecification());
+        Assertions.assertEquals(ONE, function.encapsulate(callSite),
+                "the function should see the window specification of its call site");
+    }
+
     /**
-     * Tests for {@link WindowOrderingPart}, the {@code ORDER BY} column of a window specification.
+     * Tests for {@link CallSiteOrderingPart}, an {@code ORDER BY} column of a window specification or of a call site.
      */
     @Nested
-    class WindowOrderingPartTest {
+    class CallSiteOrderingPartTest {
 
         @Test
         void equalPartsHaveEqualHashCodes() {
@@ -329,8 +471,8 @@ class CallSiteArgumentsTest {
 
         @Test
         void partsDifferingInValueAreNotEqual() {
-            final var onOne = new WindowOrderingPart(ONE, OrderingPart.RequestedSortOrder.ASCENDING);
-            final var onTwo = new WindowOrderingPart(TWO, OrderingPart.RequestedSortOrder.ASCENDING);
+            final var onOne = new CallSiteOrderingPart(ONE, OrderingPart.RequestedSortOrder.ASCENDING);
+            final var onTwo = new CallSiteOrderingPart(TWO, OrderingPart.RequestedSortOrder.ASCENDING);
 
             Assertions.assertNotEquals(onOne, onTwo);
             Assertions.assertNotEquals(onOne.hashCode(), onTwo.hashCode());
@@ -348,7 +490,7 @@ class CallSiteArgumentsTest {
                     QuantifiedObjectValue.of(alias, Type.primitiveType(Type.TypeCode.LONG));
 
             Assertions.assertEquals(Set.of(alias),
-                    new WindowOrderingPart(correlatedValue, OrderingPart.RequestedSortOrder.ASCENDING)
+                    new CallSiteOrderingPart(correlatedValue, OrderingPart.RequestedSortOrder.ASCENDING)
                             .getCorrelatedTo());
             Assertions.assertTrue(orderingPart(OrderingPart.RequestedSortOrder.ASCENDING).getCorrelatedTo().isEmpty(),
                     "a part ordering by a literal is not correlated to anything");
@@ -387,8 +529,16 @@ class CallSiteArgumentsTest {
     }
 
     @Nonnull
-    private static WindowOrderingPart orderingPart(@Nonnull final OrderingPart.RequestedSortOrder sortOrder) {
-        return new WindowOrderingPart(ONE, sortOrder);
+    private static CallSiteOrderingPart orderingPart(@Nonnull final OrderingPart.RequestedSortOrder sortOrder) {
+        return new CallSiteOrderingPart(ONE, sortOrder);
+    }
+
+    /**
+     * An in-call {@code ORDER BY}, different from the one of {@link #windowSpecification()}.
+     */
+    @Nonnull
+    private static ImmutableList<CallSiteOrderingPart> orderingParts() {
+        return ImmutableList.of(new CallSiteOrderingPart(TWO, OrderingPart.RequestedSortOrder.ASCENDING_NULLS_LAST));
     }
 
     @Nonnull

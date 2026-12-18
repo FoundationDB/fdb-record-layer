@@ -204,8 +204,8 @@ public class ArithmeticValue extends AbstractValue {
     }
 
     @Nonnull
-    private static Value encapsulateInternal(@Nonnull BuiltInFunction<Value> builtInFunction,
-                                             @Nonnull final CallSiteArguments callSiteArguments) {
+    private static Value encapsulateArguments(@Nonnull BuiltInFunction<Value> builtInFunction,
+                                              @Nonnull final CallSiteArguments callSiteArguments) {
         final List<? extends Typed> arguments = callSiteArguments.getArgumentsList();
         return encapsulate(builtInFunction.getFunctionName(), arguments);
     }
@@ -247,7 +247,7 @@ public class ArithmeticValue extends AbstractValue {
     public static class AddFn extends BuiltInFunction<Value> {
         public AddFn() {
             super("add",
-                    ImmutableList.of(Type.any(), Type.any()), ArithmeticValue::encapsulateInternal);
+                    ImmutableList.of(Type.any(), Type.any()), ArithmeticValue::encapsulateArguments);
         }
     }
 
@@ -258,7 +258,7 @@ public class ArithmeticValue extends AbstractValue {
     public static class SubFn extends BuiltInFunction<Value> {
         public SubFn() {
             super("sub",
-                    ImmutableList.of(Type.any(), Type.any()), ArithmeticValue::encapsulateInternal);
+                    ImmutableList.of(Type.any(), Type.any()), ArithmeticValue::encapsulateArguments);
         }
     }
 
@@ -269,7 +269,7 @@ public class ArithmeticValue extends AbstractValue {
     public static class MulFn extends BuiltInFunction<Value> {
         public MulFn() {
             super("mul",
-                    ImmutableList.of(Type.any(), Type.any()), ArithmeticValue::encapsulateInternal);
+                    ImmutableList.of(Type.any(), Type.any()), ArithmeticValue::encapsulateArguments);
         }
     }
 
@@ -280,7 +280,7 @@ public class ArithmeticValue extends AbstractValue {
     public static class DivFn extends BuiltInFunction<Value> {
         public DivFn() {
             super("div",
-                    ImmutableList.of(Type.any(), Type.any()), ArithmeticValue::encapsulateInternal);
+                    ImmutableList.of(Type.any(), Type.any()), ArithmeticValue::encapsulateArguments);
         }
     }
 
@@ -291,7 +291,7 @@ public class ArithmeticValue extends AbstractValue {
     public static class ModFn extends BuiltInFunction<Value> {
         public ModFn() {
             super("mod",
-                    ImmutableList.of(Type.any(), Type.any()), ArithmeticValue::encapsulateInternal);
+                    ImmutableList.of(Type.any(), Type.any()), ArithmeticValue::encapsulateArguments);
         }
     }
 
@@ -302,7 +302,7 @@ public class ArithmeticValue extends AbstractValue {
     public static class BitmapBitPositionFn extends BuiltInFunction<Value> {
         public BitmapBitPositionFn() {
             super("bitmap_bit_position",
-                    ImmutableList.of(Type.any(), Type.any()), ArithmeticValue::encapsulateInternal);
+                    ImmutableList.of(Type.any(), Type.any()), ArithmeticValue::encapsulateArguments);
         }
     }
 
@@ -313,7 +313,7 @@ public class ArithmeticValue extends AbstractValue {
     public static class BitmapBucketNumberFn extends BuiltInFunction<Value> {
         public BitmapBucketNumberFn() {
             super("bitmap_bucket_number",
-                    ImmutableList.of(Type.any(), Type.any()), ArithmeticValue::encapsulateInternal);
+                    ImmutableList.of(Type.any(), Type.any()), ArithmeticValue::encapsulateArguments);
         }
     }
 
@@ -324,7 +324,7 @@ public class ArithmeticValue extends AbstractValue {
     public static class BitOrFn extends BuiltInFunction<Value> {
         public BitOrFn() {
             super("bitor",
-                    ImmutableList.of(Type.any(), Type.any()), ArithmeticValue::encapsulateInternal);
+                    ImmutableList.of(Type.any(), Type.any()), ArithmeticValue::encapsulateArguments);
         }
     }
 
@@ -335,7 +335,7 @@ public class ArithmeticValue extends AbstractValue {
     public static class BitAndFn extends BuiltInFunction<Value> {
         public BitAndFn() {
             super("bitand",
-                    ImmutableList.of(Type.any(), Type.any()), ArithmeticValue::encapsulateInternal);
+                    ImmutableList.of(Type.any(), Type.any()), ArithmeticValue::encapsulateArguments);
         }
     }
 
@@ -346,7 +346,7 @@ public class ArithmeticValue extends AbstractValue {
     public static class BitXorFn extends BuiltInFunction<Value> {
         public BitXorFn() {
             super("bitxor",
-                    ImmutableList.of(Type.any(), Type.any()), ArithmeticValue::encapsulateInternal);
+                    ImmutableList.of(Type.any(), Type.any()), ArithmeticValue::encapsulateArguments);
         }
     }
 
@@ -357,7 +357,7 @@ public class ArithmeticValue extends AbstractValue {
     public static class BitmapBucketOffsetFn extends BuiltInFunction<Value> {
         public BitmapBucketOffsetFn() {
             super("bitmap_bucket_offset",
-                    ImmutableList.of(Type.any(), Type.any()), ArithmeticValue::encapsulateInternal);
+                    ImmutableList.of(Type.any(), Type.any()), ArithmeticValue::encapsulateArguments);
         }
     }
 

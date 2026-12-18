@@ -207,12 +207,12 @@ public final class InOpValue extends AbstractValue implements BooleanValue {
     public static class InFn extends BuiltInFunction<Value> {
         public InFn() {
             super("in",
-                    List.of(new Type.Any(), new Type.Array()), (builtInFunc, args) -> encapsulateInternal(args.getArgumentsList()));
+                    List.of(new Type.Any(), new Type.Array()), (builtInFunc, args) -> encapsulateArguments(args.getArgumentsList()));
         }
 
         @Nonnull
         @SuppressWarnings("PMD.CompareObjectsWithEquals")
-        private static Value encapsulateInternal(@Nonnull final List<? extends Typed> arguments) {
+        private static Value encapsulateArguments(@Nonnull final List<? extends Typed> arguments) {
             final Typed arg0 = arguments.get(0);
             final Type res0 = arg0.getResultType();
 

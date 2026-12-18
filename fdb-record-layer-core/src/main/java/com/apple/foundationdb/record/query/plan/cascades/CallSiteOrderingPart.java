@@ -1,5 +1,5 @@
 /*
- * WindowOrderingPart.java
+ * CallSiteOrderingPart.java
  *
  * This source file is part of the FoundationDB open source project
  *
@@ -29,11 +29,10 @@ import java.util.Set;
 import java.util.function.Supplier;
 
 /**
- * An ordering column of a window specification: a {@link Value} paired with its requested sort direction. Carried
- * compile-time on {@link CallSiteArguments.WindowSpecification} so a windowed call site can describe its {@code ORDER
- * BY} columns together with their sort directions.
+ * An {@code ORDER BY} column of a call site, of its window or its own: a {@link Value} and its requested sort order.
+ * Unlike that of {@link OrderingPart.RequestedOrderingPart}, the value may refer to any quantifier.
  */
-public class WindowOrderingPart {
+public class CallSiteOrderingPart {
     @Nonnull
     private final Value value;
 
@@ -43,7 +42,7 @@ public class WindowOrderingPart {
     @SuppressWarnings("this-escape")
     private final Supplier<Integer> hashCodeSupplier = Suppliers.memoize(this::computeHashCode);
 
-    public WindowOrderingPart(@Nonnull final Value value, @Nonnull final OrderingPart.RequestedSortOrder sortOrder) {
+    public CallSiteOrderingPart(@Nonnull final Value value, @Nonnull final OrderingPart.RequestedSortOrder sortOrder) {
         this.value = value;
         this.sortOrder = sortOrder;
     }
@@ -76,7 +75,7 @@ public class WindowOrderingPart {
         if (this == o) {
             return true;
         }
-        if (!(o instanceof final WindowOrderingPart keyPart)) {
+        if (!(o instanceof final CallSiteOrderingPart keyPart)) {
             return false;
         }
         return getValue().equals(keyPart.getValue()) &&

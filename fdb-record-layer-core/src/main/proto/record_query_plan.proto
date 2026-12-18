@@ -293,6 +293,7 @@ message PValue {
     PNumericAggregationValue.PBitOr numeric_aggregation_value_bit_or = 68;
     PNumericAggregationValue.PBitAnd numeric_aggregation_value_bit_and = 69;
     PArrayConcatAggValue array_concat_agg_value = 70;
+    PArraySortValue array_sort_value = 71;
   }
   // Removed types that are no longer supported
   reserved 38;
@@ -1451,6 +1452,15 @@ message PExplodeValue {
 
 message PArrayDistinctValue {
   optional PValue child_value = 1;
+}
+
+message PArraySortValue {
+  message PSortKey {
+    optional PFieldPath field_path = 1;
+    optional PDirection direction = 2;
+  }
+  optional PValue child_value = 1;
+  repeated PSortKey sort_keys = 2;
 }
 
 message PParameterObjectValue {

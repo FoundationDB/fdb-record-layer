@@ -157,11 +157,11 @@ public class ExistsValue extends AbstractValue implements BooleanValue, ValueWit
     public static class ExistsFn extends BuiltInFunction<Value> {
         public ExistsFn() {
             super("exists",
-                    ImmutableList.of(new Type.Relation()), (builtInFunction, arguments) -> encapsulateInternal(arguments.getArgumentsList()));
+                    ImmutableList.of(new Type.Relation()), (builtInFunction, arguments) -> encapsulateArguments(arguments.getArgumentsList()));
         }
 
         // TODO this is sus
-        private static Value encapsulateInternal(@Nonnull final List<? extends Typed> arguments) {
+        private static Value encapsulateArguments(@Nonnull final List<? extends Typed> arguments) {
             // the call is already validated against the resolved function
             Verify.verify(arguments.size() == 1);
             final Typed in = arguments.get(0);

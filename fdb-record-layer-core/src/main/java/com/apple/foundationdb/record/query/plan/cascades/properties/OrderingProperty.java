@@ -40,8 +40,11 @@ import com.apple.foundationdb.record.query.plan.cascades.expressions.RelationalE
 import com.apple.foundationdb.record.query.plan.cascades.expressions.RelationalExpressionVisitor;
 import com.apple.foundationdb.record.query.plan.cascades.predicates.ValuePredicate;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
+import com.apple.foundationdb.record.query.plan.cascades.values.ArraySortValue;
+import com.apple.foundationdb.record.query.plan.cascades.values.ExplodeValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.FieldValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.ObjectValue;
+import com.apple.foundationdb.record.query.plan.cascades.values.QuantifiedObjectValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.QuantifiedRecordValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.RecordTypeValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.Value;
@@ -103,7 +106,9 @@ import com.google.common.collect.Sets;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Stream;
@@ -341,7 +346,38 @@ public final class OrderingProperty implements ExpressionProperty<Ordering> {
         @Nonnull
         @Override
         public Ordering visitTableFunctionPlan(@Nonnull final RecordQueryTableFunctionPlan element) {
+            if (element.getValue() instanceof final ExplodeValue explodeValue) {
+                return orderingOfExplode(explodeValue);
+            }
             return Ordering.empty();
+        }
+
+        /**
+         * An explode of an {@code ARRAY_SORT()} that does not sort by itself is ordered by the sort keys; any other
+         * explode is unordered.
+         */
+        @Nonnull
+        private static Ordering orderingOfExplode(@Nonnull final ExplodeValue explodeValue) {
+            // Only the sort keys of an ARRAY_SORT() are reported. A sorted explode (only an IN source, over primitives)
+            // re-sorts by the whole element, and a distinct one drops duplicates, so neither keeps the key order.
+            if (explodeValue.isSorted() || explodeValue.isDistinct() ||
+                    !(explodeValue.getCollectionValue() instanceof final ArraySortValue arraySortValue)) {
+                return Ordering.empty();
+            }
+            final Value elementValue =
+                    ExplodeValue.elementValue(QuantifiedObjectValue.of(Quantifier.current(), explodeValue.getResultType()));
+            // A repeated key does not change the order, so only its first occurrence counts.
+            final Map<Value, ProvidedSortOrder> keys = new LinkedHashMap<>();
+            if (arraySortValue.getSortKeys().isEmpty()) {
+                keys.put(elementValue, ProvidedSortOrder.ASCENDING);
+            }
+            for (final ArraySortValue.SortKey sortKey : arraySortValue.getSortKeys()) {
+                keys.putIfAbsent(FieldValue.ofFieldsAndFuseIfPossible(elementValue, sortKey.fieldPath()),
+                        ProvidedSortOrder.fromDirection(sortKey.direction()));
+            }
+            final var bindingMap = ImmutableSetMultimap.<Value, Binding>builder();
+            keys.forEach((key, sortOrder) -> bindingMap.put(key, Binding.sorted(sortOrder)));
+            return Ordering.ofOrderingSequence(bindingMap.build(), ImmutableList.copyOf(keys.keySet()), false);
         }
 
         @Nonnull

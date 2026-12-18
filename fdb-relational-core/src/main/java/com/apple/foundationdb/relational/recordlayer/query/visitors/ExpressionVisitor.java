@@ -21,12 +21,15 @@
 package com.apple.foundationdb.relational.recordlayer.query.visitors;
 
 import com.apple.foundationdb.annotation.API;
+import com.apple.foundationdb.record.query.plan.cascades.CallSiteArguments;
+import com.apple.foundationdb.record.query.plan.cascades.CallSiteOrderingPart;
 import com.apple.foundationdb.record.query.plan.cascades.OrderingPart;
 import com.apple.foundationdb.record.query.plan.cascades.Quantifier;
 import com.apple.foundationdb.record.query.plan.cascades.predicates.CompatibleTypeEvolutionPredicate;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
 import com.apple.foundationdb.record.query.plan.cascades.values.AbstractArrayConstructorValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.ArrayAggValue;
+import com.apple.foundationdb.record.query.plan.cascades.values.ArraySortValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.CastValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.ConditionSelectorValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.CurrentTimestampValue;
@@ -544,6 +547,39 @@ public final class ExpressionVisitor extends DelegatingVisitor<BaseVisitor> {
 
         Assert.failUnchecked(ErrorCode.UNSUPPORTED_OPERATION, "CONVERT function is not yet supported");
         return null;
+    }
+
+    @Nonnull
+    @Override
+    public Expression visitArraySortFunctionCall(@Nonnull RelationalParser.ArraySortFunctionCallContext ctx) {
+        final Expression array = visitFunctionArg(ctx.functionArg());
+        // The sort keys are fields of the array elements, not of the tables in scope.
+        final ImmutableList.Builder<CallSiteOrderingPart> orderingParts = ImmutableList.builder();
+        if (ctx.orderByClause() != null) {
+            for (final RelationalParser.OrderByExpressionContext orderBy : ctx.orderByClause().orderByExpression()) {
+                final Expression sortKey = Expression.ofUnnamed(ArraySortValue.sortKeyValue(
+                        array.getUnderlying().getResultType(), visitArraySortKey(orderBy.expression())));
+                final boolean descending = ParseHelpers.isDescending(orderBy.orderClause());
+                final boolean nullsLast = ParseHelpers.isNullsLast(orderBy.orderClause(), descending);
+                orderingParts.add(new CallSiteOrderingPart(sortKey.getUnderlying(),
+                        OrderByExpression.of(sortKey, descending, nullsLast).toSortOrder()));
+            }
+        }
+        final CallSiteArguments arguments =
+                Expressions.ofSingle(array).toCallSiteArguments(true).withOrderingParts(orderingParts.build());
+        return getDelegate().getSemanticAnalyzer().resolveFunction(ctx.ARRAY_SORT().getText(), arguments, true);
+    }
+
+    /**
+     * Returns the names along the field path that a sort key of {@code ARRAY_SORT()} consists of.
+     */
+    @Nonnull
+    private List<String> visitArraySortKey(@Nonnull RelationalParser.ExpressionContext ctx) {
+        if (ctx instanceof RelationalParser.PredicatedExpressionContext predicated && predicated.predicate() == null
+                && predicated.expressionAtom() instanceof RelationalParser.FullColumnNameExpressionAtomContext column) {
+            return visitFullId(column.fullColumnName().fullId()).fullyQualifiedName();
+        }
+        throw Assert.failUnchecked(ErrorCode.UNSUPPORTED_QUERY, "ARRAY_SORT() can only order by a field of the array elements");
     }
 
     @Nonnull
