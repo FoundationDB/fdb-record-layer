@@ -38,6 +38,7 @@ import com.apple.foundationdb.record.metadata.expressions.VersionKeyExpression;
 import com.apple.foundationdb.record.provider.foundationdb.indexing.IndexingRangeSet;
 import com.apple.foundationdb.subspace.Subspace;
 import com.apple.foundationdb.tuple.Tuple;
+import com.google.protobuf.Descriptors;
 import com.google.protobuf.Message;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -49,6 +50,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
@@ -94,6 +97,90 @@ class OnlineIndexScrubberTest extends OnlineIndexerTest {
 
         // now verify it's fixed
         assertFullIterationNoFix(tgtIndex, 0, numRecords, true, false);
+    }
+
+    @Test
+    void testScrubberCountsIssuesOnceWhenCommitIsRetried() {
+        // A scrubbing transaction that fails to commit and is retried must report each of its issues only once
+        final long numRecords = 20;
+        final AtomicReference<byte[]> conflictKey = new AtomicReference<>();
+        final AtomicBoolean conflictArmed = setConflictingWriteFilter(15, conflictKey);
+        final Index tgtIndex = createValueIndexAndPopulateData(numRecords, false);
+        removeIndexEntryAndSetConflictKey(tgtIndex, 10, conflictKey);
+
+        final FDBStoreTimer timer = new FDBStoreTimer();
+        conflictArmed.set(true);
+        long res;
+        try (OnlineIndexScrubber indexScrubber = newScrubberBuilder(tgtIndex, timer)
+                .setScrubbingPolicy(OnlineIndexScrubber.ScrubbingPolicy.newBuilder()
+                        .setAllowRepair(false)
+                        .build())
+                .build()) {
+            res = indexScrubber.scrubMissingIndexEntries();
+        }
+        assertFalse(conflictArmed.get(), "the conflicting write should have happened");
+        assertEquals(1, timer.getCount(FDBStoreTimer.Counts.INDEX_SCRUBBER_MISSING_ENTRIES));
+        assertEquals(1, res);
+    }
+
+    @Test
+    void testScrubberEntriesScanLimitIgnoresRetriedTransactions() {
+        // The records scanned by a transaction that fails to commit and is retried must count only once towards the
+        // entries scan limit: with 10 records per transaction and a limit of 25, the third transaction (records 20-29)
+        // must still run, and find the missing entry of record 25
+        final long numRecords = 30;
+        final AtomicReference<byte[]> conflictKey = new AtomicReference<>();
+        final AtomicBoolean conflictArmed = setConflictingWriteFilter(5, conflictKey);
+        final Index tgtIndex = createValueIndexAndPopulateData(numRecords, false);
+        removeIndexEntryAndSetConflictKey(tgtIndex, 25, conflictKey);
+
+        final FDBStoreTimer timer = new FDBStoreTimer();
+        conflictArmed.set(true);
+        long res;
+        try (OnlineIndexScrubber indexScrubber = newScrubberBuilder(tgtIndex, timer)
+                .setScrubbingPolicy(OnlineIndexScrubber.ScrubbingPolicy.newBuilder()
+                        .setAllowRepair(false)
+                        .setEntriesScanLimit(25)
+                        .build())
+                .setLimit(10)
+                .build()) {
+            res = indexScrubber.scrubMissingIndexEntries();
+        }
+        assertFalse(conflictArmed.get(), "the conflicting write should have happened");
+        assertEquals(1, res);
+    }
+
+    /**
+     * Install an index maintenance filter that, once armed, rewrites (with the same value) the index key in
+     * {@code conflictKey} from another transaction while the record {@code triggerRecNo} is being scrubbed. The
+     * scrubbing transaction has already read that key, so its commit conflicts and the transaction is retried.
+     * The filter disarms itself after the first write.
+     *
+     * @return the flag that arms the filter
+     */
+    private AtomicBoolean setConflictingWriteFilter(long triggerRecNo, AtomicReference<byte[]> conflictKey) {
+        final AtomicBoolean armed = new AtomicBoolean(false);
+        setIndexMaintenanceFilter((index, rec) -> {
+            final Descriptors.FieldDescriptor recNoField = rec.getDescriptorForType().findFieldByName("rec_no");
+            if (recNoField != null && Long.valueOf(triggerRecNo).equals(rec.getField(recNoField)) &&
+                    armed.compareAndSet(true, false)) {
+                fdb.database().run(tr -> {
+                    tr.set(conflictKey.get(), Tuple.from().pack());
+                    return null;
+                });
+            }
+            return IndexMaintenanceFilter.IndexValues.ALL;
+        });
+        return armed;
+    }
+
+    private void removeIndexEntryAndSetConflictKey(Index index, long recNo, AtomicReference<byte[]> conflictKey) {
+        // Index entries are (num_value_2, rec_no), see populateData. The conflict key is the entry of record 0.
+        try (FDBRecordContext context = openContext()) {
+            conflictKey.set(recordStore.indexSubspace(index).pack(Tuple.from(0, 0L)));
+            context.ensureActive().clear(recordStore.indexSubspace(index).pack(Tuple.from(recNo * 19, recNo)));
+            context.commit();
+        }
     }
 
     @Test

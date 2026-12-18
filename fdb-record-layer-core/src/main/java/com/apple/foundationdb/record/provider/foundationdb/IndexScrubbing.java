@@ -171,8 +171,17 @@ public class IndexScrubbing extends IndexingBase {
                     lastResult, hasMore, recordsScanned, isIdempotent)
                     .thenApply(vignore -> hasMore.get() ? tools.getKeyFromCursorResult(lastResult.get()) : rangeEnd)
                     .thenCompose(continuation -> updateRangeAndCheckIfExhausted(rangeSet, rangeStart, rangeEnd, continuation))
-                    .thenApply(ret -> checkScanLimit(ret, recordsScanned, scanLimit))
-                    .whenComplete((ignore, err) -> reportIssues(issueList, err));
+                    .thenApply(ret -> {
+                        final long recordsScannedInTransaction = recordsScanned.get();
+                        // Count the scanned records and report the issues only after this transaction has been
+                        // committed: a transaction that fails to commit is retried, and must not be counted twice
+                        store.getContext().addPostCommit(() -> {
+                            scanCounter += recordsScannedInTransaction;
+                            reportIssues(issueList);
+                            return AsyncUtil.DONE;
+                        });
+                        return checkScanLimit(ret, recordsScannedInTransaction, scanLimit);
+                    });
         });
     }
 
@@ -213,22 +222,19 @@ public class IndexScrubbing extends IndexingBase {
                 .thenApply(ignore -> true);
     }
 
-    private Boolean checkScanLimit(final Boolean ret, final @Nonnull AtomicLong recordsScanned, final long scanLimit) {
-        if (scanLimit > 0) {
-            scanCounter += recordsScanned.get();
-            if (scanLimit <= scanCounter) {
-                return false;
-            }
+    private Boolean checkScanLimit(final Boolean ret, final long recordsScannedInTransaction, final long scanLimit) {
+        if (scanLimit > 0 && scanLimit <= scanCounter + recordsScannedInTransaction) {
+            return false;
         }
         return ret;
     }
 
-    private void reportIssues(List<IndexScrubbingTools.Issue> issueList, Throwable err) {
-        if (err != null || issueList == null || issueList.isEmpty()) {
-            // either no issue to report (the common case), or avoid reporting after an exception
+    private void reportIssues(List<IndexScrubbingTools.Issue> issueList) {
+        if (issueList.isEmpty()) {
+            // no issue to report (the common case)
             return;
         }
-        // report these issues only after their transaction was completed successfully
+        // called only after the issues' transaction was committed successfully
         for (IndexScrubbingTools.Issue issue: issueList) {
             issueCounter.incrementAndGet();
             if (issue.logMessage != null && LOGGER.isWarnEnabled() && logWarningCounter > 0) {
