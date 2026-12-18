@@ -69,7 +69,7 @@ public class UserDefinedMacroFunction extends UserDefinedFunction {
 
     @Nonnull
     @Override
-    protected Value encapsulateValidated(@Nonnull final CallSiteArguments arguments) {
+    protected Value encapsulateInternal(@Nonnull final CallSiteArguments arguments) {
         if (arguments.isNamed()) {
             return encapsulateFromArgumentValues(
                     resolveParameterValuesFromArguments(arguments.asNamedArguments().namedArguments()));

@@ -436,7 +436,7 @@ public class AstNormalizerTests {
 
                             @Nonnull
                             @Override
-                            protected RelationalExpression encapsulateValidated(@Nonnull final CallSiteArguments arguments) {
+                            protected RelationalExpression encapsulateInternal(@Nonnull final CallSiteArguments arguments) {
                                 throw new UnsupportedOperationException("unexpected call");
                             }
                         })

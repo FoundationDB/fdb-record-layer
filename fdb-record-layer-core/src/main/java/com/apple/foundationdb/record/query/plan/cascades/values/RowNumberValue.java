@@ -420,7 +420,7 @@ public class RowNumberValue extends WindowedValue implements Value.IndexOnlyValu
                 ImmutableSet.of(EF_SEARCH, RETURN_VECTORS);
 
         public RowNumberFn() {
-            super("row_number", ImmutableList.of(), RowNumberFn::encapsulateInternal);
+            super("row_number", ImmutableList.of(), RowNumberFn::encapsulateArguments);
         }
 
         @Nonnull
@@ -435,8 +435,8 @@ public class RowNumberValue extends WindowedValue implements Value.IndexOnlyValu
         }
 
         @Nonnull
-        private static RowNumberValue encapsulateInternal(@Nonnull final BuiltInFunction<RowNumberValue> ignored,
-                                                          @Nonnull final CallSiteArguments callSiteArguments) {
+        private static RowNumberValue encapsulateArguments(@Nonnull final BuiltInFunction<RowNumberValue> ignored,
+                                                           @Nonnull final CallSiteArguments callSiteArguments) {
             final var windowSpecification = callSiteArguments.getWindowSpecification();
             final var partitioningValues = windowSpecification.partitioningValues();
             final var argumentValues = windowSpecification.orderingParts().stream()

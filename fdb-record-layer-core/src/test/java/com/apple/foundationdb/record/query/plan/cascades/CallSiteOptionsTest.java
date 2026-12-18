@@ -337,7 +337,7 @@ class CallSiteOptionsTest {
 
             @Nonnull
             @Override
-            protected Typed encapsulateValidated(@Nonnull final CallSiteArguments arguments) {
+            protected Typed encapsulateInternal(@Nonnull final CallSiteArguments arguments) {
                 return LiteralValue.ofScalar(1);
             }
         };

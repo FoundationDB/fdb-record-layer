@@ -203,8 +203,8 @@ public final class DistanceValue extends AbstractValue {
     }
 
     @Nonnull
-    private static Value encapsulateInternal(@Nonnull BuiltInFunction<Value> builtInFunction,
-                                             @Nonnull final CallSiteArguments callSiteArguments) {
+    private static Value encapsulateArguments(@Nonnull BuiltInFunction<Value> builtInFunction,
+                                              @Nonnull final CallSiteArguments callSiteArguments) {
         final List<? extends Typed> arguments = callSiteArguments.getArgumentsList();
         return encapsulate(builtInFunction.getFunctionName(), arguments);
     }
@@ -317,7 +317,7 @@ public final class DistanceValue extends AbstractValue {
     public static class EuclideanDistanceFn extends BuiltInFunction<Value> {
         public EuclideanDistanceFn() {
             super("euclidean_distance",
-                    ImmutableList.of(Type.any(), Type.any()), DistanceValue::encapsulateInternal);
+                    ImmutableList.of(Type.any(), Type.any()), DistanceValue::encapsulateArguments);
         }
     }
 
@@ -328,7 +328,7 @@ public final class DistanceValue extends AbstractValue {
     public static class EuclideanSquareDistanceFn extends BuiltInFunction<Value> {
         public EuclideanSquareDistanceFn() {
             super("euclidean_square_distance",
-                    ImmutableList.of(Type.any(), Type.any()), DistanceValue::encapsulateInternal);
+                    ImmutableList.of(Type.any(), Type.any()), DistanceValue::encapsulateArguments);
         }
     }
 
@@ -339,7 +339,7 @@ public final class DistanceValue extends AbstractValue {
     public static class CosineDistanceFn extends BuiltInFunction<Value> {
         public CosineDistanceFn() {
             super("cosine_distance",
-                    ImmutableList.of(Type.any(), Type.any()), DistanceValue::encapsulateInternal);
+                    ImmutableList.of(Type.any(), Type.any()), DistanceValue::encapsulateArguments);
         }
     }
 
@@ -350,7 +350,7 @@ public final class DistanceValue extends AbstractValue {
     public static class DotProductDistanceFn extends BuiltInFunction<Value> {
         public DotProductDistanceFn() {
             super("dot_product_distance",
-                    ImmutableList.of(Type.any(), Type.any()), DistanceValue::encapsulateInternal);
+                    ImmutableList.of(Type.any(), Type.any()), DistanceValue::encapsulateArguments);
         }
     }
 }

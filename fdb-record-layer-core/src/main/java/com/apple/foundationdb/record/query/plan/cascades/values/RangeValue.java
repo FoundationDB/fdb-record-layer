@@ -420,7 +420,7 @@ public class RangeValue extends AbstractValue implements StreamingValue, Creates
     public static class RangeFn extends BuiltInTableFunction {
 
         @Nonnull
-        private static StreamingValue encapsulateInternal(@Nonnull final List<? extends Typed> arguments) {
+        private static StreamingValue encapsulateArguments(@Nonnull final List<? extends Typed> arguments) {
             Verify.verify(!arguments.isEmpty());
             final Value endExclusive;
             final Value beginInclusiveMaybe;
@@ -446,7 +446,7 @@ public class RangeValue extends AbstractValue implements StreamingValue, Creates
         }
 
         public RangeFn() {
-            super("range", ImmutableList.of(), new Type.Any(), (ignored, arguments) -> encapsulateInternal(arguments.getArgumentsList()));
+            super("range", ImmutableList.of(), new Type.Any(), (ignored, arguments) -> encapsulateArguments(arguments.getArgumentsList()));
         }
     }
 

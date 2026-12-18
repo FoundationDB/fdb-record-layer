@@ -150,10 +150,10 @@ public class CardinalityValue extends AbstractValue {
     public static class CardinalityFn extends BuiltInFunction<Value> {
         public CardinalityFn() {
             super(FunctionNames.CARDINALITY,
-                    List.of(Type.any()), (builtInFunction, arguments) -> encapsulateInternal(arguments.getArgumentsList()));
+                    List.of(Type.any()), (builtInFunction, arguments) -> encapsulateArguments(arguments.getArgumentsList()));
         }
 
-        private static Value encapsulateInternal(@Nonnull final List<? extends Typed> arguments) {
+        private static Value encapsulateArguments(@Nonnull final List<? extends Typed> arguments) {
             Verify.verify(arguments.size() == 1);
             return new CardinalityValue((Value)arguments.get(0));
         }

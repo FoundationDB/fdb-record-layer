@@ -402,7 +402,7 @@ public abstract class CatalogedFunction {
      * are checked here, once for every function: each is rejected unless this function takes it (see
      * {@link #supportsOrderingParts()}, {@link #supportsWindowSpecification()} and {@link #getSupportedOptions()}),
      * and the options are converted to their declared types. The function itself is built by
-     * {@link #encapsulateValidated(CallSiteArguments)}.
+     * {@link #encapsulateInternal(CallSiteArguments)}.
      *
      * @param arguments the call-site arguments
      * @return the encapsulated call
@@ -415,7 +415,7 @@ public abstract class CatalogedFunction {
         if (arguments.isWindowed() && !supportsWindowSpecification()) {
             throw unsupportedClause("function does not support a window specification");
         }
-        return encapsulateValidated(validateAndNormalizeOptions(arguments));
+        return encapsulateInternal(validateAndNormalizeOptions(arguments));
     }
 
     /**
@@ -426,7 +426,7 @@ public abstract class CatalogedFunction {
      * @return the encapsulated call
      */
     @Nonnull
-    protected abstract Typed encapsulateValidated(@Nonnull CallSiteArguments arguments);
+    protected abstract Typed encapsulateInternal(@Nonnull CallSiteArguments arguments);
 
     @Nonnull
     private RecordCoreException unsupportedClause(@Nonnull final String message) {

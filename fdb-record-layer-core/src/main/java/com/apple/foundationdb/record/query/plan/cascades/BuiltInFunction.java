@@ -78,7 +78,7 @@ public abstract class BuiltInFunction<T extends Typed> extends CatalogedFunction
 
     @Nonnull
     @Override
-    protected Typed encapsulateValidated(@Nonnull final CallSiteArguments arguments) {
+    protected Typed encapsulateInternal(@Nonnull final CallSiteArguments arguments) {
         if (arguments.isNamed()) {
             //
             // customer should not be able to reach this code path, the relational parser defines built-in functions

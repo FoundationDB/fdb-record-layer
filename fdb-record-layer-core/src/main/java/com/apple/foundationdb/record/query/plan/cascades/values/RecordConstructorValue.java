@@ -509,11 +509,11 @@ public final class RecordConstructorValue extends AbstractValue implements Aggre
     public static class RecordFn extends BuiltInFunction<Value> {
         public RecordFn() {
             super("record",
-                    ImmutableList.of(), new Type.Any(), (builtInFunction, arguments) -> encapsulateInternal(arguments.getArgumentsList()));
+                    ImmutableList.of(), new Type.Any(), (builtInFunction, arguments) -> encapsulateArguments(arguments.getArgumentsList()));
         }
 
         @Nonnull
-        private static Value encapsulateInternal(@Nonnull final List<? extends Typed> arguments) {
+        private static Value encapsulateArguments(@Nonnull final List<? extends Typed> arguments) {
             final List<Column<? extends Value>> namedArguments =
                     arguments.stream()
                             .map(typed -> (Value)typed)

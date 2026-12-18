@@ -185,10 +185,10 @@ public class NotValue extends AbstractValue implements BooleanValue, ValueWithCh
         public NotFn() {
             super("not",
                     ImmutableList.of(Type.primitiveType(Type.TypeCode.BOOLEAN)),
-                    (builtInFunction, arguments) -> encapsulateInternal(arguments.getArgumentsList()));
+                    (builtInFunction, arguments) -> encapsulateArguments(arguments.getArgumentsList()));
         }
 
-        private static Value encapsulateInternal(@Nonnull final List<? extends Typed> arguments) {
+        private static Value encapsulateArguments(@Nonnull final List<? extends Typed> arguments) {
             return new NotValue((Value)arguments.get(0));
         }
     }
