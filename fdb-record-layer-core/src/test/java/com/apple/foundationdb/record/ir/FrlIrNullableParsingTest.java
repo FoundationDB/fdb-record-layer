@@ -118,6 +118,44 @@ class FrlIrNullableParsingTest {
             let k: int = 1
             let j: int? = null
             """;
+
+    /**
+     * The declarations of the examples for the choice of variants: the prefix operator {@code !} with the variants
+     * of the module Logic, variant sets with one shape that equalities and fixed nullabilities can express ({@code n},
+     * {@code p}, {@code q}, {@code outer}) or cannot express ({@code m}, {@code w}, {@code inner}), a variant set with
+     * two shapes ({@code either}), and a boolean {@code c}.
+     */
+    private static final String VARIANT_DECLARATIONS = DECLARATIONS + """
+            @prefix("!") overloaded func not<A>(_ x: A)
+            extern variant func not<boolean>(_ x: boolean) -> boolean
+            extern variant func not<boolean?>(_ x: boolean?) -> boolean?
+            overloaded func n<A, B>(_ a: A, _ b: B)
+            extern variant func n<int?, int?>(_ a: int?, _ b: int?) -> int
+            extern variant func n<int?, int>(_ a: int?, _ b: int) -> int
+            overloaded func m<A, B>(_ a: A, _ b: B)
+            extern variant func m<int?, int>(_ a: int?, _ b: int) -> int
+            extern variant func m<int, int?>(_ a: int, _ b: int?) -> int
+            overloaded func p<A>(_ a: A)
+            extern variant func p<int>(_ a: int) -> int
+            extern variant func p<int?>(_ a: int?) -> int
+            overloaded func q<A, B>(_ a: A, _ b: B)
+            extern variant func q<int?, int>(_ a: int?, _ b: int) -> int
+            extern variant func q<int?, int?>(_ a: int?, _ b: int?) -> int
+            overloaded func w<A, B>(_ a: A, _ b: B)
+            extern variant func w<int, int>(_ a: int, _ b: int) -> int
+            extern variant func w<int?, int>(_ a: int?, _ b: int) -> int
+            extern variant func w<int?, int?>(_ a: int?, _ b: int?) -> int
+            overloaded func inner<A>(_ a: A)
+            extern variant func inner<int>(_ a: int) -> int?
+            extern variant func inner<int?>(_ a: int?) -> int
+            overloaded func outer<A>(_ a: A)
+            extern variant func outer<int>(_ a: int) -> int
+            extern variant func outer<int?>(_ a: int?) -> int
+            overloaded func either<A>(_ a: A)
+            extern variant func either<int>(_ a: int) -> int
+            extern variant func either<bigint>(_ a: bigint) -> int
+            let c: boolean = true
+            """;
     private static final IOverloadedFunctionFragment LT = binaryOperator("lt", "<");
     private static final IOverloadedFunctionFragment ADD = binaryOperator("add", "+");
     private static final IFunctionDeclarationFragment LT_OF_NULLABLE_INTS =
@@ -268,11 +306,6 @@ class FrlIrNullableParsingTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
-            // no variant takes an int and an int?, and without type arguments, the variant of an overloaded function
-            // needs an exact fit of the types of the arguments
-            "let e = x < y",
-            "let e = lt(x, y)",
-            "let e = x.lt(y)",
             // a nullable value is not accepted where a program expects a type that is not nullable
             "let e = y <<int, int> x",
             "let e: int = y",
@@ -280,7 +313,7 @@ class FrlIrNullableParsingTest {
             // a meta type is a subtype of itself only, also for a token
             "let e: meta<int?> = #meta<int>()",
     })
-    void parseProgramValueWithoutExactVariantOrOfSupertypeFails(@Nonnull final String text) {
+    void parseProgramValueOfSupertypeFails(@Nonnull final String text) {
         assertThatThrownBy(() -> parseProgram(DECLARATIONS + text)).isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -419,19 +452,113 @@ class FrlIrNullableParsingTest {
     }
 
     @Test
-    void parseProgramArgumentOfOverloadedFunctionWithoutTypeArgumentsNeedsExactType() {
-        // the int x is a subtype of the int? parameter, but without type arguments, the types of the arguments choose
-        // the variant, so each argument needs exactly the type of its parameter
+    void parseProgramArgumentOfOverloadedFunctionTakesValueOfSubtype() {
+        // the int x is a valid argument for the int? parameter of the variant, also without type arguments
         final String pick = DECLARATIONS + """
                 overloaded func pick<A>(_ a: A, _ b: int?)
                 extern variant func pick<int>(_ a: int, _ b: int?) -> int
                 """;
-        assertThatThrownBy(() -> parseProgram(pick + "let e = pick(1, x)"))
+        final IExpressionFragment call = lastExpression(pick + "let e = pick(1, x)");
+        assertThat(variantKey(call)).containsExactly(INT);
+        assertThat(((IFunctionCallFragment)call).arguments()).containsExactly(new ILiteralFragment(1, INT), X);
+    }
+
+    @Nonnull
+    static Stream<Arguments> variantChoices() {
+        return Stream.of(
+                // two ints give no nullability difference with lt<int, int>, and two with lt<int?, int?>
+                Arguments.of("let e = x < x", ImmutableList.of(INT, INT), BOOLEAN),
+                // y is nullable, so only lt<int?, int?> fits, in each form of the call
+                Arguments.of("let e = x < y", ImmutableList.of(NULLABLE_INT, NULLABLE_INT), NULLABLE_BOOLEAN),
+                Arguments.of("let e = y < x", ImmutableList.of(NULLABLE_INT, NULLABLE_INT), NULLABLE_BOOLEAN),
+                Arguments.of("let e = lt(x, y)", ImmutableList.of(NULLABLE_INT, NULLABLE_INT), NULLABLE_BOOLEAN),
+                Arguments.of("let e = x.lt(y)", ImmutableList.of(NULLABLE_INT, NULLABLE_INT), NULLABLE_BOOLEAN),
+                // a nullable context: lt<int, int> gives one nullability difference, at the result, and lt<int?, int?>
+                // gives two, at the arguments
+                Arguments.of("let e: boolean? = x < x", ImmutableList.of(INT, INT), BOOLEAN),
+                // a tie, one nullability difference each: not<boolean> is nullable nowhere
+                Arguments.of("let e: boolean? = !c", ImmutableList.of(BOOLEAN), BOOLEAN),
+                // n<int?, int> gives one nullability difference, and n<int?, int?> gives two
+                Arguments.of("let e = n(x, x)", ImmutableList.of(NULLABLE_INT, INT), INT),
+                // the first parameter is nullable in each variant, so only the second one decides
+                Arguments.of("let e = q(x, x)", ImmutableList.of(NULLABLE_INT, INT), INT));
+    }
+
+    @ParameterizedTest
+    @MethodSource("variantChoices")
+    void parseProgramVariantHasFewestNullabilityDifferences(@Nonnull final String text,
+                                                            @Nonnull final List<IType> key,
+                                                            @Nonnull final IType type) {
+        final IExpressionFragment call = lastExpression(VARIANT_DECLARATIONS + text);
+        assertThat(variantKey(call)).isEqualTo(key);
+        assertThat(call.type()).isEqualTo(type);
+    }
+
+    @Test
+    void parseProgramVariantsOfStatementHaveFewestNullabilityDifferencesTogether() {
+        // the sum of two ints is an int, and the nullable y makes lt<int?, int?> the only variant that fits
+        final IFunctionCallFragment sumLessThan = (IFunctionCallFragment)lastExpression(VARIANT_DECLARATIONS
+                + "let e = x + x < y");
+        assertThat(variantKey(sumLessThan)).containsExactly(NULLABLE_INT, NULLABLE_INT);
+        assertThat(variantKey(sumLessThan.arguments().get(0))).containsExactly(INT, INT);
+        // the nullable y makes the sum nullable, and so the comparison
+        final IFunctionCallFragment nullableSum = (IFunctionCallFragment)lastExpression(VARIANT_DECLARATIONS
+                + "let e = (x + y) < x");
+        assertThat(variantKey(nullableSum)).containsExactly(NULLABLE_INT, NULLABLE_INT);
+        assertThat(variantKey(nullableSum.arguments().get(0))).containsExactly(NULLABLE_INT, NULLABLE_INT);
+        // inner<int> gives no nullability difference, and its result int? makes outer<int?> the only variant that
+        // fits; inner<int?> gives one, for x. Swift chooses the same variants.
+        final IFunctionCallFragment nested =
+                (IFunctionCallFragment)lastExpression(VARIANT_DECLARATIONS + "let e = outer(inner(x))");
+        assertThat(variantKey(nested)).containsExactly(NULLABLE_INT);
+        assertThat(variantKey(nested.arguments().get(0))).containsExactly(INT);
+    }
+
+    @Nonnull
+    static Stream<Arguments> closuresWithVariantChoices() {
+        return Stream.of(
+                // lt<int, int> gives no nullability difference for x, and lt<int?, int?> gives one
+                Arguments.of("let e = { v in v < x }", new IFunctionType(false, ImmutableList.of(INT), BOOLEAN)),
+                // only lt<int?, int?> takes y, and v gives no nullability difference as an int?
+                Arguments.of("let e = { v in v < y }",
+                        new IFunctionType(false, ImmutableList.of(NULLABLE_INT), NULLABLE_BOOLEAN)),
+                // ties without a nullability difference, in which p<int> and q<int?, int> are nullable only where the
+                // other variant is nullable
+                Arguments.of("let e = { v in p(v) }", new IFunctionType(false, ImmutableList.of(INT), INT)),
+                Arguments.of("let e = { v in q(y, v) }", new IFunctionType(false, ImmutableList.of(INT), INT)),
+                // equalities cannot express the three variants of w, so a search compares them: w<int, int> and
+                // w<int?, int?> give no nullability difference, and w<int, int> is nullable nowhere
+                Arguments.of("let e = { v in w(v, v) }", new IFunctionType(false, ImmutableList.of(INT), INT)));
+    }
+
+    @ParameterizedTest
+    @MethodSource("closuresWithVariantChoices")
+    void parseProgramClosureParameterTakesTypeOfLeastVariant(@Nonnull final String text,
+                                                            @Nonnull final IType type) {
+        assertThat(lastExpression(VARIANT_DECLARATIONS + text).type()).isEqualTo(type);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            // one nullability difference each, and each variant is nullable where the other one is not
+            "let e = m(x, x)",
+            // no nullability difference for either variant, and the shapes of the variants differ
+            "let e = { v in either(v) }",
+    })
+    void parseProgramVariantsWithoutLeastSolutionFail(@Nonnull final String text) {
+        assertThatThrownBy(() -> parseProgram(VARIANT_DECLARATIONS + text))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("without type arguments, a call of an overloaded function needs arguments of exactly the "
-                        + "types of its parameters, because their types choose the variant");
-        // with the type argument, the type of the argument must only be a subtype of the type of the parameter
-        assertThat(lastExpression(pick + "let e = pick<int>(1, x)").type()).isEqualTo(INT);
+                .hasMessage("more than one variant of the overloaded function fits the call or the "
+                        + "reference with the fewest nullability differences, and these variants differ in their "
+                        + "shapes, or each of them is nullable where another one is not; type arguments select one");
+    }
+
+    @Test
+    void parseProgramVariantWithResultOfSupertypeFails() {
+        // only lt<int?, int?> takes y, and its result boolean? is not a valid value for a boolean
+        assertThatThrownBy(() -> parseProgram(VARIANT_DECLARATIONS + "let e: boolean = x < y"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("no variant of the overloaded function fits the types of the call or the reference");
     }
 
     @Test
@@ -542,6 +669,16 @@ class FrlIrNullableParsingTest {
     private static IExpressionFragment lastExpression(@Nonnull final String text) {
         final IStatementFragment last = lastStatement(text);
         return last instanceof IAssignmentFragment assignment ? assignment.expression() : (IExpressionFragment)last;
+    }
+
+    /**
+     * Returns the key of the variant that a call of an overloaded function calls: its type arguments.
+     */
+    @Nonnull
+    private static List<IType> variantKey(@Nonnull final IExpressionFragment call) {
+        final IFunctionFragment function =
+                ((IFunctionReferenceFragment)((IFunctionCallFragment)call).callee()).function();
+        return function.variant().orElseThrow().typeArguments();
     }
 
     /**

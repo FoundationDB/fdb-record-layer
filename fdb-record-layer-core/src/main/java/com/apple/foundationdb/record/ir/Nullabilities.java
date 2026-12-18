@@ -27,8 +27,8 @@ import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Deque;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -118,6 +118,8 @@ final class Nullabilities {
     Nullability newNullability() {
         final Nullability nullability = new Nullability();
         created.add(nullability);
+        // a trial that creates a nullability also removes it again, so that trials leave no unused nullabilities
+        undoLog.accept(() -> created.remove(created.size() - 1));
         return nullability;
     }
 
@@ -243,26 +245,93 @@ final class Nullabilities {
      * nullability difference of the result, and one more search. A statement without a nullability difference needs
      * one search, which is linear in the number of nullabilities and constraints.</p>
      *
-     * @param only the nullabilities to decide, or {@code null} to decide all open nullabilities of this object; the
-     *        rule considers all open nullabilities in both cases
-     * @return whether the method decided a nullability
+     * <p>{@code TypeInference.solve} calls this method at the end of a statement, so the method decides all open
+     * nullabilities. It also chooses the variants of overloaded functions whose choice {@code TypeInference.encode}
+     * expressed as equalities and fixed nullabilities.</p>
      */
-    boolean decide(@Nullable final Set<Nullability> only) {
-        final List<Nullability> open = new ArrayList<>();
-        final Map<Nullability, Integer> indexes = new IdentityHashMap<>();
+    void decide() {
+        final List<Nullability> open = openRepresentatives();
+        if (open.isEmpty()) {
+            return;
+        }
+        final Network network = network(open);
+        network.maximizeFlow();
+        final boolean[] isNullable = network.reachable(network.source);
+        for (int index = 0; index < open.size(); index++) {
+            // the values of a minimum cut satisfy every constraint, so no decision can fail
+            Verify.verify(decideAs(open.get(index), isNullable[index]));
+        }
+    }
+
+    /**
+     * Returns the fewest nullability differences that the requirements permit, and decides no nullability. That is
+     * the number of nullability differences between nullabilities that are decided, and the capacity of a minimum
+     * cut of the open nullabilities, see {@link #decide}. More requirements cannot decrease this number. So the
+     * search for the variants of overloaded functions uses it as a lower bound, see {@code TypeInference.search}.
+     *
+     * @return the number of nullability differences of the values that {@link #decide} would give
+     */
+    int fewestDifferences() {
+        final List<Nullability> open = openRepresentatives();
+        final int decided = decidedDifferences();
+        return open.isEmpty() ? decided : decided + network(open).maximizeFlow();
+    }
+
+    /**
+     * Returns the number of nullability constraints whose source is decided as "not nullable" and whose target is
+     * decided as "nullable". A constraint between two constants is not stored, see {@link #constrain}, so it does not
+     * count. Such a constraint is the same for every solution of a statement.
+     */
+    private int decidedDifferences() {
+        int differences = 0;
+        final Set<Nullability> representatives = Collections.newSetFromMap(new IdentityHashMap<>());
         for (final Nullability nullability : created) {
             final Nullability representative = nullability.representative();
-            if (!representative.isNullable && !representative.isNotNullable && !indexes.containsKey(representative)) {
-                indexes.put(representative, open.size());
+            if (representatives.add(representative)) {
+                for (final Nullability target : representative.targets) {
+                    if (representative.isNotNullable && target.representative().isNullable) {
+                        differences++;
+                    }
+                }
+                for (final Nullability source : representative.sources) {
+                    // only the target stores a constraint from a constant, so the targets above do not count it
+                    final Nullability from = source.representative();
+                    if (from.isConstant && from.isNotNullable && representative.isNullable) {
+                        differences++;
+                    }
+                }
+            }
+        }
+        return differences;
+    }
+
+    /**
+     * Returns the open representatives of the nullabilities of this object, each one time.
+     */
+    @Nonnull
+    private List<Nullability> openRepresentatives() {
+        final List<Nullability> open = new ArrayList<>();
+        final Set<Nullability> representatives = Collections.newSetFromMap(new IdentityHashMap<>());
+        for (final Nullability nullability : created) {
+            final Nullability representative = nullability.representative();
+            if (!representative.isNullable && !representative.isNotNullable && representatives.add(representative)) {
                 open.add(representative);
             }
         }
-        if (open.isEmpty()) {
-            return false;
+        return open;
+    }
+
+    /**
+     * Returns the network of {@link #decide} for open representatives: one node for each of them, in their order,
+     * and a source and a sink.
+     */
+    @Nonnull
+    private static Network network(@Nonnull final List<Nullability> open) {
+        final Map<Nullability, Integer> indexes = new IdentityHashMap<>();
+        for (int index = 0; index < open.size(); index++) {
+            indexes.put(open.get(index), index);
         }
-        final int source = open.size();
-        final int sink = source + 1;
-        final Network network = new Network(open.size() + 2);
+        final Network network = new Network(open.size());
         for (int index = 0; index < open.size(); index++) {
             final Nullability nullability = open.get(index);
             for (final Nullability target : nullability.targets) {
@@ -275,33 +344,18 @@ final class Nullabilities {
                     }
                 } else if (to.isNullable) {
                     // a nullability difference if this nullability is "not nullable"
-                    network.addEdge(source, index, 1);
+                    network.addEdge(network.source, index, 1);
                 }
             }
             for (final Nullability nullabilitySource : nullability.sources) {
                 // a constraint between two open nullabilities is an edge of the targets of its source already
                 if (nullabilitySource.representative().isNotNullable) {
                     // a nullability difference if this nullability is "nullable"
-                    network.addEdge(index, sink, 1);
+                    network.addEdge(index, network.sink, 1);
                 }
             }
         }
-        network.maximizeFlow(source, sink);
-        final boolean[] isNullable = network.reachable(source);
-        final Set<Nullability> wanted = new HashSet<>();
-        if (only != null) {
-            only.forEach(nullability -> wanted.add(nullability.representative()));
-        }
-        boolean decided = false;
-        for (int index = 0; index < open.size(); index++) {
-            final Nullability nullability = open.get(index);
-            if (only == null || wanted.contains(nullability)) {
-                // the values of a minimum cut satisfy every constraint, so no decision can fail
-                Verify.verify(decideAs(nullability, isNullable[index]));
-                decided = true;
-            }
-        }
-        return decided;
+        return network;
     }
 
     /**
@@ -443,6 +497,14 @@ final class Nullabilities {
      */
     private static final class Network {
         /**
+         * The source, the node after the nodes of the nullabilities.
+         */
+        private final int source;
+        /**
+         * The sink, the last node.
+         */
+        private final int sink;
+        /**
          * The indexes of the edges that leave each node.
          */
         @Nonnull
@@ -458,9 +520,16 @@ final class Nullabilities {
         @Nonnull
         private final List<Integer> capacities = new ArrayList<>();
 
-        private Network(final int size) {
-            outgoing = new ArrayList<>(size);
-            for (int node = 0; node < size; node++) {
+        /**
+         * Creates a network without edges.
+         *
+         * @param nullabilities the number of nodes of nullabilities, which the source and the sink follow
+         */
+        private Network(final int nullabilities) {
+            source = nullabilities;
+            sink = nullabilities + 1;
+            outgoing = new ArrayList<>(nullabilities + 2);
+            for (int node = 0; node < nullabilities + 2; node++) {
                 outgoing.add(new ArrayList<>());
             }
         }
@@ -477,20 +546,25 @@ final class Nullabilities {
         /**
          * Computes a maximum flow from the source to the sink with the algorithm of Edmonds and Karp, which augments
          * the flow along shortest paths.
+         *
+         * @return the value of the flow, which is the capacity of a minimum cut
          */
-        private void maximizeFlow(final int source, final int sink) {
-            boolean augmented = true;
-            while (augmented) {
-                augmented = augment(source, sink);
+        private int maximizeFlow() {
+            int flow = 0;
+            int augmented = augment();
+            while (augmented > 0) {
+                flow += augmented;
+                augmented = augment();
             }
+            return flow;
         }
 
         /**
          * Augments the flow along one shortest path with residual capacity from the source to the sink.
          *
-         * @return {@code false} if no such path exists
+         * @return the increase of the flow, or 0 if no such path exists
          */
-        private boolean augment(final int source, final int sink) {
+        private int augment() {
             final int[] reachedBy = new int[outgoing.size()];
             final boolean[] reached = new boolean[outgoing.size()];
             final Deque<Integer> queue = new ArrayDeque<>();
@@ -507,7 +581,7 @@ final class Nullabilities {
                 }
             }
             if (!reached[sink]) {
-                return false;
+                return 0;
             }
             int bottleneck = UNLIMITED;
             for (int node = sink; node != source; node = heads.get(reachedBy[node] ^ 1)) {
@@ -518,7 +592,7 @@ final class Nullabilities {
                 capacities.set(edge, capacities.get(edge) - bottleneck);
                 capacities.set(edge ^ 1, capacities.get(edge ^ 1) + bottleneck);
             }
-            return true;
+            return bottleneck;
         }
 
         /**

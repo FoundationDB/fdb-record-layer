@@ -147,16 +147,6 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             + "arguments of the types of its parameters or of subtypes of them";
 
     /**
-     * The message of the exception if an argument of a call of an overloaded function without type arguments does
-     * not have exactly the type of its parameter. The types of these arguments choose the variant, so the visitor
-     * states an equation between the type of each such argument and the type of its parameter, not a subtype
-     * requirement.
-     */
-    @Nonnull
-    private static final String EXACT_ARGUMENT_MISMATCH = "without type arguments, a call of an overloaded function "
-            + "needs arguments of exactly the types of its parameters, because their types choose the variant";
-
-    /**
      * The message of the exception if the value of {@code #nullable} does not have the type of its context.
      */
     @Nonnull
@@ -1086,7 +1076,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         final Scope.CalleeBinding function = scope.lookupSymbolicOperator(operator.operator())
                 .orElseThrow(() -> new IllegalArgumentException(NO_SYMBOLIC_OPERATOR_FUNCTION));
         return inferCall(reference(function, optionalTypeArguments(operator.typeArguments())), operands.stream()
-                .map(operand -> new CallArgument(null, false, hasOwnType(operand), parameterType ->
+                .map(operand -> new CallArgument(null, false, parameterType ->
                         new ExpressionInferenceVisitor(parameterType, ARGUMENT_MISMATCH).visit(operand)))
                 .collect(ImmutableList.toImmutableList()), expected, mismatch);
     }
@@ -1295,13 +1285,9 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      * {@code (vP1, vP2) -> vR}. So the closure gets the expected type {@code vP1}, which denotes
      * {@code (vT) -> vU}, and {@code 42} gets {@code vP2}, which denotes the same type as {@code vT}.</p>
      *
-     * <p>The variant of an overloaded function without written type arguments is chosen by an exact fit of the types
-     * of the arguments, see {@code TypeInference.choose}. So for such a call, the method states an equation between the
-     * type of each argument with a type of its own and the type of its parameter, not a subtype requirement. The result
-     * type must still be a subtype of the expected type, so that {@code x + x <<int?, int?> y} with {@code x: int}
-     * gives the sum the variant for two ints. With written type arguments, the key of the variant is known before the
-     * arguments, and the type of each argument must be a subtype of the type of its parameter in the variant, as in
-     * {@code x <<int?, int?> y}.</p>
+     * <p>A call of an overloaded function states the same requirements. Its variant is chosen later, by the types of
+     * the arguments and the expected type, see {@code TypeInference.choose}. With written type arguments, the key of
+     * the variant is known before the arguments, as in {@code x <<int?, int?> y}.</p>
      *
      * @param arguments the arguments in order, each of which is inferred given the type of its parameter
      */
@@ -1317,19 +1303,9 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         if (expected != null) {
             inference.requireSubtype(resultType, expected, mismatch);
         }
-        final boolean isExactFit = callee.choosesVariant();
         final ImmutableList.Builder<Inferred> inferredArguments = ImmutableList.builder();
         for (int i = 0; i < parameterTypes.size(); i++) {
-            final CallArgument argument = arguments.get(i);
-            final TypeInference.Term parameterType = parameterTypes.get(i);
-            if (isExactFit && argument.hasOwnType()) {
-                // the argument is inferred without its parameter as its context, so that its type is its own
-                final Inferred inferred = argument.inference().apply(null);
-                inference.unify(inferred.type(), parameterType, EXACT_ARGUMENT_MISMATCH);
-                inferredArguments.add(inferred);
-            } else {
-                inferredArguments.add(argument.inference().apply(parameterType));
-            }
+            inferredArguments.add(arguments.get(i).inference().apply(parameterTypes.get(i)));
         }
         // the arguments can decide the variant of an overloaded function, which the code after the call can need
         inference.propagate();
@@ -1384,7 +1360,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         }
         final FrlIrParser.ClosureContext trailingClosure = ctx.closure();
         if (trailingClosure != null) {
-            arguments.add(new CallArgument(null, true, false, parameterType ->
+            arguments.add(new CallArgument(null, true, parameterType ->
                     new ExpressionInferenceVisitor(parameterType, ARGUMENT_MISMATCH).inferClosure(trailingClosure)));
         }
         return arguments.build();
@@ -1402,7 +1378,6 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                 .map(argument -> {
                     Preconditions.checkArgument(argument.label == null || !isNoLabel(argument.label), ARGUMENT_LABELS);
                     return new CallArgument(argument.label == null ? null : name(argument.label), false,
-                            hasOwnType(argument.expression()),
                             parameterType -> infer(argument.expression(), parameterType, ARGUMENT_MISMATCH));
                 })
                 .collect(ImmutableList.toImmutableList());
@@ -1410,8 +1385,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
 
     /**
      * Returns the type of a reference to a function or an overloaded function, see {@link #functionReference} and
-     * {@link #overloadedReference}. A reference to an overloaded function without type arguments is marked as such,
-     * because the inference chooses its variant by an exact fit, see {@link #inferCall}.
+     * {@link #overloadedReference}.
      *
      * @param typeArguments the type arguments that the reference gives, or {@code null} if it gives none
      */
@@ -1419,8 +1393,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     private Inferred reference(@Nonnull final Scope.CalleeBinding function,
                                @Nullable final List<IType> typeArguments) {
         if (function instanceof Scope.OverloadedFunctionBinding overloadedFunction) {
-            final Inferred reference = overloadedReference(overloadedFunction, typeArguments);
-            return typeArguments == null ? reference.choosingVariant() : reference;
+            return overloadedReference(overloadedFunction, typeArguments);
         }
         return functionReference((Scope.FunctionBinding)function, typeArguments);
     }
@@ -3196,9 +3169,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             final List<IFunctionDefinitionFragment.Parameter> parameters = Objects.requireNonNull(callee.parameters());
             checkLabels(parameters.isEmpty() ? parameters : parameters.subList(1, parameters.size()), arguments);
             // the receiver is inferred already, without a context, so its type is its own, and it must be a subtype of
-            // the type of the first parameter; the call of an overloaded function states an equation instead, see
-            // inferCall
-            final CallArgument receiver = new CallArgument(null, false, true, parameterType -> {
+            // the type of the first parameter
+            final CallArgument receiver = new CallArgument(null, false, parameterType -> {
                 if (parameterType != null) {
                     inference().requireSubtype(before.type(), parameterType, ARGUMENT_MISMATCH);
                 }
@@ -3345,13 +3317,9 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      * @param parameters the parameters of the declared function that the expression names, also of an overloaded
      *        one, or {@code null} if the expression does not name one. A call of the expression checks its arguments
      *        against the labels of these parameters.
-     * @param choosesVariant whether the expression names an overloaded function without type arguments, whose
-     *        variant the inference chooses by an exact fit of the types of the arguments of a call, see
-     *        {@link FrlIrFragmentVisitor#inferCall}
      */
     private record Inferred(@Nonnull TypeInference.Term type, @Nonnull Supplier<IExpressionFragment> builder,
-                            @Nullable List<IFunctionDefinitionFragment.Parameter> parameters,
-                            boolean choosesVariant) {
+                            @Nullable List<IFunctionDefinitionFragment.Parameter> parameters) {
         /**
          * Creates an expression that does not name a declared function.
          *
@@ -3359,27 +3327,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
          * @param builder builds the expression; call it only after the inference is solved
          */
         private Inferred(@Nonnull final TypeInference.Term type, @Nonnull final Supplier<IExpressionFragment> builder) {
-            this(type, builder, null, false);
-        }
-
-        /**
-         * Creates an expression that names a declared function, whose variant the inference does not choose.
-         *
-         * @param type the term of the type of the expression
-         * @param builder builds the expression; call it only after the inference is solved
-         * @param parameters the parameters of the function
-         */
-        private Inferred(@Nonnull final TypeInference.Term type, @Nonnull final Supplier<IExpressionFragment> builder,
-                         @Nullable final List<IFunctionDefinitionFragment.Parameter> parameters) {
-            this(type, builder, parameters, false);
-        }
-
-        /**
-         * Returns this expression as one whose variant the inference chooses by an exact fit.
-         */
-        @Nonnull
-        private Inferred choosingVariant() {
-            return new Inferred(type, builder, parameters, true);
+            this(type, builder, null);
         }
     }
 
@@ -3400,11 +3348,9 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      *
      * @param label the label before the argument, or {@code null} if the call writes none
      * @param isTrailingClosure whether the argument is a trailing closure, which has no label
-     * @param hasOwnType whether the argument has a type of its own, which does not come from its context, see
-     *        {@link FrlIrFragmentVisitor#hasOwnType(ParseTree)}
      * @param inference infers the argument, given the term of the type of its parameter
      */
-    private record CallArgument(@Nullable String label, boolean isTrailingClosure, boolean hasOwnType,
+    private record CallArgument(@Nullable String label, boolean isTrailingClosure,
                                 @Nonnull Function<TypeInference.Term, Inferred> inference) {
     }
 

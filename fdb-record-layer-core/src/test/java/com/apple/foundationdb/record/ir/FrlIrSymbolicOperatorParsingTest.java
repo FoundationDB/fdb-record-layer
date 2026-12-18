@@ -722,8 +722,9 @@ class FrlIrSymbolicOperatorParsingTest {
     })
     void parseProgramDefaultTypesOfLiteralsDoNotSelectVariantFails(@Nonnull final String text) {
         assertThatThrownBy(() -> parseProgram(text)).isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("more than one variant of the overloaded function fits the types of the call or the "
-                        + "reference; type arguments select one");
+                .hasMessage("more than one variant of the overloaded function fits the call or the "
+                        + "reference with the fewest nullability differences, and these variants differ in their "
+                        + "shapes, or each of them is nullable where another one is not; type arguments select one");
     }
 
     @ParameterizedTest

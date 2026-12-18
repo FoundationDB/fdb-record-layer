@@ -250,16 +250,21 @@ functionSignature
 // its own. It must come before its variants, which must be in the same scope. So the variants of a member of a
 // module are members of the same module: `variant func scan.add<int, int>(…)` is a variant of `scan.add`.
 //
-// A call of the function, `add(a: x, b: y)`, calls the variant whose type arguments fit the types of the arguments and
-// the type that the context requires. The variants that the call sees are those declared before it. A literal fits
-// every variant whose parameter type it can have. If more than one variant fits at the end of the statement, the
-// default types of the literals decide: the call takes the one variant that fits when each literal in it has its
-// default type, such as int for an integer literal. So with the variants `add<int, int>` and `add<bigint, bigint>`,
-// `1 + 2` calls the first one. There is no other ranking, so the call fails if no variant fits, or if more than one
-// variant fits also then. Type arguments select a variant explicitly: `add<int, bigint>(a: x, b: y)`. Then an argument
-// of a type that is not nullable can also stand for a parameter of the nullable version of that type, see
-// `typeArguments`: `x <<int?, int?> y` calls `lt<int?, int?>` also with `x: int`. A reference to the function without
-// a call, as in `fold(xs, add)`, selects a variant in the same way, from the type that its context requires.
+// A call of the function, `add(a: x, b: y)`, calls a variant that its arguments and its context fit: the type of each
+// argument must be a subtype of the type of its parameter in the variant, and the result type of the variant must be a
+// subtype of the type that the context requires. The variants that the call sees are those declared before it. A
+// literal fits every variant whose parameter type it can have. If more than one variant fits at the end of the
+// statement, the default types of the literals decide first: the call takes the one variant that fits when each
+// literal in it has its default type, such as int for an integer literal. So with the variants `add<int, int>` and
+// `add<bigint, bigint>`, `1 + 2` calls the first one. If several variants fit with the default types, the call keeps
+// only these variants for the next step. Then the inference takes the variants with the fewest nullability
+// differences in the statement, see Expressions. So with `x: int` and `y: int?`, `x < x` calls `lt<int, int>`, and
+// `x < y` calls `lt<int?, int?>`. If variants tie, the inference takes the one that is nullable only where each other
+// one is nullable too: with `c: boolean`, `let b: boolean? = !c` calls `not<boolean>`, although `not<boolean?>` gives
+// one nullability difference too. If no variant of the tie is of this kind, the call fails. That is the case for the
+// variants `m<int?, int>` and `m<int, int?>` in `m(x, x)`, and for variants of different shapes. Type arguments then
+// select a variant explicitly: `m<int?, int>(x, x)`. A reference to the function without a call, as in
+// `fold(xs, add)`, selects a variant in the same way, from the type that its context requires.
 overloadedFunctionDeclaration
     : (annotation NL*)* OVERLOADED NL* functionSignature
     ;
@@ -423,8 +428,8 @@ typeParameters
 // A call that writes its type arguments fixes its function, and so the types of its parameters, before its arguments
 // are inferred. Then the type of each argument must be a subtype of the type of its parameter, as in every call: with
 // `x: int` and `y: int?`, `x <<int?, int?> y` passes `x` as it is. Without type arguments, a call of an overloaded
-// function chooses the variant whose key the types of the arguments fit exactly, so `x < y` needs the type arguments:
-// no variant of the module Logic takes an `int` and an `int?`.
+// function chooses its variant by the fewest nullability differences, see `overloadedFunctionDeclaration`: `x < y`
+// calls `lt<int?, int?>`.
 typeArguments
     : LT NL* type (NL* COMMA NL* type)* NL* GT
     ;
@@ -658,6 +663,7 @@ defaultCase
 // - In `apply({ v in f(v) }, k)` with `apply<T, U>(_ fn: (T) -> U, _ v: T) -> U`, `T` is an `int`. An `int` gives one
 //   nullability difference, for `v`, and an `int?` gives one, for `k`. On this tie, the inference chooses the type that
 //   is not nullable.
+// The same rule chooses the variants of overloaded functions, see `overloadedFunctionDeclaration`.
 //
 // A symbolic operator is a shorter way to write a call: `a + b` calls the function that an `@infix("+")` annotation
 // in scope gives to `+`, with the arguments `a` and `b` in this order and without labels. The operators bind as in
