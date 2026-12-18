@@ -1061,7 +1061,7 @@ public class LucenePartitioner {
 
         timings.initializationNanos = System.nanoTime();
         fetchedRecordsFuture = fetchedRecordsFuture.whenComplete((ignored, throwable) -> cursor.close());
-        return fetchedRecordsFuture.thenApply(records -> {
+        return fetchedRecordsFuture.thenCompose(records -> {
             timings.searchNanos = System.nanoTime();
             if (records.isEmpty()) {
                 throw new RecordCoreException("Unexpected error: 0 records fetched. repartitionContext {}", repartitioningContext);
@@ -1078,7 +1078,7 @@ public class LucenePartitioner {
                 if (LOGGER.isDebugEnabled()) {
                     LOGGER.debug("no records to move, partition {}", partitionInfo);
                 }
-                return 0;
+                return CompletableFuture.completedFuture(0);
             }
 
             // reset partition info
@@ -1130,41 +1130,45 @@ public class LucenePartitioner {
             long updateStart = System.nanoTime();
 
             final int destinationPartitionId = destinationPartition.getId();
+            final List<CompletableFuture<Integer>> metadataUpdates = new ArrayList<>();
             for (FDBIndexableRecord<Message> rec : records) {
                 LuceneDocumentFromRecord.getRecordFields(state.index.getRootExpression(), rec)
                         .entrySet().forEach(entry -> {
                             indexMaintainer.writeDocumentBypassQueue(rec, entry, destinationPartitionId);
-                            addToAndSavePartitionMetadata(rec, groupingKey, destinationPartitionId);
+                            metadataUpdates.add(addToAndSavePartitionMetadata(rec, groupingKey, destinationPartitionId));
                         });
             }
-            if (LOGGER.isDebugEnabled()) {
-                long updateNanos = System.nanoTime();
-                final KeyValueLogMessage logMessage = repartitionLogMessage("Repartitioned records", groupingKey, records.size(), partitionInfo);
-                logMessage.addKeyAndValue("totalMicros", TimeUnit.NANOSECONDS.toMicros(updateNanos - timings.startNanos));
-                logMessage.addKeyAndValue("initializationMicros", TimeUnit.NANOSECONDS.toMicros(timings.initializationNanos - timings.startNanos));
-                logMessage.addKeyAndValue("searchMicros", TimeUnit.NANOSECONDS.toMicros(timings.searchNanos - timings.initializationNanos));
-                logMessage.addKeyAndValue("clearInfoMicros", TimeUnit.NANOSECONDS.toMicros(timings.clearInfoNanos - timings.searchNanos));
-                if (timings.emptyingNanos > 0) {
-                    logMessage.addKeyAndValue("emptyingMicros", TimeUnit.NANOSECONDS.toMicros(timings.emptyingNanos - timings.clearInfoNanos));
+            // wait for the destination partition metadata updates, so that counts are updated when we complete
+            return AsyncUtil.whenAll(metadataUpdates).thenApply(ignored -> {
+                if (LOGGER.isDebugEnabled()) {
+                    long updateNanos = System.nanoTime();
+                    final KeyValueLogMessage logMessage = repartitionLogMessage("Repartitioned records", groupingKey, records.size(), partitionInfo);
+                    logMessage.addKeyAndValue("totalMicros", TimeUnit.NANOSECONDS.toMicros(updateNanos - timings.startNanos));
+                    logMessage.addKeyAndValue("initializationMicros", TimeUnit.NANOSECONDS.toMicros(timings.initializationNanos - timings.startNanos));
+                    logMessage.addKeyAndValue("searchMicros", TimeUnit.NANOSECONDS.toMicros(timings.searchNanos - timings.initializationNanos));
+                    logMessage.addKeyAndValue("clearInfoMicros", TimeUnit.NANOSECONDS.toMicros(timings.clearInfoNanos - timings.searchNanos));
+                    if (timings.emptyingNanos > 0) {
+                        logMessage.addKeyAndValue("emptyingMicros", TimeUnit.NANOSECONDS.toMicros(timings.emptyingNanos - timings.clearInfoNanos));
+                    }
+                    if (timings.deleteNanos > 0) {
+                        logMessage.addKeyAndValue("deleteMicros", TimeUnit.NANOSECONDS.toMicros(timings.deleteNanos - timings.clearInfoNanos));
+                    }
+                    if (timings.metadataUpdateNanos > 0) {
+                        logMessage.addKeyAndValue("metadataUpdateMicros", TimeUnit.NANOSECONDS.toMicros(timings.metadataUpdateNanos - timings.deleteNanos));
+                    }
+                    if (timings.createPartitionNanos > 0) {
+                        logMessage.addKeyAndValue("createPartitionMicros", TimeUnit.NANOSECONDS.toMicros(timings.createPartitionNanos - endCleanupNanos));
+                    }
+                    logMessage.addKeyAndValue("updateMicros", TimeUnit.NANOSECONDS.toMicros(updateNanos - updateStart));
+                    if (timerSnapshot != null && state.context.getTimer() != null) {
+                        logMessage.addKeysAndValues(
+                                StoreTimer.getDifference(state.context.getTimer(), timerSnapshot)
+                                        .getKeysAndValues());
+                    }
+                    LOGGER.debug(logMessage.toString());
                 }
-                if (timings.deleteNanos > 0) {
-                    logMessage.addKeyAndValue("deleteMicros", TimeUnit.NANOSECONDS.toMicros(timings.deleteNanos - timings.clearInfoNanos));
-                }
-                if (timings.metadataUpdateNanos > 0) {
-                    logMessage.addKeyAndValue("metadataUpdateMicros", TimeUnit.NANOSECONDS.toMicros(timings.metadataUpdateNanos - timings.deleteNanos));
-                }
-                if (timings.createPartitionNanos > 0) {
-                    logMessage.addKeyAndValue("createPartitionMicros", TimeUnit.NANOSECONDS.toMicros(timings.createPartitionNanos - endCleanupNanos));
-                }
-                logMessage.addKeyAndValue("updateMicros", TimeUnit.NANOSECONDS.toMicros(updateNanos - updateStart));
-                if (timerSnapshot != null && state.context.getTimer() != null) {
-                    logMessage.addKeysAndValues(
-                            StoreTimer.getDifference(state.context.getTimer(), timerSnapshot)
-                                    .getKeysAndValues());
-                }
-                LOGGER.debug(logMessage.toString());
-            }
-            return records.size();
+                return records.size();
+            });
         });
     }
 
