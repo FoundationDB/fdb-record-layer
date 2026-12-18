@@ -166,7 +166,7 @@ test_block:
       # For this query, the planner was not promoting the integer A column coming from T4 leading to
       # serialization errors in RPC tests.
       - query: select a from t3 union all select a from t4
-      - supported_version: !current_version
+      - supported_version: 4.19.10.0
       - explain: "SCAN([IS T3]) | MAP (_.A AS A) ⊎ SCAN([IS T4]) | MAP (_.A AS A) | MAP (promote(_.A AS DOUBLE) AS A)"
       - unorderedResult: [{A: 1.0}, {A: 10.0}]
     -
@@ -195,7 +195,7 @@ test_block:
       - result: [{0}]
     -
       - query: select arr_st, arr_bigint from t8 union all select [(100, 101)], [100] from range(1, 2)
-      - supported_version: !current_version
+      - supported_version: 4.19.10.0
       - explain: "SCAN([IS T8]) | MAP (_.ARR_ST AS ARR_ST, _.ARR_BIGINT AS ARR_BIGINT) ⊎ TF range(promote(@c23 AS LONG), promote(@c25 AS LONG), STEP 1l) | MAP (array((@c11 AS _0, @c13 AS _1)) AS _0, array(@c11) AS _1) | MAP (promote(_._0 AS ARRAY(LONG AS A, LONG AS B)) AS _0, promote(_._1 AS ARRAY(LONG)) AS _1)"
       - resultMetadata: [{ARR_ST: {array: [S1, {A: BIGINT}, {B: BIGINT}]}}, {ARR_BIGINT: {array: BIGINT}}]
       - unorderedResult: [{[{1, 2}], [1, 2]}, {[{2, 3}], [2, 3]}, {[{6, 7}], !null _}, {[{7, 8}], [7, 8]}, {[{100, 101}], [100]}]

@@ -301,7 +301,7 @@ test_block:
       - unorderedResult: [{ [ {!l 1, !l 2} ]} ]
     -
       - query: select st1_array_alt(r.v) from nested
-      - supported_version: !current_version
+      - supported_version: 4.19.10.0
       - explain: "SCAN([IS NESTED]) | MAP (promote(array(promote(_.R.V AS LONG AS Y, LONG AS Z)) AS ARRAY(LONG AS Y, LONG AS Z)) AS _0)"
       - unorderedResult: [{ [ {y: !l 10, z: !l 100} ]},
                           { [ {y: !l 10, z: !l 100} ]},
@@ -355,7 +355,7 @@ test_block:
       - unorderedResult: [{ {y: 4, z: 2} }]
     -
       - query: select st1_constructor(5l) from range(1, 2)
-      - supported_version: !current_version
+      - supported_version: 4.19.10.0
       - explain: "TF range(promote(@c8 AS LONG), promote(@c10 AS LONG), STEP 1l) | MAP (promote((@c3 AS Y, 0l AS Z) AS LONG AS Y, LONG AS Z) AS _0)"
       - resultMetadata: [{_0: [ST1, {Y: BIGINT}, {Z: BIGINT}]}]
       - unorderedResult: [{ { Y: !l 5, Z: !l 0 } }]

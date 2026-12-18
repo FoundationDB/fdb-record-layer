@@ -18,7 +18,7 @@
 # limitations under the License.
 ---
 options:
-  supported_version: !current_version
+  supported_version: 4.19.10.0
 ---
 # The `device` table and its `device_by_fleet` index are the ones shown in the BIT_OR() and BIT_AND()
 # documentation pages. The index is what allows the GROUP BY queries below to be planned.

@@ -231,7 +231,7 @@ test_block:
     -
       # ENUM value matched against IN list of String values that can be promoted to the enum type
       - query: select a, g from ta where g in ('RED', 'GREEN')
-      - supported_version: !current_version
+      - supported_version: 4.19.10.0
       - explain: "ISCAN(F1 <,>) | FLATMAP q0 -> { TF explode(arrayDistinct(promote(@c9 AS ARRAY(ENUM<RED(0), GREEN(1), BLUE(2)>)))) | FILTER _._0 EQUALS q0.G AS q1 RETURN (q0.A AS A, q0.G AS G) }"
       - unorderedResult: [ { a: 0, g: 'RED' },
                            { a: 1, g: 'GREEN' },
@@ -240,7 +240,7 @@ test_block:
     -
       # UUID value matched against IN list of String values that can be promoted to UUID
       - query: select a, h from ta where h in ('0920df1c-be81-4ec1-8a06-2180226f051d', '2e60b129-ad99-499a-9cef-a27977640e93')
-      - supported_version: !current_version
+      - supported_version: 4.19.10.0
       - explain: "ISCAN(F1 <,>) | FLATMAP q0 -> { TF explode(arrayDistinct(promote(@c9 AS ARRAY(UUID)))) | FILTER _._0 EQUALS q0.H AS q1 RETURN (q0.A AS A, q0.H AS H) }"
       - unorderedResult: [ { a: 0, h: !uuid '0920df1c-be81-4ec1-8a06-2180226f051d' },
                            { a: 1, h: !uuid '2e60b129-ad99-499a-9cef-a27977640e93' } ]

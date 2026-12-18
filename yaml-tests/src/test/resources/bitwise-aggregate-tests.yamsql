@@ -21,7 +21,7 @@
 # (rather than their identity element) for an empty group or a group of only NULL values.
 ---
 options:
-    supported_version: !current_version
+    supported_version: 4.19.10.0
     connection_options:
       CASE_SENSITIVE_IDENTIFIERS: true
 ---

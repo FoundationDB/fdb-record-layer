@@ -22,7 +22,7 @@
 # 'ｱ' (U+FF71, half-width katakana A) < 'ｱｱ' < '😀' (U+1F600); String.compareTo (UTF-16 code units) puts '😀' first.
 ---
 options:
-    supported_version: !current_version
+    supported_version: 4.19.10.0
 ---
 schema_template:
     create table t(id bigint, a bigint, c bigint, v string, primary key(id))

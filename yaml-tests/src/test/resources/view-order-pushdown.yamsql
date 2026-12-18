@@ -18,7 +18,7 @@
 # limitations under the License.
 ---
 options:
-    supported_version: !current_version
+    supported_version: 4.19.10.0
 ---
 # ORDER BY over a view must plan like the same query written inline as a derived table, in either direction. The view
 # body must not introduce an ordering request of its own that hides the outer one: before the fix, every DESC query

@@ -22,7 +22,7 @@
 # whose non-NULL arrays are all empty yields an empty array.
 ---
 options:
-    supported_version: !current_version
+    supported_version: 4.19.10.0
     connection_options:
       CASE_SENSITIVE_IDENTIFIERS: true
 ---

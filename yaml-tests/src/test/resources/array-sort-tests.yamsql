@@ -22,7 +22,7 @@
 # its entries, so strings compare by their UTF-8 bytes. The sort is stable: elements with equal keys keep their order.
 ---
 options:
-    supported_version: !current_version
+    supported_version: 4.19.10.0
     connection_options:
       CASE_SENSITIVE_IDENTIFIERS: true
 ---
