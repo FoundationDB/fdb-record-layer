@@ -12,6 +12,11 @@ To build the Record Layer you only need an installed Java Development Kit as a p
 
 1. **Install a current JDK distribution** if you don’t already have one. Our CI/CD builds use [Eclipse Temurin](https://adoptium.net), but any distribution should work.
 
+1. Make sure that **JAVA_HOME** points to your installed JDK and is set in a startup file that non-interactive shells read too. The `gradlew` script uses this JDK to launch Gradle, including when run from scripts and coding agents. If you use zsh on macOS, consider adding the following line to `~/.zshenv`:
+   ```sh
+   export JAVA_HOME=$(/usr/libexec/java_home)
+   ```
+
 1. Optionally, **create your own fork** of the [FoundationDB/fdb-record-layer](https://github.com/FoundationDB/fdb-record-layer) repository. This is only needed if you intend to contribute. All changes are made by creating pull requests from your fork into the main repository; see our [contribution guidelines](https://github.com/FoundationDB/fdb-record-layer/blob/main/CONTRIBUTING.md).
 
 1. **Clone** the repository (or your own fork of it) to your development machine.
