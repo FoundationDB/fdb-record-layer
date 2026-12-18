@@ -6,10 +6,10 @@ in-query-union-sargable:
         ISCAN(NUM_VALUE2_NUM_VALUE3 [EQUALS q0._0]) | FILTER _.STR_VALUE_INDEXED EQUALS
         q1._0 } COMPARE BY (_.NUM_VALUE_3_INDEXED, _.REC_NO, _.STR_VALUE_INDEXED,
         _.NUM_VALUE_2)'
-    task_count: 2230
+    task_count: 2231
     task_total_time_ms: 51
     transform_count: 817
-    transform_time_ms: 21
+    transform_time_ms: 27
     transform_yield_count: 177
     insert_time_ms: 6
     insert_new_count: 282
@@ -21,10 +21,10 @@ in-query-union-sargable:
         ISCAN(NUM_VALUE2_NUM_VALUE3 [EQUALS q0._0]) | FILTER _.STR_VALUE_INDEXED EQUALS
         q1._0 } COMPARE BY (_.NUM_VALUE_3_INDEXED, _.REC_NO, _.STR_VALUE_INDEXED,
         _.NUM_VALUE_2)'
-    task_count: 2230
+    task_count: 2231
     task_total_time_ms: 51
     transform_count: 817
-    transform_time_ms: 21
+    transform_time_ms: 27
     transform_yield_count: 177
     insert_time_ms: 6
     insert_new_count: 282
@@ -36,10 +36,10 @@ in-query-union-sargable:
         ISCAN(NUM_VALUE2_NUM_VALUE3 [EQUALS q0._0]) | FILTER _.STR_VALUE_INDEXED EQUALS
         q1._0 } COMPARE BY (_.NUM_VALUE_3_INDEXED, _.REC_NO, _.STR_VALUE_INDEXED,
         _.NUM_VALUE_2)'
-    task_count: 2230
+    task_count: 2231
     task_total_time_ms: 51
     transform_count: 817
-    transform_time_ms: 21
+    transform_time_ms: 27
     transform_yield_count: 177
     insert_time_ms: 6
     insert_new_count: 282

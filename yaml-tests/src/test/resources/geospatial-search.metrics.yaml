@@ -4,12 +4,12 @@ geospatial-within-distance:
     ref: geospatial-search.yamsql:59
     explain: ISCAN(PLACES_GEO_IDX <,>:{WITHIN @c20 OF (promote(@c13 AS DOUBLE), promote(@c15
         AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ID AS ID, _.NAME AS NAME)
-    task_count: 291
-    task_total_time_ms: 74
+    task_count: 293
+    task_total_time_ms: 5
     transform_count: 87
-    transform_time_ms: 51
+    transform_time_ms: 2
     transform_yield_count: 32
-    insert_time_ms: 4
+    insert_time_ms: 0
     insert_new_count: 27
     insert_reused_count: 2
 -   query: EXPLAIN select id, name from places where haversine_distance(lat, lon,
@@ -17,10 +17,10 @@ geospatial-within-distance:
     ref: geospatial-search.yamsql:71
     explain: SCAN([IS PLACES]) | FILTER HaversineDistance(_.LAT, _.LON, @c13, @c15)
         LESS_THAN @c19 | MAP (_.ID AS ID, _.NAME AS NAME)
-    task_count: 242
-    task_total_time_ms: 18
+    task_count: 244
+    task_total_time_ms: 3
     transform_count: 72
-    transform_time_ms: 10
+    transform_time_ms: 2
     transform_yield_count: 29
     insert_time_ms: 0
     insert_new_count: 22
@@ -31,10 +31,10 @@ geospatial-within-distance:
     explain: ISCAN(PLACES_GEO_BY_ZONE_IDX [EQUALS promote(@c9 AS STRING)]:{WITHIN
         @c24 OF (promote(@c17 AS DOUBLE), promote(@c19 AS DOUBLE))}:<,> BY_DISTANCE)
         | MAP (_.ID AS ID, _.NAME AS NAME)
-    task_count: 380
-    task_total_time_ms: 30
+    task_count: 382
+    task_total_time_ms: 6
     transform_count: 109
-    transform_time_ms: 13
+    transform_time_ms: 3
     transform_yield_count: 38
     insert_time_ms: 1
     insert_new_count: 37
@@ -45,10 +45,10 @@ geospatial-filtered-index:
     ref: geospatial-search.yamsql:104
     explain: ISCAN(NORTHERN_GEO_IDX <,>:{WITHIN @c18 OF (promote(@c11 AS DOUBLE),
         promote(@c13 AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ID AS ID)
-    task_count: 393
-    task_total_time_ms: 10
+    task_count: 398
+    task_total_time_ms: 5
     transform_count: 113
-    transform_time_ms: 6
+    transform_time_ms: 2
     transform_yield_count: 40
     insert_time_ms: 0
     insert_new_count: 41
@@ -58,10 +58,10 @@ geospatial-filtered-index:
     ref: geospatial-search.yamsql:110
     explain: ISCAN(NORTHERN_GEO_IDX <,>:{WITHIN @c18 OF (promote(@c11 AS DOUBLE),
         promote(@c13 AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ID AS ID)
-    task_count: 393
-    task_total_time_ms: 10
+    task_count: 398
+    task_total_time_ms: 5
     transform_count: 113
-    transform_time_ms: 6
+    transform_time_ms: 2
     transform_yield_count: 40
     insert_time_ms: 0
     insert_new_count: 41
@@ -71,10 +71,10 @@ geospatial-filtered-index:
     ref: geospatial-search.yamsql:116
     explain: ISCAN(PLACES_GEO_IDX <,>:{WITHIN @c18 OF (promote(@c11 AS DOUBLE), promote(@c13
         AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ID AS ID)
-    task_count: 291
-    task_total_time_ms: 18
+    task_count: 293
+    task_total_time_ms: 3
     transform_count: 87
-    transform_time_ms: 9
+    transform_time_ms: 2
     transform_yield_count: 32
     insert_time_ms: 1
     insert_new_count: 27
@@ -84,10 +84,10 @@ geospatial-filtered-index:
     ref: geospatial-search.yamsql:123
     explain: ISCAN(NORTHERN_GEO_IDX <,>:{WITHIN @c23 OF (promote(@c16 AS DOUBLE),
         promote(@c18 AS DOUBLE))}:<,> BY_DISTANCE) | MAP (_.ID AS ID)
-    task_count: 362
-    task_total_time_ms: 19
+    task_count: 364
+    task_total_time_ms: 4
     transform_count: 106
-    transform_time_ms: 10
+    transform_time_ms: 2
     transform_yield_count: 37
     insert_time_ms: 1
     insert_new_count: 35

@@ -107,6 +107,11 @@ public class PlanningRuleSet extends CascadesRuleSet {
             new NormalizePredicatesRule(),
             new InComparisonToExplodeRule(),
             new SplitSelectExtractIndependentQuantifiersRule(),
+            // Try to eliminate further null-on-empty quantifiers from exploratory select boxes. This rule is the
+            // counterpart to `EliminateNullOnEmptyFinalRule` in the `RewritingRuleSet`. It can see predicates that only
+            // become null-rejecting after other planning rules have run, such as `IN` comparisons that
+            // `InComparisonToExplodeRule` turns into equalities, or predicates that `NormalizePredicatesRule` brings
+            // into conjunctive normal form.
             new EliminateNullOnEmptyRule(),
             new PartitionSelectRule(),
             new PartitionBinarySelectRule()

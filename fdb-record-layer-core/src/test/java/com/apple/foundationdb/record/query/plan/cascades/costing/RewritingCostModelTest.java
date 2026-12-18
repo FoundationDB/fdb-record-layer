@@ -43,6 +43,7 @@ import static com.apple.foundationdb.record.provider.foundationdb.query.FDBQuery
 import static com.apple.foundationdb.record.provider.foundationdb.query.FDBQueryGraphTestHelpers.exists;
 import static com.apple.foundationdb.record.provider.foundationdb.query.FDBQueryGraphTestHelpers.fieldPredicate;
 import static com.apple.foundationdb.record.provider.foundationdb.query.FDBQueryGraphTestHelpers.forEach;
+import static com.apple.foundationdb.record.provider.foundationdb.query.FDBQueryGraphTestHelpers.forEachWithNullOnEmpty;
 import static com.apple.foundationdb.record.provider.foundationdb.query.FDBQueryGraphTestHelpers.selectWithPredicates;
 import static com.apple.foundationdb.record.query.plan.cascades.RuleTestHelper.EQUALS_42;
 import static com.apple.foundationdb.record.query.plan.cascades.RuleTestHelper.baseT;
@@ -225,5 +226,30 @@ class RewritingCostModelTest {
         final SelectExpression expressionB = graphBBuilder.build().buildSelect();
 
         assertBetterThan(expressionB, expressionA);
+    }
+
+    /**
+     * Test that an expression without a null-on-empty quantifier is preferred over an otherwise identical expression
+     * with one. The following query:
+     * <pre>{@code
+     * SELECT a FROM (SELECT a, b FROM T) sq WHERE a = 42
+     * }</pre>
+     * should be preferred over the query:
+     * <pre>{@code
+     * SELECT a FROM (SELECT a, b FROM T) OR ELSE NULL sq WHERE a = 42
+     * }</pre>
+     */
+    @Test
+    void costModelPrefersNoNullOnEmptyQuantifiers() {
+        final Quantifier plainQuantifier = forEach(selectWithPredicates(baseT(), List.of("a", "b")));
+        final SelectExpression withoutNullOnEmpty = selectWithPredicates(plainQuantifier, List.of("a"),
+                fieldPredicate(plainQuantifier, "a", EQUALS_42));
+
+        final Quantifier nullOnEmptyQuantifier =
+                forEachWithNullOnEmpty(selectWithPredicates(baseT(), List.of("a", "b")));
+        final SelectExpression withNullOnEmpty = selectWithPredicates(nullOnEmptyQuantifier, List.of("a"),
+                fieldPredicate(nullOnEmptyQuantifier, "a", EQUALS_42));
+
+        assertBetterThan(withoutNullOnEmpty, withNullOnEmpty);
     }
 }
