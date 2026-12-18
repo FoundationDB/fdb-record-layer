@@ -1523,10 +1523,10 @@ q
   5 -> 4 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   6 -> 5 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   2 -> 1 [ label=<&nbsp;q53> label="q53" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
-}³
+}
 
-)agg-empty-table-tests-after-modificationsREXPLAIN select count(col1) from t3 having count(col1) is null or count(col1) > 100¯
-œíó•` ûÈú('0¡ò/82@ñISCAN(T3_I1 <,>) | MAP (_ AS _0) | AGG (count(_._0.COL1) AS _0) GROUP BY () | ON EMPTY NULL | FILTER coalesce_long(_._0._0, 0l) IS_NULL OR coalesce_long(_._0._0, 0l) GREATER_THAN promote(@c20 AS LONG) | MAP (coalesce_long(_._0._0, 0l) AS _0)digraph G {
+)agg-empty-table-tests-after-modificationsREXPLAIN select count(col1) from t3 having count(col1) is null or count(col1) > 100‰
+œíó•` ûÈú('0¡ò/82@ËISCAN(T3_I1 <,>) | MAP (_ AS _0) | AGG (count(_._0.COL1) AS _0) GROUP BY () | ON EMPTY NULL | FILTER coalesce_long(_._0._0, 0l) GREATER_THAN promote(@c20 AS LONG) | MAP (coalesce_long(_._0._0, 0l) AS _0)digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;
@@ -1543,10 +1543,10 @@ q
   6 -> 5 [ label=<&nbsp;q2> label="q2" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   7 -> 6 [ color="gray20" style="solid" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
   2 -> 1 [ label=<&nbsp;q82> label="q82" color="gray20" style="bold" fontname="courier" fontsize="8" arrowhead="normal" arrowtail="none" dir="both" ];
-}¢
+}ü
 v
-)agg-empty-table-tests-after-modificationsIEXPLAIN select count(*) from t3 having count(*) is null or count(*) > 100§
-œâËÍ` ù‹æ('0ÏF82@îISCAN(T3_I2 <,>) | MAP (_ AS _0) | AGG (count_star(*) AS _0) GROUP BY () | ON EMPTY NULL | FILTER coalesce_long(_._0._0, 0l) IS_NULL OR coalesce_long(_._0._0, 0l) GREATER_THAN promote(@c20 AS LONG) | MAP (coalesce_long(_._0._0, 0l) AS _0)˜digraph G {
+)agg-empty-table-tests-after-modificationsIEXPLAIN select count(*) from t3 having count(*) is null or count(*) > 100
+œâËÍ` ù‹æ('0ÏF82@ÈISCAN(T3_I2 <,>) | MAP (_ AS _0) | AGG (count_star(*) AS _0) GROUP BY () | ON EMPTY NULL | FILTER coalesce_long(_._0._0, 0l) GREATER_THAN promote(@c20 AS LONG) | MAP (coalesce_long(_._0._0, 0l) AS _0)˜digraph G {
   fontname=courier;
   rankdir=BT;
   splines=line;

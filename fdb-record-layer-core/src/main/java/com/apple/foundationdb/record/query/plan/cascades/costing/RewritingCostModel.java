@@ -26,6 +26,7 @@ import com.apple.foundationdb.record.query.plan.cascades.CascadesPlanner;
 import com.apple.foundationdb.record.query.plan.cascades.PlannerPhase;
 import com.apple.foundationdb.record.query.plan.cascades.expressions.RelationalExpression;
 import com.apple.foundationdb.record.query.plan.cascades.properties.PredicateCountByLevelProperty;
+import com.apple.foundationdb.record.query.plan.planning.BooleanPredicateNormalizer;
 import com.google.common.collect.ImmutableList;
 
 import javax.annotation.Nonnull;
@@ -34,7 +35,7 @@ import java.util.Set;
 
 import static com.apple.foundationdb.record.query.plan.cascades.properties.ExpressionCountProperty.selectCount;
 import static com.apple.foundationdb.record.query.plan.cascades.properties.ExpressionCountProperty.tableFunctionCount;
-import static com.apple.foundationdb.record.query.plan.cascades.properties.NormalizedResidualPredicateProperty.countNormalizedConjuncts;
+import static com.apple.foundationdb.record.query.plan.cascades.properties.NormalizedResidualPredicateProperty.normalizedPredicateMetrics;
 import static com.apple.foundationdb.record.query.plan.cascades.properties.PredicateCountByLevelProperty.predicateCountByLevel;
 
 /**
@@ -150,11 +151,16 @@ public class RewritingCostModel implements CascadesCostModel<RelationalExpressio
                            @Nonnull final RelationalExpression b) {
             //
             // Pick the expression which has the least number of conjuncts in the normalized form of
-            // its combined query predicates.
+            // its combined query predicates. If these are equal, pick the expression whose conjuncts have the
+            // smallest maximum number of disjuncts.
             //
-            final long aNormalizedConjuncts = countNormalizedConjuncts(a);
-            final long bNormalizedConjuncts = countNormalizedConjuncts(b);
-            return Long.compare(aNormalizedConjuncts, bNormalizedConjuncts);
+            final BooleanPredicateNormalizer.PredicateMetrics aMetrics = normalizedPredicateMetrics(a);
+            final BooleanPredicateNormalizer.PredicateMetrics bMetrics = normalizedPredicateMetrics(b);
+            final int conjunctsCompare = Long.compare(aMetrics.getNormalFormFullSize(), bMetrics.getNormalFormFullSize());
+            if (conjunctsCompare != 0) {
+                return conjunctsCompare;
+            }
+            return Integer.compare(aMetrics.getNormalFormMaximumNumMinors(), bMetrics.getNormalFormMaximumNumMinors());
         }
     }
 

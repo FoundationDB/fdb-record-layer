@@ -79,13 +79,17 @@ public final class NormalizedResidualPredicateProperty implements ExpressionProp
     }
 
     public static long countNormalizedConjuncts(@Nonnull RelationalExpression expression) {
+        return normalizedPredicateMetrics(expression).getNormalFormFullSize();
+    }
+
+    @Nonnull
+    public static BooleanPredicateNormalizer.PredicateMetrics normalizedPredicateMetrics(@Nonnull RelationalExpression expression) {
         final var magicPredicate = normalizedResidualPredicate().evaluate(expression);
         return magicPredicate.isTautology()
-                ? 0
+                ? new BooleanPredicateNormalizer.PredicateMetrics(0, 0, 0)
                 : BooleanPredicateNormalizer
                        .getDefaultInstanceForCnf()
-                       .getMetrics(magicPredicate)
-                       .getNormalFormFullSize();
+                       .getMetrics(magicPredicate);
     }
 
     public static class NormalizedResidualPredicateVisitor implements SimpleExpressionVisitor<QueryPredicate> {
