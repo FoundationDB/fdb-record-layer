@@ -67,7 +67,7 @@ class PendingWriteQueueAutoQATest extends FDBRecordStoreTestBase {
 
     @Test
     void replayQueuedOperationsExactlyAtLimitSucceeds() throws Exception {
-        // BUG AQA-11: replay fails with RETURN_LIMIT_REACHED after exactly maxEntriesToReplay rows, even if no more
+        // FIXED UPSTREAM AQA-11 (#5045): replay fails with RETURN_LIMIT_REACHED after exactly maxEntriesToReplay rows, even if no more
         // entries exist. Spec: PendingWriteQueue.maxEntriesToReplay javadoc, fails if the queue "has more than that
         // number of entries".
         // a queue holding exactly maxEntriesToReplay entries is not "more than" the limit, so replay must succeed

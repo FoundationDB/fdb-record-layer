@@ -31,3 +31,8 @@
 | fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/provider/foundationdb/FDBRecordStoreTest.java | 2026-11-23 | c5e862619 | 5 |
 | fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/query/plan/cascades/rules/PartitionBinarySelectRuleTest.java | 2026-12-16 | e93b2a893 | 6 |
 | fdb-relational-jdbc/src/test/java/com/apple/foundationdb/relational/jdbc/JDBCParameterizedQueryComparisonTest.java | 2026-12-16 | e93b2a893 | 5 |
+| fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/provider/foundationdb/OnlineIndexerWriteOnlyWithTrackingTest.java | 2026-12-18 | 5d4410e49 | 4 |
+| fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/provider/foundationdb/OnlineIndexingHeartbeatTest.java | 2026-12-18 | 5d4410e49 | 4 |
+| fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/provider/foundationdb/OnlineIndexerMultiTargetTest.java | 2026-12-18 | 5d4410e49 | 4 |
+| fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/provider/foundationdb/OnlineIndexerConflictsTest.java | 2026-12-18 | 5d4410e49 | 3 |
+| fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/provider/foundationdb/OnlineIndexerMergeTest.java | 2026-12-18 | 5d4410e49 | 5 |
