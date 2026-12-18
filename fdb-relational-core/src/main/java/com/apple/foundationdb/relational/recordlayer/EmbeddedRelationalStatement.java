@@ -63,7 +63,7 @@ public class EmbeddedRelationalStatement extends AbstractEmbeddedStatement imple
                 .fromRecordStore(store, options)
                 .fromDatabase(conn.getRecordLayerDatabase())
                 .withMetricsCollector(Assert.notNullUnchecked(conn.getMetricCollector()))
-                .withSchemaTemplate(conn.getTransaction().getBoundSchemaTemplateMaybe().orElse(conn.getSchemaTemplate()))
+                .withSchemaTemplate(conn.getBoundOrCatalogSchemaTemplate())
                 .build();
     }
 

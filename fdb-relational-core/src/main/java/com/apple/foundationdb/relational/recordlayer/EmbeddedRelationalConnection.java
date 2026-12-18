@@ -64,6 +64,7 @@ import java.sql.SQLWarning;
 import java.sql.Struct;
 import java.util.Arrays;
 import java.util.Locale;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
@@ -274,6 +275,19 @@ public class EmbeddedRelationalConnection implements RelationalConnection {
         } catch (SQLException sqle) {
             throw new RelationalException(sqle);
         }
+    }
+
+    /**
+     * Returns the schema template bound to the current transaction, if there is one, and otherwise loads the template
+     * of the current schema from the catalog. The catalog is only read when no template is bound.
+     *
+     * @return the schema template to plan against
+     * @throws RelationalException if the template has to be loaded and that fails
+     */
+    @Nonnull
+    public SchemaTemplate getBoundOrCatalogSchemaTemplate() throws RelationalException {
+        final Optional<SchemaTemplate> boundSchemaTemplate = getTransaction().getBoundSchemaTemplateMaybe();
+        return boundSchemaTemplate.isPresent() ? boundSchemaTemplate.get() : getSchemaTemplate();
     }
 
     @Nullable
