@@ -358,6 +358,8 @@ public final class OrderingProperty implements ExpressionProperty<Ordering> {
          */
         @Nonnull
         private static Ordering orderingOfExplode(@Nonnull final ExplodeValue explodeValue) {
+            // Only the sort keys of an ARRAY_SORT() are reported. A sorted explode (only an IN source, over primitives)
+            // re-sorts by the whole element, and a distinct one drops duplicates, so neither keeps the key order.
             if (explodeValue.isSorted() || explodeValue.isDistinct() ||
                     !(explodeValue.getCollectionValue() instanceof final ArraySortValue arraySortValue)) {
                 return Ordering.empty();
