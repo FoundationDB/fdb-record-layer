@@ -170,7 +170,7 @@ module Streams {
         stream {
             consume upstream with isEmpty = true {
                 case .value(next):
-                    yield #nullable(next)
+                    yield next
                     continue false
                 case .end:
                     if isEmpty {

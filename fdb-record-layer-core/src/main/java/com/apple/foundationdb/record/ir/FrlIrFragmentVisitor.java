@@ -1976,7 +1976,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             final IType statedType = assignment.type() == null ? null : type(assignment.type());
             final Inferred value = infer(assignment.expression(),
                     statedType == null ? null : TypeInference.known(statedType),
-                    "the expression of an assignment must be of the type stated for the variable");
+                    "the expression of an assignment must be of the type stated for the variable or of a "
+                            + "subtype of it");
             final String name = name(assignment.identifier());
             scope.declareVariable(name, statedType == null ? value.type() : TypeInference.known(statedType));
             return new PendingStatement(() -> {
@@ -1997,7 +1998,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                 throw new IllegalArgumentException(YIELD_OUTSIDE_STREAM);
             }
             final Inferred value = infer(ctx.yieldValue().expression(), elementType,
-                    "a yielded value must be of the element type of its stream");
+                    "a yielded value must be of the element type of its stream or of a subtype of it");
             return new PendingStatement(() -> new IYieldFragment(value.builder().get()), null);
         }
 
@@ -2044,7 +2045,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                     "a return has no value if the result type of its function or closure is void");
             target.addValueReturn();
             final Inferred inferredValue = infer(value, target.resultType(),
-                    "the value of a return must be of the result type of its function or closure");
+                    "the value of a return must be of the result type of its function or closure, or of a "
+                            + "subtype of that type");
             return new PendingStatement(() -> new IReturnFragment(inferredValue.builder().get()), null);
         }
 
@@ -2358,7 +2360,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         @Override
         public PendingStatement visitExpressionStatement(@Nonnull final FrlIrParser.ExpressionStatementContext ctx) {
             final Inferred value = infer(ctx.expression(), expectedValue,
-                    "the value of a body must be of the result type of its function or closure");
+                    "the value of a body must be of the result type of its function or closure, or of a "
+                            + "subtype of that type");
             return new PendingStatement(() -> value.builder().get(), value.type());
         }
     }

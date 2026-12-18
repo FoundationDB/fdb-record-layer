@@ -24,14 +24,15 @@ package com.apple.foundationdb.record.runtime.frlir
 // The logic operators of Cascades, as a module of the runtime. Each function is a built-in function of
 // RelOpValue or NotValue, with its Cascades name, and each physical operator of RelOpValue over types that FRL-IR
 // has is a variant. The comment after a variant names its physical operator. A call whose operands differ in their
-// nullability writes the key, as in x <<int?, int?> y: then an operand that is not nullable stands for a nullable
-// parameter. Left out for now: and, or, in, like, exists, and the physical operators for operands of the types
-// UNKNOWN, NULL, and NONE (null and [] take their type from the context) or of ENUM, ARRAY, and VECTOR (the key of a
-// variant is one concrete type).
+// nullability calls the variant for nullable operands without type arguments: with x: int and y: int?, x < y calls
+// lt<int?, int?>, and x is a valid operand as it is. Left out for now: and, or, in, like, exists, and the physical
+// operators for operands of the types UNKNOWN, NULL, and NONE (null and [] take their type from the context) or of
+// ENUM, ARRAY, and VECTOR (the key of a variant is one concrete type).
 module Logic {
     // null if an operand is null, as in BinaryPhysicalOperator.eval. Each physical operator has two variants: one for
     // non-null operands with a non-null result, and one for nullable operands with a nullable result. A call with
-    // non-null operands selects the first, and a call with nullable operands the second.
+    // non-null operands selects the first, also where a nullable result is expected, because it gives fewer
+    // nullability differences. A call with a nullable operand selects the second.
     @infix("==") overloaded func equals<A, B>(_ a: A, _ b: B)
     extern variant func equals<boolean, boolean>(_ a: boolean, _ b: boolean) -> boolean      // EQ_BB
     extern variant func equals<boolean?, boolean?>(_ a: boolean?, _ b: boolean?) -> boolean? // EQ_BB
@@ -313,8 +314,8 @@ module Logic {
     extern variant func gte<string?, uuid?>(_ a: string?, _ b: uuid?) -> boolean?         // GTE_SID
 
     // In the next four functions, null has a meaning, and the result is never null. So each physical operator has one
-    // variant, for nullable operands. A call with a non-null operand writes the key, as in isNull<int?>(x), or it
-    // converts the operand, as in isNull(#nullable(x)).
+    // variant, for nullable operands. A non-null operand is a valid operand as it is: with x: int, isNull(x) calls
+    // isNull<int?>.
     overloaded func isDistinctFrom<A, B>(_ a: A, _ b: B)
     extern variant func isDistinctFrom<boolean?, boolean?>(_ a: boolean?,
                                                            _ b: boolean?) -> boolean // IS_DISTINCT_FROM_BB

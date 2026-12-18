@@ -78,7 +78,7 @@ module Sets {
             -> stream<R> {
         merge(legs, key: key, reverse: reverse, end: .ANY_LEG) { entries in
             if allPresent(entries) {
-                return #nullable(result(presentValues(entries)))
+                return result(presentValues(entries))
             }
             return null
         }
@@ -105,7 +105,7 @@ module Sets {
         merge(legs, key: key, reverse: reverse, end: .FIRST_LEG) { entries in
             if let first = entries[0] {
                 if presentCount(entries) == 1 {
-                    return #nullable(first)
+                    return first
                 }
             }
             return null
