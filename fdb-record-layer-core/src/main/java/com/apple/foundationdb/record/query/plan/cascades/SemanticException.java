@@ -119,6 +119,23 @@ public class SemanticException extends RecordCoreException {
         }
     }
 
+    /**
+     * Throws a {@link SemanticException} with one key-value pair of log info if a condition does not hold.
+     *
+     * @param condition the condition that must hold
+     * @param errorCode the error code
+     * @param additionalErrorMessage a static message that supplements the error code's message
+     * @param logKey the key of the log info
+     * @param logValue the value of the log info
+     */
+    public static void check(final boolean condition, @Nonnull final ErrorCode errorCode,
+                             @Nonnull final String additionalErrorMessage, @Nonnull final Object logKey,
+                             @Nullable final Object logValue) {
+        if (!condition) {
+            throw newException(errorCode, additionalErrorMessage).addLogInfo(logKey, logValue);
+        }
+    }
+
     public static void fail(@Nonnull final ErrorCode message, @Nonnull final String additionalErrorMessage) {
         throw new SemanticException(message, additionalErrorMessage);
     }

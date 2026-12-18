@@ -283,8 +283,9 @@ public class ArraySortValue extends AbstractValue implements ValueWithChild {
         final Type type = array.getResultType();
         if (!arguments.hasOrderingParts()) {
             final Type elementType = elementType(type);
-            checkArgument(isOrderable(elementType), "ARRAY_SORT() without ORDER BY requires an array of a primitive type",
-                    LogMessageKeys.ACTUAL_TYPE, type);
+            SemanticException.check(isOrderable(elementType),
+                    SemanticException.ErrorCode.FUNCTION_UNDEFINED_FOR_GIVEN_ARGUMENT_TYPES,
+                    "ARRAY_SORT() without ORDER BY requires an array of a primitive type", LogMessageKeys.ACTUAL_TYPE, type);
             return new ArraySortValue(array, List.of());
         }
         final Type elementType = recordElementType(type);
@@ -304,16 +305,18 @@ public class ArraySortValue extends AbstractValue implements ValueWithChild {
 
     @Nonnull
     private static Type elementType(@Nonnull final Type type) {
-        checkArgument(type.isArray(), "unsupported argument type for ARRAY_SORT, expected an ARRAY",
-                LogMessageKeys.ACTUAL_TYPE, type);
+        SemanticException.check(type.isArray(),
+                SemanticException.ErrorCode.FUNCTION_UNDEFINED_FOR_GIVEN_ARGUMENT_TYPES,
+                "unsupported argument type for ARRAY_SORT, expected an ARRAY", LogMessageKeys.ACTUAL_TYPE, type);
         return Objects.requireNonNull(((Type.Array)type).getElementType());
     }
 
     @Nonnull
     private static Type recordElementType(@Nonnull final Type type) {
         final Type elementType = elementType(type);
-        checkArgument(elementType.isRecord(), "ARRAY_SORT() with ORDER BY requires an array of structs",
-                LogMessageKeys.ACTUAL_TYPE, type);
+        SemanticException.check(elementType.isRecord(),
+                SemanticException.ErrorCode.FUNCTION_UNDEFINED_FOR_GIVEN_ARGUMENT_TYPES,
+                "ARRAY_SORT() with ORDER BY requires an array of structs", LogMessageKeys.ACTUAL_TYPE, type);
         return elementType;
     }
 
@@ -330,8 +333,9 @@ public class ArraySortValue extends AbstractValue implements ValueWithChild {
                     "ARRAY_SORT() sort key is not a field of the array elements", e)
                     .addLogInfo(LogMessageKeys.FIELD_NAME, fieldNames);
         }
-        checkArgument(isOrderable(fieldPath.getLastFieldType()), "ARRAY_SORT() sort key is not of a primitive type",
-                LogMessageKeys.FIELD_NAME, fieldNames);
+        SemanticException.check(isOrderable(fieldPath.getLastFieldType()),
+                SemanticException.ErrorCode.FUNCTION_UNDEFINED_FOR_GIVEN_ARGUMENT_TYPES,
+                "ARRAY_SORT() sort key is not of a primitive type", LogMessageKeys.FIELD_NAME, fieldNames);
         return fieldPath;
     }
 
@@ -340,14 +344,6 @@ public class ArraySortValue extends AbstractValue implements ValueWithChild {
      */
     private static boolean isOrderable(@Nonnull final Type type) {
         return type.isPrimitive() && !type.isVector();
-    }
-
-    private static void checkArgument(final boolean condition, @Nonnull final String message,
-                                      @Nonnull final LogMessageKeys key, @Nullable final Object value) {
-        if (!condition) {
-            throw SemanticException.newException(
-                    SemanticException.ErrorCode.FUNCTION_UNDEFINED_FOR_GIVEN_ARGUMENT_TYPES, message).addLogInfo(key, value);
-        }
     }
 
     /**
