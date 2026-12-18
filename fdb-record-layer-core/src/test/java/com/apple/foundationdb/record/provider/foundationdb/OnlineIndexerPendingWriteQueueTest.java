@@ -1253,6 +1253,24 @@ class OnlineIndexerPendingWriteQueueTest extends OnlineIndexerTest {
         scrubAndValidate(List.of(myIndex));
     }
 
+    @Test
+    void markIndexReadableRejectsIndexWithQueuedWrites() {
+        // Marking a built write-only-with-queue index readable directly on the store must fail while its queue holds
+        // writes, leaving the index and its queued writes unchanged, instead of erasing the queue.
+        final List<Integer> queuedRecNos = List.of(1, 3);
+        builtWriteOnlyWithQueueIndexWithQueuedWrites(queuedRecNos);
+
+        try (FDBRecordContext context = openContext()) {
+            assertThrows(FDBRecordStore.IndexNotBuiltException.class,
+                    () -> context.asyncToSync(FDBStoreTimer.Waits.WAIT_ONLINE_BUILD_INDEX, recordStore.markIndexReadable(myIndex)));
+        }
+        try (FDBRecordContext context = openContext()) {
+            assertEquals(IndexState.WRITE_ONLY_WITH_QUEUE, recordStore.getIndexState(myIndex));
+            context.commit();
+        }
+        assertEquals(queuedRecNos.size(), queueSizeCounter(myIndex).intValue());
+    }
+
     private void builtWriteOnlyWithQueueIndexWithQueuedWrites(@Nonnull final List<Integer> queuedRecNos) {
         populateEvenRecords(0);
         openSimpleMetaData(allIndexesHook(List.of(myIndex)));
