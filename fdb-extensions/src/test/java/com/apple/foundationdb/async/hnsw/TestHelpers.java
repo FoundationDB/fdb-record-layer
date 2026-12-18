@@ -70,6 +70,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
@@ -86,6 +87,15 @@ import static org.assertj.core.api.Assertions.within;
 @SuppressWarnings("checkstyle:AbbreviationAsWordInName")
 class TestHelpers {
     private static final Logger logger = LoggerFactory.getLogger(TestHelpers.class);
+
+    private static final int INITIAL_BATCH_SIZE = 200;
+    private static final int MIN_BATCH_SIZE = 1;
+    private static final int MAX_BATCH_SIZE = 500;
+    /**
+     * Wall-clock time each insert batch (one transaction) should take: under FDB's 5s transaction limit, while big
+     * enough to amortize the per-transaction open/commit overhead.
+     */
+    private static final long TARGET_BATCH_NANOS = TimeUnit.SECONDS.toNanos(4);
 
     static void dumpQueryResults(@Nonnull final Path tempDir, @Nonnull final String prefix, final int layer,
                                  @Nonnull final List<? extends ResultEntry> results) throws Exception {
@@ -139,38 +149,126 @@ class TestHelpers {
         });
     }
 
+    /**
+     * Inserts the SIFT small dataset in adaptively sized batches. Every batch is run through
+     * {@link Database#runAsync}, so retryable failures (conflicts, {@code transaction_too_old}, commit errors, ...)
+     * re-invoke the batch body. Each such retry shrinks the shared batch size by 25%, so a batch that is too big or
+     * too slow to commit converges on a size that does. The batch size recovers slowly after batches that succeed
+     * on their first attempt. Progress is logged after every batch and a summary is logged in a {@code finally}
+     * block, so the log shows how far the load got even if the caller times out.
+     */
     static List<PrimaryKeyAndVector> insertSIFTSmall(@Nonnull final Database db,
                                                      @Nonnull final HNSW hnsw) throws Exception {
         final Path siftSmallPath = Paths.get(".out/extracted/siftsmall/siftsmall_base.fvecs");
 
-        final ImmutableList.Builder<PrimaryKeyAndVector> insertedDataBuilder = ImmutableList.builder();
-
+        final List<DoubleRealVector> vectors = Lists.newArrayList();
         try (final var fileChannel = FileChannel.open(siftSmallPath, StandardOpenOption.READ)) {
-            final Iterator<DoubleRealVector> vectorIterator = new StoredVecsIterator.StoredFVecsIterator(fileChannel);
-
-            final int batchSize = 50;
-            int i = 0;
-            while (vectorIterator.hasNext()) {
-                final List<DoubleRealVector> batch =
-                        Lists.newArrayList(Iterators.limit(vectorIterator, batchSize));
-                final long currentBatchStart = i;
-                final List<PrimaryKeyAndVector> insertedInBatch =
-                        basicInsertBatch(db, hnsw, batchSize, i,
-                                (tr, nextId) -> {
-                                    final int indexInBatch = Math.toIntExact(nextId - currentBatchStart);
-                                    if (indexInBatch >= batch.size()) {
-                                        return null;
-                                    }
-                                    final Tuple currentPrimaryKey = CommonTestHelpers.createPrimaryKey(nextId);
-                                    final DoubleRealVector doubleVector = batch.get(indexInBatch);
-                                    return new PrimaryKeyAndVector(currentPrimaryKey, doubleVector);
-                                });
-                insertedDataBuilder.addAll(insertedInBatch);
-                i += insertedInBatch.size();
-            }
-            assertThat(i).isEqualTo(10000);
+            Iterators.addAll(vectors, new StoredVecsIterator.StoredFVecsIterator(fileChannel));
         }
+        final int total = vectors.size();
+
+        final TestOnReadListener onReadListener = (TestOnReadListener)hnsw.getOnReadListener();
+        final TestOnWriteListener onWriteListener = (TestOnWriteListener)hnsw.getOnWriteListener();
+
+        final ImmutableList.Builder<PrimaryKeyAndVector> insertedDataBuilder = ImmutableList.builder();
+        final AtomicInteger batchSize = new AtomicInteger(INITIAL_BATCH_SIZE);
+        int minBatchSize = INITIAL_BATCH_SIZE;
+        int maxBatchSize = INITIAL_BATCH_SIZE;
+        int numBatches = 0;
+        int numRetries = 0;
+        int next = 0;
+        final long beginTs = System.nanoTime();
+        try {
+            while (next < total) {
+                final int start = next;
+                final AtomicInteger attempts = new AtomicInteger();
+                final long batchBeginTs = System.nanoTime();
+                final List<PrimaryKeyAndVector> insertedInBatch = runAsyncToSync(db, tr -> {
+                    final int attempt = attempts.getAndIncrement();
+                    if (attempt > 0) {
+                        final int oldSize = batchSize.get();
+                        final int newSize =
+                                batchSize.updateAndGet(size -> Math.max(MIN_BATCH_SIZE, size * 3 / 4));
+                        logger.warn("retrying batch at startId={} attempt={} batchSize {} -> {}",
+                                start, attempt + 1, oldSize, newSize);
+                    }
+                    onWriteListener.reset();
+                    onReadListener.reset();
+                    final int size = Math.min(batchSize.get(), total - start);
+                    return insertVectors(tr, hnsw, vectors.subList(start, start + size), start)
+                            .whenComplete((result, error) -> {
+                                if (error != null) {
+                                    logger.warn("failed to insert batch startId={} batchSize={} attempt={}",
+                                            start, size, attempt + 1, error);
+                                }
+                            });
+                });
+
+                insertedDataBuilder.addAll(insertedInBatch);
+                next += insertedInBatch.size();
+                numBatches++;
+                final int batchRetries = attempts.get() - 1;
+                numRetries += batchRetries;
+                final int usedSize = insertedInBatch.size();
+                minBatchSize = Math.min(minBatchSize, usedSize);
+                maxBatchSize = Math.max(maxBatchSize, usedSize);
+
+                final long nowTs = System.nanoTime();
+                logger.info("inserted {}/{} ({}%) batchSize={} attempts={} batchMs={} totalRecordsPerSec={} " +
+                                "readCounts={}, readBytes={}",
+                        next, total, String.format(Locale.ROOT, "%.1f", 100.0d * next / total), usedSize,
+                        attempts.get(), TimeUnit.NANOSECONDS.toMillis(nowTs - batchBeginTs),
+                        String.format(Locale.ROOT, "%.1f", recordsPerSecond(next, nowTs - beginTs)),
+                        onReadListener.getNodeCountByLayer(), onReadListener.getBytesReadByLayer());
+
+                if (batchRetries == 0) {
+                    // Aim for batches that take about TARGET_BATCH_NANOS (FDB aborts transactions older than 5s),
+                    // moving halfway toward the ideal size so one noisy batch doesn't swing the size wildly. A batch
+                    // with retries is skipped: its elapsed time includes failed attempts and the size already shrank.
+                    final long nanosPerRecord = Math.max(1L, (nowTs - batchBeginTs) / usedSize);
+                    final long idealSize = TARGET_BATCH_NANOS / nanosPerRecord;
+                    // Growth is capped at 25% per batch: a cheap early batch on a small graph badly underestimates
+                    // the cost of later ones (a jump from 200 to 325 hit transaction_too_old in the nightly).
+                    final int newSize = (int)Math.max(MIN_BATCH_SIZE,
+                            Math.min(Math.min(MAX_BATCH_SIZE, usedSize * 5L / 4 + 1), (usedSize + idealSize + 1) / 2));
+                    if (newSize != batchSize.get()) {
+                        logger.info("adjusting batchSize {} -> {} (batch took {}ms, target {}ms)",
+                                batchSize.get(), newSize, TimeUnit.NANOSECONDS.toMillis(nowTs - batchBeginTs),
+                                TimeUnit.NANOSECONDS.toMillis(TARGET_BATCH_NANOS));
+                        batchSize.set(newSize);
+                    }
+                }
+            }
+        } finally {
+            final long elapsedNanos = System.nanoTime() - beginTs;
+            logger.info("SIFT small insert summary: inserted={}/{} elapsedMs={} batches={} retries={} " +
+                            "currentBatchSize={} minBatchSize={} maxBatchSize={} recordsPerSec={}",
+                    next, total, TimeUnit.NANOSECONDS.toMillis(elapsedNanos), numBatches, numRetries,
+                    batchSize.get(), minBatchSize, maxBatchSize,
+                    String.format(Locale.ROOT, "%.1f", recordsPerSecond(next, elapsedNanos)));
+        }
+        assertThat(next).isEqualTo(10000);
         return insertedDataBuilder.build();
+    }
+
+    private static double recordsPerSecond(final int records, final long elapsedNanos) {
+        return elapsedNanos <= 0 ? 0.0d : records / (elapsedNanos / 1_000_000_000.0d);
+    }
+
+    @Nonnull
+    private static CompletableFuture<List<PrimaryKeyAndVector>> insertVectors(@Nonnull final Transaction tr,
+                                                                              @Nonnull final HNSW hnsw,
+                                                                              @Nonnull final List<DoubleRealVector> vectors,
+                                                                              final long firstId) {
+        final ImmutableList.Builder<PrimaryKeyAndVector> data = ImmutableList.builder();
+        CompletableFuture<Void> future = CompletableFuture.completedFuture(null);
+        for (int i = 0; i < vectors.size(); i++) {
+            final PrimaryKeyAndVector record =
+                    new PrimaryKeyAndVector(CommonTestHelpers.createPrimaryKey(firstId + i), vectors.get(i));
+            data.add(record);
+            future = future.thenCompose(ignored -> hnsw.insert(tr, record.primaryKey(), record.vector(), null));
+        }
+        return future.thenApply(ignored -> data.build());
     }
 
     static void validateSIFTSmall(@Nonnull final Database db,

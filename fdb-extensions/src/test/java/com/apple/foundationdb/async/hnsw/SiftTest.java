@@ -118,7 +118,7 @@ class SiftTest implements BaseTest {
     }
 
     @BeforeAll
-    @Timeout(value = 10, unit = TimeUnit.MINUTES)
+    @Timeout(value = 20, unit = TimeUnit.MINUTES)
     public static void setUpDb() throws Exception {
         db = dbExtension.getDatabase();
 
