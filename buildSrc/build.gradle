@@ -46,7 +46,7 @@ jacoco {
 
 java {
     toolchain {
-        languageVersion = JavaLanguageVersion.of(21)
+        languageVersion = JavaLanguageVersion.of(25)
     }
 
     // Java 17, matching the rest of the repository, which targets Java 17 language compatibility.

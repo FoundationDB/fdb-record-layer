@@ -255,7 +255,7 @@ public class TransformedRecordSerializer<M extends Message> implements RecordSer
         }
         byte[] decompressed = new byte[decompressedLength];
 
-        // `Deflater` is `AutoCloseable` as of JDK 25, but the build targets Java 17. So we explicitly call
+        // `Inflater` is `AutoCloseable` as of JDK 25, but the build targets Java 17. So we explicitly call
         // `end()` in `finally` and suppress `PMD.CloseResource` for the time being.
         @SuppressWarnings("PMD.CloseResource")
         Inflater decompressor = new Inflater();

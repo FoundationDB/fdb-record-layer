@@ -36,7 +36,6 @@ public interface StatementBuilderFactory {
     @Nonnull
     UpdateStatement.Builder updateStatementBuilder(@Nonnull String updateQuery);
 
-    // Note: This method should not exist. Instead, the metadata itself should hold the synonym information.
     // TODO Remove this method once (TODO ([POST] Synonym support in Relational Metadata) is implemented.
     /**
      * Generates an {@link UpdateStatement.Builder} from a given SQL statement using the provided map of column synonyms.
@@ -51,7 +50,6 @@ public interface StatementBuilderFactory {
     @Nonnull
     UpdateStatement.Builder updateStatementBuilder(@Nonnull ParseTreeInfo parseTree);
 
-    // Note: This method should not exist. Instead, the metadata itself should hold the synonym information.
     // TODO Remove this method once (TODO ([POST] Synonym support in Relational Metadata) is implemented.
     /**
      * Generates an {@link UpdateStatement.Builder} from a given update parse tree using the provided map of column synonyms.
