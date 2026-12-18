@@ -130,7 +130,6 @@ public sealed interface CallSiteArguments {
         return !getWindowSpecification().isNone();
     }
 
-
     default boolean hasOptions() {
         return !getOptions().isEmpty();
     }
