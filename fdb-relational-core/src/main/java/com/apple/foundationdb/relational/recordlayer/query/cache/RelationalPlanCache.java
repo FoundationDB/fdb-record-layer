@@ -59,6 +59,14 @@ public final class RelationalPlanCache extends AvailabilityAwareMultiStageCache<
     @Nonnull
     private static final TimeUnit DEFAULT_TERTIARY_TTL_TIME_UNIT = TimeUnit.MILLISECONDS;
 
+    /**
+     * The policy of the default mode: a single availability key, the empty set, so that the readable indexes in the
+     * query key alone decide which plans a lookup sees.
+     */
+    @Nonnull
+    private static final AvailabilityPolicy<Set<String>, Plan<?>> ONLY_READABLE_INDEXES_POLICY =
+            AvailabilityPolicy.singleKey(ImmutableSet.of());
+
     private final boolean indexAvailability;
 
     @SuppressWarnings("PMD.ExcessiveParameterList") // mirrors the builder, one parameter per setting
@@ -77,7 +85,7 @@ public final class RelationalPlanCache extends AvailabilityAwareMultiStageCache<
                                 @Nullable final Executor secondaryExecutor,
                                 @Nullable final Executor tertiaryExecutor,
                                 @Nullable final Ticker ticker) {
-        super(indexAvailability ? IndexAvailabilityPolicy.INSTANCE : ReadableIndexesPolicy.INSTANCE,
+        super(indexAvailability ? IndexAvailabilityPolicy.INSTANCE : ONLY_READABLE_INDEXES_POLICY,
                 size, secondarySize, indexAvailability ? availabilitySize : 1, tertiarySize, ttl, ttlTimeUnit,
                 secondaryTtl, secondaryTtlTimeUnit, tertiaryTtl, tertiaryTtlTimeUnit, executor, secondaryExecutor,
                 tertiaryExecutor, ticker);
@@ -94,53 +102,14 @@ public final class RelationalPlanCache extends AvailabilityAwareMultiStageCache<
     }
 
     /**
-     * The policy of the default mode: a single availability key, the empty set, so that the readable indexes in the
-     * query key alone decide which plans a lookup sees.
-     */
-    private static final class ReadableIndexesPolicy implements AvailabilityPolicy<Set<String>, Plan<?>> {
-        @Nonnull
-        private static final ReadableIndexesPolicy INSTANCE = new ReadableIndexesPolicy();
-
-        @Nonnull
-        @Override
-        public Set<String> fixedScope() {
-            return ImmutableSet.of();
-        }
-
-        @Nonnull
-        @Override
-        public Set<String> scopeOf(@Nonnull final Plan<?> value) {
-            return ImmutableSet.of();
-        }
-
-        @Nonnull
-        @Override
-        public Set<String> keyOf(@Nullable final Set<String> requested, @Nonnull final Set<String> scope) {
-            return ImmutableSet.of();
-        }
-
-        @Override
-        public boolean canServe(@Nonnull final Set<String> requested, @Nonnull final Set<String> storedUnder,
-                                @Nonnull final Plan<?> value) {
-            return true;
-        }
-    }
-
-    /**
      * The policy of the index-availability mode. The scope of a query is every index its query could use; a lookup's
-     * availability key is the record store's readable indexes restricted to that scope; and a plan stored under one key
-     * serves a lookup under another if the lookup has no readable index the plan was made without, and every index the
-     * plan uses is readable.
+     * availability key is the record store's readable indexes restricted to that scope; and a plan produced under one key
+     * may be served under another if no index is readable under it that was not readable when the plan was made, and
+     * every index the plan uses is readable under it.
      */
-    static final class IndexAvailabilityPolicy implements AvailabilityPolicy<Set<String>, Plan<?>> {
+    private static final class IndexAvailabilityPolicy implements AvailabilityPolicy<Set<String>, Plan<?>> {
         @Nonnull
         static final IndexAvailabilityPolicy INSTANCE = new IndexAvailabilityPolicy();
-
-        @Nullable
-        @Override
-        public Set<String> fixedScope() {
-            return null;
-        }
 
         @Nonnull
         @Override
@@ -157,16 +126,28 @@ public final class RelationalPlanCache extends AvailabilityAwareMultiStageCache<
             return requested == null ? ImmutableSet.copyOf(scope) : Sets.intersection(requested, scope).immutableCopy();
         }
 
+        /**
+         * Returns whether a plan produced under {@code producedUnder} may be served under {@code servedUnder}. Both keys
+         * are readable indexes restricted to the query's scope, so only indexes the query could use count.
+         * <ul>
+         *     <li>{@code producedUnder.containsAll(servedUnder)} (optimality): every index readable now was readable when
+         *     the plan was made, so the planner already considered every plan available now and chose this one.
+         *     Planning again would find nothing better, given the same planner configuration and cost model.</li>
+         *     <li>{@code servedUnder.containsAll(usedIndexes(value))} (correctness): every index the plan reads is
+         *     readable now, so the plan can run.</li>
+         * </ul>
+         * Dropping the first condition would only cost plan quality; dropping the second would serve plans that fail.
+         */
         @Override
-        public boolean canServe(@Nonnull final Set<String> requested, @Nonnull final Set<String> storedUnder,
-                                @Nonnull final Plan<?> value) {
-            return storedUnder.containsAll(requested) && requested.containsAll(usedIndexes(value));
+        public boolean canServe(@Nonnull final Set<String> servedUnder, @Nonnull final Set<String> producedUnder,
+                                @Nonnull final Plan<?> plan) {
+            return producedUnder.containsAll(servedUnder) && servedUnder.containsAll(usedIndexes(plan));
         }
 
         @Nonnull
-        private static Set<String> usedIndexes(@Nonnull final Plan<?> value) {
-            if (value instanceof QueryPlan.PhysicalQueryPlan) {
-                return ((QueryPlan.PhysicalQueryPlan)value).getRecordQueryPlan().getUsedIndexes();
+        private static Set<String> usedIndexes(@Nonnull final Plan<?> plan) {
+            if (plan instanceof QueryPlan.PhysicalQueryPlan physicalQueryPlan) {
+                return physicalQueryPlan.getRecordQueryPlan().getUsedIndexes();
             }
             return ImmutableSet.of();
         }

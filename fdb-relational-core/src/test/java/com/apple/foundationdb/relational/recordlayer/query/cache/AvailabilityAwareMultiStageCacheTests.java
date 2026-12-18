@@ -42,25 +42,21 @@ class AvailabilityAwareMultiStageCacheTests {
 
     private static final String TEMPLATE = "template";
     private static final String QUERY = "query";
-    private static final Set<String> SCOPE = Set.of("a", "b", "c");
+    private static final Set<String> POSSIBLY_USED_INDEXES = Set.of("a", "b", "c");
 
     /**
-     * A cached value: a named plan that uses some indexes, for a query that could use the indexes of its scope.
+     * A cached value: a named plan, the indexes its query could use (its scope, as
+     * {@code PhysicalQueryPlan.getPossiblyUsedIndexes()}) and the indexes it uses (as
+     * {@code RecordQueryPlan.getUsedIndexes()}).
      */
-    private record Plan(@Nonnull String name, @Nonnull Set<String> scope, @Nonnull Set<String> used) {
+    private record Plan(@Nonnull String name, @Nonnull Set<String> possiblyUsedIndexes, @Nonnull Set<String> usedIndexes) {
     }
 
     private static final AvailabilityPolicy<Set<String>, Plan> INDEX_AVAILABILITY = new AvailabilityPolicy<>() {
-        @Nullable
-        @Override
-        public Set<String> fixedScope() {
-            return null;
-        }
-
         @Nonnull
         @Override
         public Set<String> scopeOf(@Nonnull final Plan value) {
-            return value.scope();
+            return value.possiblyUsedIndexes();
         }
 
         @Nonnull
@@ -70,9 +66,9 @@ class AvailabilityAwareMultiStageCacheTests {
         }
 
         @Override
-        public boolean canServe(@Nonnull final Set<String> requested, @Nonnull final Set<String> storedUnder,
+        public boolean canServe(@Nonnull final Set<String> servedUnder, @Nonnull final Set<String> producedUnder,
                                 @Nonnull final Plan value) {
-            return storedUnder.containsAll(requested) && requested.containsAll(value.used());
+            return producedUnder.containsAll(servedUnder) && servedUnder.containsAll(value.usedIndexes());
         }
     };
 
@@ -110,7 +106,7 @@ class AvailabilityAwareMultiStageCacheTests {
 
     @Nonnull
     private static Plan plan(@Nonnull final String name, @Nonnull final String... used) {
-        return new Plan(name, SCOPE, ImmutableSet.copyOf(used));
+        return new Plan(name, POSSIBLY_USED_INDEXES, ImmutableSet.copyOf(used));
     }
 
     @Test
@@ -182,7 +178,7 @@ class AvailabilityAwareMultiStageCacheTests {
         final var plannings = new AtomicInteger();
         final Plan p1 = plan("p1", "c");
         lookUp(cache, null, "x", p1, plannings);
-        assertThat(cache.getStats().getAllAvailabilityKeys(TEMPLATE, QUERY)).containsExactly(SCOPE);
+        assertThat(cache.getStats().getAllAvailabilityKeys(TEMPLATE, QUERY)).containsExactly(POSSIBLY_USED_INDEXES);
         assertThat(lookUp(cache, Set.of("a", "b", "c"), "x", plan("other"), plannings)).isSameAs(p1);
         assertThat(plannings).hasValue(1);
     }
@@ -244,5 +240,77 @@ class AvailabilityAwareMultiStageCacheTests {
         assertThat(cache.getStats().numAvailabilityEntries(TEMPLATE, QUERY)).isEqualTo(2L);
         assertThat(cache.getStats().getAllTertiaryKeys(TEMPLATE, QUERY)).containsExactlyInAnyOrder("x", "y");
         assertThat(cache.getStats().numTertiaryEntriesSlow(TEMPLATE, QUERY)).isEqualTo(2L);
+    }
+
+    /**
+     * A query counts one secondary miss and one secondary write when it is first planned, and a hit afterwards: the
+     * marker it awaits its scope under is replaced without being counted again.
+     */
+    @Test
+    void learnedScopeCountsOneSecondaryMissAndOneWrite() {
+        final var cache = newCache(8);
+        final var plannings = new AtomicInteger();
+        final Plan usesA = plan("p1", "a");
+        lookUp(cache, Set.of("a", "b"), "x", usesA, plannings);
+        assertThat(cache.getStats().numSecondaryMisses(TEMPLATE)).isEqualTo(1L);
+        assertThat(cache.getStats().numSecondaryWrites(TEMPLATE)).isEqualTo(1L);
+        assertThat(cache.getStats().numSecondaryHits(TEMPLATE)).isZero();
+
+        assertThat(lookUp(cache, Set.of("a", "b"), "x", plan("other"), plannings)).isSameAs(usesA);
+        assertThat(plannings).hasValue(1);
+        assertThat(cache.getStats().numSecondaryMisses(TEMPLATE)).isEqualTo(1L);
+        assertThat(cache.getStats().numSecondaryHits(TEMPLATE)).isEqualTo(1L);
+    }
+
+    /**
+     * Learning a query's scope replaces its marker in the secondary cache. The replacement is not a removal: the
+     * schema template and the query stay cached.
+     */
+    @Test
+    void learningTheScopeKeepsTheSecondaryEntry() {
+        final var cache = newCache(8);
+        final var plannings = new AtomicInteger();
+        lookUp(cache, Set.of("a"), "x", plan("p1", "a"), plannings);
+        cache.cleanUp();
+        assertThat(cache.getStats().getAllKeys()).containsExactly(TEMPLATE);
+        assertThat(cache.getStats().getAllSecondaryKeys(TEMPLATE)).containsExactly(QUERY);
+        assertThat(cache.getStats().numAvailabilityEntries(TEMPLATE, QUERY)).isEqualTo(1L);
+        assertThat(cache.getStats().getAllTertiaryKeys(TEMPLATE, QUERY)).containsExactly("x");
+    }
+
+    /**
+     * A value whose availability entry is evicted while the value is being produced still lands in that entry: registering
+     * it creates the entry again. Here a lookup under another availability key, made while the value is planned, evicts
+     * it, since the cache keeps one availability entry per query.
+     */
+    @Test
+    void valueLandsInItsAvailabilityEntryEvenIfTheEntryIsEvictedDuringPlanning() {
+        final var cache = AvailabilityAwareMultiStageCache.<String, String, Set<String>, String, Plan>newAvailabilityAwareMultiStageCacheBuilder(INDEX_AVAILABILITY)
+                .setAvailabilitySize(1)
+                .setTtl(60_000)
+                .setSecondaryTtl(60_000)
+                .setTertiaryTtl(60_000)
+                .setExecutor(Runnable::run)
+                .setSecondaryExecutor(Runnable::run)
+                .setTertiaryExecutor(Runnable::run)
+                .build();
+        final var plannings = new AtomicInteger();
+        lookUp(cache, Set.of("a"), "x", plan("p1", "a"), plannings);
+
+        final Plan usesA = plan("p2", "a");
+        final Plan result = cache.reduce(TEMPLATE, QUERY, Set.of("a"), "y",
+                () -> {
+                    lookUp(cache, Set.of("b"), "z", plan("p3", "b"), plannings);
+                    cache.cleanUp();
+                    assertThat(cache.getStats().getAllAvailabilityKeys(TEMPLATE, QUERY)).containsExactly(Set.of("b"));
+                    return NonnullPair.of("y", usesA);
+                },
+                value -> value,
+                Reducer.of(plans -> plans.findFirst().orElse(null)),
+                NoOpMetricCollector.INSTANCE);
+
+        assertThat(result).isSameAs(usesA);
+        cache.cleanUp();
+        assertThat(cache.getStats().getAllTertiaryMappings(TEMPLATE, QUERY, Set.of("a"))).containsEntry("y", usesA);
     }
 }

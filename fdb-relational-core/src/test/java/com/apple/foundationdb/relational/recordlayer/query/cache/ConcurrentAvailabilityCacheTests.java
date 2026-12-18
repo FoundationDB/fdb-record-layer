@@ -54,14 +54,14 @@ class ConcurrentAvailabilityCacheTests {
 
     private static final String TEMPLATE = "template";
 
-    /** Each query reads its own tables, so each has its own scope; {@code z} is outside every scope. */
-    private static final Map<String, Set<String>> SCOPES = Map.of(
+    /** Each query reads its own tables, so each could use its own indexes; {@code z} is outside every query's scope. */
+    private static final Map<String, Set<String>> POSSIBLY_USED_INDEXES = Map.of(
             "q1", Set.of("a", "b", "c"),
             "q2", Set.of("b", "c", "d"),
             "q3", Set.of("a", "d"),
             "q4", Set.of("a", "b", "c", "d"));
 
-    private static final List<String> QUERIES = ImmutableList.copyOf(SCOPES.keySet());
+    private static final List<String> QUERIES = ImmutableList.copyOf(POSSIBLY_USED_INDEXES.keySet());
 
     private static final List<String> ALL_INDEXES = List.of("a", "b", "c", "d", "z");
 
@@ -72,24 +72,18 @@ class ConcurrentAvailabilityCacheTests {
     private static final int LOOKUPS_PER_THREAD = 20_000;
 
     /**
-     * A plan: the literal it is for, the indexes it uses, and the indexes of its scope that were readable when it was
-     * made.
+     * A plan: the query and literal it is for, the indexes its query could use (its scope), the indexes it uses, and
+     * the indexes of its scope that were readable when it was made.
      */
-    private record Plan(@Nonnull String query, @Nonnull String literal, @Nonnull Set<String> scope,
-                        @Nonnull Set<String> used, @Nonnull Set<String> plannedWith) {
+    private record Plan(@Nonnull String query, @Nonnull String literal, @Nonnull Set<String> possiblyUsedIndexes,
+                        @Nonnull Set<String> usedIndexes, @Nonnull Set<String> plannedWith) {
     }
 
     private static final AvailabilityPolicy<Set<String>, Plan> INDEX_AVAILABILITY = new AvailabilityPolicy<>() {
-        @Nullable
-        @Override
-        public Set<String> fixedScope() {
-            return null;
-        }
-
         @Nonnull
         @Override
         public Set<String> scopeOf(@Nonnull final Plan value) {
-            return value.scope();
+            return value.possiblyUsedIndexes();
         }
 
         @Nonnull
@@ -99,9 +93,9 @@ class ConcurrentAvailabilityCacheTests {
         }
 
         @Override
-        public boolean canServe(@Nonnull final Set<String> requested, @Nonnull final Set<String> storedUnder,
+        public boolean canServe(@Nonnull final Set<String> servedUnder, @Nonnull final Set<String> producedUnder,
                                 @Nonnull final Plan value) {
-            return storedUnder.containsAll(requested) && requested.containsAll(value.used());
+            return producedUnder.containsAll(servedUnder) && servedUnder.containsAll(value.usedIndexes());
         }
     };
 
@@ -111,11 +105,12 @@ class ConcurrentAvailabilityCacheTests {
     @Nonnull
     private static Plan planFor(@Nonnull final String query, @Nonnull final String literal,
                                 @Nonnull final Set<String> readable) {
-        final Set<String> scope = SCOPES.get(query);
+        final Set<String> possiblyUsedIndexes = POSSIBLY_USED_INDEXES.get(query);
         final String preferred = ALL_INDEXES.get(Math.floorMod((query + literal).hashCode(), ALL_INDEXES.size()));
-        final Set<String> used = scope.contains(preferred) && readable.contains(preferred)
-                                 ? Set.of(preferred) : Set.of();
-        return new Plan(query, literal, scope, used, Sets.intersection(readable, scope).immutableCopy());
+        final Set<String> usedIndexes = possiblyUsedIndexes.contains(preferred) && readable.contains(preferred)
+                                        ? Set.of(preferred) : Set.of();
+        return new Plan(query, literal, possiblyUsedIndexes, usedIndexes,
+                Sets.intersection(readable, possiblyUsedIndexes).immutableCopy());
     }
 
     @ParameterizedTest(name = "listeners on the calling thread: {0}")
@@ -185,11 +180,11 @@ class ConcurrentAvailabilityCacheTests {
     @Nonnull
     private static Optional<String> check(@Nonnull final Plan plan, @Nonnull final String query,
                                                     @Nonnull final String literal, @Nonnull final Set<String> readable) {
-        final Set<String> available = Sets.intersection(readable, SCOPES.get(query));
+        final Set<String> available = Sets.intersection(readable, POSSIBLY_USED_INDEXES.get(query));
         if (!plan.query().equals(query) || !plan.literal().equals(literal)) {
             return Optional.of("wrong plan " + plan + " for " + query + "/" + literal);
         }
-        if (!readable.containsAll(plan.used())) {
+        if (!readable.containsAll(plan.usedIndexes())) {
             return Optional.of("plan " + plan + " uses an unreadable index under " + readable);
         }
         if (!plan.plannedWith().containsAll(available)) {

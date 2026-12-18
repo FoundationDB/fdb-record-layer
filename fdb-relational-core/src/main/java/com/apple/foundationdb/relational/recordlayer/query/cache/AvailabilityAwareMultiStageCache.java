@@ -37,13 +37,11 @@ import com.google.common.collect.MapMaker;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.Executor;
 import java.util.concurrent.TimeUnit;
@@ -78,9 +76,9 @@ import java.util.function.ToLongFunction;
  * environment restricted to the scope of the secondary entry. When an availability key is looked up for the first
  * time, its tertiary cache is filled with every value already cached under the same secondary entry that may serve
  * it ({@link AvailabilityPolicy#canServe}); and a value produced under one availability key is added to every other
- * existing availability entry it may serve. Values are shared by reference across availability entries. With
- * {@link AvailabilityPolicy#unrestricted()} there is a single availability key and the cache behaves as a
- * three-level cache; see {@link MultiStageCache}.
+ * existing availability entry it may serve. Values are shared by reference across availability entries. With a
+ * {@link AvailabilityPolicy#singleKey(Object) single-key policy} there is one availability entry per secondary entry
+ * and the cache behaves as a three-level cache; see {@link MultiStageCache}.
  *
  * <p>Items in the main cache expire a duration after they were last read ({@link Builder#setTtl(long)}); items in the
  * secondary and tertiary caches expire a duration after they were written ({@link Builder#setSecondaryTtl(long)},
@@ -100,7 +98,7 @@ public class AvailabilityAwareMultiStageCache<K, S, A, T, V> extends AbstractCac
     private final AvailabilityPolicy<A, V> availabilityPolicy;
 
     @Nonnull
-    private final Cache<K, Cache<S, SecondaryEntry<A, T, V>>> mainCache;
+    private final Cache<K, Cache<S, SecondarySlot<A, T, V>>> mainCache;
 
     private final AtomicInteger pendingPrimaryLruEvictions = new AtomicInteger(0);
     private final AtomicInteger pendingSecondaryLruEvictions = new AtomicInteger(0);
@@ -154,7 +152,7 @@ public class AvailabilityAwareMultiStageCache<K, S, A, T, V> extends AbstractCac
         this.availabilityPolicy = availabilityPolicy;
         final var mainCacheBuilder = Caffeine.newBuilder().recordStats().maximumSize(size);
         mainCacheBuilder.expireAfterAccess(Duration.of(ttl, ttlTimeUnit.toChronoUnit()));
-        mainCacheBuilder.removalListener((RemovalListener<K, Cache<S, SecondaryEntry<A, T, V>>>) (k, v, cause) -> {
+        mainCacheBuilder.removalListener((RemovalListener<K, Cache<S, SecondarySlot<A, T, V>>>) (k, v, cause) -> {
             if (cause == RemovalCause.SIZE) {
                 pendingPrimaryLruEvictions.incrementAndGet();
             }
@@ -229,72 +227,86 @@ public class AvailabilityAwareMultiStageCache<K, S, A, T, V> extends AbstractCac
         metricCollector.increment(RelationalMetric.RelationalCount.PLAN_CACHE_SECONDARY_LRU_EVICTION, pendingSecondaryLruEvictions.getAndSet(0));
         metricCollector.increment(RelationalMetric.RelationalCount.PLAN_CACHE_AVAILABILITY_LRU_EVICTION, pendingAvailabilityLruEvictions.getAndSet(0));
         metricCollector.increment(RelationalMetric.RelationalCount.PLAN_CACHE_TERTIARY_LRU_EVICTION, pendingTertiaryLruEvictions.getAndSet(0));
-        final Cache<S, SecondaryEntry<A, T, V>> secondaryCache = mainCache.get(key, newKey -> {
+
+        // retrieve the item from the main Cache<K, ...>, or build it if it is not there.
+        final Cache<S, SecondarySlot<A, T, V>> secondaryCache = mainCache.get(key, newKey -> {
             metricCollector.increment(RelationalMetric.RelationalCount.PLAN_CACHE_PRIMARY_MISS);
-            return newSecondaryCache(key);
+            return newSecondaryCache(newKey);
         });
 
-        SecondaryEntry<A, T, V> secondaryEntry = secondaryCache.getIfPresent(secondaryKey);
-        if (secondaryEntry == null) {
-            final A fixedScope = availabilityPolicy.fixedScope();
-            if (fixedScope == null) {
-                return reduceForUnknownScope(secondaryCache, secondaryKey, environment, tertiaryKey,
-                        tertiaryKeyValueSupplier, valueWithEnvironmentDecorator, reducer, metricCollector);
-            }
-            secondaryEntry = secondaryCache.get(secondaryKey, newKey -> {
-                metricCollector.increment(RelationalMetric.RelationalCount.PLAN_CACHE_SECONDARY_MISS);
-                return new SecondaryEntry<>(fixedScope, newAvailabilityCache(secondaryCache, secondaryKey));
-            });
+        // Retrieve the query's secondary entry. It is null until the query has been planned once, since its scope is
+        // learned from its first value (see SecondarySlot): the reducer then runs against an empty staging map, so it
+        // produces a value, and its metrics and its decision to store are those of any other miss.
+        final SecondaryEntry<A, T, V> found = secondaryEntry(secondaryCache, secondaryKey, metricCollector);
+
+        // The environment, restricted to the entry's scope, selects the availability entry; the reducer resolves the
+        // tertiary key against that entry's tertiary cache, or against an empty staging map if there is no entry yet.
+        final Map<T, V> tertiaryEntries = found == null
+                                          ? new HashMap<>(1)
+                                          : tertiaryCacheFor(found, availabilityPolicy.keyOf(environment, found.scope), metricCollector).asMap();
+        final RecordingSupplier<T, V> supplier = new RecordingSupplier<>(tertiaryKeyValueSupplier);
+        final V result = reducer.reduce(tertiaryEntries, tertiaryKey, supplier, valueWithEnvironmentDecorator,
+                metricCollector);
+
+        // A produced value is recorded under the entry it belongs to, whose scope the value gives if it is the query's
+        // first, and added to every availability entry it may serve.
+        final NonnullPair<T, V> produced = supplier.produced;
+        if (produced != null) {
+            final SecondaryEntry<A, T, V> owner = found != null ? found : learnScope(secondaryCache, secondaryKey, produced.getValue());
+            register(owner, produced.getKey(), produced.getValue(), availabilityPolicy.keyOf(environment, owner.scope),
+                    metricCollector);
         }
-
-        final SecondaryEntry<A, T, V> entry = secondaryEntry;
-        final A availabilityKey = availabilityPolicy.keyOf(environment, entry.scope);
-        final Cache<T, V> tertiaryCache = availabilityCache(entry, availabilityKey, metricCollector);
-
-        // The reducer decides whether to produce a value; a produced value is registered once the reducer has stored it.
-        final List<NonnullPair<T, V>> produced = new ArrayList<>(1);
-        final V result = reducer.reduce(tertiaryCache.asMap(), tertiaryKey, () -> {
-            final NonnullPair<T, V> keyAndValue = tertiaryKeyValueSupplier.get();
-            produced.add(keyAndValue);
-            return keyAndValue;
-        }, valueWithEnvironmentDecorator, metricCollector);
-        produced.forEach(keyAndValue -> register(entry, keyAndValue.getKey(), keyAndValue.getValue(), availabilityKey));
         return result;
     }
 
     /**
-     * The first lookup of a secondary entry whose scope has to be learned from its first value: the reducer runs
-     * against an empty staging map, so its metrics and its decision to store are the same as for any other miss, and
-     * the secondary entry is published once its scope is known.
+     * Returns the secondary entry of a lookup, or {@code null} if the query has not been planned yet.
+     *
+     * <p>A query's scope comes from its first value ({@link AvailabilityPolicy#scopeOf}), so its entry cannot be built
+     * before the query has been planned. A miss therefore stores {@link AwaitingScope} instead, and {@link #learnScope}
+     * replaces it once the first value is known. Planning never runs inside the loader, which would hold the cache's lock
+     * on the key for as long as planning takes.
+     *
+     * <p>Every lookup is one {@link Cache#get(Object, Function)} with a shared, non-capturing loader: on a hit it takes
+     * Caffeine's lock-free read path, exactly like {@link Cache#getIfPresent}, and allocates nothing.
+     *
+     * <p>{@link RelationalMetric.RelationalCount#PLAN_CACHE_SECONDARY_MISS} counts every lookup that finds the query
+     * awaiting its scope, since each of them plans.
+     */
+    @Nullable
+    private SecondaryEntry<A, T, V> secondaryEntry(@Nonnull final Cache<S, SecondarySlot<A, T, V>> secondaryCache,
+                                                   @Nonnull final S secondaryKey,
+                                                   @Nonnull final MetricCollector metricCollector) {
+        // SecondaryEntry is final, so this instanceof is a single class-pointer compare.
+        if (secondaryCache.get(secondaryKey, AwaitingScope.loader()) instanceof SecondaryEntry<A, T, V> entry) {
+            return entry;
+        }
+        metricCollector.increment(RelationalMetric.RelationalCount.PLAN_CACHE_SECONDARY_MISS);
+        return null;
+    }
+
+    /**
+     * Builds the secondary entry of a query whose scope is learned from {@code firstValue}, in place of
+     * {@link AwaitingScope}, and returns it; or returns the entry a concurrent lookup built first. Runs once per query,
+     * after planning, off the hit path.
+     *
+     * <p>The usual case is a conditional replace of the marker, which records no cache statistics, so the query counts
+     * one secondary write, the marker's load. The marker is gone only if a concurrent lookup replaced it first, or it was
+     * evicted or expired while the query was planned; {@code compute} then keeps that lookup's entry, or builds one.
      */
     @Nonnull
-    @SuppressWarnings("PMD.ExcessiveParameterList")
-    private V reduceForUnknownScope(@Nonnull final Cache<S, SecondaryEntry<A, T, V>> secondaryCache,
-                                    @Nonnull final S secondaryKey,
-                                    @Nullable final A environment,
-                                    @Nonnull final T tertiaryKey,
-                                    @Nonnull final Supplier<NonnullPair<T, V>> tertiaryKeyValueSupplier,
-                                    @Nonnull final Function<V, V> valueWithEnvironmentDecorator,
-                                    @Nonnull final Reducer<T, V> reducer,
-                                    @Nonnull final MetricCollector metricCollector) {
-        metricCollector.increment(RelationalMetric.RelationalCount.PLAN_CACHE_SECONDARY_MISS);
-        final Map<T, V> staging = new ConcurrentHashMap<>();
-        final V result = reducer.reduce(staging, tertiaryKey, tertiaryKeyValueSupplier, valueWithEnvironmentDecorator,
-                metricCollector);
-        if (staging.isEmpty()) {
-            return result;
+    private SecondaryEntry<A, T, V> learnScope(@Nonnull final Cache<S, SecondarySlot<A, T, V>> secondaryCache,
+                                               @Nonnull final S secondaryKey,
+                                               @Nonnull final V firstValue) {
+        final SecondaryEntry<A, T, V> learned = new SecondaryEntry<>(availabilityPolicy.scopeOf(firstValue),
+                newAvailabilityCache(secondaryCache, secondaryKey));
+        final ConcurrentMap<S, SecondarySlot<A, T, V>> slots = secondaryCache.asMap();
+        if (slots.replace(secondaryKey, AwaitingScope.instance(), learned)) {
+            return learned;
         }
-        final A scope = availabilityPolicy.scopeOf(staging.values().iterator().next());
-        final SecondaryEntry<A, T, V> created = new SecondaryEntry<>(scope, newAvailabilityCache(secondaryCache, secondaryKey));
-        final SecondaryEntry<A, T, V> raced = secondaryCache.asMap().putIfAbsent(secondaryKey, created);
-        final SecondaryEntry<A, T, V> entry = raced == null ? created : raced;
-        final A availabilityKey = availabilityPolicy.keyOf(environment, entry.scope);
-        final Cache<T, V> tertiaryCache = availabilityCache(entry, availabilityKey, metricCollector);
-        staging.forEach((stagedKey, stagedValue) -> {
-            tertiaryCache.put(stagedKey, stagedValue);
-            register(entry, stagedKey, stagedValue, availabilityKey);
-        });
-        return result;
+        final SecondarySlot<A, T, V> slot = slots.compute(secondaryKey,
+                (newKey, current) -> current instanceof SecondaryEntry ? current : learned);
+        return (SecondaryEntry<A, T, V>)Objects.requireNonNull(slot); // the remapping function returns an entry
     }
 
     /**
@@ -302,15 +314,15 @@ public class AvailabilityAwareMultiStageCache<K, S, A, T, V> extends AbstractCac
      * that may serve its availability key.
      */
     @Nonnull
-    private Cache<T, V> availabilityCache(@Nonnull final SecondaryEntry<A, T, V> entry,
-                                          @Nonnull final A availabilityKey,
-                                          @Nonnull final MetricCollector metricCollector) {
+    private Cache<T, V> tertiaryCacheFor(@Nonnull final SecondaryEntry<A, T, V> entry,
+                                         @Nonnull final A availabilityKey,
+                                         @Nonnull final MetricCollector metricCollector) {
         return entry.availability.get(availabilityKey, newKey -> {
             metricCollector.increment(RelationalMetric.RelationalCount.PLAN_CACHE_AVAILABILITY_MISS);
             final Cache<T, V> filled = newTertiaryCache(entry, availabilityKey);
-            entry.values.forEach((value, storedUnder) -> {
-                if (availabilityPolicy.canServe(availabilityKey, storedUnder.availabilityKey(), value)) {
-                    filled.put(storedUnder.tertiaryKey(), value);
+            entry.values.forEach((value, origin) -> {
+                if (availabilityPolicy.canServe(availabilityKey, origin.producedUnder(), value)) {
+                    filled.put(origin.tertiaryKey(), value);
                 }
             });
             return filled;
@@ -318,27 +330,36 @@ public class AvailabilityAwareMultiStageCache<K, S, A, T, V> extends AbstractCac
     }
 
     /**
-     * Records a newly produced value, and adds it to every other existing availability entry it may serve, so that an
-     * entry created before the value existed still finds it.
+     * Records a newly produced value, and adds it to every availability entry it may serve: the one it was produced
+     * under, and any other existing one, so that an entry created before the value existed still finds it.
+     *
+     * <p>The value is recorded first, and the entry it was produced under is then looked up, or created and filled if
+     * it is not there: on a query's first value, or if the entry was evicted while the value was being produced. Either
+     * way the new entry holds the value. Runs only after a value has been produced, off the hit path.
      */
     private void register(@Nonnull final SecondaryEntry<A, T, V> entry,
                           @Nonnull final T tertiaryKey,
                           @Nonnull final V value,
-                          @Nonnull final A storedUnder) {
-        entry.values.put(value, new StoredUnder<>(tertiaryKey, storedUnder));
+                          @Nonnull final A producedUnder,
+                          @Nonnull final MetricCollector metricCollector) {
+        entry.values.put(value, new Origin<>(tertiaryKey, producedUnder));
+        tertiaryCacheFor(entry, producedUnder, metricCollector);
         entry.availability.asMap().forEach((availabilityKey, tertiaryCache) -> {
-            if (!availabilityKey.equals(storedUnder) && availabilityPolicy.canServe(availabilityKey, storedUnder, value)) {
+            if (availabilityKey.equals(producedUnder) || availabilityPolicy.canServe(availabilityKey, producedUnder, value)) {
                 tertiaryCache.put(tertiaryKey, value);
             }
         });
     }
 
     @Nonnull
-    private Cache<S, SecondaryEntry<A, T, V>> newSecondaryCache(@Nonnull final K key) {
+    private Cache<S, SecondarySlot<A, T, V>> newSecondaryCache(@Nonnull final K key) {
         final var secondaryCacheBuilder = Caffeine.newBuilder()
                 .maximumSize(secondarySize)
                 .recordStats()
-                .removalListener((RemovalListener<S, SecondaryEntry<A, T, V>>) (k, v, cause) -> {
+                .removalListener((RemovalListener<S, SecondarySlot<A, T, V>>) (k, v, cause) -> {
+                    if (cause == RemovalCause.REPLACED) {
+                        return; // AwaitingScope replaced by the learned entry: the key is still present
+                    }
                     if (cause == RemovalCause.SIZE) {
                         pendingSecondaryLruEvictions.incrementAndGet();
                     }
@@ -360,7 +381,7 @@ public class AvailabilityAwareMultiStageCache<K, S, A, T, V> extends AbstractCac
     }
 
     @Nonnull
-    private Cache<A, Cache<T, V>> newAvailabilityCache(@Nonnull final Cache<S, SecondaryEntry<A, T, V>> secondaryCache,
+    private Cache<A, Cache<T, V>> newAvailabilityCache(@Nonnull final Cache<S, SecondarySlot<A, T, V>> secondaryCache,
                                                        @Nonnull final S secondaryKey) {
         final var availabilityCacheBuilder = Caffeine.newBuilder()
                 .maximumSize(availabilitySize)
@@ -369,8 +390,7 @@ public class AvailabilityAwareMultiStageCache<K, S, A, T, V> extends AbstractCac
                     if (cause == RemovalCause.SIZE) {
                         pendingAvailabilityLruEvictions.incrementAndGet();
                     }
-                    final SecondaryEntry<A, T, V> entry = secondaryCache.getIfPresent(secondaryKey);
-                    if (entry == null) {
+                    if (!(secondaryCache.getIfPresent(secondaryKey) instanceof SecondaryEntry<A, T, V> entry)) {
                         return;
                     }
                     if (v != null) {
@@ -433,9 +453,11 @@ public class AvailabilityAwareMultiStageCache<K, S, A, T, V> extends AbstractCac
 
     @VisibleForTesting
     public void cleanUp() {
-        mainCache.asMap().values().forEach(secondaryCache -> secondaryCache.asMap().values().forEach(entry -> {
-            entry.availability.asMap().values().forEach(Cache::cleanUp);
-            entry.availability.cleanUp();
+        mainCache.asMap().values().forEach(secondaryCache -> secondaryCache.asMap().values().forEach(slot -> {
+            if (slot instanceof SecondaryEntry<A, T, V> entry) {
+                entry.availability.asMap().values().forEach(Cache::cleanUp);
+                entry.availability.cleanUp();
+            }
         }));
         mainCache.asMap().values().forEach(Cache::cleanUp);
         mainCache.cleanUp();
@@ -448,10 +470,45 @@ public class AvailabilityAwareMultiStageCache<K, S, A, T, V> extends AbstractCac
     }
 
     /**
-     * The value of a secondary cache entry: the entry's scope, its availability cache, and every value it holds with
-     * the availability key that value was stored under.
+     * The value of a secondary cache entry: the query's {@link SecondaryEntry}, or {@link AwaitingScope} while the query
+     * has not been planned yet and its scope is still to be learned. {@link AwaitingScope} counts as a secondary entry in
+     * the statistics' sizes and key sets, but holds no tertiary entries.
      */
-    private static final class SecondaryEntry<A, T, V> {
+    private sealed interface SecondarySlot<A, T, V> permits SecondaryEntry, AwaitingScope {
+    }
+
+    /**
+     * The marker of a query whose scope is still to be learned. It holds nothing, so a single instance serves every
+     * query and every parameterisation, and so does its loader.
+     */
+    private static final class AwaitingScope<A, T, V> implements SecondarySlot<A, T, V> {
+        @Nonnull
+        private static final AwaitingScope<?, ?, ?> INSTANCE = new AwaitingScope<>();
+
+        @Nonnull
+        private static final Function<Object, AwaitingScope<?, ?, ?>> LOADER = ignored -> INSTANCE;
+
+        private AwaitingScope() {
+        }
+
+        @Nonnull
+        @SuppressWarnings("unchecked")
+        private static <A, T, V> SecondarySlot<A, T, V> instance() {
+            return (SecondarySlot<A, T, V>)INSTANCE;
+        }
+
+        @Nonnull
+        @SuppressWarnings("unchecked")
+        private static <S, A, T, V> Function<S, SecondarySlot<A, T, V>> loader() {
+            return (Function<S, SecondarySlot<A, T, V>>)(Function<?, ?>)LOADER;
+        }
+    }
+
+    /**
+     * The secondary entry of a query: its scope, its availability cache, and every value it holds with the
+     * availability key that value was produced under.
+     */
+    private static final class SecondaryEntry<A, T, V> implements SecondarySlot<A, T, V> {
         @Nonnull
         private final A scope;
         @Nonnull
@@ -461,7 +518,7 @@ public class AvailabilityAwareMultiStageCache<K, S, A, T, V> extends AbstractCac
          * evicted from all of them can be reclaimed even if a removal listener did not drop it.
          */
         @Nonnull
-        private final ConcurrentMap<V, StoredUnder<A, T>> values = new MapMaker().weakKeys().makeMap();
+        private final ConcurrentMap<V, Origin<A, T>> values = new MapMaker().weakKeys().makeMap();
 
         private SecondaryEntry(@Nonnull final A scope, @Nonnull final Cache<A, Cache<T, V>> availability) {
             this.scope = scope;
@@ -470,9 +527,31 @@ public class AvailabilityAwareMultiStageCache<K, S, A, T, V> extends AbstractCac
     }
 
     /**
-     * Where a value was produced: its tertiary key and the availability key it was stored under.
+     * Supplies the reducer's freshly produced key and value, and remembers it. Every {@link Reducer} stores what it
+     * supplies, so the recorded value is the one the lookup stored.
      */
-    private record StoredUnder<A, T>(@Nonnull T tertiaryKey, @Nonnull A availabilityKey) {
+    private static final class RecordingSupplier<T, V> implements Supplier<NonnullPair<T, V>> {
+        @Nonnull
+        private final Supplier<NonnullPair<T, V>> delegate;
+        @Nullable
+        private NonnullPair<T, V> produced;
+
+        private RecordingSupplier(@Nonnull final Supplier<NonnullPair<T, V>> delegate) {
+            this.delegate = delegate;
+        }
+
+        @Nonnull
+        @Override
+        public NonnullPair<T, V> get() {
+            produced = delegate.get();
+            return produced;
+        }
+    }
+
+    /**
+     * Where a value was produced: its tertiary key and the availability key it was produced under.
+     */
+    private record Origin<A, T>(@Nonnull T tertiaryKey, @Nonnull A producedUnder) {
     }
 
     /**
@@ -495,7 +574,7 @@ public class AvailabilityAwareMultiStageCache<K, S, A, T, V> extends AbstractCac
         @Nullable
         private SecondaryEntry<A, T, V> entryOf(@Nonnull final K key, @Nonnull final S secondaryKey) {
             final var secondary = mainCache.getIfPresent(key);
-            return secondary == null ? null : secondary.getIfPresent(secondaryKey);
+            return secondary != null && secondary.getIfPresent(secondaryKey) instanceof SecondaryEntry<A, T, V> entry ? entry : null;
         }
 
         @Nullable
