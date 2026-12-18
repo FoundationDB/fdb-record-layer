@@ -88,8 +88,14 @@ import static org.assertj.core.api.Assertions.within;
 class TestHelpers {
     private static final Logger logger = LoggerFactory.getLogger(TestHelpers.class);
 
-    private static final int INITIAL_BATCH_SIZE = 50;
+    private static final int INITIAL_BATCH_SIZE = 200;
     private static final int MIN_BATCH_SIZE = 1;
+    private static final int MAX_BATCH_SIZE = 500;
+    /**
+     * Wall-clock time each insert batch (one transaction) should take: under FDB's 5s transaction limit, while big
+     * enough to amortize the per-transaction open/commit overhead.
+     */
+    private static final long TARGET_BATCH_NANOS = TimeUnit.SECONDS.toNanos(4);
 
     static void dumpQueryResults(@Nonnull final Path tempDir, @Nonnull final String prefix, final int layer,
                                  @Nonnull final List<? extends ResultEntry> results) throws Exception {
@@ -215,8 +221,21 @@ class TestHelpers {
                         String.format(Locale.ROOT, "%.1f", recordsPerSecond(next, nowTs - beginTs)),
                         onReadListener.getNodeCountByLayer(), onReadListener.getBytesReadByLayer());
 
-                if (batchRetries == 0 && batchSize.get() < INITIAL_BATCH_SIZE) {
-                    batchSize.updateAndGet(size -> Math.min(INITIAL_BATCH_SIZE, Math.max(size + 1, size * 11 / 10)));
+                if (batchRetries == 0) {
+                    // Aim for batches that take about TARGET_BATCH_NANOS (FDB aborts transactions older than 5s),
+                    // moving halfway toward the ideal size so one noisy batch doesn't swing the size wildly. A batch
+                    // with retries is skipped: its elapsed time includes failed attempts and the size already shrank.
+                    final long nanosPerRecord = Math.max(1L, (nowTs - batchBeginTs) / usedSize);
+                    final long idealSize = TARGET_BATCH_NANOS / nanosPerRecord;
+                    // Growth is capped at doubling per batch: early batches are cheap, but the graph gets costlier.
+                    final int newSize = (int)Math.max(MIN_BATCH_SIZE,
+                            Math.min(Math.min(MAX_BATCH_SIZE, usedSize * 2L), (usedSize + idealSize + 1) / 2));
+                    if (newSize != batchSize.get()) {
+                        logger.info("adjusting batchSize {} -> {} (batch took {}ms, target {}ms)",
+                                batchSize.get(), newSize, TimeUnit.NANOSECONDS.toMillis(nowTs - batchBeginTs),
+                                TimeUnit.NANOSECONDS.toMillis(TARGET_BATCH_NANOS));
+                        batchSize.set(newSize);
+                    }
                 }
             }
         } finally {
