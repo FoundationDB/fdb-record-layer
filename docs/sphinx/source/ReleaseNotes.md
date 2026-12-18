@@ -8,6 +8,24 @@ As the [versioning guide](Versioning.md) details, it cannot always be determined
 
 ## 4.19
 
+{#release-4-19-10-0}
+
+### 4.19.10.0
+
+
+
+**[Full Changelog (4.19.9.0...4.19.10.0)](https://github.com/FoundationDB/fdb-record-layer/compare/4.19.9.0...4.19.10.0)**
+
+<h4> Mixed Mode Test Results </h4>
+
+Mixed mode testing run against the following previous versions:
+
+✅`4.18.5.0`, ✅`4.18.7.0`, ✅`4.19.1.0`, ✅`4.19.2.0`, ✅`4.19.3.0`, ✅`4.19.4.0`, ✅`4.19.5.0`, ✅`4.19.6.0`, ✅`4.19.7.0`, ✅`4.19.8.0`
+
+[See full test run](https://github.com/FoundationDB/fdb-record-layer/actions/runs/50383711442)
+
+
+
 {#release-4-19-9-0}
 
 ### 4.19.9.0
