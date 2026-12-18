@@ -32,7 +32,9 @@ import com.apple.foundationdb.record.ScanProperties;
 import com.apple.foundationdb.record.lucene.LuceneDocumentFromRecord;
 import com.apple.foundationdb.record.lucene.LuceneEvents;
 import com.apple.foundationdb.record.lucene.LuceneIndexExpressions;
+import com.apple.foundationdb.record.lucene.LuceneIndexTypes;
 import com.apple.foundationdb.record.lucene.LucenePendingWriteQueueProto;
+import com.apple.foundationdb.record.metadata.Index;
 import com.apple.foundationdb.record.provider.foundationdb.FDBExceptions;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordContext;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStoreTestBase;
@@ -45,6 +47,9 @@ import com.apple.test.RandomSeedSource;
 import com.apple.test.RandomizedTestUtils;
 import com.apple.test.Tags;
 import com.google.common.collect.Streams;
+import org.apache.lucene.index.IndexWriter;
+import org.apache.lucene.index.IndexWriterConfig;
+import org.apache.lucene.store.ByteBuffersDirectory;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
@@ -54,6 +59,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
@@ -66,6 +72,7 @@ import java.util.Random;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
+import static com.apple.foundationdb.record.metadata.Key.Expressions.field;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -899,6 +906,33 @@ class PendingWriteQueueTest extends FDBRecordStoreTestBase {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(ints = {1, 2, 3})
+    void testReplayQueuedOperationsRespectsMaxEntriesToReplay(int entryCount) throws Exception {
+        // Replay must succeed while the queue holds at most maxEntriesToReplay entries, and fail only when it holds more
+        final int maxEntriesToReplay = 2;
+        final Index index = new Index("pendingQueueIndex", field("text"), LuceneIndexTypes.LUCENE);
+        final PendingWriteQueue queue;
+        try (FDBRecordContext context = openContext()) {
+            queue = getQueue(context, maxEntriesToReplay);
+            for (int i = 0; i < entryCount; i++) {
+                queue.enqueueDelete(context, primaryKey("doc-" + i), 0);
+            }
+            commit(context);
+        }
+
+        try (FDBRecordContext context = openContext();
+                ByteBuffersDirectory directory = new ByteBuffersDirectory();
+                IndexWriter writer = new IndexWriter(directory, new IndexWriterConfig())) {
+            if (entryCount > maxEntriesToReplay) {
+                Assertions.assertThatThrownBy(() -> queue.replayQueuedOperations(context, writer, index).join())
+                        .hasCauseInstanceOf(PendingWriteQueue.TooManyPendingWritesException.class);
+            } else {
+                assertDoesNotThrow(() -> queue.replayQueuedOperations(context, writer, index).join());
+            }
+        }
+    }
+
     @Nonnull
     private TestDocument createHugeDocument(Random random) {
         StringBuilder builder = new StringBuilder();
@@ -919,10 +953,19 @@ class PendingWriteQueueTest extends FDBRecordStoreTestBase {
     }
 
     private PendingWriteQueue getQueue(FDBRecordContext context, LuceneSerializer serializer, boolean allowIncarnation) {
+        return getQueue(context, serializer, allowIncarnation, PendingWriteQueue.DEFAULT_MAX_PENDING_ENTRIES_TO_REPLAY);
+    }
+
+    private PendingWriteQueue getQueue(FDBRecordContext context, int maxEntriesToReplay) {
+        return getQueue(context, serializer, true, maxEntriesToReplay);
+    }
+
+    private PendingWriteQueue getQueue(FDBRecordContext context, LuceneSerializer serializer, boolean allowIncarnation,
+                                       int maxEntriesToReplay) {
         Subspace queueSpace = path.toSubspace(context).subspace(Tuple.from(0));
         Subspace counterSpace = path.toSubspace(context).subspace(Tuple.from(1));
         return new PendingWriteQueue(queueSpace, counterSpace,
-                PendingWriteQueue.DEFAULT_MAX_PENDING_ENTRIES_TO_REPLAY,
+                maxEntriesToReplay,
                 PendingWriteQueue.DEFAULT_MAX_PENDING_QUEUE_SIZE,
                 serializer, allowIncarnation);
     }

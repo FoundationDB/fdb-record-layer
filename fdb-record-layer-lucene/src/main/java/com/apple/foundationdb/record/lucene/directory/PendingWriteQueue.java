@@ -61,6 +61,7 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicInteger;
 
 /**
  * Manages a persistent queue of pending Lucene write operations in FDB.
@@ -301,10 +302,11 @@ public class PendingWriteQueue {
     @Nonnull
     public CompletableFuture<Void> replayQueuedOperations(FDBRecordContext context, IndexWriter indexWriter, Index index) {
         ScanProperties scanProperties = ScanProperties.FORWARD_SCAN;
-        if (maxEntriesToReplay > 0) {
-            // create a limit for the cursor
+        if (maxEntriesToReplay > 0 && maxEntriesToReplay < Integer.MAX_VALUE) {
+            // Read one entry more than the limit: a queue with exactly maxEntriesToReplay entries is allowed, and the
+            // extra entry is how a longer queue is detected
             scanProperties = ExecuteProperties.newBuilder()
-                    .setReturnedRowLimit(maxEntriesToReplay)
+                    .setReturnedRowLimit(maxEntriesToReplay + 1)
                     .build()
                     .asScanProperties(false);
         }
@@ -312,13 +314,13 @@ public class PendingWriteQueue {
         // Create a cursor over the allowed number of items, with no continuation.
         // There is no need to replay with a continuation as all the replayed items need to make it into the
         // current writer in the given transaction to be queried
-        return getQueueCursor(context, scanProperties, null).forEachResult(entry -> {
-            replayOperation(entry.get(), indexWriter, index);
-        }).thenAccept(lastResult -> {
-            if (lastResult.getNoNextReason() == RecordCursor.NoNextReason.RETURN_LIMIT_REACHED) {
-                // Reached the row limit
+        final AtomicInteger entryCount = new AtomicInteger();
+        return getQueueCursor(context, scanProperties, null).forEach(entry -> {
+            if (maxEntriesToReplay > 0 && entryCount.incrementAndGet() > maxEntriesToReplay) {
+                // The queue holds more entries than allowed; fail before replaying the extra one
                 throw new TooManyPendingWritesException("Too many entries to replay into IndexWriter", maxEntriesToReplay);
             }
+            replayOperation(entry, indexWriter, index);
         });
     }
 
