@@ -27,7 +27,6 @@ import com.apple.foundationdb.record.query.plan.cascades.expressions.RelationalE
 import com.apple.foundationdb.record.query.plan.cascades.expressions.RelationalExpressionVisitorWithDefaults;
 import com.apple.foundationdb.record.query.plan.cascades.expressions.SelectExpression;
 import com.apple.foundationdb.record.query.plan.cascades.expressions.TableFunctionExpression;
-import com.apple.foundationdb.record.query.plan.cascades.rules.SelectMergeRule;
 import com.google.common.base.Verify;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Iterables;
@@ -44,8 +43,7 @@ import java.util.function.Predicate;
  */
 public final class ExpressionCountProperty implements ExpressionProperty<Integer> {
     /**
-     * Counts "select-like" relational expressions in a subtree. This is used by {@link SelectMergeRule} to estimate
-     * the complexity of a child branch when choosing merge candidates.
+     * Counts "select-like" relational expressions in a subtree.
      */
     @Nonnull
     private static final ExpressionCountProperty SELECT_COUNT = ofTrackedTypes(SelectExpression.class, LogicalFilterExpression.class);
