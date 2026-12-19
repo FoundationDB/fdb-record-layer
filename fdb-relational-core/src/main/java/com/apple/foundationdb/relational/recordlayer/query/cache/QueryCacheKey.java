@@ -166,6 +166,20 @@ public final class QueryCacheKey {
         return auxiliaryMetadata;
     }
 
+    /**
+     * Returns this key with a different planner configuration.
+     *
+     * @param newPlannerConfiguration the planner configuration of the new key
+     * @return {@code this} if the planner configuration is equal, otherwise a new key
+     */
+    @Nonnull
+    public QueryCacheKey withPlannerConfiguration(@Nonnull final PlannerConfiguration newPlannerConfiguration) {
+        if (plannerConfiguration.equals(newPlannerConfiguration)) {
+            return this;
+        }
+        return new QueryCacheKey(canonicalQueryString, newPlannerConfiguration, auxiliaryMetadata, schemaTemplateVersion);
+    }
+
     @Override
     public String toString() {
         return "(" + schemaTemplateVersion + " || " + auxiliaryMetadata + ")" + "||" + canonicalQueryString + "||" + memoizedHashCode;

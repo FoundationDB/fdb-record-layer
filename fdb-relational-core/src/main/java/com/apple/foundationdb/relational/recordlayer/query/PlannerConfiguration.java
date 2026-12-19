@@ -129,6 +129,22 @@ public final class PlannerConfiguration {
                 considerSyntheticRecordTypeIndexes);
     }
 
+    /**
+     * Returns a {@link PlannerConfiguration} identical to this one except that it does not restrict the readable
+     * indexes. The plan cache uses it as part of its query key when it keys plans by index availability, which it
+     * then keeps in a level of its own; the planner itself keeps planning with the full configuration.
+     *
+     * @return {@code this} if no readable indexes are set, otherwise a copy without them
+     */
+    @Nonnull
+    public PlannerConfiguration withoutReadableIndexes() {
+        if (readableIndexes.isEmpty()) {
+            return this;
+        }
+        return new PlannerConfiguration(Optional.empty(), indexFetchMethod, disabledPlannerRewriteRules, disabledAllPlannerRules,
+                planRightDeep, vectorIndexEnginePreference, considerSyntheticRecordTypeIndexes);
+    }
+
     @Override
     public boolean equals(Object other) {
         if (this == other) {

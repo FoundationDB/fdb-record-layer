@@ -140,6 +140,18 @@ public class MultiStageCacheTests {
     }
 
     @Test
+    void secondaryMissIsCountedOnce() {
+        final var builder = MultiStageCache.<String, String, String, String>newMultiStageCacheBuilder();
+        final MultiStageCache<String, String, String, String> testCache = builder.setSize(2).setSecondarySize(2).build();
+        readCache(testCache, "U.S.", "Animal", "river");
+        Assertions.assertThat(testCache.getStats().numSecondaryMisses("U.S.")).isEqualTo(1L);
+        Assertions.assertThat(testCache.getStats().numSecondaryHits("U.S.")).isZero();
+        readCache(testCache, "U.S.", "Animal", "river");
+        Assertions.assertThat(testCache.getStats().numSecondaryMisses("U.S.")).isEqualTo(1L);
+        Assertions.assertThat(testCache.getStats().numSecondaryHits("U.S.")).isEqualTo(1L);
+    }
+
+    @Test
     void writeOnlyReducerStoresWithoutALookup() {
         final var builder = MultiStageCache.<String, String, String, String>newMultiStageCacheBuilder();
         final MultiStageCache<String, String, String, String> testCache = builder.setSize(2).setSecondarySize(2).build();
