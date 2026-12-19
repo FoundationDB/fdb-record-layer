@@ -3,7 +3,7 @@
  *
  * This source file is part of the FoundationDB open source project
  *
- * Copyright 2021-2025 Apple Inc. and the FoundationDB project authors
+ * Copyright 2021-2026 Apple Inc. and the FoundationDB project authors
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -29,32 +29,61 @@ import com.apple.foundationdb.relational.recordlayer.query.OptionsUtils;
 import com.apple.foundationdb.relational.recordlayer.query.Plan;
 import com.apple.foundationdb.relational.recordlayer.query.QueryPlan;
 
+import org.apache.logging.log4j.Level;
 import org.apache.logging.log4j.Logger;
 
 import javax.annotation.Nullable;
 
 @API(API.Status.EXPERIMENTAL)
 public class RelationalLoggingUtil {
+    /**
+     * Logs the outcome of plan generation, if appropriate. The message is published as follows:
+     * <ul>
+     * <li>as an {@code ERROR} if {@code exception} is non-null;
+     * <li>otherwise as an {@code INFO}-level message if query logging is enabled or if generation was slow;
+     * <li>otherwise as a {@code DEBUG}-level message if that level is enabled.
+     * </ul>
+     */
     public static void publishPlanGenerationLogs(Logger logger, KeyValueLogMessage message, @Nullable Plan<?> plan,
-                                                 @Nullable RelationalException e, long totalTime, Options options) {
-        final boolean logQuery = options.getOption(Options.Name.LOG_QUERY);
-        final boolean isSlow = totalTime > (long) options.getOption(Options.Name.LOG_SLOW_QUERY_THRESHOLD_MICROS);
-        message.addKeyAndValue("totalPlanTimeMicros", totalTime);
-        if (plan != null) {
-            if (plan instanceof QueryPlan.PhysicalQueryPlan) {
-                final var planHash = ((QueryPlan.PhysicalQueryPlan) plan).planHash(OptionsUtils.getCurrentPlanHashMode());
-                message.addKeyAndValue("planHash", planHash);
-            }
-            message.addKeyAndValue("plan", plan.explain());
-        }
-        if (e != null) {
+                                                 @Nullable RelationalException exception, long totalTimeMicros,
+                                                 Options options) {
+        if (exception != null) {
+            addPlanDetails(message, plan, totalTimeMicros);
             message.addKeyAndValue("planCache", PlanCacheEvent.INCONCLUSIVE);
-            logger.error(message, e);
-        } else if (logQuery || isSlow) {
-            logger.info(message);
-        } else if (logger.isDebugEnabled()) {
-            logger.debug(message);
+            logger.error(message, exception);
+            return;
         }
+
+        final boolean logQuery = options.getOption(Options.Name.LOG_QUERY);
+        final Level level = logQuery || (totalTimeMicros > getSlowQueryThresholdMicros(options))
+                            ? Level.INFO : Level.DEBUG;
+        if (!logger.isEnabled(level)) {
+            return;
+        }
+        addPlanDetails(message, plan, totalTimeMicros);
+        logger.log(level, message);
+    }
+
+    private static long getSlowQueryThresholdMicros(Options options) {
+        return options.getOption(Options.Name.LOG_SLOW_QUERY_THRESHOLD_MICROS);
+    }
+
+    /**
+     * Add the total planning time, the plan hash (for a physical plan) and the explained plan to the message.
+     * This method should only be called for a message that is going to be logged, since the plan details are costly
+     * to compute.
+     */
+    private static void addPlanDetails(KeyValueLogMessage message, @Nullable Plan<?> plan, long totalTimeMicros) {
+        message.addKeyAndValue("totalPlanTimeMicros", totalTimeMicros);
+        if (plan == null) {
+            return;
+        }
+        if (plan instanceof QueryPlan.PhysicalQueryPlan physicalPlan) {
+            final var planHash = physicalPlan.planHash(OptionsUtils.getCurrentPlanHashMode());
+            message.addKeyAndValue("planHash", planHash);
+        }
+        final String explain = plan.explain();
+        message.addKeyAndValue("plan", explain);
     }
 
     public static void publishNormalizeQueryLogs(KeyValueLogMessage message, long stepTime, int queryHash, String query) {
