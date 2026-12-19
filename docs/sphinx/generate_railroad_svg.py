@@ -36,6 +36,8 @@ for root, dirs, files in walk('.'):
         if file.endswith('.diagram'):
             with open(path.join(root, file), 'r') as diagram_file:
                 diagram = eval(diagram_file.read())
+                # Fit the documentation column without losing the SVG aspect ratio.
+                diagram.attrs["style"] = "max-width: 100%;"
                 with open(path.join(root, file + ".svg"), 'w') as svg_file:
                     diagram.writeStandalone(svg_file.write)
 
