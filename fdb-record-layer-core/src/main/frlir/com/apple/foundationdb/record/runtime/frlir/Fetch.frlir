@@ -1,0 +1,39 @@
+//
+// Fetch.frlir
+//
+// This source file is part of the FoundationDB open source project
+//
+// Copyright 2015-2026 Apple Inc. and the FoundationDB project authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+
+// The Java side of the module is the class com.apple.foundationdb.record.runtime.frlir.Fetch.
+@java("com.apple.foundationdb.record.runtime.frlir")
+package com.apple.foundationdb.record.runtime.frlir
+
+import com.apple.foundationdb.record.runtime.frlir.Try
+
+// The loads of records by their primary keys: the fetch of the records of index entries, as
+// RecordQueryFetchFromPartialRecordPlan does it, and the load of the records of a list of keys, as
+// RecordQueryLoadByKeysPlan does it.
+module Fetch {
+    // The record of each primary key of the upstream, in the order of the upstream, or a failure for a primary key that
+    // has no record. A key is a record of the fields of the primary key in order, or a single value for a primary key
+    // of one field. The records load in parallel, as FDBRecordStoreBase.fetchIndexRecords loads them, and the loads
+    // count against the limits of the run. Each record becomes a value of the type that the token stands for, as
+    // QueryResult.fromQueriedRecord makes it, and the outcome keeps the queried record. The fetch does not decide what
+    // a missing record means: Try.values fails the run, as a Cascades plan does for an index entry, and Try.successes
+    // drops the key, as RecordQueryLoadByKeysPlan does.
+    extern func fetch<K, R>(upstream: stream<K>, shape: meta<R>) -> stream<Try.of<R>>
+}

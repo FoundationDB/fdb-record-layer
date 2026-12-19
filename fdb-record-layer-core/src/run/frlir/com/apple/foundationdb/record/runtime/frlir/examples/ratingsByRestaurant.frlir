@@ -1,0 +1,50 @@
+//
+// ratingsByRestaurant.frlir
+//
+// This source file is part of the FoundationDB open source project
+//
+// Copyright 2015-2026 Apple Inc. and the FoundationDB project authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+
+package com.apple.foundationdb.record.runtime.frlir.examples
+
+import com.apple.foundationdb.record.runtime.frlir.Aggregates.*
+import com.apple.foundationdb.record.runtime.frlir.Comparisons
+import com.apple.foundationdb.record.runtime.frlir.Scan.*
+import com.apple.foundationdb.record.runtime.frlir.Streams.*
+
+//
+// SELECT r.id, COUNT(*), AVG(v.rating) FROM restaurants AS r, r.reviews AS v GROUP BY r.id
+//
+// The scan returns the restaurants in the order of their primary key, the id, so the reviews of a restaurant follow
+// each other, and a streaming aggregation can group them by the id of their restaurant, as the plan
+// SCAN(<,>) | FLATMAP (explode reviews) | AGG (count_star(*) AS _0, avg_i(_.rating) AS _1) GROUP BY (_.id AS _0) does.
+// The element of a group is the key and then the aggregates, as GroupByExpression.nestedResults builds it.
+//
+typealias restaurantType = record<id: int, name: string?, reviews: array<record<rating: int, opinion: string>>>
+
+func scanRestaurants() -> stream<restaurantType> {
+    scan(comparisons: Comparisons.of(equals: [], inequals: []), reverse: false, shape: #meta<restaurantType>())
+}
+
+scanRestaurants()
+        .flatmap { restaurant in
+            explode(restaurant.reviews).map { review in (id: restaurant.id, rating: review.rating) }
+        }
+        .aggregate(key: { review in (id: review.id) },
+                   partial: { review in (countStarPartial(), avgPartial(review.rating)) },
+                   combine: { p, q in (countStarMerge(p.0, q.0), avgMerge(p.1, q.1)) }) { key, p in
+            (key, (countStarFinal(p.0), avgFinal(p.1)))
+        }
