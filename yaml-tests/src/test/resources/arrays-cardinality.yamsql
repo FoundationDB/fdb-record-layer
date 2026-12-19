@@ -165,6 +165,13 @@ test_block:
     - - query: SELECT "id" FROM "tab1_indexed" WHERE CARDINALITY("int_arr") IS NOT NULL
       - explain: "COVERING(tab1_indexed_index ([null],> -> [id: KEY:[2]]) | MAP (_.id AS id)"
       - unorderedResult: [{id: 1}, {id: 2}, {id: 3}]
+    - # Negating an IS [NOT] NULL predicate must not get in the way of the index: the NOT is pushed into the comparison.
+      - query: SELECT "id" FROM "tab1_indexed" WHERE NOT (CARDINALITY("int_arr") IS NOT NULL)
+      - explain: "COVERING(tab1_indexed_index [[null],[null]] -> [id: KEY:[2]]) | MAP (_.id AS id)"
+      - unorderedResult: [{id: 0}]
+    - - query: SELECT "id" FROM "tab1_indexed" WHERE NOT (CARDINALITY("int_arr") IS NULL)
+      - explain: "COVERING(tab1_indexed_index ([null],> -> [id: KEY:[2]]) | MAP (_.id AS id)"
+      - unorderedResult: [{id: 1}, {id: 2}, {id: 3}]
     - - query: SELECT "id" FROM "tab1_indexed_nn" WHERE CARDINALITY("int_arr") IS NULL
       # Future optimization: The planner emits a `[null]` range scan despite the NOT NULL constraint. If it considered
       # the constraint it could simplify the predicate to a constant FALSE/TRUE at plan time.

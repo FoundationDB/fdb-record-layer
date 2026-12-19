@@ -228,6 +228,32 @@ arrays-cardinality-index-tests:
     insert_time_ms: 0
     insert_new_count: 38
     insert_reused_count: 3
+-   query: EXPLAIN SELECT "id" FROM "tab1_indexed" WHERE NOT (CARDINALITY("int_arr")
+        IS NOT NULL)
+    ref: arrays-cardinality.yamsql:170
+    explain: 'COVERING(tab1_indexed_index [[null],[null]] -> [id: KEY:[2]]) | MAP
+        (_.id AS id)'
+    task_count: 391
+    task_total_time_ms: 20
+    transform_count: 104
+    transform_time_ms: 9
+    transform_yield_count: 33
+    insert_time_ms: 1
+    insert_new_count: 42
+    insert_reused_count: 3
+-   query: EXPLAIN SELECT "id" FROM "tab1_indexed" WHERE NOT (CARDINALITY("int_arr")
+        IS NULL)
+    ref: arrays-cardinality.yamsql:173
+    explain: 'COVERING(tab1_indexed_index ([null],> -> [id: KEY:[2]]) | MAP (_.id
+        AS id)'
+    task_count: 391
+    task_total_time_ms: 21
+    transform_count: 104
+    transform_time_ms: 9
+    transform_yield_count: 33
+    insert_time_ms: 1
+    insert_new_count: 42
+    insert_reused_count: 3
 -   query: EXPLAIN SELECT "id" FROM "tab1_indexed_nn" WHERE CARDINALITY("int_arr")
         IS NULL
     ref: arrays-cardinality.yamsql:171

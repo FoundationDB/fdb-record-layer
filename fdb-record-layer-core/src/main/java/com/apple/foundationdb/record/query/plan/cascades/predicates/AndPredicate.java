@@ -51,6 +51,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 /**
  * A {@link QueryPredicate} that is satisfied when all of its child components are.
@@ -216,6 +217,23 @@ public final class AndPredicate extends AndOrPredicate {
         }
 
         return ImmutableList.of(queryPredicate);
+    }
+
+    /**
+     * Returns all conjuncts of the given predicate, descending through nested conjunctions. A predicate that is not
+     * a conjunction at all is returned as a single element.
+     *
+     * <p>In contrast to {@link #conjuncts}, which splits the top level only, this method flattens the entire
+     * conjunction and therefore never returns an {@link AndPredicate}. It also does not treat a tautology specially;
+     * the decomposition is purely structural.
+     *
+     * @param queryPredicate the predicate to decompose
+     * @return the conjuncts of {@code queryPredicate}, none of which is an {@link AndPredicate}
+     */
+    @Nonnull
+    public static Stream<? extends QueryPredicate> allConjuncts(@Nonnull final QueryPredicate queryPredicate) {
+        return Streams.stream(queryPredicate.preOrderIterable(AndPredicate.class::isInstance))
+                .filter(predicate -> !(predicate instanceof AndPredicate));
     }
 
     /**

@@ -25,6 +25,12 @@ import com.apple.foundationdb.record.query.plan.RecordQueryPlannerConfiguration;
 import com.apple.foundationdb.record.query.plan.cascades.CascadesPlanner;
 import com.apple.foundationdb.record.query.plan.cascades.PlannerPhase;
 import com.apple.foundationdb.record.query.plan.cascades.expressions.RelationalExpression;
+import com.apple.foundationdb.record.query.plan.cascades.expressions.RelationalExpressionWithPredicates;
+import com.apple.foundationdb.record.query.plan.cascades.predicates.AndPredicate;
+import com.apple.foundationdb.record.query.plan.cascades.predicates.ConstantPredicate;
+import com.apple.foundationdb.record.query.plan.cascades.predicates.PredicateWithComparisons;
+import com.apple.foundationdb.record.query.plan.cascades.predicates.QueryPredicate;
+import com.apple.foundationdb.record.query.plan.cascades.predicates.RangeConstraints;
 import com.apple.foundationdb.record.query.plan.cascades.properties.PredicateCountByLevelProperty;
 import com.apple.foundationdb.record.query.plan.planning.BooleanPredicateNormalizer;
 import com.google.common.collect.ImmutableList;
@@ -53,6 +59,7 @@ public class RewritingCostModel implements CascadesCostModel<RelationalExpressio
                     lowestNumTableFunctionsTiebreaker(),
                     fewestNormalizedConjunctsTiebreaker(),
                     deepestPredicatesTiebreaker(),
+                    mostScannablePredicatesTiebreaker(),
                     semanticHashTiebreaker(),
                     PickRightTiebreaker.pickRightTiebreaker()));
 
@@ -99,6 +106,11 @@ public class RewritingCostModel implements CascadesCostModel<RelationalExpressio
     @Nonnull
     static PredicateCountByLevelTiebreaker deepestPredicatesTiebreaker() {
         return PredicateCountByLevelTiebreaker.INSTANCE;
+    }
+
+    @Nonnull
+    static ScannablePredicatesTiebreaker mostScannablePredicatesTiebreaker() {
+        return ScannablePredicatesTiebreaker.INSTANCE;
     }
 
     @Nonnull
@@ -180,6 +192,74 @@ public class RewritingCostModel implements CascadesCostModel<RelationalExpressio
             final PredicateCountByLevelProperty.PredicateCountByLevelInfo aPredicateCountByLevel = predicateCountByLevel().evaluate(a);
             final PredicateCountByLevelProperty.PredicateCountByLevelInfo bPredicateCountByLevel = predicateCountByLevel().evaluate(b);
             return PredicateCountByLevelProperty.PredicateCountByLevelInfo.compare(bPredicateCountByLevel, aPredicateCountByLevel);
+        }
+    }
+
+    static class ScannablePredicatesTiebreaker implements Tiebreaker<RelationalExpression> {
+        private static final ScannablePredicatesTiebreaker INSTANCE = new ScannablePredicatesTiebreaker();
+
+        @Override
+        public int compare(@Nonnull final RecordQueryPlannerConfiguration configuration,
+                           @Nonnull final PlanOpsMap opsMapA,
+                           @Nonnull final PlanOpsMap opsMapB,
+                           @Nonnull final RelationalExpression a,
+                           @Nonnull final RelationalExpression b) {
+            // Pick the expression with more predicates that can become a scan range. For example, an expression
+            // that has something like `NOT(«expr» IS NOT NULL)` will lose against the simplified version with
+            // `«expr» IS NULL`, since the latter is sargable.
+            return Integer.compare(scannablePredicateCount(b), scannablePredicateCount(a));
+        }
+
+        /**
+         * Counts the predicates of the given expression that can become a scan range rather than having to be
+         * evaluated as a residual filter. Only the predicates that are owned by the expression directly are
+         * considered, and tautologies are skipped, since they contribute neither a range nor a filter. An underlying
+         * assumption is that the two expressions being compared here range over the same children, so that their
+         * difference is in their own predicates. In practice, this holds well enough: the tiebreakers ranked ahead of
+         * this one already require both expressions to agree on the number of select boxes, on the number of normalized
+         * conjuncts, and on the number of predicates at each level of the expression tree. What is left to differ is
+         * mainly the kind of the predicates, not where they sit.
+         *
+         * <p>The traversal descends into conjunctions, since each conjunct can be matched on its own, but no further,
+         * since a comparison underneath a {@code NOT} or an {@code OR} cannot become a scan range no matter the shape.
+         *
+         * @param expression the expression to inspect
+         * @return the number of predicates that can become a scan range
+         */
+        private static int scannablePredicateCount(@Nonnull final RelationalExpression expression) {
+            if (!(expression instanceof RelationalExpressionWithPredicates withPredicates)) {
+                return 0;
+            }
+            return (int)withPredicates.getPredicates()
+                    .stream()
+                    .flatMap(AndPredicate::allConjuncts)
+                    .filter(predicate -> !predicate.isTautology())
+                    .filter(ScannablePredicatesTiebreaker::canBecomeScanRange)
+                    .count();
+        }
+
+        /**
+         * Returns whether the given predicate could become a scan range. A {@link ConstantPredicate} can, since it
+         * does not depend on the record: it either holds for every record or for none, regardless of how the records
+         * are scanned. A predicate carrying comparisons can if all of them are usable in a scan prefix. Anything else
+         * cannot be matched against an index.
+         *
+         * <p>This is a syntactic classification that only looks at the kind of the comparisons. It does not check
+         * whether the compared value can be matched against an actual index, so a comparison such as {@code f(x) = 1}
+         * counts as well. Conversely, a kind of comparison that cannot take part in a scan prefix does not count, even
+         * if it can drive another plan shape, such as {@code IN} with an in-join or in-union plan.
+         *
+         * @param predicate the predicate to classify
+         * @return {@code true} if the predicate could become a scan range
+         */
+        private static boolean canBecomeScanRange(@Nonnull final QueryPredicate predicate) {
+            if (predicate instanceof ConstantPredicate) {
+                return true;
+            }
+            if (predicate instanceof PredicateWithComparisons withComparisons) {
+                return withComparisons.getComparisons().stream().allMatch(RangeConstraints::canBeUsedInScanPrefix);
+            }
+            return false;
         }
     }
 
