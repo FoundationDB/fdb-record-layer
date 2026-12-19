@@ -59,6 +59,8 @@ public class LazyCursor<T> implements RecordCursor<T> {
     @Nullable
     private RecordCursorResult<T> nextResult;
 
+    private volatile boolean closed;
+
     public LazyCursor(@Nonnull CompletableFuture<RecordCursor<T>> futureCursor) {
         this(futureCursor, null);
     }
@@ -80,11 +82,21 @@ public class LazyCursor<T> implements RecordCursor<T> {
     @Nonnull
     @Override
     public CompletableFuture<RecordCursorResult<T>> onNext() {
+        if (closed) {
+            return CompletableFuture.failedFuture(new RecordCoreException("Lazy cursor is closed"));
+        }
         if (nextResult != null && !nextResult.hasNext()) {
             return CompletableFuture.completedFuture(nextResult);
         }
         if (inner == null) {
-            return futureCursor.thenAccept(cursor -> inner = cursor).thenCompose(vignore -> this.onNext());
+            return futureCursor.thenAccept(cursor -> {
+                inner = cursor;
+                // The cursor may be supplied after this lazy cursor was closed, in which case nobody else
+                // will close it.
+                if (closed) {
+                    cursor.close();
+                }
+            }).thenCompose(vignore -> this.onNext());
         } else {
             return inner.onNext().thenApply(result -> {
                 nextResult = result;
@@ -95,6 +107,7 @@ public class LazyCursor<T> implements RecordCursor<T> {
 
     @Override
     public void close() {
+        closed = true;
         if (inner != null) {
             inner.close();
         }
