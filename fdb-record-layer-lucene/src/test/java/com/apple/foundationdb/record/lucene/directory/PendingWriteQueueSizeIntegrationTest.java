@@ -41,6 +41,8 @@ import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStoreTestBas
 import com.apple.foundationdb.record.provider.foundationdb.IndexMaintainerState;
 import com.apple.foundationdb.record.provider.foundationdb.indexes.TextIndexTestUtils;
 import com.apple.foundationdb.record.provider.foundationdb.properties.RecordLayerPropertyStorage;
+import com.apple.foundationdb.record.provider.foundationdb.queue.PendingWritesQueue;
+import com.apple.foundationdb.record.provider.foundationdb.queue.PendingWritesQueueEntry;
 import com.apple.foundationdb.tuple.Tuple;
 import com.apple.test.Tags;
 import org.junit.jupiter.api.Tag;
@@ -89,7 +91,7 @@ class PendingWriteQueueSizeIntegrationTest extends FDBRecordStoreTestBase {
             for (int i = 0; i < maxQueueSize; i++) {
                 recordStore.saveRecord(LuceneIndexTestUtils.createSimpleDocument(100L + i, "test document", 1));
             }
-            assertThrows(PendingWriteQueue.PendingWritesQueueTooLargeException.class,
+            assertThrows(PendingWritesQueue.PendingWritesQueueTooLargeException.class,
                     () -> recordStore.saveRecord(LuceneIndexTestUtils.createSimpleDocument(999L, "test document", 1)));
             // The index is now in an inconsistent state, do don't commit
         }
@@ -112,7 +114,7 @@ class PendingWriteQueueSizeIntegrationTest extends FDBRecordStoreTestBase {
 
         try (FDBRecordContext context = openContext(getContextProperties(maxQueueSize))) {
             FDBRecordStore recordStore = LuceneIndexTestUtils.openRecordStore(context, path, simpleMetadataHook());
-            assertThrows(PendingWriteQueue.PendingWritesQueueTooLargeException.class,
+            assertThrows(PendingWritesQueue.PendingWritesQueueTooLargeException.class,
                     () -> recordStore.saveRecord(LuceneIndexTestUtils.createSimpleDocument(999L, "test document", 1)));
             // The index is now in an inconsistent state, do don't commit
         }
@@ -172,7 +174,7 @@ class PendingWriteQueueSizeIntegrationTest extends FDBRecordStoreTestBase {
             FDBRecordStore recordStore = LuceneIndexTestUtils.openRecordStore(context, path, simpleMetadataHook());
             recordStore.saveRecord(LuceneIndexTestUtils.createSimpleDocument(100L, "test document updated", 1));
             recordStore.saveRecord(LuceneIndexTestUtils.createSimpleDocument(101L, "test document updated", 1));
-            assertThrows(PendingWriteQueue.PendingWritesQueueTooLargeException.class, () ->
+            assertThrows(PendingWritesQueue.PendingWritesQueueTooLargeException.class, () ->
                     recordStore.saveRecord(LuceneIndexTestUtils.createSimpleDocument(102L, "test document updated", 1)));
             commit(context);
         }
@@ -240,7 +242,7 @@ class PendingWriteQueueSizeIntegrationTest extends FDBRecordStoreTestBase {
         try (FDBRecordContext context = openContext(getContextProperties(maxQueueSize))) {
             FDBRecordStore recordStore = LuceneIndexTestUtils.openRecordStore(context, path, hook);
             // additional doc fails on new queue
-            assertThrows(PendingWriteQueue.PendingWritesQueueTooLargeException.class, () ->
+            assertThrows(PendingWritesQueue.PendingWritesQueueTooLargeException.class, () ->
                     recordStore.saveRecord(LuceneIndexTestUtils.createComplexDocument(999, "second document", 1L, 100L + 9)));
         }
         try (FDBRecordContext context = openContext(getContextProperties(maxQueueSize))) {
@@ -254,9 +256,9 @@ class PendingWriteQueueSizeIntegrationTest extends FDBRecordStoreTestBase {
         try (FDBRecordContext context = openContext(getContextProperties(maxQueueSize))) {
             FDBRecordStore recordStore = LuceneIndexTestUtils.openRecordStore(context, path, hook);
             // additional docs fail on both queues
-            assertThrows(PendingWriteQueue.PendingWritesQueueTooLargeException.class, () ->
+            assertThrows(PendingWritesQueue.PendingWritesQueueTooLargeException.class, () ->
                     recordStore.saveRecord(LuceneIndexTestUtils.createComplexDocument(999, "second document", 1L, 100L + 9)));
-            assertThrows(PendingWriteQueue.PendingWritesQueueTooLargeException.class, () ->
+            assertThrows(PendingWritesQueue.PendingWritesQueueTooLargeException.class, () ->
                     recordStore.saveRecord(LuceneIndexTestUtils.createComplexDocument(999, "third document", 1L, 30L - 9)));
         }
 
@@ -284,7 +286,7 @@ class PendingWriteQueueSizeIntegrationTest extends FDBRecordStoreTestBase {
             assertFalse(directory.shouldUseQueue(), "Ongoing merge indicator should be cleared");
 
             PendingWriteQueue queue = directory.createPendingWritesQueue();
-            List<PendingWriteQueue.QueueEntry> entries = new ArrayList<>();
+            List<PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem>> entries = new ArrayList<>();
             queue.getQueueCursor(context, ScanProperties.FORWARD_SCAN, null)
                     .forEach(entries::add).join();
             assertTrue(entries.isEmpty(), "Pending queue should have been empty");
@@ -306,12 +308,12 @@ class PendingWriteQueueSizeIntegrationTest extends FDBRecordStoreTestBase {
 
             PendingWriteQueue queue = directory.createPendingWritesQueue();
 
-            RecordCursor<PendingWriteQueue.QueueEntry> queueCursor = queue.getQueueCursor(
+            RecordCursor<PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem>> queueCursor = queue.getQueueCursor(
                     recordStore.getContext(), ScanProperties.FORWARD_SCAN, null);
 
             assertEquals(expectedOperations,
                     queueCursor.asList().join().stream()
-                            .map(PendingWriteQueue.QueueEntry::getOperationType)
+                            .map(entry -> entry.getPayload().getOperationType())
                             .collect(Collectors.toList()));
 
             commit(context);

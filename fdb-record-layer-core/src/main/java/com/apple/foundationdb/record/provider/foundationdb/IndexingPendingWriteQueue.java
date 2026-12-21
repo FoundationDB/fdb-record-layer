@@ -25,24 +25,18 @@ import com.apple.foundationdb.async.AsyncUtil;
 import com.apple.foundationdb.record.FDBRecordStoreProperties;
 import com.apple.foundationdb.record.IndexBuildProto;
 import com.apple.foundationdb.record.RecordCoreException;
-import com.apple.foundationdb.record.RecordCursorResult;
-import com.apple.foundationdb.record.ScanProperties;
 import com.apple.foundationdb.record.logging.KeyValueLogMessage;
 import com.apple.foundationdb.record.logging.LogMessageKeys;
 import com.apple.foundationdb.record.metadata.Index;
 import com.apple.foundationdb.record.provider.foundationdb.queue.PendingWritesQueue;
-import com.apple.foundationdb.record.provider.foundationdb.queue.PendingWritesQueueEntry;
-import com.apple.foundationdb.record.provider.foundationdb.runners.throttled.CursorFactory;
-import com.apple.foundationdb.record.provider.foundationdb.runners.throttled.ThrottledRetryingIterator;
+import com.apple.foundationdb.record.provider.foundationdb.queue.PendingWritesQueueDrainer;
 import com.apple.foundationdb.tuple.Tuple;
-import com.apple.foundationdb.util.CloseException;
 import com.google.protobuf.InvalidProtocolBufferException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import javax.annotation.Nonnull;
 import javax.annotation.ParametersAreNonnullByDefault;
-import java.io.Serial;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
@@ -75,54 +69,24 @@ public final class IndexingPendingWriteQueue {
         return getIndexingQueue(store).isQueueEmpty(store.getContext());
     }
 
-    @SuppressWarnings("PMD.CloseResource")
     CompletableFuture<Void> drainPendingQueue(final Function<FDBRecordStore, CompletableFuture<Void>> heartbeatUpdater) {
         // Called by the indexer: update the index and then remove every queue item
-        final FDBRecordContextConfig.Builder contextConfigBuilder =
-                FDBRecordContextConfig.newBuilder().setTimer(common.getRunner().getTimer());
-        final ThrottledRetryingIterator<PendingWritesQueueEntry<IndexBuildProto.PendingWritesQueueEntry>> iterator =
-                ThrottledRetryingIterator.builder(
-                                common.getRunner().getDatabase(),
-                                contextConfigBuilder,
-                                cursorFactory(heartbeatUpdater),
-                                this::handleOneItem)
-                        .withMaxRecordsDeletesPerSec(MAX_RECORDS_DELETE_PER_SECOND)
-                        .build();
-        return iterator.iterateAll(common.getRecordStoreBuilder().copyBuilder())
-                .whenComplete((v, e) -> {
-                    try {
-                        iterator.close();
-                    } catch (CloseException closeEx) {
-                        throw new PendingWriteQueueDrainException(closeEx);
-                    }
-                });
+        final PendingWritesQueueDrainer<IndexBuildProto.PendingWritesQueueEntry> drainer = new PendingWritesQueueDrainer<>(
+                this::getIndexingQueue,
+                // Write the heartbeat just before each drain transaction is committed
+                store -> store.getContext().getOrCreateCommitCheck(HEARTBEAT_COMMIT_HOOK + index.getName(),
+                        name -> () -> heartbeatUpdater.apply(store)),
+                this::applyEntry);
+        return drainer.drain(common.getRunner().getDatabase(),
+                FDBRecordContextConfig.newBuilder().setTimer(common.getRunner().getTimer()),
+                common.getRecordStoreBuilder().copyBuilder(),
+                iterator -> iterator.withMaxRecordsDeletesPerSec(MAX_RECORDS_DELETE_PER_SECOND));
     }
 
     @Nonnull
-    private CursorFactory<PendingWritesQueueEntry<IndexBuildProto.PendingWritesQueueEntry>> cursorFactory(
-            final Function<FDBRecordStore, CompletableFuture<Void>> heartbeatUpdater) {
-        return (store, lastResult, rowLimit) -> {
-            // The iterator opens a transaction (and calls this factory) per drained range, so this registers the
-            // heartbeat update once per such transaction, to be written just before that transaction is committed.
-            store.getContext().getOrCreateCommitCheck(HEARTBEAT_COMMIT_HOOK + index.getName(),
-                    name -> () -> heartbeatUpdater.apply(store));
-            final byte[] continuation = lastResult == null ? null : lastResult.getContinuation().toBytes();
-            final ScanProperties scanProperties = ScanProperties.FORWARD_SCAN.with(props -> props.setReturnedRowLimit(rowLimit));
-            return getIndexingQueue(store).getQueueCursor(store.getContext(), scanProperties, continuation);
-        };
-    }
-
-    @Nonnull
-    private CompletableFuture<Void> handleOneItem(final FDBRecordStore store,
-                                                  final RecordCursorResult<PendingWritesQueueEntry<IndexBuildProto.PendingWritesQueueEntry>> lastResult,
-                                                  final ThrottledRetryingIterator.QuotaManager quotaManager) {
-        final PendingWritesQueueEntry<IndexBuildProto.PendingWritesQueueEntry> entry = lastResult.get();
-        if (entry == null) {
-            return AsyncUtil.DONE;
-        }
-        final IndexBuildProto.PendingWritesQueueEntry payload = entry.getPayload();
+    private CompletableFuture<Void> applyEntry(final FDBRecordStore store, final IndexBuildProto.PendingWritesQueueEntry payload) {
         final IndexMaintainer maintainer = store.getIndexMaintainer(index);
-        final CompletableFuture<Void> future = switch (payload.getOperation()) {
+        return switch (payload.getOperation()) {
             case UPDATE -> maintainer.updateFromQueue(payload.getData());
             case DELETE_WHERE -> {
                 final IndexBuildProto.DeleteWhere deleteWhere;
@@ -135,11 +99,6 @@ public final class IndexingPendingWriteQueue {
                 yield maintainer.deleteWhere(store.ensureContextActive(), prefix);
             }
         };
-        return future
-                .thenAccept(ignore -> {
-                    quotaManager.deleteCountInc();
-                    getIndexingQueue(store).clearEntry(store.getContext(), entry);
-                });
     }
 
     @Nonnull
@@ -233,18 +192,5 @@ public final class IndexingPendingWriteQueue {
                         LogMessageKeys.MAX_QUEUE_SIZE, maxQueueSize));
             }
         });
-    }
-
-    /**
-     * thrown if pending queue drain had failed.
-     */
-    @SuppressWarnings("java:S110")
-    public static class PendingWriteQueueDrainException extends RecordCoreException {
-        @Serial
-        private static final long serialVersionUID = 7;
-
-        public PendingWriteQueueDrainException(final Throwable cause) {
-            super("Pending write queue drain had failed", cause);
-        }
     }
 }

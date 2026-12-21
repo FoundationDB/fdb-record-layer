@@ -20,11 +20,14 @@
 
 package com.apple.foundationdb.record.lucene.directory;
 
+import com.apple.foundationdb.KeyValue;
+import com.apple.foundationdb.MutationType;
 import com.apple.foundationdb.record.ExecuteProperties;
 import com.apple.foundationdb.record.IsolationLevel;
 import com.apple.foundationdb.record.RecordCoreArgumentException;
 import com.apple.foundationdb.record.RecordCoreException;
 import com.apple.foundationdb.record.RecordCoreInternalException;
+import com.apple.foundationdb.record.RecordCoreStorageException;
 import com.apple.foundationdb.record.RecordCursor;
 import com.apple.foundationdb.record.RecordCursorContinuation;
 import com.apple.foundationdb.record.RecordCursorResult;
@@ -38,6 +41,10 @@ import com.apple.foundationdb.record.metadata.Index;
 import com.apple.foundationdb.record.provider.foundationdb.FDBExceptions;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordContext;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStoreTestBase;
+import com.apple.foundationdb.record.provider.foundationdb.FDBRecordVersion;
+import com.apple.foundationdb.record.provider.foundationdb.FDBStoreTimer;
+import com.apple.foundationdb.record.provider.foundationdb.SplitHelper;
+import com.apple.foundationdb.record.provider.foundationdb.queue.PendingWritesQueueEntry;
 import com.apple.foundationdb.subspace.Subspace;
 import com.apple.foundationdb.tuple.Tuple;
 import com.apple.foundationdb.tuple.Versionstamp;
@@ -47,6 +54,8 @@ import com.apple.test.RandomSeedSource;
 import com.apple.test.RandomizedTestUtils;
 import com.apple.test.Tags;
 import com.google.common.collect.Streams;
+import com.google.protobuf.ByteString;
+import com.google.protobuf.InvalidProtocolBufferException;
 import org.apache.lucene.index.IndexWriter;
 import org.apache.lucene.index.IndexWriterConfig;
 import org.apache.lucene.store.ByteBuffersDirectory;
@@ -63,6 +72,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -161,10 +172,12 @@ class PendingWriteQueueTest extends FDBRecordStoreTestBase {
                 queue.enqueueInsert(context, doc.getPrimaryKey(), doc.getFields(), incarnationValue);
             });
             assertEquals(docs.size(), context.getTimer().getCount(LuceneEvents.Counts.LUCENE_PENDING_QUEUE_WRITE));
+            // the Lucene queue reports under its own events only
+            assertEquals(0, context.getTimer().getCount(FDBStoreTimer.Counts.PENDING_WRITES_QUEUE_WRITE));
             commit(context);
         }
 
-        List<PendingWriteQueue.QueueEntry> entries;
+        List<PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem>> entries;
         try (FDBRecordContext context = openContext()) {
             entries = queue.getQueueCursor(context, ScanProperties.FORWARD_SCAN, null)
                     .asList().join();
@@ -174,6 +187,7 @@ class PendingWriteQueueTest extends FDBRecordStoreTestBase {
         try (FDBRecordContext context = openContext()) {
             queue.clearEntry(context, entries.get(2));
             assertEquals(1, context.getTimer().getCount(LuceneEvents.Counts.LUCENE_PENDING_QUEUE_CLEAR));
+            assertEquals(0, context.getTimer().getCount(FDBStoreTimer.Counts.PENDING_WRITES_QUEUE_CLEAR));
             commit(context);
         }
 
@@ -195,7 +209,7 @@ class PendingWriteQueueTest extends FDBRecordStoreTestBase {
             commit(context);
         }
 
-        List<PendingWriteQueue.QueueEntry> entries;
+        List<PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem>> entries;
         try (FDBRecordContext context = openContext()) {
             entries = queue.getQueueCursor(context, ScanProperties.FORWARD_SCAN, null)
                     .asList().join();
@@ -286,10 +300,10 @@ class PendingWriteQueueTest extends FDBRecordStoreTestBase {
                 .build());
 
         try (FDBRecordContext drainTx = openContext()) {
-            List<PendingWriteQueue.QueueEntry> drained =
+            List<PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem>> drained =
                     queue.getQueueCursor(drainTx, snapshotScan, null).asList().join();
             assertEquals(3, drained.size());
-            for (PendingWriteQueue.QueueEntry entry : drained) {
+            for (PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem> entry : drained) {
                 queue.clearEntry(drainTx, entry);
             }
 
@@ -342,10 +356,10 @@ class PendingWriteQueueTest extends FDBRecordStoreTestBase {
         // FORWARD_SCAN (SERIALIZABLE), but getQueueCursor forces SNAPSHOT, so the drain commit must NOT conflict
         // with the concurrent enqueue.
         try (FDBRecordContext drainTx = openContext()) {
-            List<PendingWriteQueue.QueueEntry> drained =
+            List<PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem>> drained =
                     queue.getQueueCursor(drainTx, ScanProperties.FORWARD_SCAN, null).asList().join();
             assertEquals(3, drained.size());
-            for (PendingWriteQueue.QueueEntry entry : drained) {
+            for (PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem> entry : drained) {
                 queue.clearEntry(drainTx, entry);
             }
             try (FDBRecordContext enqueueTx = openContext()) {
@@ -372,7 +386,7 @@ class PendingWriteQueueTest extends FDBRecordStoreTestBase {
 
         // Round 2: a subsequent drain empties the queue...
         try (FDBRecordContext drainTx = openContext()) {
-            List<PendingWriteQueue.QueueEntry> drained =
+            List<PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem>> drained =
                     queue.getQueueCursor(drainTx, ScanProperties.FORWARD_SCAN, null).asList().join();
             assertEquals(1, drained.size());
             queue.clearEntry(drainTx, drained.get(0));
@@ -480,10 +494,10 @@ class PendingWriteQueueTest extends FDBRecordStoreTestBase {
 
         try (FDBRecordContext txA = openContext()) {
             // TX_A drains every entry it can see...
-            List<PendingWriteQueue.QueueEntry> entries =
+            List<PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem>> entries =
                     queue.getQueueCursor(txA, ScanProperties.FORWARD_SCAN, null).asList().join();
             assertEquals(seeds.size(), entries.size());
-            for (PendingWriteQueue.QueueEntry entry : entries) {
+            for (PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem> entry : entries) {
                 queue.clearEntry(txA, entry);
             }
             // ...then asserts the queue is now empty (installs a read-conflict range over the queue) and marks
@@ -528,10 +542,10 @@ class PendingWriteQueueTest extends FDBRecordStoreTestBase {
         }
 
         try (FDBRecordContext context = openContext()) {
-            List<PendingWriteQueue.QueueEntry> entries =
+            List<PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem>> entries =
                     queue.getQueueCursor(context, ScanProperties.FORWARD_SCAN, null).asList().join();
             assertEquals(docs.size(), entries.size());
-            for (PendingWriteQueue.QueueEntry entry : entries) {
+            for (PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem> entry : entries) {
                 queue.clearEntry(context, entry);
             }
             // Asserting emptiness in the same transaction that drained is fine - there is no other writer.
@@ -565,17 +579,17 @@ class PendingWriteQueueTest extends FDBRecordStoreTestBase {
 
         try (FDBRecordContext txA = openContext();
                 FDBRecordContext txB = openContext()) {
-            List<PendingWriteQueue.QueueEntry> entriesA =
+            List<PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem>> entriesA =
                     queue.getQueueCursor(txA, ScanProperties.FORWARD_SCAN, null).asList().join();
-            List<PendingWriteQueue.QueueEntry> entriesB =
+            List<PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem>> entriesB =
                     queue.getQueueCursor(txB, ScanProperties.FORWARD_SCAN, null).asList().join();
             assertEquals(seeds.size(), entriesA.size());
             assertEquals(seeds.size(), entriesB.size());
 
-            for (PendingWriteQueue.QueueEntry entry : entriesA) {
+            for (PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem> entry : entriesA) {
                 queue.clearEntry(txA, entry);
             }
-            for (PendingWriteQueue.QueueEntry entry : entriesB) {
+            for (PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem> entry : entriesB) {
                 queue.clearEntry(txB, entry);
             }
 
@@ -587,7 +601,7 @@ class PendingWriteQueueTest extends FDBRecordStoreTestBase {
         // Exactly one drain took effect: the queue is empty and the size counter did not drift below zero.
         try (FDBRecordContext context = openContext()) {
             assertTrue(queue.isQueueEmpty(context).join());
-            final Long size = queue.getQueueSize(context).join();
+            final Long size = queue.getQueueSizeNoConflict(context).join();
             assertEquals(0L, size == null ? 0L : (long)size);
             commit(context);
         }
@@ -610,7 +624,7 @@ class PendingWriteQueueTest extends FDBRecordStoreTestBase {
             commit(context);
         }
 
-        final List<PendingWriteQueue.QueueEntry> entries;
+        final List<PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem>> entries;
         try (FDBRecordContext context = openContext()) {
             entries = queue.getQueueCursor(context, ScanProperties.FORWARD_SCAN, null).asList().join();
             assertEquals(seeds.size(), entries.size());
@@ -649,7 +663,7 @@ class PendingWriteQueueTest extends FDBRecordStoreTestBase {
         }
 
         // There are 10 documents, reading with limit=4 will create 2 continuations
-        List<PendingWriteQueue.QueueEntry> allResults = new ArrayList<>();
+        List<PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem>> allResults = new ArrayList<>();
         RecordCursorContinuation continuation;
 
         ScanProperties scanProperties = new ScanProperties(ExecuteProperties.newBuilder()
@@ -659,8 +673,8 @@ class PendingWriteQueueTest extends FDBRecordStoreTestBase {
 
         // First iteration - 4 elements
         try (FDBRecordContext context = openContext()) {
-            final RecordCursor<PendingWriteQueue.QueueEntry> cursor = queue.getQueueCursor(context, scanProperties, null);
-            final RecordCursorResult<PendingWriteQueue.QueueEntry> lastResult = cursor.forEachResult(result -> {
+            final RecordCursor<PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem>> cursor = queue.getQueueCursor(context, scanProperties, null);
+            final RecordCursorResult<PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem>> lastResult = cursor.forEachResult(result -> {
                 allResults.add(result.get());
             }).join();
             continuation = lastResult.getContinuation();
@@ -669,8 +683,8 @@ class PendingWriteQueueTest extends FDBRecordStoreTestBase {
 
         // Second iteration - 4 elements
         try (FDBRecordContext context = openContext()) {
-            final RecordCursor<PendingWriteQueue.QueueEntry> cursor = queue.getQueueCursor(context, scanProperties, continuation.toBytes());
-            final RecordCursorResult<PendingWriteQueue.QueueEntry> lastResult = cursor.forEachResult(result -> {
+            final RecordCursor<PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem>> cursor = queue.getQueueCursor(context, scanProperties, continuation.toBytes());
+            final RecordCursorResult<PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem>> lastResult = cursor.forEachResult(result -> {
                 allResults.add(result.get());
             }).join();
             continuation = lastResult.getContinuation();
@@ -679,8 +693,8 @@ class PendingWriteQueueTest extends FDBRecordStoreTestBase {
 
         // Third iteration - 2 element
         try (FDBRecordContext context = openContext()) {
-            final RecordCursor<PendingWriteQueue.QueueEntry> cursor = queue.getQueueCursor(context, scanProperties, continuation.toBytes());
-            final RecordCursorResult<PendingWriteQueue.QueueEntry> lastResult = cursor.forEachResult(result -> {
+            final RecordCursor<PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem>> cursor = queue.getQueueCursor(context, scanProperties, continuation.toBytes());
+            final RecordCursorResult<PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem>> lastResult = cursor.forEachResult(result -> {
                 allResults.add(result.get());
             }).join();
             continuation = lastResult.getContinuation();
@@ -725,11 +739,11 @@ class PendingWriteQueueTest extends FDBRecordStoreTestBase {
 
         // Expected order: incarnation 0 (C, D), incarnation 1 (E, F), incarnation 2 (A, B)
         try (FDBRecordContext context = openContext()) {
-            List<PendingWriteQueue.QueueEntry> entries =
+            List<PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem>> entries =
                     queue.getQueueCursor(context, ScanProperties.FORWARD_SCAN, null).asList().join();
             assertEquals(6, entries.size());
             List<Tuple> actualOrder = entries.stream()
-                    .map(PendingWriteQueue.QueueEntry::getPrimaryKeyParsed)
+                    .map(entry -> PendingWriteQueue.getPrimaryKey(entry.getPayload()))
                     .collect(Collectors.toList());
             assertEquals(List.of(pkC, pkD, pkE, pkF, pkA, pkB), actualOrder);
         }
@@ -737,12 +751,94 @@ class PendingWriteQueueTest extends FDBRecordStoreTestBase {
 
     @ParameterizedTest
     @BooleanSource
-    void testQueueEntryRejectsWrongKeySize(boolean allowIncarnation) {
-        Tuple wrongSizeKey = allowIncarnation ? Tuple.from(Versionstamp.complete(new byte[10])) : Tuple.from(0, Versionstamp.complete(new byte[10]));
-        Assertions.assertThatThrownBy(() -> new PendingWriteQueue.QueueEntry(
-                        wrongSizeKey, LucenePendingWriteQueueProto.PendingWriteItem.getDefaultInstance(), allowIncarnation))
-                .isInstanceOf(RecordCoreInternalException.class)
-                .hasMessageContaining("Unexpected keyTuple size");
+    void getQueueCursorWithOtherKeyShapeFails(boolean allowIncarnation) {
+        // Changing the incarnation option of a non-empty queue fails the read, rather than replaying out of order
+        final TestDocument doc = createTestDocuments().get(0);
+        try (FDBRecordContext context = openContext()) {
+            getQueue(context, serializer, !allowIncarnation).enqueueInsert(context, doc.getPrimaryKey(), doc.getFields(), 1);
+            commit(context);
+        }
+        try (FDBRecordContext context = openContext()) {
+            final PendingWriteQueue queue = getQueue(context, serializer, allowIncarnation);
+            Assertions.assertThatThrownBy(() -> queue.getQueueCursor(context, ScanProperties.FORWARD_SCAN, null).asList().join())
+                    .hasCauseInstanceOf(RecordCoreStorageException.class)
+                    .hasMessageContaining("Unexpected queue key shape");
+        }
+    }
+
+    @ParameterizedTest
+    @BooleanSource
+    void getQueueCursorOfLegacyEntriesReadsAndClearsThem(boolean allowIncarnation) {
+        // Entries written by the original Lucene queue implementation stay readable and clearable
+        final List<TestDocument> docs = createTestDocuments();
+        try (FDBRecordContext context = openContext()) {
+            docs.forEach(doc -> writeLegacyInsert(context, doc, allowIncarnation));
+            commit(context);
+        }
+        try (FDBRecordContext context = openContext()) {
+            final PendingWriteQueue queue = getQueue(context, serializer, allowIncarnation);
+            assertEquals(docs.size(), queue.getQueueSizeNoConflict(context).join());
+            final List<PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem>> entries =
+                    queue.getQueueCursor(context, ScanProperties.FORWARD_SCAN, null).asList().join();
+            Assertions.assertThat(entries).zipSatisfy(docs,
+                    (entry, doc) -> entryEquals(entry, doc, LucenePendingWriteQueueProto.PendingWriteItem.OperationType.INSERT));
+            entries.forEach(entry -> queue.clearEntry(context, entry));
+            commit(context);
+        }
+        try (FDBRecordContext context = openContext()) {
+            final PendingWriteQueue queue = getQueue(context, serializer, allowIncarnation);
+            assertTrue(queue.isQueueEmpty(context).join());
+            assertEquals(0L, queue.getQueueSizeNoConflict(context).join());
+        }
+    }
+
+    @ParameterizedTest
+    @BooleanSource
+    void enqueueInsertWritesLegacyFormat(boolean allowIncarnation) {
+        // New entries keep the original Lucene layout, so that older versions can still read them
+        final TestDocument doc = createTestDocuments().get(0);
+        final int incarnation = 3;
+        try (FDBRecordContext context = openContext()) {
+            getQueue(context, serializer, allowIncarnation).enqueueInsert(context, doc.getPrimaryKey(), doc.getFields(), incarnation);
+            commit(context);
+        }
+        try (FDBRecordContext context = openContext()) {
+            final Subspace queueSpace = queueSubspace(context);
+            final List<KeyValue> keyValues = context.ensureActive().getRange(queueSpace.range()).asList().join();
+            assertEquals(1, keyValues.size());
+            // (incarnation?, versionstamp, unsplit record suffix)
+            final Tuple key = queueSpace.unpack(keyValues.get(0).getKey());
+            assertEquals(allowIncarnation ? List.of((long)incarnation, Versionstamp.class, 0L) : List.of(Versionstamp.class, 0L),
+                    key.stream().map(item -> item instanceof Versionstamp ? Versionstamp.class : item).collect(Collectors.toList()));
+            final LucenePendingWriteQueueProto.PendingWriteItem item;
+            try {
+                item = LucenePendingWriteQueueProto.PendingWriteItem.parseFrom(serializer.decode(keyValues.get(0).getValue()));
+            } catch (InvalidProtocolBufferException e) {
+                throw new AssertionError("stored value is not a serialized PendingWriteItem", e);
+            }
+            assertEquals(LucenePendingWriteQueueProto.PendingWriteItem.OperationType.INSERT, item.getOperationType());
+            assertEquals(doc.getPrimaryKey(), Tuple.fromBytes(item.getPrimaryKey().toByteArray()));
+            Assertions.assertThat(item.getFieldsList()).zipSatisfy(doc.getFields(), this::fieldEquals);
+            assertEquals(1L, ByteBuffer.wrap(context.ensureActive().get(counterSubspace(context).pack()).join())
+                    .order(ByteOrder.LITTLE_ENDIAN).getLong());
+        }
+    }
+
+    /**
+     * Write an INSERT entry exactly the way the original Lucene queue implementation did.
+     */
+    private void writeLegacyInsert(FDBRecordContext context, TestDocument doc, boolean allowIncarnation) {
+        final LucenePendingWriteQueueProto.PendingWriteItem.Builder item = LucenePendingWriteQueueProto.PendingWriteItem.newBuilder()
+                .setOperationType(LucenePendingWriteQueueProto.PendingWriteItem.OperationType.INSERT)
+                .setPrimaryKey(ByteString.copyFrom(doc.getPrimaryKey().pack()))
+                .setEnqueueTimestamp(System.currentTimeMillis());
+        doc.getFields().forEach(field -> item.addFields(PendingWritesQueueHelper.toProtoField(field)));
+        final Versionstamp versionstamp = FDBRecordVersion.incomplete(context.claimLocalVersion()).toVersionstamp();
+        final Tuple key = allowIncarnation ? Tuple.from(5, versionstamp) : Tuple.from(versionstamp);
+        SplitHelper.saveWithSplit(context, queueSubspace(context), key, serializer.encode(item.build().toByteArray()),
+                null, true, false, false, null, null);
+        context.ensureActive().mutate(MutationType.ADD, counterSubspace(context).pack(),
+                ByteBuffer.allocate(Long.BYTES).order(ByteOrder.LITTLE_ENDIAN).putLong(1).array());
     }
 
     @ParameterizedTest
@@ -771,11 +867,11 @@ class PendingWriteQueueTest extends FDBRecordStoreTestBase {
         });
 
         // clear all entries and assert empty
-        List<PendingWriteQueue.QueueEntry> entries;
+        List<PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem>> entries;
         try (FDBRecordContext context = openContext()) {
             entries = queue.getQueueCursor(context, ScanProperties.FORWARD_SCAN, null)
                     .asList().join();
-            for (PendingWriteQueue.QueueEntry entry: entries) {
+            for (PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem> entry: entries) {
                 queue.clearEntry(context, entry);
             }
             commit(context);
@@ -827,7 +923,7 @@ class PendingWriteQueueTest extends FDBRecordStoreTestBase {
         }
 
         try (FDBRecordContext context = openContext()) {
-            RecordCursor<PendingWriteQueue.QueueEntry> queueCursor = failingQueue.getQueueCursor(context, ScanProperties.FORWARD_SCAN, null);
+            RecordCursor<PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem>> queueCursor = failingQueue.getQueueCursor(context, ScanProperties.FORWARD_SCAN, null);
             Assertions.assertThatThrownBy(() -> queueCursor.asList().get())
                     .hasCauseInstanceOf(RecordCoreInternalException.class)
                     .hasMessageContaining("Failing to decode");
@@ -863,10 +959,10 @@ class PendingWriteQueueTest extends FDBRecordStoreTestBase {
         }
 
         try (FDBRecordContext context = openContext()) {
-            RecordCursor<PendingWriteQueue.QueueEntry> queueCursor = queue.getQueueCursor(context, ScanProperties.FORWARD_SCAN, null);
-            List<PendingWriteQueue.QueueEntry> list = queueCursor.asList().get();
+            RecordCursor<PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem>> queueCursor = queue.getQueueCursor(context, ScanProperties.FORWARD_SCAN, null);
+            List<PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem>> list = queueCursor.asList().get();
             assertEquals(1, list.size());
-            assertEquals(docWithHugeString.getFields().get(0).getValue(), list.get(0).getDocumentFields().get(0).getStringValue());
+            assertEquals(docWithHugeString.getFields().get(0).getValue(), list.get(0).getPayload().getFieldsList().get(0).getStringValue());
         }
     }
 
@@ -886,7 +982,7 @@ class PendingWriteQueueTest extends FDBRecordStoreTestBase {
             commit(context);
         }
 
-        List<PendingWriteQueue.QueueEntry> entries;
+        List<PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem>> entries;
         try (FDBRecordContext context = openContext()) {
             entries = queue.getQueueCursor(context, ScanProperties.FORWARD_SCAN, null).asList().join();
         }
@@ -900,9 +996,9 @@ class PendingWriteQueueTest extends FDBRecordStoreTestBase {
 
         // Only the normal doc should remain
         try (FDBRecordContext context = openContext()) {
-            List<PendingWriteQueue.QueueEntry> remaining = queue.getQueueCursor(context, ScanProperties.FORWARD_SCAN, null).asList().join();
+            List<PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem>> remaining = queue.getQueueCursor(context, ScanProperties.FORWARD_SCAN, null).asList().join();
             assertEquals(1, remaining.size());
-            assertEquals("small", remaining.get(0).getDocumentFields().get(0).getStringValue());
+            assertEquals("small", remaining.get(0).getPayload().getFieldsList().get(0).getStringValue());
         }
     }
 
@@ -962,16 +1058,22 @@ class PendingWriteQueueTest extends FDBRecordStoreTestBase {
 
     private PendingWriteQueue getQueue(FDBRecordContext context, LuceneSerializer serializer, boolean allowIncarnation,
                                        int maxEntriesToReplay) {
-        Subspace queueSpace = path.toSubspace(context).subspace(Tuple.from(0));
-        Subspace counterSpace = path.toSubspace(context).subspace(Tuple.from(1));
-        return new PendingWriteQueue(queueSpace, counterSpace,
+        return new PendingWriteQueue(queueSubspace(context), counterSubspace(context),
                 maxEntriesToReplay,
                 PendingWriteQueue.DEFAULT_MAX_PENDING_QUEUE_SIZE,
                 serializer, allowIncarnation);
     }
 
+    private Subspace queueSubspace(FDBRecordContext context) {
+        return path.toSubspace(context).subspace(Tuple.from(0));
+    }
+
+    private Subspace counterSubspace(FDBRecordContext context) {
+        return path.toSubspace(context).subspace(Tuple.from(1));
+    }
+
     private void assertQueueEntries(final PendingWriteQueue queue, final List<TestDocument> docs, LucenePendingWriteQueueProto.PendingWriteItem.OperationType operationType) {
-        List<PendingWriteQueue.QueueEntry> entries;
+        List<PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem>> entries;
         try (FDBRecordContext context = openContext()) {
             entries = queue.getQueueCursor(context, ScanProperties.FORWARD_SCAN, null)
                     .asList().join();
@@ -981,16 +1083,16 @@ class PendingWriteQueueTest extends FDBRecordStoreTestBase {
         Assertions.assertThat(entries).zipSatisfy(docs, (entry, doc) -> entryEquals(entry, doc, operationType));
     }
 
-    private void entryEquals(PendingWriteQueue.QueueEntry queueEntry, TestDocument testDocument, LucenePendingWriteQueueProto.PendingWriteItem.OperationType operationType) {
-        Versionstamp versionstamp = (Versionstamp)queueEntry.getKeyTuple().get(1);
+    private void entryEquals(PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem> queueEntry, TestDocument testDocument, LucenePendingWriteQueueProto.PendingWriteItem.OperationType operationType) {
+        Versionstamp versionstamp = (Versionstamp)queueEntry.getKeyTuple().get(queueEntry.getKeyTuple().size() - 1);
         assertTrue(versionstamp.isComplete());
-        assertTrue(queueEntry.getEnqueuedTimeStamp() > 0);
-        assertEquals(testDocument.getPrimaryKey(), queueEntry.getPrimaryKeyParsed());
-        assertEquals(operationType, queueEntry.getOperationType());
+        assertTrue(queueEntry.getEnqueueTimestamp() > 0);
+        assertEquals(testDocument.getPrimaryKey(), PendingWriteQueue.getPrimaryKey(queueEntry.getPayload()));
+        assertEquals(operationType, queueEntry.getPayload().getOperationType());
         if (operationType.equals(LucenePendingWriteQueueProto.PendingWriteItem.OperationType.DELETE)) {
-            assertTrue(queueEntry.getDocumentFields().isEmpty());
+            assertTrue(queueEntry.getPayload().getFieldsList().isEmpty());
         } else {
-            Assertions.assertThat(queueEntry.getDocumentFields()).zipSatisfy(
+            Assertions.assertThat(queueEntry.getPayload().getFieldsList()).zipSatisfy(
                     testDocument.getFields(),
                     (entryField, docField) -> fieldEquals(entryField, docField));
         }

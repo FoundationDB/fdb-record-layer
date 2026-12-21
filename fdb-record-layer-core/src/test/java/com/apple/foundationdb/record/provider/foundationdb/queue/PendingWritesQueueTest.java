@@ -38,6 +38,7 @@ import com.apple.foundationdb.record.provider.foundationdb.SplitHelper;
 import com.apple.foundationdb.subspace.Subspace;
 import com.apple.foundationdb.tuple.Tuple;
 import com.apple.foundationdb.tuple.Versionstamp;
+import com.apple.test.BooleanSource;
 import com.apple.test.RandomSeedSource;
 import com.apple.test.Tags;
 import com.google.protobuf.Any;
@@ -59,6 +60,7 @@ import java.util.stream.IntStream;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -96,10 +98,6 @@ class PendingWritesQueueTest extends FDBRecordStoreTestBase {
             assertEquals(payloads.get(i), entry.getPayload(), "payload mismatch at " + i);
             assertEquals(incarnation, entry.getIncarnation());
             assertTrue(entry.getEnqueueTimestamp() > 0);
-            // Type URL is exposed for diagnostics; it should be the expected one for our
-            // bound payload type.
-            assertEquals(Any.pack(TestQueuePayload.getDefaultInstance()).getTypeUrl(),
-                    entry.getPayloadTypeUrl());
             // The key should be (incarnation, complete-versionstamp).
             assertEquals(2, entry.getKeyTuple().size());
             assertEquals((long) incarnation, entry.getKeyTuple().getLong(0));
@@ -224,6 +222,54 @@ class PendingWritesQueueTest extends FDBRecordStoreTestBase {
         assertEquals("old-incarnation", entries.get(0).getPayload().getLabel());
         assertEquals(5, entries.get(1).getIncarnation());
         assertEquals("new-incarnation", entries.get(1).getPayload().getLabel());
+    }
+
+    @Test
+    void enqueueToQueueNotKeyedByIncarnationKeysByVersionstampOnly() {
+        // A queue that is not keyed by incarnation ignores the given incarnation, and keeps commit order
+        PendingWritesQueue<TestQueuePayload> queue;
+        try (FDBRecordContext context = openContext()) {
+            queue = getQueue(context, false);
+            queue.enqueue(context, payload("first"), 5).join();
+            commit(context);
+        }
+        try (FDBRecordContext context = openContext()) {
+            queue.enqueue(context, payload("second"), 1).join();
+            commit(context);
+        }
+
+        List<PendingWritesQueueEntry<TestQueuePayload>> entries = readAll(queue);
+        assertEquals(List.of("first", "second"),
+                entries.stream().map(entry -> entry.getPayload().getLabel()).collect(Collectors.toList()));
+        for (PendingWritesQueueEntry<TestQueuePayload> entry : entries) {
+            assertEquals(1, entry.getKeyTuple().size());
+            assertTrue(((Versionstamp)entry.getKeyTuple().get(0)).isComplete());
+            assertNull(entry.getIncarnation());
+        }
+
+        try (FDBRecordContext context = openContext()) {
+            entries.forEach(entry -> queue.clearEntry(context, entry));
+            commit(context);
+        }
+        try (FDBRecordContext context = openContext()) {
+            assertTrue(queue.isQueueEmpty(context).join());
+            assertEquals(0L, queue.getQueueSizeNoConflict(context).join());
+        }
+    }
+
+    @ParameterizedTest
+    @BooleanSource
+    void getQueueCursorWithOtherKeyShapeFails(boolean keyedByIncarnation) {
+        // Reading entries written under the other key shape fails, rather than replaying them out of commit order
+        try (FDBRecordContext context = openContext()) {
+            getQueue(context, !keyedByIncarnation).enqueue(context, payload("other-shape"), 3).join();
+            commit(context);
+        }
+        PendingWritesQueue<TestQueuePayload> queue;
+        try (FDBRecordContext context = openContext()) {
+            queue = getQueue(context, keyedByIncarnation);
+        }
+        assertScanThrows(queue, RecordCoreStorageException.class);
     }
 
     /**
@@ -488,7 +534,7 @@ class PendingWritesQueueTest extends FDBRecordStoreTestBase {
     }
 
     /**
-     * An on-disk entry whose schema version exceeds {@link PendingWritesQueue#CURRENT_VERSION}
+     * An on-disk entry whose schema version exceeds {@link AnyPayloadCodec#CURRENT_VERSION}
      * surfaces as a {@link RecordCoreStorageException} when read.
      */
     @Test
@@ -499,7 +545,7 @@ class PendingWritesQueueTest extends FDBRecordStoreTestBase {
         try (FDBRecordContext context = openContext()) {
             queue = getQueue(context, 100);
             PendingWritesQueueProto.PendingWriteItem item = PendingWritesQueueProto.PendingWriteItem.newBuilder()
-                    .setVersion(PendingWritesQueue.CURRENT_VERSION + 1)
+                    .setVersion(AnyPayloadCodec.CURRENT_VERSION + 1)
                     .setPayload(Any.pack(TestQueuePayload.newBuilder().setLabel("future").build()))
                     .setEnqueueTimestamp(System.currentTimeMillis())
                     .build();
@@ -568,6 +614,12 @@ class PendingWritesQueueTest extends FDBRecordStoreTestBase {
     private PendingWritesQueue<TestQueuePayload> getQueue(@Nonnull FDBRecordContext context, long maxQueueSize) {
         return new PendingWritesQueue<>(queueSubspaceFor(context), counterSubspaceFor(context),
                 maxQueueSize, TestQueuePayload.class);
+    }
+
+    @Nonnull
+    private PendingWritesQueue<TestQueuePayload> getQueue(@Nonnull FDBRecordContext context, boolean keyedByIncarnation) {
+        return new PendingWritesQueue<>(queueSubspaceFor(context), counterSubspaceFor(context), 100,
+                new AnyPayloadCodec<>(TestQueuePayload.class), PendingWritesQueue.Metrics.DEFAULT, keyedByIncarnation);
     }
 
     @Nonnull

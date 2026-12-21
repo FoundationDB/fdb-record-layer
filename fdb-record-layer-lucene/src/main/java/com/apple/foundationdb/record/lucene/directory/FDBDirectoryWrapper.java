@@ -23,8 +23,6 @@ package com.apple.foundationdb.record.lucene.directory;
 import com.apple.foundationdb.annotation.API;
 import com.apple.foundationdb.async.AsyncUtil;
 import com.apple.foundationdb.record.RecordCoreException;
-import com.apple.foundationdb.record.RecordCursorResult;
-import com.apple.foundationdb.record.ScanProperties;
 import com.apple.foundationdb.record.logging.KeyValueLogMessage;
 import com.apple.foundationdb.record.logging.LogMessageKeys;
 import com.apple.foundationdb.record.lucene.LuceneAnalyzerWrapper;
@@ -33,6 +31,7 @@ import com.apple.foundationdb.record.lucene.LuceneEvents;
 import com.apple.foundationdb.record.lucene.LuceneExceptions;
 import com.apple.foundationdb.record.lucene.LuceneIndexMaintainer;
 import com.apple.foundationdb.record.lucene.LuceneLoggerInfoStream;
+import com.apple.foundationdb.record.lucene.LucenePendingWriteQueueProto.PendingWriteItem;
 import com.apple.foundationdb.record.lucene.LuceneRecordContextProperties;
 import com.apple.foundationdb.record.lucene.codec.LazyCloseable;
 import com.apple.foundationdb.record.lucene.codec.LazyOpener;
@@ -40,9 +39,7 @@ import com.apple.foundationdb.record.lucene.codec.LuceneOptimizedCodec;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStore;
 import com.apple.foundationdb.record.provider.foundationdb.IndexDeferredMaintenanceControl;
 import com.apple.foundationdb.record.provider.foundationdb.IndexMaintainerState;
-import com.apple.foundationdb.record.provider.foundationdb.runners.throttled.CursorFactory;
-import com.apple.foundationdb.record.provider.foundationdb.runners.throttled.ItemHandler;
-import com.apple.foundationdb.record.provider.foundationdb.runners.throttled.ThrottledRetryingIterator;
+import com.apple.foundationdb.record.provider.foundationdb.queue.PendingWritesQueueDrainer;
 import com.apple.foundationdb.subspace.Subspace;
 import com.apple.foundationdb.synchronizedsession.SynchronizedSessionLockedException;
 import com.apple.foundationdb.tuple.Tuple;
@@ -604,82 +601,58 @@ public class FDBDirectoryWrapper implements AutoCloseable {
                 });
     }
 
-    @SuppressWarnings("PMD.CloseResource")
     private CompletableFuture<Void> drainPendingQueueNow(@Nonnull final Tuple groupingKey,
                                                          @Nullable final Integer partitionId) {
         // Note - since this directory wrapper was already created, agility context should be unused in the next line's path
         final PendingWriteQueue writeQueue = getPendingWriteQueue();
-        final IndexDeferredMaintenanceControl mergeControl = state.store.getIndexDeferredMaintenanceControl();
-        final ThrottledRetryingIterator<PendingWriteQueue.QueueEntry> iterator = ThrottledRetryingIterator.builder(
-                        agilityContext.getCallerContext().getDatabase(),
-                        agilityContext.getCallerContext().getConfig().toBuilder(),
-                        cursorFactory(writeQueue, mergeControl.getPreCommitCallback()),
-                        handleOneItemFactory(writeQueue, groupingKey, partitionId))
-                // Another process that holds the lock, or is actively indexing, will not go away by retrying
-                .withShouldAbortOnFailure(ex -> FDBDirectoryManager.hasCause(ex, FDBDirectoryLockFactory.FDBDirectoryLockException.class) ||
-                        FDBDirectoryManager.hasCause(ex, SynchronizedSessionLockedException.class))
-                .build();
-        return iterator.iterateAll(state.store.asBuilder())
-                .whenComplete((v, e) -> {
-                    try {
-                        iterator.close();
-                    } catch (CloseException closeEx) {
-                        throw new PendingQueueDrainException(closeEx);
+        final Function<FDBRecordStore, CompletableFuture<Void>> preCommitCallback =
+                state.store.getIndexDeferredMaintenanceControl().getPreCommitCallback();
+        final PendingWritesQueueDrainer<PendingWriteItem> drainer = new PendingWritesQueueDrainer<>(
+                store -> writeQueue,
+                store -> {
+                    if (preCommitCallback != null) {
+                        store.getContext().getOrCreateCommitCheck(DRAIN_PRE_COMMIT_HOOK + state.index.getName(),
+                                name -> () -> preCommitCallback.apply(store));
                     }
-                });
+                },
+                (store, item) -> applyQueuedOperation(store, item, groupingKey, partitionId));
+        return drainer.drain(agilityContext.getCallerContext().getDatabase(),
+                agilityContext.getCallerContext().getConfig().toBuilder(),
+                state.store.asBuilder(),
+                // Another process that holds the lock, or is actively indexing, will not go away by retrying
+                iterator -> iterator.withShouldAbortOnFailure(ex ->
+                        FDBDirectoryManager.hasCause(ex, FDBDirectoryLockFactory.FDBDirectoryLockException.class) ||
+                        FDBDirectoryManager.hasCause(ex, SynchronizedSessionLockedException.class)));
     }
 
-    private CursorFactory<PendingWriteQueue.QueueEntry> cursorFactory(PendingWriteQueue pendingWriteQueue,
-                                                                      @Nullable Function<FDBRecordStore, CompletableFuture<Void>> preCommitCallback) {
-        return (@Nonnull FDBRecordStore store, @Nullable RecordCursorResult<PendingWriteQueue.QueueEntry> lastResult, int rowLimit) -> {
-            if (preCommitCallback != null) {
-                store.getContext().getOrCreateCommitCheck(DRAIN_PRE_COMMIT_HOOK + state.index.getName(),
-                        name -> () -> preCommitCallback.apply(store));
+    @Nonnull
+    private CompletableFuture<Void> applyQueuedOperation(@Nonnull final FDBRecordStore store,
+                                                         @Nonnull final PendingWriteItem item,
+                                                         @Nonnull final Tuple groupingKey,
+                                                         @Nullable final Integer partitionId) {
+        final LuceneIndexMaintainer maintainer = (LuceneIndexMaintainer)store.getIndexMaintainer(state.index);
+        final Tuple primaryKey = PendingWriteQueue.getPrimaryKey(item);
+        try {
+            switch (item.getOperationType()) {
+                case INSERT:
+                    maintainer.writeDocumentBypassQueue(groupingKey, partitionId, primaryKey, PendingWriteQueue.getDocumentFields(item));
+                    return AsyncUtil.DONE;
+                case DELETE:
+                    final int countDeleted = maintainer.deleteDocumentBypassQueue(groupingKey, partitionId, primaryKey);
+                    if (partitionId == null) {
+                        return AsyncUtil.DONE;
+                    }
+                    return maintainer.postDeleteUpdatePartitionCounter(groupingKey, partitionId, countDeleted).thenApply(ignore -> null);
+                case OPERATION_TYPE_UNSPECIFIED:
+                default:
+                    throw new PendingQueueDrainException("Unknown operation type",
+                            LogMessageKeys.GROUPING_KEY, groupingKey,
+                            LogMessageKeys.PARTITION_ID, partitionId,
+                            LogMessageKeys.CODE, item.getOperationType());
             }
-            byte[] continuation = lastResult == null ? null : lastResult.getContinuation().toBytes();
-            ScanProperties scanProperties = ScanProperties.FORWARD_SCAN.with(executeProperties -> executeProperties.setReturnedRowLimit(rowLimit));
-            // Note: null could have been used instead of continuation as the preceding items should have been deleted. However,
-            // using a continuation will prevent an infinite loop in case of a bug that doesn't clear items.
-            return pendingWriteQueue.getQueueCursor(store.getContext(), scanProperties, continuation);
-        };
-    }
-
-    private ItemHandler<PendingWriteQueue.QueueEntry> handleOneItemFactory(PendingWriteQueue pendingWriteQueue,
-                                                                           @Nonnull final Tuple groupingKey,
-                                                                           @Nullable final Integer partitionId) {
-        return (store, lastResult, quotamanager) -> {
-            final PendingWriteQueue.QueueEntry queueEntry = lastResult.get();
-            if (queueEntry == null) {
-                return AsyncUtil.DONE;
-            }
-
-            try {
-                final LuceneIndexMaintainer maintainer = (LuceneIndexMaintainer)store.getIndexMaintainer(state.index);
-                CompletableFuture<Void> oneItemFuture = AsyncUtil.DONE;
-                switch (queueEntry.getOperationType()) {
-                    case INSERT:
-                        maintainer.writeDocumentBypassQueue(groupingKey, partitionId, queueEntry.getPrimaryKeyParsed(), queueEntry.getDocumentFieldsParsed());
-                        break;
-                    case DELETE:
-                        final int countDeleted = maintainer.deleteDocumentBypassQueue(groupingKey, partitionId, queueEntry.getPrimaryKeyParsed());
-                        if (partitionId != null) {
-                            oneItemFuture = maintainer.postDeleteUpdatePartitionCounter(groupingKey, partitionId, countDeleted)
-                                    .thenApply(ignore -> null);
-                        }
-                        break;
-                    case OPERATION_TYPE_UNSPECIFIED:
-                    default:
-                        throw new PendingQueueDrainException("Unknown operation type",
-                                LogMessageKeys.GROUPING_KEY, groupingKey,
-                                LogMessageKeys.PARTITION_ID, partitionId,
-                                LogMessageKeys.CODE, queueEntry.getOperationType());
-                }
-                pendingWriteQueue.clearEntry(store.getContext(), queueEntry);
-                return oneItemFuture;
-            } catch (IOException ex) {
-                throw LuceneExceptions.toRecordCoreException("Lucene IOException", ex);
-            }
-        };
+        } catch (IOException ex) {
+            throw LuceneExceptions.toRecordCoreException("Lucene IOException", ex);
+        }
     }
 
     /**

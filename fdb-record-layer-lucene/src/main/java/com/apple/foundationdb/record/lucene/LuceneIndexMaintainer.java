@@ -652,7 +652,7 @@ public class LuceneIndexMaintainer extends StandardIndexMaintainer {
                         directory.getFieldInfosCount();
                 final CompletableFuture<Long> queueSizeFuture =
                         directoryManager.getPendingWriteQueue(groupingKey, partitionId)
-                                        .getQueueSize(state.context);
+                                        .getQueueSizeNoConflict(state.context);
                 return filesFuture.thenCompose(fileList ->
                         fieldInfosFuture.thenCompose(fieldInfosCount ->
                                 queueSizeFuture.thenApply(queueSize ->
