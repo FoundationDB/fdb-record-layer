@@ -1,0 +1,84 @@
+#
+# user-defined-macro-function-tests-auto-qa.yamsql
+#
+# This source file is part of the FoundationDB open source project
+#
+# Copyright 2015-2026 Apple Inc. and the FoundationDB project authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+options:
+    supported_version: 4.19.10.0
+---
+setup:
+  connect: "jdbc:embed:/__SYS?schema=CATALOG"
+  steps:
+    - query: drop schema template if exists test_macro_functions_auto_qa
+    - query: create schema template test_macro_functions_auto_qa
+             create type as struct st1(y bigint, z bigint)
+             create type as struct st2(w bigint, x bigint)
+             create type as struct st3(u st2, v st1)
+             create table nested(id bigint, r st3, primary key(id))
+             create function z(in x type st3) returns bigint return x.v.z
+             create function st1_constructor_with_defaults(in y bigint, in z bigint default 2L) returns st1 return (y, z)
+    - query: drop database if exists /FRL/MACRO_AUTO_QA
+    - query: create database /FRL/MACRO_AUTO_QA
+    - query: create schema /FRL/MACRO_AUTO_QA/test with template test_macro_functions_auto_qa
+---
+setup:
+  connect: "jdbc:embed:/FRL/MACRO_AUTO_QA?schema=TEST"
+  steps:
+    - query: INSERT INTO NESTED
+        VALUES (1, ((5, 11), (10, 100))),
+               (2, ((5, 12), (10, 100))),
+               (3, ((5, 13), (10, 100))),
+               (4, ((5, 14), (10, 100))),
+               (5, ((5, 15), (10, 140))),
+               (6, ((5, 16), (10, 140)))
+---
+test_block:
+  name: user-defined-macro-function-auto-qa-tests
+  connect: "jdbc:embed:/FRL/MACRO_AUTO_QA?schema=TEST"
+  tests:
+    -
+      # a temporary function with the name of a schema-template function must be rejected (DUPLICATE_FUNCTION)
+      - query: create temporary function z(in x type st3) returns bigint on commit drop function return x.u.w
+      - error: "42723"
+    -
+      # OR REPLACE only replaces temporary functions; replacing a schema-template function must be rejected
+      - query: create or replace temporary function z(in x type st3) returns bigint on commit drop function return x.u.w
+      - error: "42F13"
+    -
+      # a parameter named like a column of the queried table must resolve to the call-site argument
+      - query: select times10(r.u.x) from nested where id = 1
+      - setup: create temporary function times10(in id bigint) returns bigint on commit drop function return id * 10l
+      - result: [{ !l 110 }]
+    -
+      # a boolean-valued macro function used directly as a WHERE predicate
+      - query: select id from nested where big_id(id)
+      - setup: create temporary function big_id(in a bigint) returns boolean on commit drop function return a > 3l
+      - unorderedResult: [{4}, {5}, {6}]
+    -
+      # named arguments given in reverse declaration order must bind by name, not by position
+      # BUG AQA-76: SemanticAnalyzer.resolveFunction turns named arguments into positional ones in call-site order, so
+      # this returns {Y: 5, Z: 4}. Spec: docs/sphinx/source/reference/sql_commands/DDL/CREATE/FUNCTION.rst:162,252
+      # ("Named parameters (any order, using => syntax)").
+      - query: select st1_constructor_with_defaults(z => 5, y => 4) from range(1, 2)
+      - unorderedResult: [{ {y: 4, z: 5} }]
+---
+setup:
+  connect: "jdbc:embed:/__SYS?schema=CATALOG"
+  steps:
+    - query: drop schema template test_macro_functions_auto_qa
+    - query: drop database /FRL/MACRO_AUTO_QA
+...

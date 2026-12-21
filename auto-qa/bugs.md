@@ -616,3 +616,64 @@
 - details: ForMatch.union hands a non-WithSelect argument to IMPOSSIBLE.union(this); IMPOSSIBLE does not override union, so the default
   returns an anonymous composite whose isImpossible() is false and whose apply throws "this method should not be called".
   SelectExpression.compensate relies on isImpossible() after its union fold. Real-query reachability inferred from code.
+
+## AQA-72: UPDATE that assigns the same column twice fails with an internal IllegalArgumentException (XXXXX) instead of a 42xxx error
+- status: open
+- found: 2026-12-21
+- test: fdb-relational-core/src/test/java/com/apple/foundationdb/relational/recordlayer/query/QueryVisitorAutoQATest.java#visitUpdateStatementRepeatedTargetColumnFailsWithSemanticError
+- spec: ISO/IEC 9075-2 14.15 <set clause list> Syntax Rule ("Equivalent <object column>s shall not appear more than once")
+- details: QueryVisitor.visitUpdateStatement (975-982) puts the SET targets into an ImmutableMap.Builder without a duplicate check, so
+  build() throws Guava "Multiple entries with same key" and the client gets SQLState XXXXX. Other duplicates already get
+  class-42 errors (duplicate ORDER BY columns 42701, duplicate named arguments 42601).
+
+## AQA-73: UPDATE ... SET col = DEFAULT parses but fails with a NullPointerException (XXXXX)
+- status: open
+- found: 2026-12-21
+- test: fdb-relational-core/src/test/java/com/apple/foundationdb/relational/recordlayer/query/QueryVisitorAutoQATest.java#visitUpdateStatementSetDefaultIsNotAnInternalError
+- spec: RelationalParser.g4:496 (updatedElement accepts DEFAULT); ISO/IEC 9075-2 14.15 <update source>
+- details: ExpressionVisitor.visitUpdatedElement (1247-1251) calls ctx.expression().accept(this) without handling the DEFAULT branch,
+  where expression() is null. DEFAULT should either work or be rejected with a user-facing error (e.g. 0AF00).
+
+## AQA-74: GREATEST on FLOAT/DOUBLE returns a tiny positive number when all arguments are <= 0
+- status: open
+- found: 2026-12-21
+- test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/query/plan/cascades/VariadicFunctionValueAutoQATest.java#greatestOfNegativeFloatsReturnsLargestArgument, #greatestOfNegativeDoublesReturnsLargestArgument
+- spec: docs/sphinx/source/reference/Functions/scalar_functions/greatest.rst:7,20 ("Returns the largest value among all provided expressions")
+- details: VariadicFunctionValue.PhysicalOperator GREATEST_FLOAT (~422) and GREATEST_DOUBLE (~430) start the running maximum at
+  Float.MIN_VALUE / Double.MIN_VALUE (the smallest positive values): GREATEST(-2.0f, -1.0f) = 1.4E-45. GREATEST_INT/LONG use
+  Integer/Long.MIN_VALUE and LEAST_FLOAT/DOUBLE use MAX_VALUE correctly.
+
+## AQA-75: VariadicFunctionValue.equals ignores the operator (GREATEST(a, b) equals LEAST(a, b)), breaking the hashCode contract
+- status: open
+- found: 2026-12-21
+- test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/query/plan/cascades/VariadicFunctionValueAutoQATest.java#greatestAndLeastOverSameArgumentsAreNotEqual
+- spec: Object#hashCode contract; VariadicFunctionValue.hashCodeWithoutChildren (165-167) hashes the operator; ArithmeticValue.equalsWithoutChildren (156-162)
+- details: VariadicFunctionValue does not override equalsWithoutChildren, so the Value default (same class) ignores the operator, while
+  hashCodeWithoutChildren includes it. Same pattern as AQA-67 (PromoteValue), separate class and fix.
+
+## AQA-76: Named arguments to a scalar (macro) SQL function are bound by position, so out-of-order named calls swap values
+- status: open
+- found: 2026-12-21
+- test: yaml-tests/src/test/resources/user-defined-macro-function-tests-auto-qa.yamsql (YamlIntegrationTests.userDefinedMacroFunctionTestsAutoQa, query `select st1_constructor_with_defaults(z => 5, y => 4) from range(1, 2)`)
+- spec: docs/sphinx/source/reference/sql_commands/DDL/CREATE/FUNCTION.rst:162,252 ("Named parameters (any order, using => syntax)")
+- details: SemanticAnalyzer.resolveFunction (~1164) replaces the arguments with arguments.withArguments(valueArgs), and
+  CallSiteArguments.NamedArguments.withArguments (~805) returns PositionalArguments in call-site order, so the isNamed() branch
+  of UserDefinedMacroFunction.encapsulateInternal is never taken: z => 5, y => 4 returns {Y:5, Z:4}. Table functions work.
+
+## AQA-77: A struct literal with an untyped NULL field fails planning with internal "should not be called"
+- status: open
+- found: 2026-12-21
+- test: yaml-tests/src/test/resources/sql-functions-with-struct-parameters-auto-qa.yamsql (YamlIntegrationTests.sqlFunctionsWithStructParametersAutoQATest, query `select * from f1((10, null));`)
+- spec: Type.java:1251 (Type.Null.addProtoField "should not be called"); contextually typed NULL (st1.z is a nullable STRING)
+- details: Type$Record.defineProtoType (~2420) calls addProtoField on the unpromoted (LONG, NULL) record type while QueryPlan.optimize
+  registers types, and Type.Null.addProtoField throws. Also `select (10, null) as s from nested`. The typed form
+  f1((10, cast(null as string))) works, and untyped NULL struct fields work in INSERT.
+
+## AQA-78: Comparing an enum column with an invalid enum literal returns INTERNAL_ERROR (XX000)
+- status: open
+- found: 2026-12-21
+- test: yaml-tests/src/test/resources/sql-functions-with-struct-parameters-auto-qa.yamsql (YamlIntegrationTests.sqlFunctionsWithStructParametersAutoQATest, query `select id from colorful where x = 'purple';`)
+- spec: fdb-relational-api ErrorCode.INTERNAL_ERROR javadoc ("caused by neither clients nor upstream system"); INSERT reports CANNOT_CONVERT_TYPE (RecordTypeTable.java:205)
+- details: PromoteValue.PhysicalOperator.stringToEnumValue (~161) throws SemanticException INVALID_ENUM_VALUE, and
+  ExceptionUtil.translateErrorCode (145-171) has no case for it, so it defaults to INTERNAL_ERROR. f3('purple') does the same.
+  Note: in the yamsql file this block only runs once AQA-77 (the block before it) passes.
