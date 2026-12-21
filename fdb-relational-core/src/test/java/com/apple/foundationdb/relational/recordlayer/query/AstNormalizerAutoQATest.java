@@ -24,6 +24,7 @@ import com.apple.foundationdb.record.PlanHashable;
 import com.apple.foundationdb.record.provider.foundationdb.FormatVersion;
 import com.apple.foundationdb.record.query.plan.QueryPlanConstraint;
 import com.apple.foundationdb.relational.api.EmbeddedRelationalArray;
+import com.apple.foundationdb.relational.api.EmbeddedRelationalStruct;
 import com.apple.foundationdb.relational.api.Options;
 import com.apple.foundationdb.relational.api.RelationalConnection;
 import com.apple.foundationdb.relational.api.RelationalPreparedStatement;
@@ -49,6 +50,7 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.net.URI;
+import java.sql.Array;
 import java.sql.SQLException;
 import java.sql.Types;
 import java.util.ArrayList;
@@ -380,6 +382,106 @@ class AstNormalizerAutoQATest {
             assertThat(literalLikeIds(connection, noDupB)).containsExactly(1L);
             assertThat(literalLikeIds(connection, dupB)).containsExactly(1L);
         }
+    }
+
+    @Test
+    void arrayParameterInSelectListIsReturned() throws Exception {
+        // BUG AQA-61: a probe() visitation skips registering the array literal but processComplexLiteral still looks
+        // it up and orElseThrow fails. Spec: QueryVisitor.probe() javadoc ("visitations that only inspect their
+        // result and that are repeated for real later"); Literals.getFirstDuplicateOfConstantIdMaybe returns
+        // Optional.
+        // an array bound to a `?` in the select list of an ungrouped query must come back as is
+        try (var ddl = Ddl.builder().database(URI.create("/TEST/AQA_ARRAY_PARAM_SELECT_DB")).relationalExtension(relationalExtension)
+                .schemaTemplate(RANGE_TEMPLATE).build()) {
+            final var connection = ddl.setSchemaAndGetConnection();
+            insertRange(connection);
+            assertThat(sortedArray(connection, "select ? as a from t1 where id = 1",
+                    EmbeddedRelationalArray.newBuilder().addAll(3L, 1L, 2L).build()))
+                    .containsExactly(3L, 1L, 2L);
+        }
+    }
+
+    @Test
+    void constantInSelectListOfAggregateQueryFollowsEachLiteral() throws Exception {
+        // BUG AQA-60: the grouped-query branch of QueryVisitor bakes select-list literals into the cached plan while
+        // the cache key strips them. Spec: docs/sphinx/source/reference/sql_commands/DDL/CREATE/STORED_QUERY.rst:175
+        // (literals stripped, any query of the same shape reuses the plan); SQL semantics.
+        // the select-list constant is stripped from the cache key, so the second query must not return the first one's
+        try (var ddl = Ddl.builder().database(URI.create("/TEST/AQA_GROUPED_CONSTANT_DB")).relationalExtension(relationalExtension)
+                .schemaTemplate(RANGE_TEMPLATE).build()) {
+            final var connection = ddl.setSchemaAndGetConnection();
+            insertRange(connection);
+            assertThat(literalLikeIds(connection, "select 7 as id, count(*) as c from t1")).containsExactly(7L);
+            assertThat(literalLikeIds(connection, "select 8 as id, count(*) as c from t1")).containsExactly(8L);
+        }
+    }
+
+    @Test
+    void arraySortOfArrayLiteralUsesEachLiteral() throws Exception {
+        // array literals in `ARRAY_SORT([..])` are stripped to constants; queries differing only in them must not mix up
+        try (var ddl = Ddl.builder().database(URI.create("/TEST/AQA_ARRAY_SORT_LITERAL_DB")).relationalExtension(relationalExtension)
+                .schemaTemplate(RANGE_TEMPLATE).build()) {
+            final var connection = ddl.setSchemaAndGetConnection();
+            insertRange(connection);
+            assertThat(sortedArray(connection, "select array_sort([3, 1, 2]) as a from t1 where id = 1", null))
+                    .containsExactly(1, 2, 3);
+            assertThat(sortedArray(connection, "select array_sort([9, 8, 7]) as a from t1 where id = 1", null))
+                    .containsExactly(7, 8, 9);
+            assertThat(sortedArray(connection, "select array_sort(['b', 'c', 'a']) as a from t1 where id = 1", null))
+                    .containsExactly("a", "b", "c");
+        }
+    }
+
+    @Test
+    void arraySortOfStructArrayParameterWithOtherFieldTypeSortsByItsOwnType() throws Exception {
+        // the same `ARRAY_SORT(? ORDER BY a)` text, bound to structs whose A is BIGINT, then STRING, sorts each by A
+        try (var ddl = Ddl.builder().database(URI.create("/TEST/AQA_ARRAY_SORT_STRUCT_DB")).relationalExtension(relationalExtension)
+                .schemaTemplate(RANGE_TEMPLATE).build()) {
+            final var connection = ddl.setSchemaAndGetConnection();
+            insertRange(connection);
+            final var query = "select x.a as v from (select array_sort(? order by a) as s from t1 where id = 1 group by id) as g, g.s as x";
+            final var longs = EmbeddedRelationalArray.newBuilder()
+                    .addStruct(EmbeddedRelationalStruct.newBuilder().addLong("A", 10L).addString("B", "x").build())
+                    .addStruct(EmbeddedRelationalStruct.newBuilder().addLong("A", 9L).addString("B", "y").build())
+                    .build();
+            assertThat(firstColumn(connection, query, longs)).containsExactly(9L, 10L);
+            final var strings = EmbeddedRelationalArray.newBuilder()
+                    .addStruct(EmbeddedRelationalStruct.newBuilder().addString("A", "10").addLong("B", 1L).build())
+                    .addStruct(EmbeddedRelationalStruct.newBuilder().addString("A", "9").addLong("B", 2L).build())
+                    .build();
+            assertThat(firstColumn(connection, query, strings)).containsExactly("10", "9");
+        }
+    }
+
+    @Nonnull
+    private static List<Object> sortedArray(@Nonnull final RelationalConnection connection, @Nonnull final String query,
+                                            @Nullable final Array parameter) throws SQLException {
+        try (var ps = connection.prepareStatement(query)) {
+            if (parameter != null) {
+                ps.setArray(1, parameter);
+            }
+            try (RelationalResultSet resultSet = ps.executeQuery()) {
+                assertThat(resultSet.next()).isTrue();
+                final List<Object> result = List.of((Object[]) resultSet.getArray("A").getArray());
+                assertThat(resultSet.next()).isFalse();
+                return result;
+            }
+        }
+    }
+
+    @Nonnull
+    private static List<Object> firstColumn(@Nonnull final RelationalConnection connection, @Nonnull final String query,
+                                            @Nonnull final Array parameter) throws SQLException {
+        final List<Object> values = new ArrayList<>();
+        try (var ps = connection.prepareStatement(query)) {
+            ps.setArray(1, parameter);
+            try (RelationalResultSet resultSet = ps.executeQuery()) {
+                while (resultSet.next()) {
+                    values.add(resultSet.getObject(1));
+                }
+            }
+        }
+        return values;
     }
 
     private static void updateTwoLongs(@Nonnull final RelationalConnection connection, @Nonnull final String sql,

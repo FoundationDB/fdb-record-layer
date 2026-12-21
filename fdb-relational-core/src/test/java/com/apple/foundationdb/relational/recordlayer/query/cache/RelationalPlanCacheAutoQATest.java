@@ -26,6 +26,7 @@ import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStoreBase;
 import com.apple.foundationdb.record.query.plan.cascades.rules.ImplementInsertRule;
 import com.apple.foundationdb.record.util.pair.Pair;
 import com.apple.foundationdb.relational.api.Options;
+import com.apple.foundationdb.relational.api.RelationalPreparedStatement;
 import com.apple.foundationdb.relational.api.exceptions.RelationalException;
 import com.apple.foundationdb.relational.api.metrics.MetricCollector;
 import com.apple.foundationdb.relational.api.metrics.RelationalMetric;
@@ -51,6 +52,7 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 
 import javax.annotation.Nonnull;
 import java.net.URI;
+import java.sql.Array;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -410,6 +412,72 @@ public class RelationalPlanCacheAutoQATest {
             }
         } finally {
             connection.setAutoCommit(true);
+        }
+    }
+
+    @Nonnull
+    private Array intArray(@Nonnull final Integer... values) throws SQLException {
+        return connection.createArrayOf("INTEGER", values);
+    }
+
+    @Test
+    void arrayParameterAfterScalarParameterRebindsOnCacheHit() throws Exception {
+        // an IN ? array that follows a scalar ? must bind to the new values when the plan is reused
+        insertBooks();
+        final String query = "SELECT TITLE FROM BOOKS WHERE YEAR > ? AND ID IN ?";
+        assertThat(runPrepared(query, List.of(1970, intArray(1, 2)))).containsExactlyInAnyOrder("A72", "B75");
+        assertThat(runPrepared(query, List.of(1980, intArray(1, 3, 4)))).containsExactlyInAnyOrder("C85", "D95");
+        assertThat(runPrepared(query, List.of(1990, intArray(2, 3)))).isEmpty();
+    }
+
+    @Test
+    void arrayParameterBeforeScalarParameterRebindsOnCacheHit() throws Exception {
+        // an IN ? array before a scalar ?, with arrays of different sizes across executions
+        insertBooks();
+        final String query = "SELECT TITLE FROM BOOKS WHERE ID IN ? AND YEAR < ?";
+        assertThat(runPrepared(query, List.of(intArray(3, 4), 2000))).containsExactlyInAnyOrder("C85", "D95");
+        assertThat(runPrepared(query, List.of(intArray(1, 2, 3, 4), 1980))).containsExactlyInAnyOrder("A72", "B75");
+        assertThat(runPrepared(query, List.of(intArray(4), 1990))).isEmpty();
+    }
+
+    @Test
+    void twoArrayParametersRebindOnCacheHit() throws Exception {
+        // two IN ? arrays in one query keep their own values when the plan is reused
+        insertBooks();
+        final String query = "SELECT TITLE FROM BOOKS WHERE ID IN ? AND YEAR IN ?";
+        assertThat(runPrepared(query, List.of(intArray(1, 2, 3), intArray(1972, 1985)))).containsExactlyInAnyOrder("A72", "C85");
+        assertThat(runPrepared(query, List.of(intArray(2, 4), intArray(1975, 1995, 1972)))).containsExactlyInAnyOrder("B75", "D95");
+    }
+
+    @Test
+    void literalInListOfDifferentSizeBeforeParameter() throws Exception {
+        // a literal IN list whose size differs between queries must not shift the binding of a later ?
+        insertBooks();
+        assertThat(runPrepared("SELECT TITLE FROM BOOKS WHERE ID IN (1, 2, 3) AND YEAR > ?", List.of(1973)))
+                .containsExactlyInAnyOrder("B75", "C85");
+        assertThat(runPrepared("SELECT TITLE FROM BOOKS WHERE ID IN (3, 4) AND YEAR > ?", List.of(1990)))
+                .containsExactlyInAnyOrder("D95");
+        assertThat(runPrepared("SELECT TITLE FROM BOOKS WHERE ID IN (1, 2, 3, 4) AND YEAR > ?", List.of(1980)))
+                .containsExactlyInAnyOrder("C85", "D95");
+    }
+
+    @Test
+    void namedAndUnnamedParametersInSwappedOrderBindOnCacheHit() throws Exception {
+        // a named and an unnamed ? share the canonical query in either order and must bind to their own values
+        insertBooks();
+        try (var statement = connection.prepareStatement("SELECT TITLE FROM BOOKS WHERE YEAR > ?lo AND YEAR < ?")) {
+            statement.unwrap(RelationalPreparedStatement.class).setObject("lo", 1971);
+            statement.setObject(1, 1980);
+            try (var resultSet = statement.executeQuery()) {
+                assertThat(rowsOf(resultSet)).containsExactlyInAnyOrder("A72", "B75");
+            }
+        }
+        try (var statement = connection.prepareStatement("SELECT TITLE FROM BOOKS WHERE YEAR > ? AND YEAR < ?hi")) {
+            statement.setObject(1, 1980);
+            statement.unwrap(RelationalPreparedStatement.class).setObject("hi", 2000);
+            try (var resultSet = statement.executeQuery()) {
+                assertThat(rowsOf(resultSet)).containsExactlyInAnyOrder("C85", "D95");
+            }
         }
     }
 

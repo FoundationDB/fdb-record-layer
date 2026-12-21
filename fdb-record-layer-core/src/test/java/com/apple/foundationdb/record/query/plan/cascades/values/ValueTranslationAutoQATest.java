@@ -20,10 +20,12 @@
 
 package com.apple.foundationdb.record.query.plan.cascades.values;
 
+import com.apple.foundationdb.record.query.plan.QueryPlanConstraint;
 import com.apple.foundationdb.record.query.plan.cascades.AliasMap;
 import com.apple.foundationdb.record.query.plan.cascades.Column;
 import com.apple.foundationdb.record.query.plan.cascades.CorrelationIdentifier;
 import com.apple.foundationdb.record.query.plan.cascades.ValueEquivalence;
+import com.apple.foundationdb.record.query.plan.cascades.predicates.ConstantPredicate;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
 import com.apple.foundationdb.record.query.plan.cascades.values.translation.MaxMatchMap;
 import com.apple.foundationdb.record.query.plan.cascades.values.translation.TranslationMap;
@@ -233,6 +235,85 @@ public class ValueTranslationAutoQATest {
                 .as("pulled up %s, expected %s", pulledUp, expected)
                 .isTrue();
         assertThat(pulledUp.getCorrelatedTo()).containsExactly(candidateAlias);
+    }
+
+    @Test
+    void computeWithValueEquivalenceCarriesItsConstraint() {
+        // a match that only holds under a constrained value equivalence must keep that constraint in the max match map
+        final var queryValue = rcv(fv(ct, "j"), fv(ct, "b"));
+        final var candidateValue = rcv(fv(ct, "a"), fv(ct, "b"));
+        final var valueEquivalence = ValueEquivalence.valueMapBuilder()
+                .add(fv(ct, "j"), fv(ct, "a"), () -> QueryPlanConstraint.ofPredicate(ConstantPredicate.FALSE))
+                .build();
+
+        final var maxMatchMap =
+                MaxMatchMap.compute(queryValue, candidateValue, ImmutableSet.of(ctAlias), valueEquivalence);
+
+        assertThat(maxMatchMap.translateQueryValueMaybe(candidateAlias)).isPresent();
+        assertThat(maxMatchMap.getQueryPlanConstraint().isConstrained())
+                .as("constraint of %s", maxMatchMap)
+                .isTrue();
+    }
+
+    @Test
+    void translateQueryValueMaybeArithmeticOverCandidateColumns() {
+        // an arithmetic query column over two exposed candidate columns is rebuilt over the candidate reference
+        final var queryValue = rcv(new ArithmeticValue(ArithmeticValue.PhysicalOperator.ADD_II,
+                fv(ct, "a", "q"), fv(ct, "a", "r")));
+        final var candidateValue = rcv(fv(ct, "a", "q"), fv(ct, "a", "r"));
+
+        final var maxMatchMap = calculate(queryValue, candidateValue);
+        final var translated = maxMatchMap.translateQueryValueMaybe(candidateAlias);
+
+        assertThat(translated).isPresent();
+        final var c = QuantifiedObjectValue.of(candidateAlias, candidateValue.getResultType());
+        final var expected = rcv(new ArithmeticValue(ArithmeticValue.PhysicalOperator.ADD_II,
+                FieldValue.ofOrdinalNumber(c, 0), FieldValue.ofOrdinalNumber(c, 1)));
+        assertThat(translated.get().semanticEquals(expected, AliasMap.emptyMap()))
+                .as("translated %s, expected %s", translated.get(), expected)
+                .isTrue();
+    }
+
+    @Test
+    void translateQueryValueMaybeOperandHiddenInCandidateArithmeticIsEmpty() {
+        // an operand of a candidate arithmetic value is not reachable, so the query column cannot be translated
+        final var queryValue = rcv(fv(ct, "a", "q"));
+        final var candidateValue = rcv(new ArithmeticValue(ArithmeticValue.PhysicalOperator.ADD_II,
+                fv(ct, "a", "q"), fv(ct, "a", "r")));
+
+        final var maxMatchMap = calculate(queryValue, candidateValue);
+
+        assertThat(maxMatchMap.translateQueryValueMaybe(candidateAlias)).isEmpty();
+    }
+
+    @Test
+    void translateQueryValueMaybeTwoRangedOverAliasesOneUnmatchedIsEmpty() {
+        // with two ranged-over aliases, a query column over the second alias that the candidate lacks blocks translation
+        final var queryValue = rcv(fv(ct, "a"), fv(cm, "m1"));
+        final var candidateValue = rcv(fv(ct, "a"), fv(cm, "m2"));
+
+        final var maxMatchMap = MaxMatchMap.compute(queryValue, candidateValue, ImmutableSet.of(ctAlias, cmAlias));
+
+        assertThat(maxMatchMap.translateQueryValueMaybe(candidateAlias)).isEmpty();
+    }
+
+    @Test
+    void translateQueryValueMaybeQueryRepeatingSameColumnTranslatesBoth() {
+        // the same query column used twice is translated to the same candidate column at both positions
+        final var a = fv(ct, "a");
+        final var queryValue = rcv(a, fv(ct, "b"), a);
+        final var candidateValue = rcv(fv(ct, "b"), fv(ct, "a"));
+
+        final var maxMatchMap = calculate(queryValue, candidateValue);
+        final var translated = maxMatchMap.translateQueryValueMaybe(candidateAlias);
+
+        assertThat(translated).isPresent();
+        final var c = QuantifiedObjectValue.of(candidateAlias, candidateValue.getResultType());
+        final var expected = rcv(FieldValue.ofOrdinalNumber(c, 1), FieldValue.ofOrdinalNumber(c, 0),
+                FieldValue.ofOrdinalNumber(c, 1));
+        assertThat(translated.get().semanticEquals(expected, AliasMap.emptyMap()))
+                .as("translated %s, expected %s", translated.get(), expected)
+                .isTrue();
     }
 
     @Nonnull

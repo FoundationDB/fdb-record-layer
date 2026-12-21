@@ -4,6 +4,7 @@
 - 2026-11-18 56547041b (revisit after 1ee946b42 "Remove parameter names from the canonical query string")
 - 2026-11-27 915aa0e3f (revisit after b48e84264 positional binding of `?` #4945 and 71f2cd9f3 LIKE pattern/escape expressions #4942)
 - 2026-12-16 e93b2a893 (AstNormalizer unchanged since 915aa0e3f; only final-class / Type.maximumType / synthetic table changes nearby)
+- 2026-12-20 cefaa7603 (AstNormalizer unchanged; new ARRAY_SORT #5027, ARRAY_CONCAT_AGG #5026, plan hash modes fixed #5021)
 ## Production code
 - fdb-relational-core/src/main/java/com/apple/foundationdb/relational/recordlayer/query/AstNormalizer.java
 - fdb-relational-core/src/main/java/com/apple/foundationdb/relational/recordlayer/query/PreparedParams.java
@@ -44,12 +45,20 @@
   - `EXPLAIN select .. where id > ?` then the plain query with another value: right rows (PASS).
   - LIKE escape literal equal to another literal (`s <> '|' and s like 'a|_%' escape '|'`) vs a non-equal literal, both orders, also with '\': right rows (PASS).
   - Interval with charset prefix (`INTERVAL _utf8'1' DAY`): AstNormalizer runs parseIntervalLiteral on "_UTF8'1'" first and fails with INVALID_INTERVAL_FORMAT, before ExpressionVisitor's UNSUPPORTED_QUERY "charset not is supported". Only an error-code difference, no doc reference; not tested.
+- 2026-12-20:
+  - Aggregate in-call `LIMIT n` (ARRAY_AGG / ARRAY_CONCAT_AGG): `limit=decimalLiteral` is not a `#decimalConstant` node, so the number stays in the canonical string; LIMIT 3 vs LIMIT 5 get different keys. No issue.
+  - Grouped select list (GROUP BY, HAVING, or an aggregate): QueryVisitor line ~361 `selectExpressions.dereferenced(literals)` folds the select-list COVs into LiteralValues of the current binding, but the canonical string has `?`. `select 7 as id, count(*) from t1` then `select 8 ...` returns 7 (also `?` params, and `select ? ... group by id`; explain shows `MAP ([3, 1, 2] AS A)`). CANDIDATE_BUG constantInSelectListOfAggregateQueryFollowsEachLiteral. `select id + ? ... group by id` also stale.
+  - Array (and likely struct) parameter in an ungrouped select list (`select ? as a from t1`): hasAggregations probe runs with literal processing disabled; processComplexLiteral still calls getFirstDuplicate, which `orElseThrow`s because the array literal was never registered: NoSuchElementException (internal error). CANDIDATE_BUG arrayParameterInSelectListIsReturned. Same for `array_sort(?)` in the select list. Array param in WHERE (`cardinality(array_sort(?)) = 2`) works.
+  - `array_sort([3, 1, 2])` then `[9, 8, 7]` then `['b', 'c', 'a']` (ungrouped select): right results each time (PASS). Array literal elements come back as Integer.
+  - `array_sort(? order by a)` (grouped) with struct arrays whose A is BIGINT then STRING: each sorted by its own type (PASS; the type difference forces a replan, so the stale-literal bug does not show).
 ## Rejected
 - Value-free parameter referenced twice lacks the equality constraint a bound value has: verifier REJECTED. The warmed plan is more general and its weaker constraint is correct. Re-checked after 1ee946b42: a client with two distinct names now reaches that plan and gets correct rows, so still not a bug.
 - Plan-constraint comparisons for OR / IN through the offline PlanGenerator with a hand-built RecordLayerSchemaTemplate: VerifyException in Reference.getResultType even for bound queries. Harness artifact; use EmbeddedRelationalExtension instead.
 - IN list with a parenthesized NULL, (1, (NULL)) (inListWithParenthesizedNullIsRejectedAsNullItem): rejected by the verifier and deleted. isNullLiteral is documented to descend through single-child nodes only, and (NULL) is a 3-child recordConstructor node; rejectNullItems covers a bare NULL. The query is still rejected (0A000 at execution), only with a different error code.
 ## Untried
-- Struct parameters of different struct types at the same place share the canonical `?` (type not in the string): check the OfType constraint keeps them apart (applies to unnamed `?` too).
+- Struct parameters of different struct types at the same place in WHERE (not the select list) share the canonical `?`: check the OfType constraint keeps them apart.
+- Once the grouped-select-list candidate is triaged: does HAVING with a literal (`having count(*) > 1` vs `> 3`) also go stale? (where.map(pullUp) does not dereference, but check.) And ORDER BY of a grouped query referencing a select-list constant.
+- Struct parameter in an ungrouped select list (`select ? as s from t1`): same probe path as the array candidate, presumably the same NoSuchElementException.
 - `LIKE ? + '%' ESCAPE ?` with the concatenated pattern ending in the escape character (validatePattern on the concatenated value).
 - Value-free param in `EXECUTE CONTINUATION ?p`: visitContinuationAtom asserts `instanceof byte[]` and gives an internal error instead of a clear message.
 - Two temp functions whose normalized descriptions sort differently from their raw descriptions (RecordLayerSchemaTemplate now sorts by normalized description): check literal import order / scope is still stable.

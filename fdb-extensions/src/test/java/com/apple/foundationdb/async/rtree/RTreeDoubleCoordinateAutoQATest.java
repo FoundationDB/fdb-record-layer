@@ -42,8 +42,11 @@ import org.junit.jupiter.params.provider.MethodSource;
 import javax.annotation.Nonnull;
 import java.math.BigInteger;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
+import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -204,6 +207,136 @@ class RTreeDoubleCoordinateAutoQATest {
         }
     }
 
+    @ParameterizedTest
+    @MethodSource("configs")
+    void largeRandomDoubleDatasetWithRandomDeletes(@Nonnull final RTree.Config config) {
+        // builds a multi-level tree from thousands of random double points over several transactions, deletes a
+        // random subset in several transactions and checks the remaining items, their order and tree validity
+        final RTree rTree = newRTree(config);
+        final Random random = new Random(1234);
+        final List<RTreeModificationTest.Item> items = new ArrayList<>();
+        for (int i = 0; i < 3000; i++) {
+            final double x = random.nextInt(10) == 0 ? SPECIAL_DOUBLES[random.nextInt(SPECIAL_DOUBLES.length)]
+                                                     : (random.nextDouble() - 0.5) * 1.0E6;
+            final double y = (random.nextDouble() - 0.5) * 1.0E-6;
+            items.add(new RTreeModificationTest.Item(new RTree.Point(Tuple.from(x, y)), Tuple.from(i),
+                    Tuple.from("v" + i)));
+        }
+        for (int start = 0; start < items.size(); start += 250) {
+            insert(rTree, items.subList(start, Math.min(items.size(), start + 250)));
+        }
+        rTree.validate(db);
+        Assertions.assertThat(rTree.depth(db)).isGreaterThanOrEqualTo(4);
+
+        final List<RTreeModificationTest.Item> toDelete = new ArrayList<>();
+        final Set<Tuple> remaining = new HashSet<>();
+        for (final RTreeModificationTest.Item item : items) {
+            if (random.nextInt(3) != 0) {
+                toDelete.add(item);
+            } else {
+                remaining.add(item.getKeySuffix());
+            }
+        }
+        for (int start = 0; start < toDelete.size(); start += 250) {
+            final List<RTreeModificationTest.Item> batch = toDelete.subList(start, Math.min(toDelete.size(), start + 250));
+            db.run(tr -> {
+                for (final RTreeModificationTest.Item item : batch) {
+                    rTree.delete(tr, item.getPoint(), item.getKeySuffix()).join();
+                }
+                return null;
+            });
+        }
+        rTree.validate(db);
+
+        final List<ItemSlot> scanned = scanAll(rTree);
+        assertHilbertOrder(scanned);
+        Assertions.assertThat(scanned.stream().map(ItemSlot::getKeySuffix).collect(Collectors.toList()))
+                .containsExactlyInAnyOrderElementsOf(remaining);
+    }
+
+    @ParameterizedTest
+    @MethodSource("configs")
+    void signedZeroAndNaNPointsWithSameKeySuffixAreDistinctItems(@Nonnull final RTree.Config config) {
+        // (0.0, 0.0), (-0.0, -0.0) and (NaN, NaN) with the same key suffix are distinct items; each can be
+        // deleted on its own without touching the others
+        final RTree rTree = newRTree(config);
+        final List<RTreeModificationTest.Item> items = new ArrayList<>();
+        for (int i = 0; i < 40; i++) {
+            items.add(new RTreeModificationTest.Item(new RTree.Point(Tuple.from((double)i, (double)-i)),
+                    Tuple.from(i), Tuple.from("filler" + i)));
+        }
+        final RTree.Point plusZero = new RTree.Point(Tuple.from(0.0, 0.0));
+        final RTree.Point minusZero = new RTree.Point(Tuple.from(-0.0, -0.0));
+        final RTree.Point nan = new RTree.Point(Tuple.from(Double.NaN, Double.NaN));
+        insert(rTree, items);
+        db.run(tr -> {
+            rTree.insertOrUpdate(tr, plusZero, Tuple.from("k"), Tuple.from("plus")).join();
+            rTree.insertOrUpdate(tr, minusZero, Tuple.from("k"), Tuple.from("minus")).join();
+            rTree.insertOrUpdate(tr, nan, Tuple.from("k"), Tuple.from("nan")).join();
+            return null;
+        });
+        rTree.validate(db);
+        Assertions.assertThat(itemsWithKeyK(rTree)).containsExactlyInAnyOrder(
+                plusZero + "=plus", minusZero + "=minus", nan + "=nan");
+
+        db.run(tr -> rTree.delete(tr, minusZero, Tuple.from("k")).join());
+        rTree.validate(db);
+        Assertions.assertThat(scanAll(rTree)).hasSize(items.size() + 2);
+        Assertions.assertThat(itemsWithKeyK(rTree)).containsExactlyInAnyOrder(plusZero + "=plus", nan + "=nan");
+    }
+
+    @Test
+    void updateOfExistingItemReplacesValueWithByNodeStorage() {
+        // BUG AQA-63: the update path never puts newSlot into the node, and ByNodeStorageAdapter.writeLeafNodeSlot
+        // ignores the slot and persists the unchanged node. Spec: RTree.insertOrUpdateSlot javadoc ("updates an
+        // existing slot"); StorageAdapter.writeLeafNodeSlot javadoc ("@param itemSlot the node slot to persist").
+        // insertOrUpdate of an existing (point, key suffix) must replace the stored value; checked with the default
+        // BY_NODE storage
+        final RTree rTree = newRTree(RTree.newConfigBuilder().setStorage(RTree.Storage.BY_NODE).build());
+        final RTree.Point point = new RTree.Point(Tuple.from(1.0, 2.0));
+        db.run(tr -> rTree.insertOrUpdate(tr, point, Tuple.from("k"), Tuple.from("old")).join());
+        db.run(tr -> rTree.insertOrUpdate(tr, point, Tuple.from("k"), Tuple.from("new")).join());
+
+        Assertions.assertThat(itemsWithKeyK(rTree)).containsExactly(point + "=new");
+    }
+
+    @Test
+    void concurrentDoubleInsertsInSeparateTransactions() {
+        // many concurrent transactions each inserting a few double points must, after conflict retries, leave a
+        // valid tree containing every item exactly once
+        final RTree rTree = newRTree(RTree.newConfigBuilder().setMinM(4).setMaxM(8).build());
+        final Random random = new Random(99);
+        final List<List<RTreeModificationTest.Item>> batches = new ArrayList<>();
+        int key = 0;
+        for (int b = 0; b < 40; b++) {
+            final List<RTreeModificationTest.Item> batch = new ArrayList<>();
+            for (int j = 0; j < 5; j++) {
+                batch.add(new RTreeModificationTest.Item(new RTree.Point(Tuple.from(random.nextGaussian(),
+                        random.nextGaussian())), Tuple.from(key), Tuple.from("v" + key)));
+                key++;
+            }
+            batches.add(batch);
+        }
+        final List<CompletableFuture<Void>> futures = batches.stream()
+                .map(batch -> db.runAsync(tr -> {
+                    CompletableFuture<Void> chain = AsyncUtil.DONE;
+                    for (final RTreeModificationTest.Item item : batch) {
+                        chain = chain.thenCompose(ignored ->
+                                rTree.insertOrUpdate(tr, item.getPoint(), item.getKeySuffix(), item.getValue()));
+                    }
+                    return chain;
+                }))
+                .collect(Collectors.toList());
+        AsyncUtil.whenAll(futures).join();
+        rTree.validate(db);
+
+        final List<ItemSlot> scanned = scanAll(rTree);
+        assertHilbertOrder(scanned);
+        Assertions.assertThat(scanned.stream().map(ItemSlot::getKeySuffix).collect(Collectors.toList()))
+                .containsExactlyInAnyOrderElementsOf(batches.stream().flatMap(List::stream)
+                        .map(RTreeModificationTest.Item::getKeySuffix).collect(Collectors.toList()));
+    }
+
     private static Object randomCoordinate(@Nonnull final Random random) {
         switch (random.nextInt(4)) {
             case 0:
@@ -234,6 +367,14 @@ class RTreeDoubleCoordinateAutoQATest {
     @Nonnull
     private List<ItemSlot> scanAll(@Nonnull final RTree rTree) {
         return db.run(tr -> AsyncUtil.collectRemaining(rTree.scan(tr, mbr -> true, (l, h) -> true)).join());
+    }
+
+    @Nonnull
+    private List<String> itemsWithKeyK(@Nonnull final RTree rTree) {
+        return scanAll(rTree).stream()
+                .filter(itemSlot -> itemSlot.getKeySuffix().equals(Tuple.from("k")))
+                .map(itemSlot -> itemSlot.getPosition() + "=" + itemSlot.getValue().getString(0))
+                .collect(Collectors.toList());
     }
 
     private static void assertHilbertOrder(@Nonnull final List<ItemSlot> slots) {

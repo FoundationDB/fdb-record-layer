@@ -21,10 +21,12 @@
 package com.apple.foundationdb.record.provider.foundationdb.keyspace;
 
 import com.apple.foundationdb.Transaction;
+import com.apple.foundationdb.record.EndpointType;
 import com.apple.foundationdb.record.ExecuteProperties;
 import com.apple.foundationdb.record.RecordCoreArgumentException;
 import com.apple.foundationdb.record.RecordCursor;
 import com.apple.foundationdb.record.ScanProperties;
+import com.apple.foundationdb.record.ValueRange;
 import com.apple.foundationdb.record.provider.foundationdb.FDBDatabase;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordContext;
 import com.apple.foundationdb.record.provider.foundationdb.FDBStoreTimer;
@@ -39,6 +41,7 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -123,5 +126,98 @@ public class KeySpaceDirectoryAutoQATest {
         } while (continuation != null && iterations < 20);
 
         assertThat(seen).containsExactly(6L, 5L, 4L, 3L, 2L, 1L, 0L);
+    }
+
+    @Test
+    void listSubdirectoryForwardIncludesNulSuffixedValue() {
+        // BUG AQA-56: TupleRange.toRange turns an exclusive low into strinc(lowBytes), which skips a stored STRING
+        // value that extends the low with NUL ("x\0y" after "x"). Spec: KeySpacePath.listSubdirectoryAsync javadoc
+        // (KeySpacePath.java:255-258, "path to each distinct value"; "@param range the range of the subdirectory
+        // values to be listed").
+        // forward listing returns a string value that extends the previous value with a NUL character
+        final KeySpace root = new KeySpace(
+                new KeySpaceDirectory("root", KeyType.STRING, "root-" + UUID.randomUUID())
+                        .addSubdirectory(new KeySpaceDirectory("a", KeyType.STRING)));
+        final FDBDatabase database = dbExtension.getDatabase();
+        final KeySpacePath rootPath = root.path("root");
+        writeKeys(database, rootPath, "a", List.of("x", "x\u0000y", "z"));
+
+        try (FDBRecordContext context = database.openContext()) {
+            assertThat(listValues(rootPath.listSubdirectory(context, "a")))
+                    .containsExactly("x", "x\u0000y", "z");
+        }
+    }
+
+    @Test
+    void listSubdirectoryExclusiveLowIncludesNulSuffixedValue() {
+        // BUG AQA-56: same as listSubdirectoryForwardIncludesNulSuffixedValue. Spec:
+        // KeySpacePath.listSubdirectoryAsync javadoc (KeySpacePath.java:255-258, "path to each distinct value";
+        // "@param range the range of the subdirectory values to be listed").
+        // a range with an exclusive low endpoint "x" still includes the larger value "x\0y"
+        final KeySpace root = new KeySpace(
+                new KeySpaceDirectory("root", KeyType.STRING, "root-" + UUID.randomUUID())
+                        .addSubdirectory(new KeySpaceDirectory("a", KeyType.STRING)));
+        final FDBDatabase database = dbExtension.getDatabase();
+        final KeySpacePath rootPath = root.path("root");
+        writeKeys(database, rootPath, "a", List.of("x", "x\u0000y"));
+
+        try (FDBRecordContext context = database.openContext()) {
+            final ValueRange<String> range = new ValueRange<>("x", null, EndpointType.RANGE_EXCLUSIVE, EndpointType.TREE_END);
+            assertThat(listValues(rootPath.listSubdirectory(context, "a", range, ScanProperties.FORWARD_SCAN)))
+                    .containsExactly("x\u0000y");
+        }
+    }
+
+    @Test
+    void listSubdirectoryReverseInclusiveHighExcludesNulSuffixedValue() {
+        // a reverse listing of a range with an inclusive high endpoint "x" does not include the larger value "x\0y"
+        final KeySpace root = new KeySpace(
+                new KeySpaceDirectory("root", KeyType.STRING, "root-" + UUID.randomUUID())
+                        .addSubdirectory(new KeySpaceDirectory("a", KeyType.STRING)));
+        final FDBDatabase database = dbExtension.getDatabase();
+        final KeySpacePath rootPath = root.path("root");
+        writeKeys(database, rootPath, "a", List.of("x", "x\u0000y"));
+
+        try (FDBRecordContext context = database.openContext()) {
+            final ValueRange<String> range = new ValueRange<>(null, "x", EndpointType.TREE_START, EndpointType.RANGE_INCLUSIVE);
+            assertThat(listValues(rootPath.listSubdirectory(context, "a", range, ScanProperties.REVERSE_SCAN)))
+                    .containsExactly("x");
+        }
+    }
+
+    @Test
+    void listConstantSubdirectoryIgnoresNulSuffixedSibling() {
+        // BUG AQA-57: KeySpaceDirectory.getValueRange constant branch scans [pack(v), strinc(pack(v))), so listing
+        // "x" returns sibling constant "x\0y". Spec: KeySpacePath.listSubdirectoryAsync javadoc
+        // (KeySpacePath.java:270, "paths for each value contained within this directory").
+        // listing a constant directory "x" with no data does not return the sibling constant directory "x\0y"
+        final KeySpace root = new KeySpace(
+                new KeySpaceDirectory("root", KeyType.STRING, "root-" + UUID.randomUUID())
+                        .addSubdirectory(new KeySpaceDirectory("x", KeyType.STRING, "x"))
+                        .addSubdirectory(new KeySpaceDirectory("xy", KeyType.STRING, "x\u0000y")));
+        final FDBDatabase database = dbExtension.getDatabase();
+        final KeySpacePath rootPath = root.path("root");
+        try (FDBRecordContext context = database.openContext()) {
+            context.ensureActive().set(rootPath.add("xy").toTuple(context).pack(), TupleHelpers.EMPTY.pack());
+            context.commit();
+        }
+
+        try (FDBRecordContext context = database.openContext()) {
+            assertThat(rootPath.listSubdirectory(context, "x")).isEmpty();
+        }
+    }
+
+    private static void writeKeys(FDBDatabase database, KeySpacePath parent, String subdir, List<String> values) {
+        try (FDBRecordContext context = database.openContext()) {
+            final Transaction tr = context.ensureActive();
+            for (String value : values) {
+                tr.set(parent.add(subdir, value).toTuple(context).pack(), TupleHelpers.EMPTY.pack());
+            }
+            context.commit();
+        }
+    }
+
+    private static List<Object> listValues(List<ResolvedKeySpacePath> paths) {
+        return paths.stream().map(ResolvedKeySpacePath::getResolvedValue).collect(Collectors.toList());
     }
 }

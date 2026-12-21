@@ -26,6 +26,7 @@ import com.apple.foundationdb.record.RecordMetaDataOptionsProto;
 import com.apple.foundationdb.record.RecordMetaDataProto;
 import com.apple.foundationdb.record.TestRecords1Proto;
 import com.apple.foundationdb.record.TestRecordsDoubleNestedProto;
+import com.apple.foundationdb.record.TestRecordsNestedMapProto;
 import com.apple.foundationdb.record.metadata.expressions.EmptyKeyExpression;
 import com.apple.foundationdb.record.metadata.expressions.GroupingKeyExpression;
 import com.apple.foundationdb.record.metadata.expressions.KeyExpression.FanType;
@@ -39,7 +40,14 @@ import java.util.stream.Collectors;
 
 import static com.apple.foundationdb.record.metadata.Key.Expressions.concat;
 import static com.apple.foundationdb.record.metadata.Key.Expressions.field;
+import static com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper.ENTRY_OTHER;
+import static com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper.ENTRY_OTHER_PAIR;
+import static com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper.OTHER_PAIR;
+import static com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper.OUTER_ENTRY;
+import static com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper.OUTER_OTHER;
+import static com.apple.foundationdb.record.metadata.CompositeSyntheticRecordTypesHelper.OUTER_OTHER_ENTRY;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Additional tests for {@link RecordMetaDataBuilder} focusing on proto round trips.
@@ -167,5 +175,92 @@ class RecordMetaDataBuilderAutoQATest {
         assertThat(other.getRecordTypeKey()).isEqualTo("otherKey");
         assertThat(deserialized.getIndexesSince(0).keySet().stream().map(Index::getName).collect(Collectors.toSet()))
                 .isEqualTo(metaData.getIndexesSince(0).keySet().stream().map(Index::getName).collect(Collectors.toSet()));
+    }
+
+    @Test
+    void syntheticRecordTypesWithSameRecordTypeKeyFailToBuild() {
+        // BUG AQA-64: MetaDataValidator checks record type key uniqueness only for stored types, so a duplicate
+        // synthetic key silently replaces the first type. Spec: RecordType.getRecordTypeKey javadoc
+        // (RecordType.java:174, "stable and unique key for the record type"); MetaDataValidator.java:107-110 for
+        // stored types.
+        // Two synthetic record types must not share a record type key (RecordType#getRecordTypeKey: "stable and unique key").
+        // MetaDataValidator only checks the keys of stored types, so build() accepts the duplicate.
+        final RecordMetaDataBuilder builder = CompositeSyntheticRecordTypesHelper.newMetaDataBuilder();
+        CompositeSyntheticRecordTypesHelper.addOuterOther(builder).setRecordTypeKey("sameKey");
+        CompositeSyntheticRecordTypesHelper.addOtherPair(builder).setRecordTypeKey("sameKey");
+
+        assertThatThrownBy(builder::build).isInstanceOf(MetaDataException.class);
+    }
+
+    @Test
+    void syntheticRecordTypesFromRecordTypesIncludesComposedTypesOnlyForAllTheirStoredTypes() {
+        // A composed synthetic type is generated from the stored types of its synthetic constituents, transitively.
+        final RecordMetaDataBuilder builder = CompositeSyntheticRecordTypesHelper.newMetaDataBuilder();
+        CompositeSyntheticRecordTypesHelper.addAll(builder);
+        CompositeSyntheticRecordTypesHelper.addOtherPair(builder);
+        CompositeSyntheticRecordTypesHelper.addEntryOtherPair(builder);
+        final RecordMetaData metaData = builder.build();
+        final RecordType outer = metaData.getRecordType("OuterRecord");
+        final RecordType other = metaData.getRecordType("OtherRecord");
+
+        assertThat(syntheticNames(metaData.getSyntheticRecordTypesFromRecordTypes(List.of(outer))))
+                .containsExactlyInAnyOrder(OUTER_ENTRY);
+        assertThat(syntheticNames(metaData.getSyntheticRecordTypesFromRecordTypes(List.of(other))))
+                .containsExactlyInAnyOrder(OTHER_PAIR);
+        assertThat(syntheticNames(metaData.getSyntheticRecordTypesFromRecordTypes(List.of(outer, other))))
+                .containsExactlyInAnyOrder(OUTER_ENTRY, ENTRY_OTHER, OUTER_OTHER, OUTER_OTHER_ENTRY, OTHER_PAIR, ENTRY_OTHER_PAIR);
+    }
+
+    @Test
+    void indexOnConstituentOfComposedTypeSurvivesRoundTrip() {
+        // An index on a plain synthetic type used as a constituent of a composed type is allowed and round trips.
+        final RecordMetaDataBuilder builder = CompositeSyntheticRecordTypesHelper.newMetaDataBuilder();
+        CompositeSyntheticRecordTypesHelper.addOuterEntry(builder);
+        CompositeSyntheticRecordTypesHelper.addEntryOther(builder).setRecordTypeKey("entryOtherKey");
+        builder.addIndex(OUTER_ENTRY, new Index("entryIntValue", field("entry").nest("int_value")));
+        final RecordMetaData metaData = builder.build();
+
+        final RecordMetaData deserialized = roundTrip(metaData);
+
+        final SyntheticRecordType<?> outerEntry = deserialized.getSyntheticRecordType(OUTER_ENTRY);
+        final SyntheticRecordType<?> entryOther = deserialized.getSyntheticRecordType(ENTRY_OTHER);
+        assertThat(outerEntry.getIndexes()).extracting(Index::getName).containsExactly("entryIntValue");
+        assertThat(entryOther.getIndexes()).isEmpty();
+        assertThat(entryOther.getRecordTypeKey()).isEqualTo("entryOtherKey");
+        assertThat(entryOther.getConstituents().get(0).getRecordType()).isSameAs(outerEntry);
+        assertThat(entryOther.getPrimaryKey()).isEqualTo(metaData.getSyntheticRecordType(ENTRY_OTHER).getPrimaryKey());
+        assertThat(deserialized.recordTypesForIndex(deserialized.getIndex("entryIntValue")))
+                .extracting(RecordType::getName).containsExactly(OUTER_ENTRY);
+    }
+
+    @Test
+    void loadingProtoWithCycleOfSyntheticTypesFailsWithMetaDataException() {
+        // A serialized cycle of synthetic types (joined parent of an unnested type that is its own constituent) is rejected.
+        final RecordMetaDataBuilder builder = CompositeSyntheticRecordTypesHelper.newMetaDataBuilder();
+        CompositeSyntheticRecordTypesHelper.addOuterOther(builder);
+        CompositeSyntheticRecordTypesHelper.addOuterOtherEntry(builder);
+        final RecordMetaDataProto.MetaData proto = builder.build().toProto();
+        final RecordMetaDataProto.MetaData.Builder cyclic = proto.toBuilder();
+        final RecordMetaDataProto.JoinedRecordType.Builder outerOther = cyclic.getJoinedRecordTypesBuilderList().stream()
+                .filter(type -> type.getName().equals(OUTER_OTHER))
+                .findFirst()
+                .orElseThrow();
+        outerOther.getJoinConstituentsBuilder(0).setRecordType(OUTER_OTHER_ENTRY);
+
+        assertThatThrownBy(() -> RecordMetaData.newBuilder()
+                .addDependencies(new Descriptors.FileDescriptor[] {
+                        RecordMetaDataProto.getDescriptor(),
+                        RecordMetaDataOptionsProto.getDescriptor(),
+                        TestRecordsNestedMapProto.getDescriptor()
+                })
+                .setRecords(cyclic.build())
+                .build())
+                .isInstanceOf(MetaDataException.class)
+                .hasMessageContaining("synthetic record types form a cycle through their constituents");
+    }
+
+    @Nonnull
+    private static List<String> syntheticNames(@Nonnull List<SyntheticRecordType<?>> syntheticRecordTypes) {
+        return syntheticRecordTypes.stream().map(RecordType::getName).collect(Collectors.toList());
     }
 }

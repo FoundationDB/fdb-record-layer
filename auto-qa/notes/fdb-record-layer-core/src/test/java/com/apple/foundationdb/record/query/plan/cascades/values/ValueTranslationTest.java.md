@@ -2,6 +2,7 @@
 ## Visits
 - 2026-11-18 56547041b
 - 2026-12-16 e93b2a8930852a523b47e879da250eb969d795a2
+- 2026-12-20 cefaa7603bb4b55451b28ce527352f297cbbc168
 ## Production code
 - fdb-record-layer-core/src/main/java/com/apple/foundationdb/record/query/plan/cascades/values/translation/MaxMatchMap.java
 - fdb-record-layer-core/src/main/java/com/apple/foundationdb/record/query/plan/cascades/values/translation/TranslationMap.java
@@ -25,6 +26,15 @@
 - shortCircuitMaybe (candidate = qov(T')): query rcv(T'.a.q, T'.b) translates to rcv(C.a.q, C.b).
 - adjustMaybe over two levels with reordered fields (x/y then p/q): translates to rcv(U.p, U.q).
 - pullUpMaybe: translation map substitutes Q; Q._1 translated with simplification becomes C.x.
+- Changes e93b2a893..cefaa7603 in values/: translation/ untouched; RecordConstructorValue/NotValue/ArithmeticValue/RelOpValue
+  only rename encapsulateInternal -> encapsulateArguments. New ArrayConcatAggValue/ArraySortValue not translation-related.
+  AQA-17 still reproduces.
+- compute with a ValueEquivalence.ValueMap entry (T'.j ~ T'.a with a non-tautology constraint): translation present and
+  the MaxMatchMap's QueryPlanConstraint is constrained, as expected.
+- query arithmetic (T'.a.q + T'.a.r) over candidate rcv(T'.a.q, T'.a.r): translates to rcv(C._0 + C._1).
+- query leaf that only occurs as an operand of a candidate arithmetic value: Optional.empty() (not reachable), as documented.
+- two ranged-over aliases (T', M') with query rcv(T'.a, M'.m1) and candidate rcv(T'.a, M'.m2): Optional.empty().
+- query repeating the same FieldValue instance (rcv(a, b, a)) vs reordered candidate: both positions translate to C._1.
 ## Rejected
 - pullUpMaybe expecting the unsimplified (rcv(..))._1: translateCorrelations(..., true) simplifies field-of-rcv, test fixed.
 - Type-boundary matching via QOV semanticEquals ignoring type: documented/accepted in commit 4bdf2632e message
@@ -32,6 +42,9 @@
 ## Untried
 - PullUp.pullUp (PullUp.java ~175) through a pull-through value with duplicate columns: same getOnlyElement crash?
 - MatchInfo aggregate pull-up (~535) with duplicated query result columns.
-- compute with ValueEquivalence carrying value-level (isDefinedEqual) equivalences and constraints in the result.
-- compute with multiple ranged-over aliases where the query mixes both (no short-circuit) and one side is unmatched.
+- Memoization in recurseQueryResultValue (IdentityHashMap keyed on query value) ignores maxDepthBound: a value first
+  visited under a small bound may be memoized as notMatched and reused under a larger bound. Needs a query where the
+  same Value instance appears both in a bounded variant recursion and elsewhere.
+- findMatchingReachableCandidateValue/IncrementalValueMatcher match any QuantifiedRecordValue to the candidate root
+  regardless of alias/type (looks intentional; check for a spec before testing).
 - adjustMaybe where the upper candidate drops a column the query needs (expect Optional.empty()).

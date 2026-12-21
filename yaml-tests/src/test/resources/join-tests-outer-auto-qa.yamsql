@@ -192,3 +192,52 @@ test_block:
       # BUG AQA-43 (known upstream as issue #4170): the plan "SCAN([IS l]) | FLATMAP q0 -> { ISCAN(r$k [EQUALS q0.k]) ...}" returns the row (3, 3).
       - query: SELECT "l"."id", "r"."id" FROM "l" JOIN "r" ON "l"."k" = "r"."k" WHERE "l"."id" = 3;
       - result: []
+---
+test_block:
+  name: left-join-derived-null-supplying-auto-qa
+  preset: single_repetition_ordered
+  tests:
+    -
+      # Columns computed in a derived null-supplying side (COALESCE, constant) must be NULL on null-padded rows.
+      - query: SELECT "l"."id", "sq"."cw", "sq"."c" FROM "l" LEFT JOIN (SELECT "k", COALESCE("w", 'none') AS "cw", 'const' AS "c" FROM "r") "sq" ON "l"."k" = "sq"."k";
+      - unorderedResult: [
+          {!l 1, 'x', 'const'},
+          {!l 1, 'y', 'const'},
+          {!pos 1: !l 2, !pos 2: !null _, !pos 3: !null _},
+          {!pos 1: !l 3, !pos 2: !null _, !pos 3: !null _},
+          {!l 4, 'x', 'const'},
+          {!l 4, 'y', 'const'}]
+    -
+      # The ON clause folded into a derived null-supplying side must resolve a computed column of that side.
+      - query: SELECT "l"."id", "sq"."w" FROM "l" LEFT JOIN (SELECT "k" + 1 AS "kk", "w" FROM "r" WHERE "id" < 4) "sq" ON "l"."k" + 1 = "sq"."kk";
+      - unorderedResult: [
+          {!l 1, 'x'},
+          {!l 1, 'y'},
+          {!l 2, !null _},
+          {!l 3, !null _},
+          {!l 4, 'x'},
+          {!l 4, 'y'}]
+    -
+      # A derived null-supplying side that itself contains a LEFT JOIN over the preserved table.
+      - query: SELECT "l"."id", "sq"."lv" FROM "l" LEFT JOIN (SELECT "r"."id" AS "rid", "l2"."v" AS "lv" FROM "r" LEFT JOIN "l" "l2" ON "l2"."k" = "r"."k") "sq" ON "sq"."rid" = "l"."id";
+      - unorderedResult: [
+          {!l 1, 'a'},
+          {!l 1, 'd'},
+          {!l 2, 'a'},
+          {!l 2, 'd'},
+          {!l 3, !null _},
+          {!l 4, !null _}]
+    -
+      # A LEFT JOIN in a derived table on the right of a CROSS JOIN with the same table keeps its null-padded rows.
+      - query: SELECT "l2"."id", "sq"."lid" FROM "l" "l2" CROSS JOIN (SELECT "l"."id" AS "lid", "r"."w" AS "rw" FROM "l" LEFT JOIN "r" ON "l"."k" = "r"."k") "sq" WHERE "l2"."id" = 2 AND "sq"."rw" IS NULL;
+      - unorderedResult: [
+          {!pos 1: !l 2, !pos 2: !l 2},
+          {!l 2, !l 3}]
+    -
+      # maxRows=1 continuations splitting the two matches of a single preserved row.
+      - query: SELECT "l"."id", "r"."id" FROM "l" LEFT JOIN "r" ON "l"."k" = "r"."k" WHERE "l"."id" <= 2 ORDER BY "l"."id";
+      - maxRows: 1
+      - unorderedResult: [{!pos 1: !l 1, !pos 2: !l 1}]
+      - unorderedResult: [{!pos 1: !l 1, !pos 2: !l 2}]
+      - unorderedResult: [{!pos 1: !l 2, !pos 2: !null _}]
+      - unorderedResult: []

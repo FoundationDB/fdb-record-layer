@@ -2,6 +2,7 @@
 ## Visits
 - 2026-11-19 71430039d
 - 2026-12-16 e93b2a8930852a523b47e879da250eb969d795a2
+- 2026-12-20 cefaa7603bb4b55451b28ce527352f297cbbc168 (no QueryVisitor outer-join changes since e93b2a893)
 ## Production code
 - fdb-relational-core/src/main/java/com/apple/foundationdb/relational/recordlayer/query/visitors/QueryVisitor.java
   (visitOuterJoin, collapseLeftSideOperators, readOutputFrom, wrapOperandsForOuterJoin, resolveJoinUsingClause).
@@ -42,6 +43,12 @@
 - INNER JOIN on a nullable key with an index on the inner side (ISCAN(r$k [EQUALS q0.k])): CANDIDATE BUG, NULL keys
   match each other. Probably the runtime-parameter variant of upstream #4170 (literal `= NULL` -> EQUALS NULL scan).
   LEFT/RIGHT JOIN plans of the same shape filter with `FILTER q0.k EQUALS _.k` and are correct. Block inner-join-null-key-auto-qa.
+- Derived null-supplying side with COALESCE / constant columns: padded rows get NULL (not 'none'/'const'): correct
+- ON folded into a derived null-supplying select, referencing a computed column (k + 1 AS kk) plus a WHERE: correct
+- Derived null-supplying side that itself contains a LEFT JOIN over the preserved table: correct
+- `l l2 CROSS JOIN (l LEFT JOIN r ...) sq WHERE sq.rw IS NULL` (same table on both sides): correct
+- maxRows=1 continuations splitting two matches of one preserved row, then a null-padded row: correct
+  (all in block left-join-derived-null-supplying-auto-qa)
 ## Rejected
 - (early failures were yamsql matcher mistakes: rows with several NULLs or duplicate !l values need !pos; a flow
   mapping row with two equal string values, e.g. {!l 1, 'x', 'x'}, silently loses a column (duplicate YAML key) and
@@ -52,11 +59,10 @@
   yaml-tests/.out/test-results/TEST-YamlIntegrationTests.xml ("TestBlock i/n ... fails").
 - RIGHT JOIN ... USING returning NULL for the unqualified USING column of an unmatched preserved row (block right-join-using-auto-qa): rejected by the verifier and deleted. Documented design: resolveJoinUsingClause hides the right-side copy, and Joins.rst defines USING as hiding b's duplicate columns (not COALESCE as in ISO SQL); the upstream RIGHT JOIN USING test selects only qualified columns on purpose. A gap from the standard, not a violation of the project's spec.
 ## Untried
-- Outer join on the right of an INNER/CROSS join where the outer join is in a derived table (`l2 CROSS JOIN (… LEFT JOIN …)`)
 - Scalar subquery in the ON clause (likely the same fragment/existential issue as EXISTS)
 - EXISTS in the ON clause of a RIGHT JOIN (null-supplying side is the left/collapsed operator)
-- LEFT JOIN against a derived table with LIMIT / ORDER BY (top expression is not a SelectExpression, ON is not folded)
-- LEFT JOIN inside a CTE / view, then filtered on the null-supplying side
-- Continuations (maxRows=1) splitting the matches of a single preserved row
+- LEFT JOIN against a derived table whose top is not a SelectExpression (ORDER BY in a subquery is rejected:
+  "ORDER BY is not supported in a subquery"; try UNION ALL with a WHERE, or a derived table with LIMIT if allowed)
 - `(r.*)` / whole-record values of the null-supplying side after #4975 (IS NULL on the record, result metadata name)
+- LEFT JOIN inside a CTE / view filtered on the null-supplying side (dropped this visit; similar derived-table case passes)
 - Note: `./gradlew :yaml-tests:test` fails to start the external (mixed-mode) server here; use `:yaml-tests:quickTest`

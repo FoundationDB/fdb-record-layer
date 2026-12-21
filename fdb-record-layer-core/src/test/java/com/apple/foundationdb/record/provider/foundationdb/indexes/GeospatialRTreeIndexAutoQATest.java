@@ -325,4 +325,15 @@ class GeospatialRTreeIndexAutoQATest extends FDBRecordStoreQueryTestBase {
                     .isEqualTo(withIndex.contains(1L));
         }
     }
+
+    @DualPlannerTest(planner = DualPlannerTest.Planner.OLD)
+    void inListOnGroupingColumnReturnsListedGroups() throws Exception {
+        // An IN over a literal list on the grouping column of a geo-indexed type returns the listed values' records.
+        // Old planner only: since #4816/#4843, Cascades does not support a record-query IN over a literal list or a
+        // named parameter (those are covered through yamsql, where literals become ConstantObjectValues).
+        saveCities(NO_HOOK, ImmutableList.of(city(1, "A", 0.0, 0.0), city(2, "B", 0.3, 0.0)));
+
+        assertThat(queryIds(NO_HOOK, Query.field("country").in(ImmutableList.of("A", "C"))))
+                .containsExactlyInAnyOrder(1L);
+    }
 }
