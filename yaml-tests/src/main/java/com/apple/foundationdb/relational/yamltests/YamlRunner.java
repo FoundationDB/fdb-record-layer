@@ -21,6 +21,7 @@
 package com.apple.foundationdb.relational.yamltests;
 
 import com.apple.foundationdb.relational.api.exceptions.RelationalException;
+import com.apple.foundationdb.relational.yamltests.block.Block;
 import com.apple.foundationdb.relational.yamltests.block.IncludeBlock;
 import com.apple.foundationdb.relational.yamltests.block.TestBlock;
 import org.apache.logging.log4j.LogManager;
@@ -63,15 +64,39 @@ public final class YamlRunner {
                     testBlocks.add((TestBlock)block);
                 }
             }
-            for (final var block: allBlocks) {
-                logger.debug("⚪️ Executing {} at {}", block.getClass().getSimpleName(), block.getReference());
-                block.execute();
-            }
+            executeBlocks(allBlocks);
             evaluateTestBlockResults(testBlocks);
             executionContext.replaceFilesIfRequired();
         } catch (RelationalException | IOException e) {
             logger.error("‼️ running test file '{}' was not successful", baseResource.getPath(), e);
             throw e;
+        }
+    }
+
+    /**
+     * Executes the blocks in order. If a block fails, the remaining non-finalizing blocks are skipped, but the
+     * finalizing blocks (e.g. dropping the database created by a {@code schema_template}) are still executed so that
+     * resources are not leaked. Failures from cleanup are attached as suppressed exceptions to the original failure.
+     */
+    private void executeBlocks(@Nonnull List<Block> allBlocks) {
+        RuntimeException failure = null;
+        for (final var block : allBlocks) {
+            if (failure != null && !block.isFinalizing()) {
+                continue;
+            }
+            try {
+                logger.debug("⚪️ Executing {} at {}", block.getClass().getSimpleName(), block.getReference());
+                block.execute();
+            } catch (RuntimeException e) {
+                if (failure == null) {
+                    failure = e;
+                } else {
+                    failure.addSuppressed(e);
+                }
+            }
+        }
+        if (failure != null) {
+            throw failure;
         }
     }
 
