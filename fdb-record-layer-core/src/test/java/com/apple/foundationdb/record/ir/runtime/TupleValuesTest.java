@@ -22,7 +22,7 @@ package com.apple.foundationdb.record.ir.runtime;
 
 import com.apple.foundationdb.record.ir.fragments.IEnumType;
 import com.apple.foundationdb.record.ir.fragments.IRecordType;
-import com.apple.foundationdb.record.ir.fragments.IResolvedAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedLetFragment;
 import com.apple.foundationdb.record.ir.fragments.IType;
 import com.apple.foundationdb.record.ir.lowering.Lowering;
 import com.apple.foundationdb.record.ir.resolution.Resolution;
@@ -105,6 +105,6 @@ class TupleValuesTest {
      */
     @Nonnull
     private static IType valueType(final int statement) {
-        return ((IResolvedAssignmentFragment)PROGRAM.program().statements().get(statement)).expression().type();
+        return ((IResolvedLetFragment)PROGRAM.program().statements().get(statement)).expression().type();
     }
 }

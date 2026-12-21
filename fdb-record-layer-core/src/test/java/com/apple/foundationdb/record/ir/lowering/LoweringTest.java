@@ -22,7 +22,7 @@ package com.apple.foundationdb.record.ir.lowering;
 
 import com.apple.foundationdb.record.ir.fragments.IArrayConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.IArrayType;
-import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.ILetFragment;
 import com.apple.foundationdb.record.ir.fragments.ICheckedBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
@@ -40,7 +40,7 @@ import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IRecordConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.IRecordType;
-import com.apple.foundationdb.record.ir.fragments.IResolvedAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedLetFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IReturnFragment;
 import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
@@ -82,10 +82,10 @@ class LoweringTest {
                 }
                 plus(x, 2)"""));
         // the variable of the loop hides the first x only in the body of the loop
-        assertThat(((IAssignmentFragment)program.statements().get(1)).name()).isEqualTo("x#1");
+        assertThat(((ILetFragment)program.statements().get(1)).name()).isEqualTo("x#1");
         final IForFragment loop = (IForFragment)program.statements().get(2);
         assertThat(loop.variable()).isEqualTo("x#2");
-        final IAssignmentFragment y = (IAssignmentFragment)loop.body().statements().get(0);
+        final ILetFragment y = (ILetFragment)loop.body().statements().get(0);
         assertThat(y.name()).isEqualTo("y#1");
         assertThat(arguments(y.expression())).containsExactly(reference("x#2"), literal(1));
         assertThat(arguments((IExpressionFragment)program.statements().get(3)))
@@ -108,7 +108,7 @@ class LoweringTest {
                     }
                 }"""));
         final IStreamBlockFragment streamBlock =
-                (IStreamBlockFragment)((IAssignmentFragment)program.statements().get(2)).expression();
+                (IStreamBlockFragment)((ILetFragment)program.statements().get(2)).expression();
         final IConsumeFragment consume = (IConsumeFragment)streamBlock.body().statements().get(0);
         assertThat(consume.state().orElseThrow().name()).isEqualTo("total#1");
         assertThat(consume.valueCase().binding()).contains("v#1");
@@ -133,13 +133,13 @@ class LoweringTest {
         // the definition does not run, so it stays as it is
         assertThat(program.statements().get(1)).isSameAs(checked.statements().get(1));
         final IFunctionCallFragment call =
-                (IFunctionCallFragment)((IAssignmentFragment)program.statements().get(2)).expression();
+                (IFunctionCallFragment)((ILetFragment)program.statements().get(2)).expression();
         assertThat(call.arguments()).containsExactly(literal(5));
         final IClosureFragment closure = (IClosureFragment)call.callee();
         assertThat(closure.parameters()).containsExactly(new IClosureFragment.Parameter("x#1", INT));
         assertThat(closure.resultType()).isEqualTo(INT);
         final List<IStatementFragment> body = closure.body().statements();
-        assertThat(body.get(0)).isEqualTo(new IAssignmentFragment("one#1", literal(1)));
+        assertThat(body.get(0)).isEqualTo(new ILetFragment("one#1", literal(1)));
         // the call of the extern function in the body stays a call of its declaration
         final IFunctionCallFragment plus = (IFunctionCallFragment)((IReturnFragment)body.get(1)).value().orElseThrow();
         assertThat(((IFunctionReferenceFragment)plus.callee()).function()).isSameAs(checked.statements().get(0));
@@ -183,10 +183,10 @@ class LoweringTest {
         final IType nullableInt = INT.withNullability(true);
         final TypeSubstitution substitution = TypeSubstitution.of(ImmutableList.of(t), ImmutableList.of(INT));
         final IVariableReferenceFragment v = new IVariableReferenceFragment("v", t);
-        final IAssignmentFragment assignment = (IAssignmentFragment)substitution.rewriteAssignment(
-                new IAssignmentFragment("x", t.withNullability(true), v));
-        assertThat(assignment.type()).isEqualTo(nullableInt);
-        assertThat(assignment.expression()).isEqualTo(new IVariableReferenceFragment("v", INT));
+        final ILetFragment let = (ILetFragment)substitution.rewriteLet(
+                new ILetFragment("x", t.withNullability(true), v));
+        assertThat(let.type()).isEqualTo(nullableInt);
+        assertThat(let.expression()).isEqualTo(new IVariableReferenceFragment("v", INT));
         final IConsumeFragment.State state =
                 substitution.rewriteConsumeState(new IConsumeFragment.State("n", t.withNullability(true), v));
         assertThat(state.type()).isEqualTo(nullableInt);
@@ -217,13 +217,13 @@ class LoweringTest {
                 ImmutableList.of(new IClosureFragment.Parameter("p", nullableInt)), nullableInt,
                 new ICheckedBlockFragment(ImmutableList.of(new IVariableReferenceFragment("p", nullableInt))));
         final IProgramFragment lowered = Lowering.lower(new IProgramFragment(ImmutableList.of(
-                new IAssignmentFragment("a", literal(1)),
-                new IAssignmentFragment("y", new IFunctionCallFragment(closure, ImmutableList.of(reference("a")))))));
-        final IAssignmentFragment parameter = (IAssignmentFragment)lowered.statements().get(1);
+                new ILetFragment("a", literal(1)),
+                new ILetFragment("y", new IFunctionCallFragment(closure, ImmutableList.of(reference("a")))))));
+        final ILetFragment parameter = (ILetFragment)lowered.statements().get(1);
         assertThat(parameter.type()).isEqualTo(nullableInt);
         assertThat(parameter.expression().type()).isEqualTo(INT);
         final IResolvedProgramFragment resolved = Resolution.resolve(lowered);
-        assertThat(((IResolvedAssignmentFragment)resolved.statements().get(2)).expression().type())
+        assertThat(((IResolvedLetFragment)resolved.statements().get(2)).expression().type())
                 .isEqualTo(nullableInt);
     }
 
@@ -251,7 +251,7 @@ class LoweringTest {
                     func g() -> int { plus(x, 1) }
                     return g()
                 }"""));
-        final IClosureFragment f = (IClosureFragment)((IAssignmentFragment)program.statements().get(1)).expression();
+        final IClosureFragment f = (IClosureFragment)((ILetFragment)program.statements().get(1)).expression();
         assertThat(f.parameters()).containsExactly(new IClosureFragment.Parameter("x#1", INT));
         final IReturnFragment aReturn = (IReturnFragment)f.body().statements().get(1);
         final IClosureFragment g = (IClosureFragment)((IFunctionCallFragment)aReturn.value().orElseThrow()).callee();
@@ -267,7 +267,7 @@ class LoweringTest {
                 let g = twice
                 let y = g(2)"""));
         final IClosureFragment closure =
-                (IClosureFragment)((IAssignmentFragment)program.statements().get(2)).expression();
+                (IClosureFragment)((ILetFragment)program.statements().get(2)).expression();
         assertThat(closure.parameters()).containsExactly(new IClosureFragment.Parameter("x#1", INT));
         // a call of the variable stays a call of the variable
         assertThat(callee(program.statements().get(3))).isEqualTo(new IVariableReferenceFragment("g#1", INT_TO_INT));
@@ -296,7 +296,7 @@ class LoweringTest {
         assertThat(consume.stream()).isEqualTo(new IVariableReferenceFragment("upstream#1", new IStreamType(INT)));
         assertThat(consume.valueCase().binding()).contains("next#1");
         // the closure argument is a closure of the program, so its parameter gets a new name as well
-        final IClosureFragment result = (IClosureFragment)((IFunctionCallFragment)((IAssignmentFragment)program
+        final IClosureFragment result = (IClosureFragment)((IFunctionCallFragment)((ILetFragment)program
                 .statements().get(3)).expression()).arguments().get(1);
         assertThat(result.parameters()).containsExactly(new IClosureFragment.Parameter("x#1", INT));
     }
@@ -319,11 +319,11 @@ class LoweringTest {
                 }""")));
         final List<IStatementFragment> statements = program.statements();
         assertThat(statements.subList(2, 7)).containsExactly(
-                new IAssignmentFragment("#1", plus(statements, literal(1), literal(2))),
-                new IAssignmentFragment("#2", plus(statements, literal(3), literal(4))),
-                new IAssignmentFragment("x#1", plus(statements, reference("#1"), reference("#2"))),
-                new IAssignmentFragment("#3", plus(statements, reference("x#1"), literal(5))),
-                new IAssignmentFragment("#4", new IFunctionCallFragment(functionReference(statements, 1),
+                new ILetFragment("#1", plus(statements, literal(1), literal(2))),
+                new ILetFragment("#2", plus(statements, literal(3), literal(4))),
+                new ILetFragment("x#1", plus(statements, reference("#1"), reference("#2"))),
+                new ILetFragment("#3", plus(statements, reference("x#1"), literal(5))),
+                new ILetFragment("#4", new IFunctionCallFragment(functionReference(statements, 1),
                         ImmutableList.of(reference("#3")))));
         // the condition of the if is the reference to the let of its call
         assertThat(((IIfFragment)statements.get(7)).condition())
@@ -335,9 +335,9 @@ class LoweringTest {
         final IProgramFragment program = Linearization.linearize(Lowering.replaceFunctions(parseProgram("""
                 extern func plus(_ a: int, _ b: int) -> int
                 let f = { (x: int) -> int in plus(plus(x, 1), 2) }""")));
-        final IClosureFragment f = (IClosureFragment)((IAssignmentFragment)program.statements().get(1)).expression();
+        final IClosureFragment f = (IClosureFragment)((ILetFragment)program.statements().get(1)).expression();
         assertThat(f.body().statements()).containsExactly(
-                new IAssignmentFragment("#1", plus(program.statements(), reference("x#1"), literal(1))),
+                new ILetFragment("#1", plus(program.statements(), reference("x#1"), literal(1))),
                 new IReturnFragment(plus(program.statements(), reference("#1"), literal(2))));
     }
 
@@ -355,10 +355,10 @@ class LoweringTest {
         // the call of the return a let in the body, so the copy has it too; the let of y only copies #1@1, but it is
         // the last statement of the program, so it stays
         assertThat(statements.subList(2, statements.size())).containsExactly(
-                new IAssignmentFragment("x#1@1", literal(5)),
-                new IAssignmentFragment("one#1@1", literal(1)),
-                new IAssignmentFragment("#1@1", plus(statements, reference("x#1@1"), reference("one#1@1"))),
-                new IAssignmentFragment("y#1", reference("#1@1")));
+                new ILetFragment("x#1@1", literal(5)),
+                new ILetFragment("one#1@1", literal(1)),
+                new ILetFragment("#1@1", plus(statements, reference("x#1@1"), reference("one#1@1"))),
+                new ILetFragment("y#1", reference("#1@1")));
     }
 
     @Test
@@ -370,11 +370,11 @@ class LoweringTest {
         final List<IStatementFragment> statements = program.statements();
         // both copies are in the block of the let, so each copy has a parameter of its own
         assertThat(statements.subList(2, statements.size())).containsExactly(
-                new IAssignmentFragment("x#1@1", literal(1)),
-                new IAssignmentFragment("#1", plus(statements, reference("x#1@1"), literal(1))),
-                new IAssignmentFragment("x#1@2", literal(2)),
-                new IAssignmentFragment("#2", plus(statements, reference("x#1@2"), literal(1))),
-                new IAssignmentFragment("z#1", plus(statements, reference("#1"), reference("#2"))));
+                new ILetFragment("x#1@1", literal(1)),
+                new ILetFragment("#1", plus(statements, reference("x#1@1"), literal(1))),
+                new ILetFragment("x#1@2", literal(2)),
+                new ILetFragment("#2", plus(statements, reference("x#1@2"), literal(1))),
+                new ILetFragment("z#1", plus(statements, reference("#1"), reference("#2"))));
     }
 
     @Test
@@ -397,7 +397,7 @@ class LoweringTest {
                 extern func plus(_ a: int, _ b: int) -> int
                 func addOne(x: int) -> int { plus(x, 1) }
                 let f = { (y: int) -> int in addOne(x: y) }"""));
-        final IClosureFragment f = (IClosureFragment)((IAssignmentFragment)program.statements().get(2)).expression();
+        final IClosureFragment f = (IClosureFragment)((ILetFragment)program.statements().get(2)).expression();
         // the body of one expression gets the statements of addOne, so the value of f is the value of a return; the
         // let of the parameter x only copies y, so the return reads y, and the let goes
         assertThat(f.body().statements()).containsExactly(
@@ -410,12 +410,12 @@ class LoweringTest {
                 extern func plus(_ a: int, _ b: int) -> int
                 func addOne(x: int) -> int { plus(x, 1) }
                 let f = { (y: int) -> int in addOne(x: plus(y, 2)) }"""));
-        final IClosureFragment f = (IClosureFragment)((IAssignmentFragment)program.statements().get(2)).expression();
+        final IClosureFragment f = (IClosureFragment)((ILetFragment)program.statements().get(2)).expression();
         // the call of plus in the argument gets a let, so the call of addOne becomes the value of a return; the copy of
         // the body of addOne takes the place of the return, and the return gets the value of the copy; the let of the
         // parameter x only copies #1, so the return reads #1, and the let goes
         assertThat(f.body().statements()).containsExactly(
-                new IAssignmentFragment("#1", plus(program.statements(), reference("y#1"), literal(2))),
+                new ILetFragment("#1", plus(program.statements(), reference("y#1"), literal(2))),
                 new IReturnFragment(plus(program.statements(), reference("#1"), literal(1))));
     }
 
@@ -429,7 +429,7 @@ class LoweringTest {
                 discard(x: 2)"""));
         final List<IStatementFragment> statements = program.statements();
         assertThat(statements.get(statements.size() - 1))
-                .isEqualTo(new IAssignmentFragment("#@1", plus(statements, reference("x#1@1"), literal(1))));
+                .isEqualTo(new ILetFragment("#@1", plus(statements, reference("x#1@1"), literal(1))));
     }
 
     @Test
@@ -442,9 +442,9 @@ class LoweringTest {
         final List<IStatementFragment> statements = program.statements();
         // the statements of the closure take the place of the call; then nothing names addOne, so its let goes
         assertThat(statements.subList(1, statements.size())).containsExactly(
-                new IAssignmentFragment("one#1", literal(1)),
-                new IAssignmentFragment("x#1@1", literal(5)),
-                new IAssignmentFragment("y#1", plus(statements, reference("x#1@1"), reference("one#1"))));
+                new ILetFragment("one#1", literal(1)),
+                new ILetFragment("x#1@1", literal(5)),
+                new ILetFragment("y#1", plus(statements, reference("x#1@1"), reference("one#1"))));
     }
 
     @Test
@@ -458,8 +458,8 @@ class LoweringTest {
         // take the place of the call of f, and the let of f goes; the let of the parameter z of the closure only copies
         // x, so it goes too
         assertThat(statements.subList(2, statements.size())).containsExactly(
-                new IAssignmentFragment("x#1@1", literal(5)),
-                new IAssignmentFragment("y#1", plus(statements, reference("x#1@1"), literal(1))));
+                new ILetFragment("x#1@1", literal(5)),
+                new ILetFragment("y#1", plus(statements, reference("x#1@1"), literal(1))));
     }
 
     @Test
@@ -473,8 +473,8 @@ class LoweringTest {
         // the let of the parameter f reads addOne, so it binds f to the closure of addOne; after the inlining of the
         // call of f, nothing names f, and then nothing names addOne, so both lets go, as does the copy of x in z
         assertThat(statements.subList(2, statements.size())).containsExactly(
-                new IAssignmentFragment("x#1@1", literal(5)),
-                new IAssignmentFragment("y#1", plus(statements, reference("x#1@1"), literal(1))));
+                new ILetFragment("x#1@1", literal(5)),
+                new ILetFragment("y#1", plus(statements, reference("x#1@1"), literal(1))));
     }
 
     @Test
@@ -486,7 +486,7 @@ class LoweringTest {
                 let last = { (x: int) -> int in plus(x, 2) }"""));
         // nothing names either closure; the value of a program can depend on its last statement, so that let stays
         assertThat(program.statements().subList(1, program.statements().size()))
-                .extracting(statement -> ((IAssignmentFragment)statement).name())
+                .extracting(statement -> ((ILetFragment)statement).name())
                 .containsExactly("y#1", "last#1");
     }
 
@@ -501,9 +501,9 @@ class LoweringTest {
         final List<IStatementFragment> statements = program.statements();
         // c copies b, which copies a, so the closure reads a; then nothing names b and c, so their lets go
         assertThat(statements.subList(1, statements.size()))
-                .extracting(statement -> ((IAssignmentFragment)statement).name())
+                .extracting(statement -> ((ILetFragment)statement).name())
                 .containsExactly("a#1", "f#1");
-        final IClosureFragment f = (IClosureFragment)((IAssignmentFragment)statements.get(2)).expression();
+        final IClosureFragment f = (IClosureFragment)((ILetFragment)statements.get(2)).expression();
         assertThat(f.body().statements()).containsExactly(plus(statements, reference("x#1"), reference("a#1")));
     }
 
@@ -528,8 +528,8 @@ class LoweringTest {
     }
 
     @Nonnull
-    private static IExpressionFragment callee(@Nonnull final IStatementFragment assignment) {
-        return ((IFunctionCallFragment)((IAssignmentFragment)assignment).expression()).callee();
+    private static IExpressionFragment callee(@Nonnull final IStatementFragment let) {
+        return ((IFunctionCallFragment)((ILetFragment)let).expression()).callee();
     }
 
     @Nonnull

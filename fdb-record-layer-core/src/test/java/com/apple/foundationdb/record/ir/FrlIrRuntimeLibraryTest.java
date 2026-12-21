@@ -20,7 +20,7 @@
 
 package com.apple.foundationdb.record.ir;
 
-import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.ILetFragment;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
@@ -96,10 +96,10 @@ class FrlIrRuntimeLibraryTest {
         // the multi-intersection gives the RETURN value, here the id from one leg and the name from the other one
         final List<IStatementFragment> sets = scripts.get(Path.of(RESTAURANT_SETS)).statements();
         assertThat(sets.stream()
-                .filter(IAssignmentFragment.class::isInstance)
-                .map(IAssignmentFragment.class::cast)
-                .filter(assignment -> assignment.name().equals("names"))
-                .map(assignment -> assignment.expression().type()))
+                .filter(ILetFragment.class::isInstance)
+                .map(ILetFragment.class::cast)
+                .filter(let -> let.name().equals("names"))
+                .map(let -> let.expression().type()))
                 .containsExactly(parseType("stream<record<int, string?>>"));
     }
 

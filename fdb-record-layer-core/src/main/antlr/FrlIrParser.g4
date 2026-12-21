@@ -339,7 +339,7 @@ qualifiedName
 // name: it is in scope by that name from the next statement on, as at the top level, so a member cannot refer to a
 // member that comes after it. Outside of the block, a member has its qualified name, in a type (see `namedType`) and in
 // an expression (see `postfix`). The block also sees the declarations of the program before it. A block contains only
-// declarations and definitions of types and functions: no assignment, no expression, and no other statement.
+// declarations and definitions of types and functions: no let, no expression, and no other statement.
 //
 // A module is a statement of a program, so it cannot be in a module, a function, or a block. A program declares a
 // module once, and in a library, only one file declares it. At the top level of a file, a module and a type, a
@@ -500,7 +500,7 @@ statement
     | packageDeclaration               # packageStatement
     | moduleDeclaration              # moduleStatement
     | importDeclaration                # importStatement
-    | assignment                       # assignmentStatement
+    | letDeclaration                   # letStatement
     | yieldValue                       # yieldStatement
     | yieldBreak                       # yieldBreakStatement
     | returnValue                      # returnStatement
@@ -517,7 +517,7 @@ statement
 // it: with `f(_ v: int) -> int`, the variable is an `int?`. A stated type is also how a literal or a generic function
 // gets a type other than the one it would get on its own, as in `let x: bigint = 42`. The variable is in scope from the
 // next statement on.
-assignment
+letDeclaration
     : LET NL* identifier (NL* COLON NL* type)? NL* EQUAL NL* expression
     ;
 

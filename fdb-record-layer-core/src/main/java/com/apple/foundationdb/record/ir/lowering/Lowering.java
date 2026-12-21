@@ -21,7 +21,7 @@
 package com.apple.foundationdb.record.ir.lowering;
 
 import com.apple.foundationdb.annotation.API;
-import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.ILetFragment;
 import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
@@ -32,7 +32,7 @@ import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IIfLetFragment;
 import com.apple.foundationdb.record.ir.fragments.IModuleBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
-import com.apple.foundationdb.record.ir.fragments.IResolvedAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedLetFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedConsumeFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedForFragment;
@@ -173,10 +173,10 @@ public final class Lowering extends FragmentRewriter {
 
     @Nonnull
     @Override
-    protected IStatementFragment rewriteAssignment(@Nonnull final IAssignmentFragment assignment) {
+    protected IStatementFragment rewriteLet(@Nonnull final ILetFragment let) {
         // the variable is in scope from the next statement on, so the expression cannot name it
-        final IExpressionFragment expression = rewriteExpression(assignment.expression());
-        return new IAssignmentFragment(declare(assignment.name()), assignment.type(), expression);
+        final IExpressionFragment expression = rewriteExpression(let.expression());
+        return new ILetFragment(declare(let.name()), let.type(), expression);
     }
 
     @Nonnull
@@ -256,7 +256,7 @@ public final class Lowering extends FragmentRewriter {
 
     @Nonnull
     @Override
-    protected IStatementFragment rewriteResolvedAssignment(@Nonnull final IResolvedAssignmentFragment assignment) {
+    protected IStatementFragment rewriteResolvedLet(@Nonnull final IResolvedLetFragment let) {
         throw new IllegalArgumentException("lowering comes before resolution, so a program has no resolved fragments");
     }
 

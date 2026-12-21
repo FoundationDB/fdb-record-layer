@@ -22,7 +22,7 @@ package com.apple.foundationdb.record.ir;
 
 import com.apple.foundationdb.record.ir.fragments.IAnnotationFragment;
 import com.apple.foundationdb.record.ir.fragments.IArrayType;
-import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.ILetFragment;
 import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.ICheckedBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
@@ -234,7 +234,7 @@ class FrlIrProgramParsingTest {
         final IFunctionDeclarationFragment f = new IFunctionDeclarationFragment("f", ImmutableList.of(),
                 ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", BIGINT)), STRING);
         assertThat(parseProgram("extern func f(x: bigint) -> string\nlet s = f(x: 42)").statements()).containsExactly(f,
-                new IAssignmentFragment("s", new IFunctionCallFragment(
+                new ILetFragment("s", new IFunctionCallFragment(
                         new IFunctionReferenceFragment(f, ImmutableList.of(), f.type()),
                         ImmutableList.of(new ILiteralFragment(42L, BIGINT)))));
     }
@@ -293,13 +293,13 @@ class FrlIrProgramParsingTest {
         // the body of move uses the name x of its parameter, and the calls do not record the labels
         assertThat(move.body().statements()).containsExactly(new IVariableReferenceFragment("x", INT));
         assertThat(program.statements().subList(3, 6)).containsExactly(
-                new IAssignmentFragment("r", new IFunctionCallFragment(new IFunctionReferenceFragment(range,
+                new ILetFragment("r", new IFunctionCallFragment(new IFunctionReferenceFragment(range,
                         ImmutableList.of(INT), new IFunctionType(false, ImmutableList.of(INT, INT), BIGINT)),
                         ImmutableList.of(new ILiteralFragment(1, INT), new ILiteralFragment(2, INT)))),
-                new IAssignmentFragment("i", new IFunctionCallFragment(
+                new ILetFragment("i", new IFunctionCallFragment(
                         new IFunctionReferenceFragment(inc, ImmutableList.of(), inc.type()),
                         ImmutableList.of(new ILiteralFragment(1, INT)))),
-                new IAssignmentFragment("m", new IFunctionCallFragment(
+                new ILetFragment("m", new IFunctionCallFragment(
                         new IFunctionReferenceFragment(move, ImmutableList.of(), move.type()),
                         ImmutableList.of(new ILiteralFragment(3, INT)))));
     }
@@ -444,7 +444,7 @@ class FrlIrProgramParsingTest {
                         new IFunctionDefinitionFragment("twice", ImmutableList.of(T),
                                 ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", T)), new IStreamType(T),
                                 new ICheckedBlockFragment(ImmutableList.of(
-                                        new IAssignmentFragment("y", new IVariableReferenceFragment("x", T)),
+                                        new ILetFragment("y", new IVariableReferenceFragment("x", T)),
                                         new IReturnFragment(new IStreamBlockFragment(T, new ICheckedBlockFragment(
                                                 ImmutableList.of(
                                                         new IYieldFragment(new IVariableReferenceFragment("x", T)),
@@ -533,7 +533,7 @@ class FrlIrProgramParsingTest {
                                 block(ImmutableList.of(new IReturnFragment(x)))), returnZero)),
                 // the result type is the context of the value, as it is of a single expression
                 Arguments.of("func f() -> bigint {\n    let a = 1\n    return 42\n}",
-                        ImmutableList.of(new IAssignmentFragment("a", new ILiteralFragment(1, INT)),
+                        ImmutableList.of(new ILetFragment("a", new ILiteralFragment(1, INT)),
                                 new IReturnFragment(new ILiteralFragment(42L, BIGINT)))),
                 Arguments.of("func f() -> int? { return null }",
                         ImmutableList.of(new IReturnFragment(new ILiteralFragment(null, INT.withNullability(true))))),
@@ -550,7 +550,7 @@ class FrlIrProgramParsingTest {
                                         g.type()), ImmutableList.of()))),
                 // a return in a closure leaves the closure, so its value has the result type of the closure
                 Arguments.of("func f() -> string {\n    let g = { (x: int) -> int in return x }\n    return \"a\"\n}",
-                        ImmutableList.of(new IAssignmentFragment("g", new IClosureFragment(
+                        ImmutableList.of(new ILetFragment("g", new IClosureFragment(
                                         ImmutableList.of(new IClosureFragment.Parameter("x", INT)), INT,
                                         block(ImmutableList.of(new IReturnFragment(x))))),
                                 new IReturnFragment(new ILiteralFragment("a", STRING)))),
@@ -637,7 +637,7 @@ class FrlIrProgramParsingTest {
                 // if are, so 42 has the default type of its literal
                 Arguments.of("func f(c: boolean) { if c { let a = 42; a } }",
                         new IIfFragment(c, block(ImmutableList.of(
-                                new IAssignmentFragment("a", new ILiteralFragment(42, INT)),
+                                new ILetFragment("a", new ILiteralFragment(42, INT)),
                                 new IVariableReferenceFragment("a", INT))), null)));
     }
 
@@ -789,7 +789,7 @@ class FrlIrProgramParsingTest {
         final IConsumeFragment outerConsume = new IConsumeFragment(
                 new IVariableReferenceFragment("outer", new IStreamType(T)), null,
                 new IConsumeFragment.Case("nextOuter", block(ImmutableList.of(
-                        new IAssignmentFragment("inner", new IFunctionCallFragment(
+                        new ILetFragment("inner", new IFunctionCallFragment(
                                 new IVariableReferenceFragment("innerProducer", producerType),
                                 ImmutableList.of(new IVariableReferenceFragment("nextOuter", T)))),
                         innerConsume))),
@@ -862,7 +862,7 @@ class FrlIrProgramParsingTest {
         final IFunctionReferenceFragment hReference = new IFunctionReferenceFragment(h, ImmutableList.of(), h.type());
         final IClosureFragment closure = new IClosureFragment(ImmutableList.of(), VOID, block(ImmutableList.of(
                 new IIfFragment(new IVariableReferenceFragment("c", BOOLEAN), block(ImmutableList.of(
-                        new IAssignmentFragment("a", new ILiteralFragment(42L, BIGINT)),
+                        new ILetFragment("a", new ILiteralFragment(42L, BIGINT)),
                         new IFunctionCallFragment(hReference,
                                 ImmutableList.of(new IVariableReferenceFragment("a", BIGINT))))), null),
                 new IForFragment("x", new IFunctionCallFragment(new IFunctionReferenceFragment(numbers,
@@ -893,7 +893,7 @@ class FrlIrProgramParsingTest {
                 ImmutableList.of(parameter("c", BOOLEAN)), new IStreamType(BIGINT), block(ImmutableList.of(
                         new IStreamBlockFragment(BIGINT, block(ImmutableList.of(new IIfFragment(
                                 new IVariableReferenceFragment("c", BOOLEAN), block(ImmutableList.of(
-                                        new IAssignmentFragment("a", new ILiteralFragment(42L, BIGINT)),
+                                        new ILetFragment("a", new ILiteralFragment(42L, BIGINT)),
                                         new IYieldFragment(new IVariableReferenceFragment("a", BIGINT)))),
                                 null))))))));
     }
@@ -904,7 +904,7 @@ class FrlIrProgramParsingTest {
                 ImmutableList.of(), new IArrayType(false, INT));
         assertThat(parseProgram("extern func xs() -> [int]\nlet c = true\nif c { 1 }\n"
                 + "for x in xs() { x }").statements())
-                .containsExactly(xs, new IAssignmentFragment("c", new ILiteralFragment(true, BOOLEAN)),
+                .containsExactly(xs, new ILetFragment("c", new ILiteralFragment(true, BOOLEAN)),
                         new IIfFragment(new IVariableReferenceFragment("c", BOOLEAN),
                                 block(ImmutableList.of(new ILiteralFragment(1, INT))), null),
                         new IForFragment("x", new IFunctionCallFragment(
@@ -1100,12 +1100,12 @@ class FrlIrProgramParsingTest {
     void parseProgramSwitchInClosureTypesCasesWithClosure() {
         // as for an if, the statements of the cases join the inference of a closure, so a later statement of a case
         // can make 42 a bigint there, which the invalid programs show it cannot in a function body
-        final IClosureFragment closure = (IClosureFragment)((IAssignmentFragment)lastStatement(COLOR_ALIAS
+        final IClosureFragment closure = (IClosureFragment)((ILetFragment)lastStatement(COLOR_ALIAS
                 + "extern func h(x: bigint)\nlet e = { (c: color) in switch c { case .RED: let a = 42; h(x: a); "
                 + "default: } }")).expression();
         final ISwitchFragment switchStatement = (ISwitchFragment)closure.body().statements().get(0);
         assertThat(switchStatement.cases().get(0).body().statements().get(0))
-                .isEqualTo(new IAssignmentFragment("a", new ILiteralFragment(42L, BIGINT)));
+                .isEqualTo(new ILetFragment("a", new ILiteralFragment(42L, BIGINT)));
     }
 
     @ParameterizedTest
@@ -1140,29 +1140,29 @@ class FrlIrProgramParsingTest {
     }
 
     @Nonnull
-    static Stream<Arguments> validAssignments() {
-        final IAssignmentFragment bigintX = new IAssignmentFragment("x", new ILiteralFragment(42L, BIGINT));
+    static Stream<Arguments> validLets() {
+        final ILetFragment bigintX = new ILetFragment("x", new ILiteralFragment(42L, BIGINT));
         return Stream.of(
                 // the type of the variable is the type of its expression
-                Arguments.of("let x = 42", new IAssignmentFragment("x", new ILiteralFragment(42, INT))),
+                Arguments.of("let x = 42", new ILetFragment("x", new ILiteralFragment(42, INT))),
                 Arguments.of("let x: bigint = 42", bigintX),
-                // an assignment can be split across lines wherever it cannot end
+                // a let can be split across lines wherever it cannot end
                 Arguments.of("let\nx\n:\nbigint\n=\n42", bigintX),
                 // names between backticks
-                Arguments.of("let `in` = 42", new IAssignmentFragment("in", new ILiteralFragment(42, INT))));
+                Arguments.of("let `in` = 42", new ILetFragment("in", new ILiteralFragment(42, INT))));
     }
 
     @ParameterizedTest
-    @MethodSource("validAssignments")
-    void parseProgramAssignmentCreatesAssignment(@Nonnull final String text,
-                                                 @Nonnull final IAssignmentFragment expected) {
+    @MethodSource("validLets")
+    void parseProgramLetCreatesLet(@Nonnull final String text,
+                                                 @Nonnull final ILetFragment expected) {
         assertThat(parseProgram(text).statements()).containsExactly(expected);
     }
 
     @Test
     void parseProgramExpressionIsStatement() {
         assertThat(parseProgram("let x = 42\nx\n-1\n{ }").statements()).containsExactly(
-                new IAssignmentFragment("x", new ILiteralFragment(42, INT)),
+                new ILetFragment("x", new ILiteralFragment(42, INT)),
                 new IVariableReferenceFragment("x", INT),
                 new ILiteralFragment(-1, INT),
                 new IClosureFragment(ImmutableList.of(), VOID, EMPTY_BLOCK));
@@ -1171,8 +1171,8 @@ class FrlIrProgramParsingTest {
     @Test
     void parseProgramVariableIsInScopeFromNextStatement() {
         assertThat(parseProgram("let x = 42; let y = x").statements()).containsExactly(
-                new IAssignmentFragment("x", new ILiteralFragment(42, INT)),
-                new IAssignmentFragment("y", new IVariableReferenceFragment("x", INT)));
+                new ILetFragment("x", new ILiteralFragment(42, INT)),
+                new ILetFragment("y", new IVariableReferenceFragment("x", INT)));
     }
 
     @Test
@@ -1187,14 +1187,14 @@ class FrlIrProgramParsingTest {
                 let w = x""");
         // in f, x is first the parameter and then the variable of the body; after f, it is the outer variable again
         assertThat(program.statements()).containsExactly(
-                new IAssignmentFragment("x", new ILiteralFragment(42, INT)),
+                new ILetFragment("x", new ILiteralFragment(42, INT)),
                 new IFunctionDefinitionFragment("f", ImmutableList.of(),
                         ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", STRING)), VOID,
                         new ICheckedBlockFragment(ImmutableList.of(
-                                new IAssignmentFragment("y", new IVariableReferenceFragment("x", STRING)),
-                                new IAssignmentFragment("x", new ILiteralFragment(true, BOOLEAN)),
-                                new IAssignmentFragment("z", new IVariableReferenceFragment("x", BOOLEAN))))),
-                new IAssignmentFragment("w", new IVariableReferenceFragment("x", INT)));
+                                new ILetFragment("y", new IVariableReferenceFragment("x", STRING)),
+                                new ILetFragment("x", new ILiteralFragment(true, BOOLEAN)),
+                                new ILetFragment("z", new IVariableReferenceFragment("x", BOOLEAN))))),
+                new ILetFragment("w", new IVariableReferenceFragment("x", INT)));
     }
 
     @Test
@@ -1208,7 +1208,7 @@ class FrlIrProgramParsingTest {
         final IFunctionDefinitionFragment f = new IFunctionDefinitionFragment("f", ImmutableList.of(),
                 ImmutableList.of(new IFunctionDefinitionFragment.Parameter("n", BIGINT)), BIGINT,
                 new ICheckedBlockFragment(ImmutableList.of(
-                        new IAssignmentFragment("m", new IVariableReferenceFragment("n", BIGINT)),
+                        new ILetFragment("m", new IVariableReferenceFragment("n", BIGINT)),
                         new IReturnFragment(new IVariableReferenceFragment("m", BIGINT)))));
         assertThat(program.statements()).containsExactly(f,
                 // a call on its own is a statement
@@ -1268,10 +1268,10 @@ class FrlIrProgramParsingTest {
                 let n = count(r: r)""");
         final IExternType range =
                 new IExternType(new ITypeDeclarationFragment("range", ImmutableList.of(), null), false);
-        assertThat(program.statements().get(3)).isEqualTo(new IAssignmentFragment("r", new IFunctionCallFragment(
+        assertThat(program.statements().get(3)).isEqualTo(new ILetFragment("r", new IFunctionCallFragment(
                 new IFunctionReferenceFragment((IFunctionDeclarationFragment)program.statements().get(1),
                         ImmutableList.of(), new IFunctionType(false, ImmutableList.of(), range)), ImmutableList.of())));
-        assertThat(((IAssignmentFragment)program.statements().get(4)).expression().type()).isEqualTo(BIGINT);
+        assertThat(((ILetFragment)program.statements().get(4)).expression().type()).isEqualTo(BIGINT);
     }
 
     @Test
@@ -1410,7 +1410,7 @@ class FrlIrProgramParsingTest {
         // row? is the record type made nullable
         assertThat(program.statements()).containsExactly(new ITypeAliasFragment("row", row),
                 new ITypeAliasFragment("rows", rows), scan, first,
-                new IAssignmentFragment("r", new IFunctionCallFragment(
+                new ILetFragment("r", new IFunctionCallFragment(
                         new IFunctionReferenceFragment(first, ImmutableList.of(), first.type()),
                         ImmutableList.of(new IFunctionCallFragment(
                                 new IFunctionReferenceFragment(scan, ImmutableList.of(), scan.type()),
@@ -1431,9 +1431,9 @@ class FrlIrProgramParsingTest {
         assertThat(program.statements()).containsExactly(new ITypeAliasFragment("t", INT),
                 new IFunctionDefinitionFragment("f", ImmutableList.of(T), ImmutableList.of(parameter("xs", arrayOfT)),
                         VOID, block(ImmutableList.of(new ITypeAliasFragment("t", arrayOfT),
-                                new IAssignmentFragment("ys", new IVariableReferenceFragment("xs", arrayOfT))))),
+                                new ILetFragment("ys", new IVariableReferenceFragment("xs", arrayOfT))))),
                 // types and values have separate namespaces, so a variable can have the name of a type alias
-                new IAssignmentFragment("t", new ILiteralFragment(1, INT)));
+                new ILetFragment("t", new ILiteralFragment(1, INT)));
     }
 
     @ParameterizedTest

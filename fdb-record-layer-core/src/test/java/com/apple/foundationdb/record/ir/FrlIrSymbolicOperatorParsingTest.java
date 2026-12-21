@@ -22,7 +22,7 @@ package com.apple.foundationdb.record.ir;
 
 import com.apple.foundationdb.record.ir.fragments.IAnnotationFragment;
 import com.apple.foundationdb.record.ir.fragments.IArrayType;
-import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.ILetFragment;
 import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.ICheckedBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
@@ -242,7 +242,7 @@ class FrlIrSymbolicOperatorParsingTest {
                 extern variant func add<int, int>(a: int, b: int) -> int
                 let e = 1 + 2
                 extern variant func add<bigint, bigint>(a: bigint, b: bigint) -> bigint""").statements();
-        assertThat(statements.get(2)).isEqualTo(new IAssignmentFragment("e", call(ADD_INT_INT,
+        assertThat(statements.get(2)).isEqualTo(new ILetFragment("e", call(ADD_INT_INT,
                 ImmutableList.of(new ILiteralFragment(1, INT), new ILiteralFragment(2, INT)))));
     }
 
@@ -288,7 +288,7 @@ class FrlIrSymbolicOperatorParsingTest {
         assertThat(statements.get(1)).isEqualTo(addIntInt);
         // + binds more strongly than <, and an @infix can be on a function with a body
         final IFunctionDefinitionFragment less = (IFunctionDefinitionFragment)statements.get(2);
-        assertThat(statements.get(3)).isEqualTo(new IAssignmentFragment("e", call(less, ImmutableList.of(
+        assertThat(statements.get(3)).isEqualTo(new ILetFragment("e", call(less, ImmutableList.of(
                 call(addIntInt, ImmutableList.of(new ILiteralFragment(1, INT), new ILiteralFragment(2, INT))),
                 new ILiteralFragment(3, INT)))));
     }
@@ -360,7 +360,7 @@ class FrlIrSymbolicOperatorParsingTest {
         // -b starts a statement of its own, a negation, because the minus is attached to b
         final List<IStatementFragment> statements = parseProgram(OPERATORS + "let e = a\n-b").statements();
         final int count = statements.size();
-        assertThat(statements.get(count - 2)).isEqualTo(new IAssignmentFragment("e", VAR_A));
+        assertThat(statements.get(count - 2)).isEqualTo(new ILetFragment("e", VAR_A));
         assertThat(statements.get(count - 1)).isEqualTo(call(NEGATE, ImmutableList.of(VAR_B)));
         // !t too, since ! is only a prefix operator
         final List<IStatementFragment> withNot = parseProgram(OPERATORS + "let e = t\n    !t").statements();
@@ -380,8 +380,8 @@ class FrlIrSymbolicOperatorParsingTest {
         final List<IStatementFragment> statements = parseProgram(OPERATORS
                 + "let e = a\n// a - b is a comment\n    // - b and + c too\nlet f = b").statements();
         final int count = statements.size();
-        assertThat(statements.get(count - 2)).isEqualTo(new IAssignmentFragment("e", VAR_A));
-        assertThat(statements.get(count - 1)).isEqualTo(new IAssignmentFragment("f", VAR_B));
+        assertThat(statements.get(count - 2)).isEqualTo(new ILetFragment("e", VAR_A));
+        assertThat(statements.get(count - 1)).isEqualTo(new ILetFragment("f", VAR_B));
         // after the comments, an operator at the start of a line still continues the line before
         assertThat(lastExpression(OPERATORS + "let e = a\n    // a - b\n    - b"))
                 .isEqualTo(call(MINUS, ImmutableList.of(VAR_A, VAR_B)));
@@ -432,7 +432,7 @@ class FrlIrSymbolicOperatorParsingTest {
         final int count = statements.size();
         assertThat(((IFunctionDefinitionFragment)statements.get(count - 2)).body().statements())
                 .containsExactly(new IIfFragment(comparison, new ICheckedBlockFragment(ImmutableList.of()), null));
-        assertThat(statements.get(count - 1)).isEqualTo(new IAssignmentFragment("e", comparison));
+        assertThat(statements.get(count - 1)).isEqualTo(new ILetFragment("e", comparison));
     }
 
     @Test
@@ -607,7 +607,7 @@ class FrlIrSymbolicOperatorParsingTest {
         final IExpressionFragment closure = lastExpression(OVERLOADED_LESS
                 + "let e = { () -> boolean in\n    let x: int = 5\n    return x < 1\n}");
         assertThat(((IClosureFragment)closure).body().statements()).containsExactly(
-                new IAssignmentFragment("x", new ILiteralFragment(5, INT)), new IReturnFragment(xLessThanOne));
+                new ILetFragment("x", new ILiteralFragment(5, INT)), new IReturnFragment(xLessThanOne));
     }
 
     @ParameterizedTest
@@ -629,7 +629,7 @@ class FrlIrSymbolicOperatorParsingTest {
         final IExpressionFragment closure = lastExpression(OVERLOADED_LESS
                 + "let e = { () -> boolean in\n    let x = 5\n    return x < 1\n}");
         assertThat(((IClosureFragment)closure).body().statements()).containsExactly(
-                new IAssignmentFragment("x", new ILiteralFragment(5, INT)),
+                new ILetFragment("x", new ILiteralFragment(5, INT)),
                 new IReturnFragment(call(comparisonVariant(LESS_FUNCTION, INT),
                         ImmutableList.of(new IVariableReferenceFragment("x", INT), new ILiteralFragment(1, INT)))));
     }
@@ -796,18 +796,18 @@ class FrlIrSymbolicOperatorParsingTest {
         final IFunctionFragment toFloat = (IFunctionFragment)statements.get(2);
         assertThat(toFloat.variant().map(IOverloadedFunctionFragment.Variant::typeArguments))
                 .contains(ImmutableList.of(FLOAT));
-        assertThat(statements.get(3)).isEqualTo(new IAssignmentFragment("e", call(toFloat,
+        assertThat(statements.get(3)).isEqualTo(new ILetFragment("e", call(toFloat,
                 ImmutableList.of(new ILiteralFragment(1.5f, FLOAT), new ILiteralFragment(2, INT)))));
     }
 
     /**
-     * Returns the expression of the last statement of a program, which is an assignment or an expression.
+     * Returns the expression of the last statement of a program, which is a let or an expression.
      */
     @Nonnull
     private static IExpressionFragment lastExpression(@Nonnull final String text) {
         final List<IStatementFragment> statements = parseProgram(text).statements();
         final IStatementFragment last = statements.get(statements.size() - 1);
-        return last instanceof IAssignmentFragment assignment ? assignment.expression() : (IExpressionFragment)last;
+        return last instanceof ILetFragment let ? let.expression() : (IExpressionFragment)last;
     }
 
     /**

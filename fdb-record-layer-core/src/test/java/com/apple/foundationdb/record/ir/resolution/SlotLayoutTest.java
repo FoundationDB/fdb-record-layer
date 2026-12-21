@@ -20,7 +20,7 @@
 
 package com.apple.foundationdb.record.ir.resolution;
 
-import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.ILetFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
 import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
@@ -43,7 +43,7 @@ class SlotLayoutTest {
 
     @Test
     void boundVariablesOfClosureAreItsParametersInOrder() {
-        final IClosureFragment closure = (IClosureFragment)((IAssignmentFragment)parseProgram(
+        final IClosureFragment closure = (IClosureFragment)((ILetFragment)parseProgram(
                 "let f = { (x: int, y: bigint) -> int in x }").statements().get(0)).expression();
         assertThat(SlotLayout.boundVariables(closure))
                 .containsExactly(new SlotLayout.Variable("x", INT), new SlotLayout.Variable("y", BIGINT));
@@ -52,7 +52,7 @@ class SlotLayoutTest {
     @Test
     void boundVariablesOfConsumeCaseAreStateThenBinding() {
         final IProgramFragment program = parseProgram(ResolutionTest.CONSUME_WITH_STATE);
-        final IConsumeFragment consume = (IConsumeFragment)((IStreamBlockFragment)((IAssignmentFragment)program
+        final IConsumeFragment consume = (IConsumeFragment)((IStreamBlockFragment)((ILetFragment)program
                 .statements().get(3)).expression()).body().statements().get(0);
         final SlotLayout.Variable total = new SlotLayout.Variable("total", BIGINT);
         assertThat(SlotLayout.boundVariables(consume, consume.valueCase()))

@@ -23,7 +23,7 @@ package com.apple.foundationdb.record.ir;
 import com.apple.foundationdb.record.ir.fragments.IAnnotationFragment;
 import com.apple.foundationdb.record.ir.fragments.IArrayConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.IArrayType;
-import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.ILetFragment;
 import com.apple.foundationdb.record.ir.fragments.ICheckedBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
@@ -279,15 +279,15 @@ class FrlIrNullableParsingTest {
 
     @Test
     void parseProgramValueOfTypeThatIsNotNullableIsAcceptedForNullableType() {
-        // a function without type parameters, a generic function without type arguments, an assignment, and a return
+        // a function without type parameters, a generic function without type arguments, a let, and a return
         // accept the int x where they expect an int?
         assertThat(lastExpression(DECLARATIONS + "let e = h(x)")).isEqualTo(call(H, ImmutableList.of(X)));
         assertThat(lastExpression(DECLARATIONS + "let e = orElse(x, 0)")).isEqualTo(new IFunctionCallFragment(
                 new IFunctionReferenceFragment(OR_ELSE, ImmutableList.of(INT),
                         new IFunctionType(false, ImmutableList.of(NULLABLE_INT, INT), INT)),
                 ImmutableList.of(X, new ILiteralFragment(0, INT))));
-        final List<IStatementFragment> assignment = parseProgram(DECLARATIONS + "let e: int? = x").statements();
-        assertThat(assignment.get(assignment.size() - 1)).isEqualTo(new IAssignmentFragment("e", NULLABLE_INT, X));
+        final List<IStatementFragment> lets = parseProgram(DECLARATIONS + "let e: int? = x").statements();
+        assertThat(lets.get(lets.size() - 1)).isEqualTo(new ILetFragment("e", NULLABLE_INT, X));
         final List<IStatementFragment> function = parseProgram(DECLARATIONS + "func f() -> int? { x }").statements();
         assertThat(((IFunctionDefinitionFragment)function.get(function.size() - 1)).body().statements())
                 .containsExactly(X);
@@ -382,10 +382,10 @@ class FrlIrNullableParsingTest {
     @MethodSource("subtypes")
     void parseProgramValueOfSubtypeIsAcceptedForSupertype(@Nonnull final String subtype,
                                                           @Nonnull final String supertype) {
-        final IAssignmentFragment assignment = (IAssignmentFragment)lastStatement(
+        final ILetFragment let = (ILetFragment)lastStatement(
                 "extern func v() -> " + subtype + "\nlet e: " + supertype + " = v()");
-        assertThat(assignment.type()).isEqualTo(parseType(supertype));
-        assertThat(assignment.expression().type()).isEqualTo(parseType(subtype));
+        assertThat(let.type()).isEqualTo(parseType(supertype));
+        assertThat(let.expression().type()).isEqualTo(parseType(subtype));
     }
 
     @Nonnull
@@ -434,9 +434,9 @@ class FrlIrNullableParsingTest {
                 .isEqualTo(new IStreamType(NULLABLE_INT));
         // a field access, a subscript, and the operand of a dot call
         assertThat(lastStatement(DECLARATIONS + "let e: int? = r.a")).isEqualTo(
-                new IAssignmentFragment("e", NULLABLE_INT, R_A));
+                new ILetFragment("e", NULLABLE_INT, R_A));
         assertThat(lastStatement(DECLARATIONS + "let xs: [int] = [1]\nlet e: int? = xs[0]")).isEqualTo(
-                new IAssignmentFragment("e", NULLABLE_INT, new ISubscriptFragment(
+                new ILetFragment("e", NULLABLE_INT, new ISubscriptFragment(
                         new IVariableReferenceFragment("xs", new IArrayType(false, INT)),
                         new ILiteralFragment(0, INT))));
         assertThat(lastExpression(DECLARATIONS + "let e = x.h()")).isEqualTo(call(H, ImmutableList.of(X)));
@@ -663,12 +663,12 @@ class FrlIrNullableParsingTest {
     }
 
     /**
-     * Returns the expression of the last statement of a program, which is an assignment or an expression.
+     * Returns the expression of the last statement of a program, which is a let or an expression.
      */
     @Nonnull
     private static IExpressionFragment lastExpression(@Nonnull final String text) {
         final IStatementFragment last = lastStatement(text);
-        return last instanceof IAssignmentFragment assignment ? assignment.expression() : (IExpressionFragment)last;
+        return last instanceof ILetFragment let ? let.expression() : (IExpressionFragment)last;
     }
 
     /**

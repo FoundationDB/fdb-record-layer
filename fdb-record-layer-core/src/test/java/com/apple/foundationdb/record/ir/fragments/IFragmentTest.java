@@ -65,8 +65,8 @@ class IFragmentTest {
             .put(IResolvedClosureFragment.class, "visitResolvedClosure")
             .put(IStreamBlockFragment.class, "visitStreamBlock")
             .put(IResolvedStreamBlockFragment.class, "visitResolvedStreamBlock")
-            .put(IAssignmentFragment.class, "visitAssignment")
-            .put(IResolvedAssignmentFragment.class, "visitResolvedAssignment")
+            .put(ILetFragment.class, "visitLet")
+            .put(IResolvedLetFragment.class, "visitResolvedLet")
             .put(IIfFragment.class, "visitIf")
             .put(IIfLetFragment.class, "visitIfLet")
             .put(IResolvedIfLetFragment.class, "visitResolvedIfLet")
@@ -100,13 +100,13 @@ class IFragmentTest {
         }
 
         @Override
-        public String visitAssignment(@Nonnull final IAssignmentFragment assignment) {
-            return "visitAssignment";
+        public String visitLet(@Nonnull final ILetFragment let) {
+            return "visitLet";
         }
 
         @Override
-        public String visitResolvedAssignment(@Nonnull final IResolvedAssignmentFragment assignment) {
-            return "visitResolvedAssignment";
+        public String visitResolvedLet(@Nonnull final IResolvedLetFragment let) {
+            return "visitResolvedLet";
         }
 
         @Override
@@ -330,7 +330,7 @@ class IFragmentTest {
                 pinned(IFragmentTest::identityReference, 1594910526),
                 pinned(() -> new IFunctionCallFragment(identityReference(), ImmutableList.of(literal42())),
                         698338498),
-                pinned(() -> new IAssignmentFragment("x", literal42()), -405760496),
+                pinned(() -> new ILetFragment("x", literal42()), -405760496),
                 pinned(() -> new IFieldAccessFragment(new IVariableReferenceFragment("r", recordOfIdAndString()), 1),
                         -2146132560),
                 pinned(() -> IRecordConstructorFragment.Field.of(literal42(), "id"), 811497725),
@@ -405,9 +405,9 @@ class IFragmentTest {
                 pinned(() -> new IResolvedLocalReferenceFragment(intType(), 1, 2), -630875580),
                 pinned(() -> new IResolvedCaptureReferenceFragment(intType(), 0), 1199246552),
                 pinned(() -> new IResolvedBlockFragment(ImmutableList.of(), 2), -286840411),
-                pinned(() -> new IResolvedAssignmentFragment(literal42()), 330995208),
+                pinned(() -> new IResolvedLetFragment(literal42()), 330995208),
                 pinned(() -> new IResolvedProgramFragment(
-                        ImmutableList.of(new IResolvedAssignmentFragment(literal42())), 1), -972064139),
+                        ImmutableList.of(new IResolvedLetFragment(literal42())), 1), -972064139),
                 pinned(() -> new IResolvedClosureFragment(ImmutableList.of(intType(), bigintType()), voidType(),
                         new IResolvedBlockFragment(ImmutableList.of(), 2),
                         ImmutableList.of(new IResolvedLocalReferenceFragment(intType(), 0, 0))), 1981412993),
@@ -437,8 +437,8 @@ class IFragmentTest {
                         new IArrayType(false, new IGenericType("T", false)), null), -1519759256),
                 // a variable, a state, and a record of the type of their values keep the hash codes of the fragments
                 // above; with a supertype of the type of their values, the type is a part of the hash code
-                pinned(() -> new IAssignmentFragment("x", intType(), literal42()), -405760496),
-                pinned(() -> new IAssignmentFragment("x", intType().withNullability(true), literal42()), -1046276938),
+                pinned(() -> new ILetFragment("x", intType(), literal42()), -405760496),
+                pinned(() -> new ILetFragment("x", intType().withNullability(true), literal42()), -1046276938),
                 pinned(() -> new IConsumeFragment.State("n", intType(), literal42()), 23481722),
                 pinned(() -> new IConsumeFragment.State("n", intType().withNullability(true), literal42()),
                         -624670068),
@@ -780,14 +780,14 @@ class IFragmentTest {
                         new IFunctionCallFragment(new IVariableReferenceFragment("id", intToInt), call.arguments())),
                 Arguments.of(call,
                         new IFunctionCallFragment(reference, ImmutableList.of(new ILiteralFragment(43, intType)))),
-                // assignments: the name, the type of the variable, the expression
-                Arguments.of(new IAssignmentFragment("x", literal), new IAssignmentFragment("y", literal)),
-                Arguments.of(new IAssignmentFragment("x", literal),
-                        new IAssignmentFragment("x", intType.withNullability(true), literal)),
-                Arguments.of(new IAssignmentFragment("x", literal), new IAssignmentFragment("x", call)),
-                // resolved assignments: the expression; a resolved assignment differs from a checked one
-                Arguments.of(new IResolvedAssignmentFragment(literal), new IResolvedAssignmentFragment(call)),
-                Arguments.of(new IAssignmentFragment("x", literal), new IResolvedAssignmentFragment(literal)),
+                // lets: the name, the type of the variable, the expression
+                Arguments.of(new ILetFragment("x", literal), new ILetFragment("y", literal)),
+                Arguments.of(new ILetFragment("x", literal),
+                        new ILetFragment("x", intType.withNullability(true), literal)),
+                Arguments.of(new ILetFragment("x", literal), new ILetFragment("x", call)),
+                // resolved lets: the expression; a resolved let differs from a checked one
+                Arguments.of(new IResolvedLetFragment(literal), new IResolvedLetFragment(call)),
+                Arguments.of(new ILetFragment("x", literal), new IResolvedLetFragment(literal)),
                 // field accesses: the record, the ordinal
                 Arguments.of(new IFieldAccessFragment(r, 1),
                         new IFieldAccessFragment(new IVariableReferenceFragment("q", r.type()), 1)),
@@ -1006,12 +1006,12 @@ class IFragmentTest {
 
     @Test
     void valueOnlyStatementIsExpressionReturnsIt() {
-        final IAssignmentFragment assignment = new IAssignmentFragment("x", literal42());
+        final ILetFragment let = new ILetFragment("x", literal42());
         assertThat(new ICheckedBlockFragment(ImmutableList.of(literal42())).value()).contains(literal42());
         // as in Swift, a block of more than one statement has no value, also if its last statement is an expression;
         // nor has a block whose only statement is not an expression, or that has no statements
-        assertThat(new ICheckedBlockFragment(ImmutableList.of(assignment, literal42())).value()).isEmpty();
-        assertThat(new ICheckedBlockFragment(ImmutableList.of(assignment)).value()).isEmpty();
+        assertThat(new ICheckedBlockFragment(ImmutableList.of(let, literal42())).value()).isEmpty();
+        assertThat(new ICheckedBlockFragment(ImmutableList.of(let)).value()).isEmpty();
         assertThat(emptyBlock().value()).isEmpty();
     }
 
@@ -1021,14 +1021,14 @@ class IFragmentTest {
         final IVariableReferenceFragment condition = new IVariableReferenceFragment("c", booleanType());
         final IReturnFragment return42 = new IReturnFragment(literal42());
         final IReturnFragment returnNothing = new IReturnFragment(null);
-        final IAssignmentFragment assignment = new IAssignmentFragment("x", literal42());
+        final ILetFragment let = new ILetFragment("x", literal42());
         final IClosureFragment returnsOne = new IClosureFragment(ImmutableList.of(), intType(),
                 new ICheckedBlockFragment(ImmutableList.of(new IReturnFragment(new ILiteralFragment(1, intType())))));
         return Stream.of(
                 // a single expression of the result type
                 Arguments.of(valueIsLiteral, intType(), true),
                 // a return of a value of the result type on every path
-                Arguments.of(new ICheckedBlockFragment(ImmutableList.of(assignment, return42)), intType(), true),
+                Arguments.of(new ICheckedBlockFragment(ImmutableList.of(let, return42)), intType(), true),
                 Arguments.of(new ICheckedBlockFragment(ImmutableList.of(new IIfFragment(condition,
                         new ICheckedBlockFragment(ImmutableList.of(return42)),
                         new ICheckedBlockFragment(ImmutableList.of(new IReturnFragment(new ILiteralFragment(43,
@@ -1043,13 +1043,13 @@ class IFragmentTest {
                 // no value, or a value of another type: there is no promotion, and a nullable type is not a subtype of
                 // the type that is not nullable
                 Arguments.of(emptyBlock(), intType(), false),
-                Arguments.of(new ICheckedBlockFragment(ImmutableList.of(assignment)), intType(), false),
+                Arguments.of(new ICheckedBlockFragment(ImmutableList.of(let)), intType(), false),
                 Arguments.of(valueIsLiteral, bigintType(), false),
                 Arguments.of(new ICheckedBlockFragment(ImmutableList.of(nullableX())), intType(), false),
                 Arguments.of(new ICheckedBlockFragment(ImmutableList.of(return42)), bigintType(), false),
                 Arguments.of(new ICheckedBlockFragment(ImmutableList.of(returnNothing)), intType(), false),
                 // as in Swift, a block of more than one statement gives its value with a return
-                Arguments.of(new ICheckedBlockFragment(ImmutableList.of(assignment, literal42())), intType(), false),
+                Arguments.of(new ICheckedBlockFragment(ImmutableList.of(let, literal42())), intType(), false),
                 // a path that reaches the end of the block without a return: an if without an else, and a for loop,
                 // whose array can be empty
                 Arguments.of(new ICheckedBlockFragment(ImmutableList.of(new IIfFragment(condition,
@@ -1060,7 +1060,7 @@ class IFragmentTest {
                 // a void function discards the value of a single expression, and its returns have no value
                 Arguments.of(valueIsLiteral, voidType(), true),
                 Arguments.of(emptyBlock(), voidType(), true),
-                Arguments.of(new ICheckedBlockFragment(ImmutableList.of(assignment, returnNothing)), voidType(), true),
+                Arguments.of(new ICheckedBlockFragment(ImmutableList.of(let, returnNothing)), voidType(), true),
                 Arguments.of(new ICheckedBlockFragment(ImmutableList.of(return42)), voidType(), false),
                 // the returns of a closure in the block leave the closure, so they do not count
                 Arguments.of(new ICheckedBlockFragment(ImmutableList.of(returnsOne, returnNothing)), voidType(), true),
@@ -1095,7 +1095,7 @@ class IFragmentTest {
     void yieldsReturnsYieldsAmongStatementsOfBlock() {
         final IYieldFragment yieldOf42 = new IYieldFragment(literal42());
         final IYieldFragment yieldOf7 = new IYieldFragment(new ILiteralFragment(7, intType()));
-        assertThat(new ICheckedBlockFragment(ImmutableList.of(yieldOf42, new IAssignmentFragment("x", literal42()),
+        assertThat(new ICheckedBlockFragment(ImmutableList.of(yieldOf42, new ILetFragment("x", literal42()),
                 yieldOf7)).yields()).containsExactly(yieldOf42, yieldOf7);
         assertThat(new ICheckedBlockFragment(ImmutableList.of(literal42())).yields()).isEmpty();
         assertThat(emptyBlock().yields()).isEmpty();
@@ -1345,7 +1345,7 @@ class IFragmentTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new IClosureFragment.Parameter("x", voidType()))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new IAssignmentFragment("x", new IFunctionCallFragment(
+        assertThatThrownBy(() -> new ILetFragment("x", new IFunctionCallFragment(
                 new IVariableReferenceFragment("g", new IFunctionType(false, ImmutableList.of(), voidType())),
                 ImmutableList.of())))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -1483,7 +1483,7 @@ class IFragmentTest {
         // the resolved kinds of statements check their parts as the checked kinds do: a let has a value, a for loop
         // iterates over an array that is not nullable and has no continue, an if let tests a nullable value, and the
         // cases of a consume follow the rules of a consume
-        assertThatThrownBy(() -> new IResolvedAssignmentFragment(new IFunctionCallFragment(
+        assertThatThrownBy(() -> new IResolvedLetFragment(new IFunctionCallFragment(
                 new IVariableReferenceFragment("g", new IFunctionType(false, ImmutableList.of(), voidType())),
                 ImmutableList.of()))).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new IResolvedForFragment(literal42(), emptyBlock))
@@ -1627,7 +1627,7 @@ class IFragmentTest {
                 new IModuleFragment("scans", ImmutableList.of(), abcPackage()), ImmutableList.of(rangeOfScan())))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new IModuleBlockFragment(scanModule(),
-                ImmutableList.of(new IAssignmentFragment("x", literal42()))))
+                ImmutableList.of(new ILetFragment("x", literal42()))))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new IModuleBlockFragment(scanModule(), ImmutableList.of(scanModule())))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -1765,9 +1765,9 @@ class IFragmentTest {
                 new IResolvedBlockFragment(yieldsLiteral.statements(), 0), ImmutableList.of()).type())
                 .isEqualTo(new IStreamType(nullableInt));
         // the variable, the state, and the record keep their types, which are not the types of their values
-        final IAssignmentFragment assignment = new IAssignmentFragment("x", nullableInt, literal42());
-        assertThat(assignment.type()).isEqualTo(nullableInt);
-        assertThat(assignment.expression().type()).isEqualTo(intType());
+        final ILetFragment let = new ILetFragment("x", nullableInt, literal42());
+        assertThat(let.type()).isEqualTo(nullableInt);
+        assertThat(let.expression().type()).isEqualTo(intType());
         final IConsumeFragment consume = new IConsumeFragment(
                 new IVariableReferenceFragment("s", new IStreamType(intType())),
                 new IConsumeFragment.State("n", nullableInt, literal42()), new IConsumeFragment.Case("x",
@@ -1810,9 +1810,9 @@ class IFragmentTest {
                 new IConsumeFragment.Case("x",
                         new ICheckedBlockFragment(ImmutableList.of(new IContinueFragment(nullableX())))), null,
                 stoppedCase())).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new IAssignmentFragment("x", intType(), nullableX()))
+        assertThatThrownBy(() -> new ILetFragment("x", intType(), nullableX()))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new IAssignmentFragment("x", voidType(), literal42()))
+        assertThatThrownBy(() -> new ILetFragment("x", voidType(), literal42()))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new IConsumeFragment.State("n", intType(), nullableX()))
                 .isInstanceOf(IllegalArgumentException.class);

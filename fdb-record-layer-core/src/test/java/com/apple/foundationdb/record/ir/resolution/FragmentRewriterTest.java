@@ -21,7 +21,7 @@
 package com.apple.foundationdb.record.ir.resolution;
 
 import com.apple.foundationdb.record.ir.FrlIrPrinter;
-import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.ILetFragment;
 import com.apple.foundationdb.record.ir.fragments.ICheckedBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
 import com.apple.foundationdb.record.ir.fragments.IContinueFragment;
@@ -228,7 +228,7 @@ class FragmentRewriterTest {
         final IProgramFragment program = programWithTypesOfTheirOwn();
         final IProgramFragment renamed = new Renaming(name -> name + "_").rewriteProgram(program);
         assertThat(references(renamed)).containsExactly("a_", "a_", "s_", "a_", "n_");
-        assertThat(((IAssignmentFragment)renamed.statements().get(2)).type()).isEqualTo(NULLABLE_INT);
+        assertThat(((ILetFragment)renamed.statements().get(2)).type()).isEqualTo(NULLABLE_INT);
         assertThat(((IRecordConstructorFragment)renamed.statements().get(3)).type()).isEqualTo(RECORD_OF_NULLABLE_ID);
         final IConsumeFragment consume =
                 (IConsumeFragment)((IStreamBlockFragment)renamed.statements().get(4)).body().statements().get(0);
@@ -274,10 +274,10 @@ class FragmentRewriterTest {
                 new IConsumeFragment.Case("reason",
                         new ICheckedBlockFragment(ImmutableList.of(new IYieldBreakFragment(null)))));
         return new IProgramFragment(ImmutableList.of(
-                new IAssignmentFragment("a", new ILiteralFragment(1, INT)),
-                new IAssignmentFragment("s", new IStreamBlockFragment(INT,
+                new ILetFragment("a", new ILiteralFragment(1, INT)),
+                new ILetFragment("s", new IStreamBlockFragment(INT,
                         new ICheckedBlockFragment(ImmutableList.of(new IYieldFragment(new ILiteralFragment(1, INT)))))),
-                new IAssignmentFragment("x", NULLABLE_INT, a),
+                new ILetFragment("x", NULLABLE_INT, a),
                 new IRecordConstructorFragment(RECORD_OF_NULLABLE_ID,
                         ImmutableList.of(IRecordConstructorFragment.Field.of(a, "id"))),
                 new IStreamBlockFragment(INT, new ICheckedBlockFragment(ImmutableList.of(consume)))));

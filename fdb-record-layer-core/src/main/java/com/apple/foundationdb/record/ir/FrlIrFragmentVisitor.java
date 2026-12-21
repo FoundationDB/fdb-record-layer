@@ -25,7 +25,7 @@ import com.apple.foundationdb.half.Half;
 import com.apple.foundationdb.record.ir.fragments.IAnnotationFragment;
 import com.apple.foundationdb.record.ir.fragments.IArrayConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.IArrayType;
-import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.ILetFragment;
 import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.ICheckedBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
@@ -1966,23 +1966,23 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         }
 
         /**
-         * Infers an assignment. The variable is declared after its expression is inferred, so the expression cannot
+         * Infers a let. The variable is declared after its expression is inferred, so the expression cannot
          * refer to it. The type of the variable is the type that the text states, or else the type of the expression.
          */
         @Nonnull
         @Override
-        public PendingStatement visitAssignmentStatement(@Nonnull final FrlIrParser.AssignmentStatementContext ctx) {
-            final FrlIrParser.AssignmentContext assignment = ctx.assignment();
-            final IType statedType = assignment.type() == null ? null : type(assignment.type());
-            final Inferred value = infer(assignment.expression(),
+        public PendingStatement visitLetStatement(@Nonnull final FrlIrParser.LetStatementContext ctx) {
+            final FrlIrParser.LetDeclarationContext let = ctx.letDeclaration();
+            final IType statedType = let.type() == null ? null : type(let.type());
+            final Inferred value = infer(let.expression(),
                     statedType == null ? null : TypeInference.known(statedType),
-                    "the expression of an assignment must be of the type stated for the variable or of a "
+                    "the expression of a let must be of the type stated for the variable or of a "
                             + "subtype of it");
-            final String name = name(assignment.identifier());
+            final String name = name(let.identifier());
             scope.declareVariable(name, statedType == null ? value.type() : TypeInference.known(statedType));
             return new PendingStatement(() -> {
                 final IExpressionFragment expression = value.builder().get();
-                return new IAssignmentFragment(name, statedType == null ? expression.type() : statedType, expression);
+                return new ILetFragment(name, statedType == null ? expression.type() : statedType, expression);
             }, null);
         }
 
@@ -2220,7 +2220,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
          * stopped case ends with a yield break on every path once it is built.
          *
          * <p>The initial value of a state has the type stated for the state as its context, or none, as the
-         * expression of an assignment. The type of the state is the stated type, or else the type of the initial
+         * expression of a let. The type of the state is the stated type, or else the type of the initial
          * value. Every case can read it, and it is the expected type of the value of a continue in the value case, see
          * {@code Scope.enterConsumeCase}, so a continue can give a value of a subtype of it. The consume
          * itself checks that the value case of a consume with a state ends with a continue or a yield break on every

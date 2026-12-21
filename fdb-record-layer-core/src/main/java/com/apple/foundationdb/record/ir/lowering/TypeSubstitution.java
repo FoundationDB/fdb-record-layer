@@ -22,7 +22,7 @@ package com.apple.foundationdb.record.ir.lowering;
 
 import com.apple.foundationdb.record.ir.fragments.IArrayConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.IArrayType;
-import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.ILetFragment;
 import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
@@ -135,12 +135,12 @@ final class TypeSubstitution extends FragmentRewriter {
 
     @Nonnull
     @Override
-    protected IStatementFragment rewriteAssignment(@Nonnull final IAssignmentFragment assignment) {
-        final IType type = substitute(assignment.type());
-        final IExpressionFragment expression = rewriteExpression(assignment.expression());
-        return type == assignment.type() && expression == assignment.expression()
-                ? assignment
-                : new IAssignmentFragment(assignment.name(), type, expression);
+    protected IStatementFragment rewriteLet(@Nonnull final ILetFragment let) {
+        final IType type = substitute(let.type());
+        final IExpressionFragment expression = rewriteExpression(let.expression());
+        return type == let.type() && expression == let.expression()
+                ? let
+                : new ILetFragment(let.name(), type, expression);
     }
 
     @Nonnull

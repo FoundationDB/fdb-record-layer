@@ -20,7 +20,7 @@
 
 package com.apple.foundationdb.record.ir.lowering;
 
-import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.ILetFragment;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
@@ -74,9 +74,9 @@ final class CopyLets extends FragmentRewriter {
 
     @Nonnull
     @Override
-    protected IStatementFragment rewriteAssignment(@Nonnull final IAssignmentFragment assignment) {
-        final IAssignmentFragment rewritten =
-                rebuildAssignment(assignment, rewriteExpression(assignment.expression()));
+    protected IStatementFragment rewriteLet(@Nonnull final ILetFragment let) {
+        final ILetFragment rewritten =
+                rebuildLet(let, rewriteExpression(let.expression()));
         // a reference has the type of the variable that it names, so only a let of the type of its source is a copy
         if (rewritten.expression() instanceof IVariableReferenceFragment source
                 && source.type().equals(rewritten.type())) {

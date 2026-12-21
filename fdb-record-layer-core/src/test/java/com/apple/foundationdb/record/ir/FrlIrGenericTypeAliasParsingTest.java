@@ -21,7 +21,7 @@
 package com.apple.foundationdb.record.ir;
 
 import com.apple.foundationdb.record.ir.fragments.IArrayType;
-import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.ILetFragment;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionType;
@@ -234,6 +234,6 @@ class FrlIrGenericTypeAliasParsingTest {
     private static IExpressionFragment lastExpression(@Nonnull final String text) {
         final List<IStatementFragment> statements = parseProgram(text).statements();
         final IStatementFragment last = statements.get(statements.size() - 1);
-        return last instanceof IAssignmentFragment assignment ? assignment.expression() : (IExpressionFragment)last;
+        return last instanceof ILetFragment let ? let.expression() : (IExpressionFragment)last;
     }
 }

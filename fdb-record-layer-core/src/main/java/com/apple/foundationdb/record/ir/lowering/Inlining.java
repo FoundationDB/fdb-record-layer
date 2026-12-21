@@ -20,7 +20,7 @@
 
 package com.apple.foundationdb.record.ir.lowering;
 
-import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.ILetFragment;
 import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
@@ -115,10 +115,10 @@ final class Inlining extends FragmentRewriter {
             final IStatementFragment inner = rewriteStatement(statement);
             final List<IStatementFragment> inlined = inlined(inner);
             if (inlined == null) {
-                if (inner instanceof IAssignmentFragment assignment) {
-                    final IClosureFragment closure = closureOf(assignment.expression());
+                if (inner instanceof ILetFragment let) {
+                    final IClosureFragment closure = closureOf(let.expression());
                     if (closure != null) {
-                        letClosures.put(assignment.name(), closure);
+                        letClosures.put(let.name(), closure);
                     }
                 }
                 rewritten.add(inner);
@@ -145,8 +145,8 @@ final class Inlining extends FragmentRewriter {
     @Nullable
     private List<IStatementFragment> inlined(@Nonnull final IStatementFragment statement) {
         final IExpressionFragment expression;
-        if (statement instanceof IAssignmentFragment assignment) {
-            expression = assignment.expression();
+        if (statement instanceof ILetFragment let) {
+            expression = let.expression();
         } else if (statement instanceof IReturnFragment aReturn) {
             expression = aReturn.value().orElse(null);
         } else if (statement instanceof IExpressionFragment anExpression) {
@@ -167,7 +167,7 @@ final class Inlining extends FragmentRewriter {
             // the variable has the type of the parameter, which the references in the body have, also if the type of
             // the argument is a subtype of it
             final IClosureFragment.Parameter parameter = closure.parameters().get(i);
-            statements.add(new IAssignmentFragment(renaming.declare(parameter.name()), parameter.type(),
+            statements.add(new ILetFragment(renaming.declare(parameter.name()), parameter.type(),
                     call.arguments().get(i)));
         }
         final List<IStatementFragment> body = renaming.rewriteStatements(closure.body().statements());
@@ -184,9 +184,9 @@ final class Inlining extends FragmentRewriter {
             before = body;
             value = null;
         }
-        if (statement instanceof IAssignmentFragment assignment) {
+        if (statement instanceof ILetFragment let) {
             statements.addAll(before);
-            statements.add(new IAssignmentFragment(assignment.name(), assignment.type(),
+            statements.add(new ILetFragment(let.name(), let.type(),
                     Objects.requireNonNull(value)));
         } else if (statement instanceof IReturnFragment) {
             // the return leaves the enclosing closure with the value of the inlined body
@@ -227,7 +227,7 @@ final class Inlining extends FragmentRewriter {
             return statements;
         }
         final List<IStatementFragment> withLet = new ArrayList<>(statements.subList(0, statements.size() - 1));
-        withLet.add(new IAssignmentFragment("#" + suffix, expression));
+        withLet.add(new ILetFragment("#" + suffix, expression));
         return withLet;
     }
 
@@ -273,9 +273,9 @@ final class Inlining extends FragmentRewriter {
 
         @Nonnull
         @Override
-        protected IStatementFragment rewriteAssignment(@Nonnull final IAssignmentFragment assignment) {
-            final IExpressionFragment expression = rewriteExpression(assignment.expression());
-            return new IAssignmentFragment(declare(assignment.name()), assignment.type(), expression);
+        protected IStatementFragment rewriteLet(@Nonnull final ILetFragment let) {
+            final IExpressionFragment expression = rewriteExpression(let.expression());
+            return new ILetFragment(declare(let.name()), let.type(), expression);
         }
 
         @Nonnull

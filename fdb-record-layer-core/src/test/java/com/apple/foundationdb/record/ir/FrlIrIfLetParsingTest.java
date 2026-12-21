@@ -20,7 +20,7 @@
 
 package com.apple.foundationdb.record.ir;
 
-import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.ILetFragment;
 import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.ICheckedBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
@@ -121,7 +121,7 @@ class FrlIrIfLetParsingTest {
         final List<IStatementFragment> statements = parseProgram("""
                 extern func h(_ x: bigint)
                 let g = { a in if let x = a { h(x) } }""").statements();
-        final IClosureFragment closure = (IClosureFragment)((IAssignmentFragment)statements.get(1)).expression();
+        final IClosureFragment closure = (IClosureFragment)((ILetFragment)statements.get(1)).expression();
         assertThat(closure.parameters().get(0).type()).isEqualTo(BIGINT.withNullability(true));
         assertThat(((IIfLetFragment)closure.body().statements().get(0)).variableType()).isEqualTo(BIGINT);
     }

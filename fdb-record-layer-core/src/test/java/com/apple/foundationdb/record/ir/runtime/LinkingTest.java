@@ -21,7 +21,7 @@
 package com.apple.foundationdb.record.ir.runtime;
 
 import com.apple.foundationdb.record.ir.cascades.CascadesTypeConverter;
-import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.ILetFragment;
 import com.apple.foundationdb.record.ir.fragments.ICheckedBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
 import com.apple.foundationdb.record.ir.fragments.IContinueFragment;
@@ -33,7 +33,7 @@ import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IRecordConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.IRecordType;
-import com.apple.foundationdb.record.ir.fragments.IResolvedAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedLetFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IStreamBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IStreamType;
@@ -284,7 +284,7 @@ class LinkingTest {
                         new ICheckedBlockFragment(ImmutableList.of(new IYieldBreakFragment(null)))));
         final ExecutableProgram program = ExecutableProgram.link(Resolution.resolve(new IProgramFragment(
                 ImmutableList.of(
-                        new IAssignmentFragment("s", new IStreamBlockFragment(INT, new ICheckedBlockFragment(
+                        new ILetFragment("s", new IStreamBlockFragment(INT, new ICheckedBlockFragment(
                                 ImmutableList.of(new IYieldFragment(new ILiteralFragment(1, INT)))))),
                         new IStreamBlockFragment(INT, new ICheckedBlockFragment(ImmutableList.of(consume)))))));
         assertThat(program.cascadesRecordType(stateType).getFields()).hasSize(1);
@@ -303,7 +303,7 @@ class LinkingTest {
      */
     @Nonnull
     private static ExecutableProgram linkValueOf(@Nonnull final String text, final int statement) {
-        final IExpressionFragment value = ((IAssignmentFragment)parseProgram(text).statements().get(statement))
+        final IExpressionFragment value = ((ILetFragment)parseProgram(text).statements().get(statement))
                 .expression();
         return ExecutableProgram.link(new IResolvedProgramFragment(ImmutableList.of(value), 2));
     }
@@ -315,6 +315,6 @@ class LinkingTest {
 
     @Nonnull
     private static IExpressionFragment value(@Nonnull final IResolvedProgramFragment program, final int statement) {
-        return ((IResolvedAssignmentFragment)program.statements().get(statement)).expression();
+        return ((IResolvedLetFragment)program.statements().get(statement)).expression();
     }
 }

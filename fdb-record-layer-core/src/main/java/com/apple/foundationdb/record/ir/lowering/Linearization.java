@@ -20,7 +20,7 @@
 
 package com.apple.foundationdb.record.ir.lowering;
 
-import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.ILetFragment;
 import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
@@ -115,12 +115,12 @@ final class Linearization extends FragmentRewriter {
 
     @Nonnull
     @Override
-    protected IStatementFragment rewriteAssignment(@Nonnull final IAssignmentFragment assignment) {
+    protected IStatementFragment rewriteLet(@Nonnull final ILetFragment let) {
         // a call that is the whole expression of a let stays where it is
-        final IExpressionFragment expression = assignment.expression() instanceof IFunctionCallFragment call
+        final IExpressionFragment expression = let.expression() instanceof IFunctionCallFragment call
                 ? rewriteChildrenOf(call)
-                : rewriteExpression(assignment.expression());
-        return rebuildAssignment(assignment, expression);
+                : rewriteExpression(let.expression());
+        return rebuildLet(let, expression);
     }
 
     /**
@@ -132,7 +132,7 @@ final class Linearization extends FragmentRewriter {
     protected IExpressionFragment rewriteFunctionCall(@Nonnull final IFunctionCallFragment call) {
         final IExpressionFragment linearized = rewriteChildrenOf(call);
         final String name = "#" + ++count;
-        moved.add(new IAssignmentFragment(name, linearized));
+        moved.add(new ILetFragment(name, linearized));
         return new IVariableReferenceFragment(name, linearized.type());
     }
 

@@ -20,7 +20,7 @@
 
 package com.apple.foundationdb.record.ir.resolution;
 
-import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.ILetFragment;
 import com.apple.foundationdb.record.ir.fragments.ICheckedBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
 import com.apple.foundationdb.record.ir.fragments.IContinueFragment;
@@ -31,7 +31,7 @@ import com.apple.foundationdb.record.ir.fragments.IIfFragment;
 import com.apple.foundationdb.record.ir.fragments.ILiteralFragment;
 import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
-import com.apple.foundationdb.record.ir.fragments.IResolvedAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedLetFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedCaptureReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedClosureFragment;
@@ -214,7 +214,7 @@ class ResolutionTest {
                 let f = { (x: int) -> int in x }""");
         final IResolvedProgramFragment program = resolve(checked);
         assertThat(value(program.statements().get(0)))
-                .isSameAs(((IAssignmentFragment)checked.statements().get(0)).expression());
+                .isSameAs(((ILetFragment)checked.statements().get(0)).expression());
         // the closure captures nothing, but it is a resolved closure, with its captures
         assertThat(((IResolvedClosureFragment)value(program.statements().get(1))).captures()).isEmpty();
     }
@@ -232,10 +232,10 @@ class ResolutionTest {
                     let y = x
                     return y
                 }"""));
-        assertThat(program.statements()).hasSize(2).allMatch(IResolvedAssignmentFragment.class::isInstance);
+        assertThat(program.statements()).hasSize(2).allMatch(IResolvedLetFragment.class::isInstance);
         final IResolvedClosureFragment closure = (IResolvedClosureFragment)value(program.statements().get(1));
         assertThat(closure.body().statements())
-                .containsExactly(new IResolvedAssignmentFragment(local(0, 0)), new IReturnFragment(local(0, 1)));
+                .containsExactly(new IResolvedLetFragment(local(0, 0)), new IReturnFragment(local(0, 1)));
         assertThat(closure.captures()).isEmpty();
     }
 
@@ -269,11 +269,11 @@ class ResolutionTest {
     void resolveIllFormedOrResolvedProgramFails() {
         // a reference must name a variable in scope, and it must have the type of the variable
         assertThatThrownBy(() -> resolve(new IProgramFragment(ImmutableList.of(
-                new IAssignmentFragment("b", new IVariableReferenceFragment("a", INT))))))
+                new ILetFragment("b", new IVariableReferenceFragment("a", INT))))))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> resolve(new IProgramFragment(ImmutableList.of(
-                new IAssignmentFragment("a", new ILiteralFragment(1, INT)),
-                new IAssignmentFragment("b", new IVariableReferenceFragment("a", BIGINT))))))
+                new ILetFragment("a", new ILiteralFragment(1, INT)),
+                new ILetFragment("b", new IVariableReferenceFragment("a", BIGINT))))))
                 .isInstanceOf(IllegalArgumentException.class);
         // resolution resolves a program once, so the statements of a resolved program cannot be resolved again
         final IResolvedProgramFragment resolved = resolve(parseProgram("let a = 1\nlet b = a"));
@@ -308,11 +308,11 @@ class ResolutionTest {
                 new IConsumeFragment.Case("reason",
                         new ICheckedBlockFragment(ImmutableList.of(new IYieldBreakFragment(null)))));
         final IResolvedProgramFragment program = resolve(new IProgramFragment(ImmutableList.of(
-                new IAssignmentFragment("a", new ILiteralFragment(1, INT)),
-                new IAssignmentFragment("s", new IStreamBlockFragment(INT,
+                new ILetFragment("a", new ILiteralFragment(1, INT)),
+                new ILetFragment("s", new IStreamBlockFragment(INT,
                         new ICheckedBlockFragment(ImmutableList.of(new IYieldFragment(new ILiteralFragment(1, INT)))))),
-                new IAssignmentFragment("x", nullableInt, a),
-                new IAssignmentFragment("y", new IVariableReferenceFragment("x", nullableInt)),
+                new ILetFragment("x", nullableInt, a),
+                new ILetFragment("y", new IVariableReferenceFragment("x", nullableInt)),
                 new IStreamBlockFragment(INT, new ICheckedBlockFragment(ImmutableList.of(consume))))));
         assertThat(value(program.statements().get(2)).type()).isEqualTo(INT);
         assertThat(value(program.statements().get(3))).isEqualTo(new IResolvedLocalReferenceFragment(nullableInt, 0, 2));
@@ -324,9 +324,9 @@ class ResolutionTest {
                 .containsExactly(new IContinueFragment(new IResolvedLocalReferenceFragment(nullableInt, 0, 0)));
         // a reference of the type of the value, not of the variable, does not resolve
         assertThatThrownBy(() -> resolve(new IProgramFragment(ImmutableList.of(
-                new IAssignmentFragment("a", new ILiteralFragment(1, INT)),
-                new IAssignmentFragment("x", nullableInt, a),
-                new IAssignmentFragment("y", new IVariableReferenceFragment("x", INT))))))
+                new ILetFragment("a", new ILiteralFragment(1, INT)),
+                new ILetFragment("x", nullableInt, a),
+                new ILetFragment("y", new IVariableReferenceFragment("x", INT))))))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -341,8 +341,8 @@ class ResolutionTest {
     }
 
     @Nonnull
-    private static IExpressionFragment value(@Nonnull final IStatementFragment assignment) {
-        return ((IResolvedAssignmentFragment)assignment).expression();
+    private static IExpressionFragment value(@Nonnull final IStatementFragment let) {
+        return ((IResolvedLetFragment)let).expression();
     }
 
     @Nonnull

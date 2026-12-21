@@ -29,7 +29,7 @@ import com.apple.foundationdb.record.cursors.LazyCursor;
 import com.apple.foundationdb.record.ir.JavaCoordinates;
 import com.apple.foundationdb.record.ir.cascades.CascadesTypeConverter;
 import com.apple.foundationdb.record.ir.fragments.IArrayType;
-import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.ILetFragment;
 import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
@@ -485,7 +485,7 @@ public final class ExecutableProgram {
 
         @Nonnull
         @Override
-        protected IStatementFragment rewriteAssignment(@Nonnull final IAssignmentFragment assignment) {
+        protected IStatementFragment rewriteLet(@Nonnull final ILetFragment let) {
             throw new IllegalArgumentException("linking needs a resolved program, whose statements name no variables");
         }
 

@@ -20,7 +20,7 @@
 
 package com.apple.foundationdb.record.ir;
 
-import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.ILetFragment;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
 import com.apple.foundationdb.record.ir.fragments.IExternType;
 import com.apple.foundationdb.record.ir.fragments.IFunctionCallFragment;
@@ -87,7 +87,7 @@ class FrlIrImportParsingTest {
         // the simple name is the type in a type, and the function in an expression
         assertThat(((IFunctionFragment)statements.get(3)).type())
                 .isEqualTo(new IFunctionType(false, ImmutableList.of(range), range));
-        assertThat(statements.get(4)).isEqualTo(new IAssignmentFragment("r", rangeCall(statements)));
+        assertThat(statements.get(4)).isEqualTo(new ILetFragment("r", rangeCall(statements)));
     }
 
     @Test
@@ -101,7 +101,7 @@ class FrlIrImportParsingTest {
         // the other name names the same members
         assertThat(((IFunctionFragment)statements.get(3)).type())
                 .isEqualTo(new IFunctionType(false, ImmutableList.of(range), range));
-        assertThat(statements.get(4)).isEqualTo(new IAssignmentFragment("r", rangeCall(statements)));
+        assertThat(statements.get(4)).isEqualTo(new ILetFragment("r", rangeCall(statements)));
     }
 
     @Test
@@ -112,7 +112,7 @@ class FrlIrImportParsingTest {
                     `as`
                 let r = `as`(low: 1, high: 2)""").statements();
         assertThat(statements.get(2)).isEqualTo(new IImportFragment(SCAN_MODULE, "range", false, "as"));
-        assertThat(statements.get(3)).isEqualTo(new IAssignmentFragment("r", rangeCall(statements)));
+        assertThat(statements.get(3)).isEqualTo(new ILetFragment("r", rangeCall(statements)));
     }
 
     @Test
@@ -123,10 +123,10 @@ class FrlIrImportParsingTest {
                 let n = count(r: range(low: 1, high: 2))
                 let m = scan.later()""").statements();
         assertThat(statements.get(2)).isEqualTo(new IImportFragment(SCAN_MODULE, null, true, null));
-        assertThat(statements.get(4)).isEqualTo(new IAssignmentFragment("n",
+        assertThat(statements.get(4)).isEqualTo(new ILetFragment("n",
                 call(member(statements, "count"), ImmutableList.of(rangeCall(statements)))));
         // a member that the module gets after the import has only its qualified name
-        assertThat(statements.get(5)).isEqualTo(new IAssignmentFragment("m",
+        assertThat(statements.get(5)).isEqualTo(new ILetFragment("m",
                 call((IFunctionFragment)statements.get(3), ImmutableList.of())));
     }
 
@@ -139,7 +139,7 @@ class FrlIrImportParsingTest {
         final IFunctionFragment range = member(statements, "range");
         final IFunctionFragment plus = member(statements, "plus");
         // the symbolic operator keeps its symbol, also if the function has another name
-        assertThat(statements.get(3)).isEqualTo(new IAssignmentFragment("r", call(plus, ImmutableList.of(
+        assertThat(statements.get(3)).isEqualTo(new ILetFragment("r", call(plus, ImmutableList.of(
                 call(range, ImmutableList.of(literal(1), literal(2))),
                 call(plus, ImmutableList.of(call(range, ImmutableList.of(literal(3), literal(4))),
                         call(range, ImmutableList.of(literal(5), literal(6)))))))));
@@ -158,7 +158,7 @@ class FrlIrImportParsingTest {
                 new IImportFragment(SCAN_MODULE, null, false, "s"));
         assertThat(((IFunctionFragment)statements.get(4)).type())
                 .isEqualTo(new IFunctionType(false, ImmutableList.of(range), range));
-        assertThat(statements.get(5)).isEqualTo(new IAssignmentFragment("n",
+        assertThat(statements.get(5)).isEqualTo(new ILetFragment("n",
                 call(member(statements, "count"), ImmutableList.of(rangeCall(statements)))));
     }
 
@@ -172,7 +172,7 @@ class FrlIrImportParsingTest {
                 let e = 1 + 2""").statements();
         final IModuleBlockFragment math = (IModuleBlockFragment)statements.get(0);
         assertThat(statements.get(1)).isEqualTo(new IImportFragment(math.module(), "plus", false, null));
-        assertThat(statements.get(2)).isEqualTo(new IAssignmentFragment("e",
+        assertThat(statements.get(2)).isEqualTo(new ILetFragment("e",
                 call((IFunctionFragment)math.members().get(0), ImmutableList.of(literal(1), literal(2)))));
     }
 
@@ -203,7 +203,7 @@ class FrlIrImportParsingTest {
                 let e = add(a: 1, b: 2)""").statements();
         // the import holds the overloaded function itself, so a call through it sees the variant that the module
         // gets after the import
-        assertThat(statements.get(3)).isEqualTo(new IAssignmentFragment("e",
+        assertThat(statements.get(3)).isEqualTo(new ILetFragment("e",
                 call((IFunctionFragment)statements.get(2), ImmutableList.of(literal(1), literal(2)))));
     }
 

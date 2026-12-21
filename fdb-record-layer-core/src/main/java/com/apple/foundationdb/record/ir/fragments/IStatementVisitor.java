@@ -46,15 +46,15 @@ public interface IStatementVisitor<R> {
     R visitExpression(@Nonnull IExpressionFragment expression);
 
     /**
-     * Visits an assignment as checking gives it, with the name of its variable. Resolution replaces each one with a
-     * resolved assignment.
+     * Visits a let as checking gives it, with the name of its variable. Resolution replaces each one with a
+     * resolved let.
      *
-     * @param assignment the assignment
+     * @param let the let
      * @return the result of the visit
      */
-    R visitAssignment(@Nonnull IAssignmentFragment assignment);
+    R visitLet(@Nonnull ILetFragment let);
 
-    R visitResolvedAssignment(@Nonnull IResolvedAssignmentFragment assignment);
+    R visitResolvedLet(@Nonnull IResolvedLetFragment let);
 
     R visitIf(@Nonnull IIfFragment anIf);
 

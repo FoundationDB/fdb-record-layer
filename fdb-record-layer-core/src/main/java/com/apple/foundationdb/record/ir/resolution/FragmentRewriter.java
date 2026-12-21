@@ -22,7 +22,7 @@ package com.apple.foundationdb.record.ir.resolution;
 
 import com.apple.foundationdb.annotation.API;
 import com.apple.foundationdb.record.ir.fragments.IArrayConstructorFragment;
-import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.ILetFragment;
 import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
@@ -41,7 +41,7 @@ import com.apple.foundationdb.record.ir.fragments.INullableFieldAccessFragment;
 import com.apple.foundationdb.record.ir.fragments.INullableFragment;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IRecordConstructorFragment;
-import com.apple.foundationdb.record.ir.fragments.IResolvedAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedLetFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedCaptureReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedClosureFragment;
@@ -106,14 +106,14 @@ public class FragmentRewriter {
 
         @Nonnull
         @Override
-        public IStatementFragment visitAssignment(@Nonnull final IAssignmentFragment assignment) {
-            return rewriteAssignment(assignment);
+        public IStatementFragment visitLet(@Nonnull final ILetFragment let) {
+            return rewriteLet(let);
         }
 
         @Nonnull
         @Override
-        public IStatementFragment visitResolvedAssignment(@Nonnull final IResolvedAssignmentFragment assignment) {
-            return rewriteResolvedAssignment(assignment);
+        public IStatementFragment visitResolvedLet(@Nonnull final IResolvedLetFragment let) {
+            return rewriteResolvedLet(let);
         }
 
         @Nonnull
@@ -412,13 +412,13 @@ public class FragmentRewriter {
     }
 
     @Nonnull
-    protected IStatementFragment rewriteAssignment(@Nonnull final IAssignmentFragment assignment) {
-        return rebuildAssignment(assignment, rewriteExpression(assignment.expression()));
+    protected IStatementFragment rewriteLet(@Nonnull final ILetFragment let) {
+        return rebuildLet(let, rewriteExpression(let.expression()));
     }
 
     @Nonnull
-    protected IStatementFragment rewriteResolvedAssignment(@Nonnull final IResolvedAssignmentFragment assignment) {
-        return rebuildResolvedAssignment(assignment, rewriteExpression(assignment.expression()));
+    protected IStatementFragment rewriteResolvedLet(@Nonnull final IResolvedLetFragment let) {
+        return rebuildResolvedLet(let, rewriteExpression(let.expression()));
     }
 
     @Nonnull
@@ -670,17 +670,17 @@ public class FragmentRewriter {
     }
 
     @Nonnull
-    protected static IAssignmentFragment rebuildAssignment(@Nonnull final IAssignmentFragment assignment,
+    protected static ILetFragment rebuildLet(@Nonnull final ILetFragment let,
                                                            @Nonnull final IExpressionFragment expression) {
-        return expression == assignment.expression()
-                ? assignment
-                : new IAssignmentFragment(assignment.name(), assignment.type(), expression);
+        return expression == let.expression()
+                ? let
+                : new ILetFragment(let.name(), let.type(), expression);
     }
 
     @Nonnull
-    protected static IResolvedAssignmentFragment rebuildResolvedAssignment(
-            @Nonnull final IResolvedAssignmentFragment assignment, @Nonnull final IExpressionFragment expression) {
-        return expression == assignment.expression() ? assignment : new IResolvedAssignmentFragment(expression);
+    protected static IResolvedLetFragment rebuildResolvedLet(
+            @Nonnull final IResolvedLetFragment let, @Nonnull final IExpressionFragment expression) {
+        return expression == let.expression() ? let : new IResolvedLetFragment(expression);
     }
 
     @Nonnull

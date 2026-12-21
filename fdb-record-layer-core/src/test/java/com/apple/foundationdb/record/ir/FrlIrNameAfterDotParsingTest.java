@@ -20,7 +20,7 @@
 
 package com.apple.foundationdb.record.ir;
 
-import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.ILetFragment;
 import com.apple.foundationdb.record.ir.fragments.IEnumType;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
 import com.apple.foundationdb.record.ir.fragments.IExternType;
@@ -153,18 +153,18 @@ class FrlIrNameAfterDotParsingTest {
     }
 
     /**
-     * Returns the value of an assignment.
+     * Returns the value of a let.
      */
     @Nonnull
-    private static IExpressionFragment value(@Nonnull final IStatementFragment assignment) {
-        return ((IAssignmentFragment)assignment).expression();
+    private static IExpressionFragment value(@Nonnull final IStatementFragment let) {
+        return ((ILetFragment)let).expression();
     }
 
     /**
-     * Returns the function that the value of an assignment calls.
+     * Returns the function that the value of a let calls.
      */
     @Nonnull
-    private static IFunctionFragment calledFunction(@Nonnull final IStatementFragment assignment) {
-        return ((IFunctionReferenceFragment)((IFunctionCallFragment)value(assignment)).callee()).function();
+    private static IFunctionFragment calledFunction(@Nonnull final IStatementFragment let) {
+        return ((IFunctionReferenceFragment)((IFunctionCallFragment)value(let)).callee()).function();
     }
 }

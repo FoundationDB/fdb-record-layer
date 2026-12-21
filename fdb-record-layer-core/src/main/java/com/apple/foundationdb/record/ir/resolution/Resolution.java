@@ -21,7 +21,7 @@
 package com.apple.foundationdb.record.ir.resolution;
 
 import com.apple.foundationdb.annotation.API;
-import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.ILetFragment;
 import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
@@ -35,7 +35,7 @@ import com.apple.foundationdb.record.ir.fragments.IModuleFragment;
 import com.apple.foundationdb.record.ir.fragments.IOverloadedFunctionFragment;
 import com.apple.foundationdb.record.ir.fragments.IPackageStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
-import com.apple.foundationdb.record.ir.fragments.IResolvedAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedLetFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedCaptureReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedClosureFragment;
@@ -84,7 +84,7 @@ import java.util.Map;
  *     statement, see {@link SlotLayout}.</li>
  *     <li>A closure becomes an {@link IResolvedClosureFragment}, and a stream block becomes an
  *     {@link IResolvedStreamBlockFragment}, with its captures.</li>
- *     <li>A {@code let}, an if let, a for loop, and a consume become an {@link IResolvedAssignmentFragment}, an
+ *     <li>A {@code let}, an if let, a for loop, and a consume become an {@link IResolvedLetFragment}, an
  *     {@link IResolvedIfLetFragment}, an {@link IResolvedForFragment}, and an {@link IResolvedConsumeFragment}.</li>
  * </ul>
  * A name stands for the newest variable of that name that is in scope, as in checking: the search starts at the
@@ -166,16 +166,16 @@ public final class Resolution extends FragmentRewriter {
 
     @Nonnull
     @Override
-    protected IStatementFragment rewriteAssignment(@Nonnull final IAssignmentFragment assignment) {
+    protected IStatementFragment rewriteLet(@Nonnull final ILetFragment let) {
         // the variable is in scope from the next statement on, so the expression cannot name it
-        final IExpressionFragment expression = rewriteExpression(assignment.expression());
-        currentBlock().declare(assignment.name(), assignment.type());
-        return new IResolvedAssignmentFragment(expression);
+        final IExpressionFragment expression = rewriteExpression(let.expression());
+        currentBlock().declare(let.name(), let.type());
+        return new IResolvedLetFragment(expression);
     }
 
     @Nonnull
     @Override
-    protected IStatementFragment rewriteResolvedAssignment(@Nonnull final IResolvedAssignmentFragment assignment) {
+    protected IStatementFragment rewriteResolvedLet(@Nonnull final IResolvedLetFragment let) {
         throw new IllegalArgumentException("resolution resolves a program once, so it cannot hold resolved statements");
     }
 

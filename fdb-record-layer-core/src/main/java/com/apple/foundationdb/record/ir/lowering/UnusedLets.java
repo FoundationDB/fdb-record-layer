@@ -20,7 +20,7 @@
 
 package com.apple.foundationdb.record.ir.lowering;
 
-import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.ILetFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
@@ -88,9 +88,9 @@ final class UnusedLets extends FragmentRewriter {
         final ImmutableList.Builder<IStatementFragment> kept = ImmutableList.builder();
         for (int i = 0; i < rewritten.size(); i++) {
             final IStatementFragment statement = rewritten.get(i);
-            final boolean isUnused = statement instanceof IAssignmentFragment assignment
-                    && hasNoEffect(assignment.expression())
-                    && !usedNames.contains(assignment.name());
+            final boolean isUnused = statement instanceof ILetFragment let
+                    && hasNoEffect(let.expression())
+                    && !usedNames.contains(let.name());
             if (!isUnused || i == rewritten.size() - 1) {
                 kept.add(statement);
             }

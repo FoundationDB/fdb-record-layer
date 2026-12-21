@@ -21,7 +21,7 @@
 package com.apple.foundationdb.record.ir;
 
 import com.apple.foundationdb.record.ir.fragments.IAnnotationFragment;
-import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.ILetFragment;
 import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.ICheckedBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
@@ -299,7 +299,7 @@ class FrlIrModuleParsingTest {
                 (ITypeDeclarationFragment)((IModuleBlockFragment)statements.get(0)).members().get(0), false);
         final IFunctionFragment id = (IFunctionFragment)statements.get(1);
         final IFunctionFragment everything = (IFunctionFragment)statements.get(2);
-        assertThat(statements.get(3)).isEqualTo(new IAssignmentFragment("r", new IFunctionCallFragment(
+        assertThat(statements.get(3)).isEqualTo(new ILetFragment("r", new IFunctionCallFragment(
                 new IFunctionReferenceFragment(id, ImmutableList.of(rangeOfScan),
                         new IFunctionType(false, ImmutableList.of(rangeOfScan), rangeOfScan)),
                 ImmutableList.of(new IFunctionCallFragment(new IFunctionReferenceFragment(everything,
@@ -445,7 +445,7 @@ class FrlIrModuleParsingTest {
         // part of a qualified type name is never a type, because a type has no members
         assertThat(f.parameters()).containsExactly(parameter("x", range), parameter("y", T));
         assertThat(f.body().statements().get(1))
-                .isEqualTo(new IAssignmentFragment("z", new ILiteralFragment(null, range.withNullability(true))));
+                .isEqualTo(new ILetFragment("z", new ILiteralFragment(null, range.withNullability(true))));
     }
 
     @Test
@@ -512,8 +512,8 @@ class FrlIrModuleParsingTest {
                 ImmutableList.of(new ILiteralFragment(1, INT), new ILiteralFragment(2, INT)));
         // a name relative to the package and a name with the package call the same function with the labels of its
         // parameters, so the call is not a dot call; as a dot call, the postfix can start a line
-        assertThat(statements.subList(2, 5)).containsExactly(new IAssignmentFragment("r", rangeCall),
-                new IAssignmentFragment("s", rangeCall), new IAssignmentFragment("t", rangeCall));
+        assertThat(statements.subList(2, 5)).containsExactly(new ILetFragment("r", rangeCall),
+                new ILetFragment("s", rangeCall), new ILetFragment("t", rangeCall));
     }
 
     @Test
@@ -524,9 +524,9 @@ class FrlIrModuleParsingTest {
                 let e: (int) -> int = scan.id""").statements();
         final IFunctionFragment count = member(statements, "count");
         // without a call, the name refers to the function, and the context gives the type arguments of a generic one
-        assertThat(statements.subList(2, 5)).containsExactly(new IAssignmentFragment("c", reference(count)),
-                new IAssignmentFragment("d", reference(count)),
-                new IAssignmentFragment("e", new IFunctionReferenceFragment(member(statements, "id"),
+        assertThat(statements.subList(2, 5)).containsExactly(new ILetFragment("c", reference(count)),
+                new ILetFragment("d", reference(count)),
+                new ILetFragment("e", new IFunctionReferenceFragment(member(statements, "id"),
                         ImmutableList.of(INT), new IFunctionType(false, ImmutableList.of(INT), INT))));
     }
 
@@ -535,11 +535,11 @@ class FrlIrModuleParsingTest {
         final List<IStatementFragment> statements = parseProgram(SCAN + """
                 let x = scan.id<bigint>(x: 1)
                 let y = scan.apply { z in z }""").statements();
-        assertThat(statements.get(2)).isEqualTo(new IAssignmentFragment("x", new IFunctionCallFragment(
+        assertThat(statements.get(2)).isEqualTo(new ILetFragment("x", new IFunctionCallFragment(
                 new IFunctionReferenceFragment(member(statements, "id"), ImmutableList.of(BIGINT),
                         new IFunctionType(false, ImmutableList.of(BIGINT), BIGINT)),
                 ImmutableList.of(new ILiteralFragment(1L, BIGINT)))));
-        assertThat(statements.get(3)).isEqualTo(new IAssignmentFragment("y", call(member(statements, "apply"),
+        assertThat(statements.get(3)).isEqualTo(new ILetFragment("y", call(member(statements, "apply"),
                 ImmutableList.of(new IClosureFragment(ImmutableList.of(new IClosureFragment.Parameter("z", INT)), INT,
                         block(new IVariableReferenceFragment("z", INT)))))));
     }
@@ -550,7 +550,7 @@ class FrlIrModuleParsingTest {
                 extern func size(r: scan.range) -> int
                 let n = scan.everything().size()""").statements();
         // after the function, a dot call calls a function that its simple name names, with the call as its receiver
-        assertThat(statements.get(3)).isEqualTo(new IAssignmentFragment("n", call((IFunctionFragment)statements.get(2),
+        assertThat(statements.get(3)).isEqualTo(new ILetFragment("n", call((IFunctionFragment)statements.get(2),
                 ImmutableList.of(call(member(statements, "everything"), ImmutableList.of())))));
     }
 
@@ -569,8 +569,8 @@ class FrlIrModuleParsingTest {
         // the name alone is the local function, and so is the name in parentheses, so (scan).twice() is a dot call;
         // a qualified name starts with the module
         assertThat(body.subList(1, 4)).containsExactly(
-                new IAssignmentFragment("one", call(localScan, ImmutableList.of())),
-                new IAssignmentFragment("two", call((IFunctionFragment)statements.get(2),
+                new ILetFragment("one", call(localScan, ImmutableList.of())),
+                new ILetFragment("two", call((IFunctionFragment)statements.get(2),
                         ImmutableList.of(reference(localScan)))),
                 new IReturnFragment(call(member(statements, "count"),
                         ImmutableList.of(call(member(statements, "everything"), ImmutableList.of())))));
@@ -631,7 +631,7 @@ class FrlIrModuleParsingTest {
                 }
                 let x = com.scan.one()""").statements();
         assertThat(statements.get(2))
-                .isEqualTo(new IAssignmentFragment("x", call(member(statements, "one"), ImmutableList.of())));
+                .isEqualTo(new ILetFragment("x", call(member(statements, "one"), ImmutableList.of())));
         // as in Java, a module hides a package of its name
         final List<IStatementFragment> hidden = parseProgram("""
                 package scan
@@ -640,7 +640,7 @@ class FrlIrModuleParsingTest {
                 }
                 let x = scan.one()""").statements();
         assertThat(hidden.get(2))
-                .isEqualTo(new IAssignmentFragment("x", call(member(hidden, "one"), ImmutableList.of())));
+                .isEqualTo(new ILetFragment("x", call(member(hidden, "one"), ImmutableList.of())));
     }
 
     @ParameterizedTest

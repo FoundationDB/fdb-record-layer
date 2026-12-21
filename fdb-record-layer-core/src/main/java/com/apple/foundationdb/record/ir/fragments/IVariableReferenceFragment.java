@@ -28,7 +28,7 @@ import java.util.Objects;
 import java.util.function.Supplier;
 
 /**
- * A reference to a variable: the variable of an assignment, or a parameter of a function definition or a closure. A
+ * A reference to a variable: the variable of a let, or a parameter of a function definition or a closure. A
  * reference names the nearest variable of that name in scope.
  */
 @API(API.Status.EXPERIMENTAL)

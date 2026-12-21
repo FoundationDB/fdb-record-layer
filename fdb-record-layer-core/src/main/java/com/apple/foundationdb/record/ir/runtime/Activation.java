@@ -29,7 +29,7 @@ import com.apple.foundationdb.record.RecordCursorEndContinuation;
 import com.apple.foundationdb.record.RecordCursorResult;
 import com.apple.foundationdb.record.RecordCursorStartContinuation;
 import com.apple.foundationdb.record.ir.fragments.IArrayConstructorFragment;
-import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.ILetFragment;
 import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
@@ -50,7 +50,7 @@ import com.apple.foundationdb.record.ir.fragments.INullableFieldAccessFragment;
 import com.apple.foundationdb.record.ir.fragments.INullableFragment;
 import com.apple.foundationdb.record.ir.fragments.IRecordConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.IRecordType;
-import com.apple.foundationdb.record.ir.fragments.IResolvedAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedLetFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedCaptureReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedClosureFragment;
@@ -588,9 +588,9 @@ final class Activation {
     private CompletableFuture<Environment> computeLets(@Nonnull final Environment environment, final int limit) {
         Environment current = environment;
         while (current.next < limit) {
-            if (current.statements.get(current.next) instanceof IResolvedAssignmentFragment assignment) {
+            if (current.statements.get(current.next) instanceof IResolvedLetFragment let) {
                 top = current;
-                final CompletableFuture<Object> value = evaluate(assignment.expression());
+                final CompletableFuture<Object> value = evaluate(let.expression());
                 final Environment atLet = current;
                 if (!value.isDone() || value.isCompletedExceptionally()) {
                     return value.thenCompose(arrived -> {
@@ -973,16 +973,16 @@ final class Activation {
 
         @Nonnull
         @Override
-        public CompletableFuture<Void> visitAssignment(@Nonnull final IAssignmentFragment assignment) {
-            // linking rejects an assignment with a name, since resolution replaces each one
+        public CompletableFuture<Void> visitLet(@Nonnull final ILetFragment let) {
+            // linking rejects a let with a name, since resolution replaces each one
             throw new IllegalStateException("the interpreter runs only resolved programs");
         }
 
         @Nonnull
         @Override
-        public CompletableFuture<Void> visitResolvedAssignment(@Nonnull final IResolvedAssignmentFragment assignment) {
+        public CompletableFuture<Void> visitResolvedLet(@Nonnull final IResolvedLetFragment let) {
             final Environment environment = currentEnvironment();
-            return finish(evaluate(assignment.expression()), value -> {
+            return finish(evaluate(let.expression()), value -> {
                 environment.slots[environment.nextLetSlot()] = value;
                 top = environment.advanceAfterLet();
             });

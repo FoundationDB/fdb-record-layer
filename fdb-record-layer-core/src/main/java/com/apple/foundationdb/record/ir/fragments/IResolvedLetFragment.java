@@ -1,5 +1,5 @@
 /*
- * IResolvedAssignmentFragment.java
+ * IResolvedLetFragment.java
  *
  * This source file is part of the FoundationDB open source project
  *
@@ -29,25 +29,25 @@ import java.util.Objects;
 import java.util.function.Supplier;
 
 /**
- * An assignment as resolution creates it, see {@link IAssignmentFragment}: the expression of a {@code let}, without
+ * A let as resolution creates it, see {@link ILetFragment}: the expression of a {@code let}, without
  * the name of the variable. The variables of the {@code let}s of a block take the slots after the variables that the
  * construct of the block binds, in the order of the statements, see
  * {@link com.apple.foundationdb.record.ir.resolution.SlotLayout}. So the position of the {@code let} in its block gives
  * the slot of its value, and the interpreter puts the value into the next free slot.
  */
 @API(API.Status.EXPERIMENTAL)
-public final class IResolvedAssignmentFragment implements IStatementFragment {
+public final class IResolvedLetFragment implements IStatementFragment {
     @Nonnull
     private final IExpressionFragment expression;
     @Nonnull
     private final Supplier<Integer> hashCodeSupplier = Suppliers.memoize(this::computeHashCode);
 
     /**
-     * Creates a resolved assignment.
+     * Creates a resolved let.
      *
      * @param expression the expression whose value the variable holds, which cannot be of type {@code void}
      */
-    public IResolvedAssignmentFragment(@Nonnull final IExpressionFragment expression) {
+    public IResolvedLetFragment(@Nonnull final IExpressionFragment expression) {
         this.expression = Objects.requireNonNull(expression);
         Preconditions.checkArgument(!expression.type().isVoid(), "void is only a result type");
     }
@@ -62,7 +62,7 @@ public final class IResolvedAssignmentFragment implements IStatementFragment {
 
     @Override
     public <R> R accept(@Nonnull final IStatementVisitor<R> visitor) {
-        return visitor.visitResolvedAssignment(this);
+        return visitor.visitResolvedLet(this);
     }
 
     @Override
@@ -70,7 +70,7 @@ public final class IResolvedAssignmentFragment implements IStatementFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IResolvedAssignmentFragment that && expression.equals(that.expression);
+        return other instanceof IResolvedLetFragment that && expression.equals(that.expression);
     }
 
     @Override
@@ -85,6 +85,6 @@ public final class IResolvedAssignmentFragment implements IStatementFragment {
     @Nonnull
     @Override
     public String toString() {
-        return "IResolvedAssignmentFragment[expression=" + expression + "]";
+        return "IResolvedLetFragment[expression=" + expression + "]";
     }
 }

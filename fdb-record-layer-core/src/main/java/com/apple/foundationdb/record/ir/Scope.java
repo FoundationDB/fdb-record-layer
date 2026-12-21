@@ -1085,7 +1085,7 @@ final class Scope {
     }
 
     /**
-     * A variable, the variable of an assignment or a parameter, with its type.
+     * A variable, the variable of a let or a parameter, with its type.
      *
      * @param type the type of the variable
      * @param owner the inference of the scope that declares the variable, which the type is a term of, or {@code null}

@@ -21,7 +21,7 @@
 /**
  * The fragments of FRL-IR, the objects that a program consists of: the program and its statements, which are function
  * definitions and declarations, overloaded functions, type declarations, type aliases, the package statement, modules
- * with or without their members, imports, assignments, yields and yield breaks, returns, continues, the statements of
+ * with or without their members, imports, lets, yields and yield breaks, returns, continues, the statements of
  * control flow (if, if let, for, switch, and consume, which can have a state), and expressions; the expressions, which
  * are literals, references, calls, field accesses, also of nullable records, subscripts, record constructors, array
  * constructors, meta constructors, nullable conversions, closures, and stream blocks; the blocks that implement

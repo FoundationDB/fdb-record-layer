@@ -23,7 +23,7 @@ package com.apple.foundationdb.record.ir;
 import com.apple.foundationdb.half.Half;
 import com.apple.foundationdb.record.ir.fragments.IArrayConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.IArrayType;
-import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.ILetFragment;
 import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.ICheckedBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
@@ -72,7 +72,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Tests for parsing FRL-IR expressions: literals, references, calls, closures, stream blocks, parenthesized
- * expressions, and record constructors, and the inference of their types. Each test program ends with an assignment
+ * expressions, and record constructors, and the inference of their types. Each test program ends with a let
  * or an expression, whose expression the test checks.
  */
 class FrlIrExpressionParsingTest {
@@ -147,7 +147,7 @@ class FrlIrExpressionParsingTest {
     void parseProgramNullIsKeywordAndNilIsName() {
         // the literal of no value is null, as in SQL, so null cannot be a name, and nil is an ordinary name
         assertThat(parseProgram("let nil: int? = null").statements()).containsExactly(
-                new IAssignmentFragment("nil", new ILiteralFragment(null, INT.withNullability(true))));
+                new ILetFragment("nil", new ILiteralFragment(null, INT.withNullability(true))));
         assertThatThrownBy(() -> parseProgram("let null = 1")).isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -275,14 +275,14 @@ class FrlIrExpressionParsingTest {
                 // the body sees the parameters and the variables of the enclosing scopes
                 Arguments.of("let a = 42\nlet e = { (x: int) in\n    let y = x\n    let z = a\n}",
                         new IClosureFragment(ImmutableList.of(x), VOID, new ICheckedBlockFragment(ImmutableList.of(
-                                new IAssignmentFragment("y", new IVariableReferenceFragment("x", INT)),
-                                new IAssignmentFragment("z", new IVariableReferenceFragment("a", INT)))))),
+                                new ILetFragment("y", new IVariableReferenceFragment("x", INT)),
+                                new ILetFragment("z", new IVariableReferenceFragment("a", INT)))))),
                 // without a context, the result type is the type of the value of the body, or void without a value
                 Arguments.of("let e = { (i: int) in i }",
                         closure(ImmutableList.of(i), INT, new IVariableReferenceFragment("i", INT))),
                 Arguments.of("let e = { (i: int) in let s = \"Hi\" }", new IClosureFragment(ImmutableList.of(i), VOID,
                         new ICheckedBlockFragment(ImmutableList.of(
-                                new IAssignmentFragment("s", new ILiteralFragment("Hi", STRING)))))),
+                                new ILetFragment("s", new ILiteralFragment("Hi", STRING)))))),
                 // a stated void result discards the value of the body
                 Arguments.of("let e = { (i: int) -> void in i }",
                         closure(ImmutableList.of(i), VOID, new IVariableReferenceFragment("i", INT))),
@@ -310,7 +310,7 @@ class FrlIrExpressionParsingTest {
                 // later statement of the closure can still determine the type of a literal of an earlier one
                 Arguments.of("extern func f(x: bigint)\nlet e = { () -> void in\n    let a = 42\n    f(x: a)\n}",
                         new IClosureFragment(ImmutableList.of(), VOID, new ICheckedBlockFragment(ImmutableList.of(
-                                new IAssignmentFragment("a", new ILiteralFragment(42L, BIGINT)),
+                                new ILetFragment("a", new ILiteralFragment(42L, BIGINT)),
                                 new IFunctionCallFragment(reference(declaration("f", ImmutableList.of(),
                                                 ImmutableList.of(parameter("x", BIGINT)), VOID)),
                                         ImmutableList.of(new IVariableReferenceFragment("a", BIGINT))))))),
@@ -321,7 +321,7 @@ class FrlIrExpressionParsingTest {
                 // as in Swift, a body of more than one statement without a return of a value returns void
                 Arguments.of("let e = { (i: int) in\n    let j = i\n    j\n}",
                         new IClosureFragment(ImmutableList.of(i), VOID, new ICheckedBlockFragment(ImmutableList.of(
-                                new IAssignmentFragment("j", new IVariableReferenceFragment("i", INT)),
+                                new ILetFragment("j", new IVariableReferenceFragment("i", INT)),
                                 new IVariableReferenceFragment("j", INT))))),
                 Arguments.of("let e = { (c: boolean) in\n    if c { return }\n    return\n}",
                         new IClosureFragment(ImmutableList.of(c), VOID, new ICheckedBlockFragment(ImmutableList.of(
@@ -330,7 +330,7 @@ class FrlIrExpressionParsingTest {
                 // the context gives the result type, and so the type of the value of a return
                 Arguments.of("let e: (int) -> bigint = { x in\n    let y = x\n    return 42\n}",
                         new IClosureFragment(ImmutableList.of(x), BIGINT, new ICheckedBlockFragment(ImmutableList.of(
-                                new IAssignmentFragment("y", new IVariableReferenceFragment("x", INT)),
+                                new ILetFragment("y", new IVariableReferenceFragment("x", INT)),
                                 new IReturnFragment(new ILiteralFragment(42L, BIGINT)))))));
     }
 
@@ -423,14 +423,14 @@ class FrlIrExpressionParsingTest {
                 // discarded
                 Arguments.of("let a = 7\nlet e = stream {\n    let b = a\n    yield b\n    \"done\"\n}",
                         new IStreamBlockFragment(INT, new ICheckedBlockFragment(ImmutableList.of(
-                                new IAssignmentFragment("b", new IVariableReferenceFragment("a", INT)),
+                                new ILetFragment("b", new IVariableReferenceFragment("a", INT)),
                                 new IYieldFragment(new IVariableReferenceFragment("b", INT)),
                                 new ILiteralFragment("done", STRING))))),
                 // the statements of a stream block are inferred together with the statement that the stream block is
                 // in, as those of a closure are
                 Arguments.of("extern func f(x: bigint)\nlet e = stream {\n    let a = 42\n    f(x: a)\n    yield a\n}",
                         new IStreamBlockFragment(BIGINT, new ICheckedBlockFragment(ImmutableList.of(
-                                new IAssignmentFragment("a", new ILiteralFragment(42L, BIGINT)),
+                                new ILetFragment("a", new ILiteralFragment(42L, BIGINT)),
                                 new IFunctionCallFragment(reference(declaration("f", ImmutableList.of(),
                                                 ImmutableList.of(parameter("x", BIGINT)), VOID)),
                                         ImmutableList.of(new IVariableReferenceFragment("a", BIGINT))),
@@ -666,7 +666,7 @@ class FrlIrExpressionParsingTest {
                 parseProgram("extern func run(f: () -> int) -> int\nlet e = run\n{ 42 }").statements();
         // a trailing closure stays on the line of what it calls, so `let e = run` ends with its line
         assertThat(statements).hasSize(3);
-        assertThat(statements.get(1)).isEqualTo(new IAssignmentFragment("e", reference(declaration("run",
+        assertThat(statements.get(1)).isEqualTo(new ILetFragment("e", reference(declaration("run",
                 ImmutableList.of(), ImmutableList.of(parameter("f", function(ImmutableList.of(), INT))), INT))));
         assertThat(statements.get(2)).isEqualTo(closure(ImmutableList.of(), INT, new ILiteralFragment(42, INT)));
     }
@@ -719,7 +719,7 @@ class FrlIrExpressionParsingTest {
         // the ( of a call stays on the line of what it calls, so `let e = f` ends with its line, and (1) is a
         // statement of its own, as in Swift
         assertThat(statements).hasSize(3);
-        assertThat(statements.get(1)).isEqualTo(new IAssignmentFragment("e",
+        assertThat(statements.get(1)).isEqualTo(new ILetFragment("e",
                 reference(declaration("f", ImmutableList.of(), ImmutableList.of(parameter("x", INT)), INT))));
         assertThat(statements.get(2)).isEqualTo(new ILiteralFragment(1, INT));
     }
@@ -1359,13 +1359,13 @@ class FrlIrExpressionParsingTest {
     }
 
     /**
-     * Returns the expression of the last statement of a program, which is an assignment or an expression.
+     * Returns the expression of the last statement of a program, which is a let or an expression.
      */
     @Nonnull
     private static IExpressionFragment lastExpression(@Nonnull final String text) {
         final List<IStatementFragment> statements = parseProgram(text).statements();
         final IStatementFragment last = statements.get(statements.size() - 1);
-        return last instanceof IAssignmentFragment assignment ? assignment.expression() : (IExpressionFragment)last;
+        return last instanceof ILetFragment let ? let.expression() : (IExpressionFragment)last;
     }
 
     @Nonnull
