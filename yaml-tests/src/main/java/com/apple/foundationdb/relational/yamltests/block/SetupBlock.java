@@ -23,6 +23,7 @@ package com.apple.foundationdb.relational.yamltests.block;
 import com.apple.foundationdb.relational.api.Options;
 import com.apple.foundationdb.relational.util.Assert;
 import com.apple.foundationdb.relational.yamltests.CustomYamlConstructor;
+import com.apple.foundationdb.relational.yamltests.DatabaseHandle;
 import com.apple.foundationdb.relational.yamltests.Matchers;
 import com.apple.foundationdb.relational.yamltests.YamlReference;
 import com.apple.foundationdb.relational.yamltests.YamlConnection;
@@ -173,6 +174,7 @@ public class SetupBlock extends ConnectedBlock {
                 final String schemaTemplateName = identifier + "_TEMPLATE";
                 final String databasePath = DOMAIN + "/" + identifier + "_DB";
                 final String schemaName = identifier + "_SCHEMA";
+                final DatabaseHandle database = new DatabaseHandle(databasePath, schemaName);
 
                 final List<Consumer<YamlConnection>> executables = new ArrayList<>();
 
@@ -205,8 +207,8 @@ public class SetupBlock extends ConnectedBlock {
                 executables.add(asExecutable("CREATE DATABASE " + databasePath, reference, executionContext));
                 executables.add(asExecutable("CREATE SCHEMA " + databasePath + "/" + schemaName + " WITH TEMPLATE " + schemaTemplateName, reference, executionContext));
 
-                executionContext.registerConnectionURI(reference.getResource(), "jdbc:embed:" + databasePath + "?schema=" + schemaName);
-                return List.of(new SchemaTemplateBlock(reference, schemaTemplateName, databasePath, executables, executionContext));
+                executionContext.registerDatabase(reference.getResource(), database);
+                return List.of(new SchemaTemplateBlock(reference, schemaTemplateName, database, executables, executionContext));
             } catch (Exception e) {
                 throw YamlExecutionContext.wrapContext(e, () -> "‼️ Error parsing the schema_template block at " + reference, SCHEMA_TEMPLATE_BLOCK, reference);
             }
@@ -301,10 +303,10 @@ public class SetupBlock extends ConnectedBlock {
         }
 
         private SchemaTemplateBlock(@Nonnull final YamlReference reference, @Nonnull final String schemaTemplateName,
-                                    @Nonnull final String databaseName, @Nonnull List<Consumer<YamlConnection>> executables,
+                                    @Nonnull final DatabaseHandle database, @Nonnull List<Consumer<YamlConnection>> executables,
                                     @Nonnull YamlExecutionContext executionContext) {
-            super(reference, executables, executionContext.inferConnectionTarget(reference.getResource(), 0), executionContext);
-            this.finalizingBlocks = List.of(DestructTemplateBlock.withDatabaseAndSchema(reference, executionContext, schemaTemplateName, databaseName));
+            super(reference, executables, executionContext.inferCatalogConnectionTarget(database), executionContext);
+            this.finalizingBlocks = List.of(DestructTemplateBlock.withDatabaseAndSchema(reference, executionContext, schemaTemplateName, database));
         }
 
         @Override
@@ -319,24 +321,25 @@ public class SetupBlock extends ConnectedBlock {
     private static final class DestructTemplateBlock extends SetupBlock {
 
         public static DestructTemplateBlock withDatabaseAndSchema(@Nonnull final YamlReference reference, @Nonnull YamlExecutionContext executionContext,
-                                                                  @Nonnull String schemaTemplateName, @Nonnull String databasePath) {
+                                                                  @Nonnull String schemaTemplateName, @Nonnull DatabaseHandle database) {
             try {
                 final var steps = new ArrayList<String>();
-                steps.add("DROP DATABASE " + databasePath);
+                steps.add("DROP DATABASE " + database.getDatabasePath());
                 steps.add("DROP SCHEMA TEMPLATE " + schemaTemplateName);
                 final var executables = new ArrayList<Consumer<YamlConnection>>();
                 for (final var step : steps) {
                     final var resolvedCommand = QueryCommand.withQueryString(reference, step, executionContext);
                     executables.add(resolvedCommand::execute);
                 }
-                return new DestructTemplateBlock(reference, executables, executionContext);
+                return new DestructTemplateBlock(reference, executables, executionContext.inferCatalogConnectionTarget(database), executionContext);
             } catch (Exception e) {
                 throw YamlExecutionContext.wrapContext(e, () -> "‼️ Error creating the destruct_template block for schema_template block at " + reference, SchemaTemplateBlock.SCHEMA_TEMPLATE_BLOCK, reference);
             }
         }
 
-        private DestructTemplateBlock(@Nonnull final YamlReference reference, @Nonnull List<Consumer<YamlConnection>> executables, @Nonnull YamlExecutionContext executionContext) {
-            super(reference, executables, executionContext.inferConnectionTarget(reference.getResource(), 0), executionContext);
+        private DestructTemplateBlock(@Nonnull final YamlReference reference, @Nonnull List<Consumer<YamlConnection>> executables,
+                                      @Nonnull ConnectionTarget connectionTarget, @Nonnull YamlExecutionContext executionContext) {
+            super(reference, executables, connectionTarget, executionContext);
         }
 
         @Override

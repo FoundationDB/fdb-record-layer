@@ -22,6 +22,7 @@ package com.apple.foundationdb.relational.yamltests;
 
 import javax.annotation.Nonnull;
 import java.net.URI;
+import java.util.function.IntSupplier;
 
 /**
  * A resolved connection target consisting of a URI and a cluster index.
@@ -40,13 +41,22 @@ import java.net.URI;
  *     {@code "jdbc:embed:/__SYS?schema=CATALOG"}. The scheme should always be {@code jdbc:embed:}, and the framework
  *     will update it to control whether it goes to the embedded connection, or one of the servers.</li>
  * </ul>
+ *
+ * <p>When the target refers to a database allocated by the framework (a {@link DatabaseHandle}) and no cluster is
+ * given explicitly, the cluster index is resolved each time it is asked for, so that it follows the database if it is
+ * relocated.</p>
  */
 public class ConnectionTarget {
     @Nonnull
     private final URI uri;
-    private final int clusterIndex;
+    @Nonnull
+    private final IntSupplier clusterIndex;
 
     public ConnectionTarget(@Nonnull URI uri, int clusterIndex) {
+        this(uri, () -> clusterIndex);
+    }
+
+    public ConnectionTarget(@Nonnull URI uri, @Nonnull IntSupplier clusterIndex) {
         this.uri = uri;
         this.clusterIndex = clusterIndex;
     }
@@ -57,14 +67,15 @@ public class ConnectionTarget {
     }
 
     public int getClusterIndex() {
-        return clusterIndex;
+        return clusterIndex.getAsInt();
     }
 
     @Override
     public String toString() {
-        if (clusterIndex == 0) {
+        final int cluster = getClusterIndex();
+        if (cluster == 0) {
             return uri.toString();
         }
-        return uri + " [cluster=" + clusterIndex + "]";
+        return uri + " [cluster=" + cluster + "]";
     }
 }

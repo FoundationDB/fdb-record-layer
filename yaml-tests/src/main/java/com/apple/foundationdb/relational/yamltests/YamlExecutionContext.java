@@ -84,7 +84,7 @@ public final class YamlExecutionContext {
     @Nonnull
     private final YamlConnectionFactory connectionFactory;
     @SuppressWarnings("AbbreviationAsWordInName")
-    private final Map<YamlReference.YamlResource, List<String>> connectionURIs = new HashMap<>();
+    private final Map<YamlReference.YamlResource, List<RegisteredConnection>> connectionURIs = new HashMap<>();
     // Additional options that can be set by the runners to impact test execution
     @Nonnull
     private final ContextOptions additionalOptions;
@@ -218,7 +218,37 @@ public final class YamlExecutionContext {
 
     public void registerConnectionURI(@Nonnull YamlReference.YamlResource resource, @Nonnull String stringURI) {
         Assert.thatUnchecked(registeredResources.contains(resource), "A YamlResource should be registered before registering available connection URIs");
-        connectionURIs.computeIfAbsent(resource, ignore -> new ArrayList<>()).add(stringURI);
+        connectionURIs.computeIfAbsent(resource, ignore -> new ArrayList<>()).add(new RegisteredConnection(URI.create(stringURI), null));
+    }
+
+    /**
+     * Register a database that was allocated by the framework. Connections to it (by default, or by index) will be
+     * made to whichever cluster the {@link DatabaseHandle} says currently hosts it.
+     *
+     * @param resource the resource that declared the database
+     * @param handle the database
+     */
+    public void registerDatabase(@Nonnull YamlReference.YamlResource resource, @Nonnull DatabaseHandle handle) {
+        Assert.thatUnchecked(registeredResources.contains(resource), "A YamlResource should be registered before registering available connection URIs");
+        connectionURIs.computeIfAbsent(resource, ignore -> new ArrayList<>()).add(new RegisteredConnection(handle.getUri(), handle));
+    }
+
+    /**
+     * Get a connection target for the system catalog on the cluster that currently hosts the database.
+     * This is what must be used to create or drop a framework-allocated database and its schema template.
+     *
+     * @param handle a database allocated by the framework
+     * @return a target for the catalog that follows the database if it is relocated
+     */
+    @Nonnull
+    public ConnectionTarget inferCatalogConnectionTarget(@Nonnull DatabaseHandle handle) {
+        return new ConnectionTarget(SYSTEM_CATALOG_ADDRESS, handle::getClusterIndex);
+    }
+
+    /**
+     * A connection URI registered by a block, with the framework-allocated database it refers to, if any.
+     */
+    private record RegisteredConnection(@Nonnull URI uri, @Nullable DatabaseHandle handle) {
     }
 
     /**
@@ -244,6 +274,7 @@ public final class YamlExecutionContext {
      *
      * @param connectObject can be {@code null}, an {@link Integer}, a {@link String}, or a {@link Map} with
      *                      optional {@code cluster} and {@code uri} keys.
+     *
      * @return a valid connection target
      */
     public ConnectionTarget inferConnectionTarget(@Nonnull final YamlReference.YamlResource resource, @Nullable Object connectObject) {
@@ -253,12 +284,17 @@ public final class YamlExecutionContext {
             final int clusterIndex = connectMap.containsKey("cluster")
                     ? ((Number) connectMap.get("cluster")).intValue() : 0;
             final Object uriSpec = connectMap.getOrDefault("uri", null);
-            return new ConnectionTarget(resolveConnectionURI(resource, uriSpec), clusterIndex);
+            final RegisteredConnection connection = resolveConnection(resource, uriSpec);
+            return new ConnectionTarget(connection.uri(), clusterIndex);
         }
-        return new ConnectionTarget(resolveConnectionURI(resource, connectObject), 0);
+        final RegisteredConnection connection = resolveConnection(resource, connectObject);
+        if (connection.handle() != null) {
+            return new ConnectionTarget(connection.uri(), connection.handle()::getClusterIndex);
+        }
+        return new ConnectionTarget(connection.uri(), 0);
     }
 
-    private URI resolveConnectionURI(@Nonnull final YamlReference.YamlResource resource, @Nullable Object connectObject) {
+    private RegisteredConnection resolveConnection(@Nonnull final YamlReference.YamlResource resource, @Nullable Object connectObject) {
         if (connectObject == null) {
             return getConnectionFromConnectionURIList(resource, true, -1, true);
         } else if (connectObject instanceof Integer) {
@@ -268,34 +304,34 @@ public final class YamlExecutionContext {
             if (stringURI.startsWith("(global)")) {
                 return getConnectionFromConnectionURIList(resource, false, Integer.parseInt(stringURI.substring(8).trim()), true);
             }
-            return URI.create(stringURI);
+            return new RegisteredConnection(URI.create(stringURI), null);
         }
     }
 
-    private URI getConnectionFromConnectionURIList(@Nonnull YamlReference.YamlResource resource, boolean defaultValue, int idx, boolean isGlobal) {
+    private RegisteredConnection getConnectionFromConnectionURIList(@Nonnull YamlReference.YamlResource resource, boolean defaultValue, int idx, boolean isGlobal) {
         if (defaultValue) {
             final var localList = connectionURIs.getOrDefault(resource, List.of());
             if (localList.size() == 1) {
-                return URI.create(localList.get(0));
+                return localList.get(0);
             }
             Assert.thatUnchecked(localList.isEmpty(), ErrorCode.INTERNAL_ERROR,
-                    () -> "Requested a default connection URI, but multiple available to choose from in local: " + String.join(", " + localList));
+                    () -> "Requested a default connection URI, but multiple available to choose from in local: " + localList.stream().map(c -> c.uri().toString()).collect(Collectors.joining(", ")));
             final var globalList = getGlobalConnectionURIList(resource);
             Assert.thatUnchecked(!globalList.isEmpty(), ErrorCode.INTERNAL_ERROR, () -> "Requested a default connection URI, but none present");
             Assert.thatUnchecked(globalList.size() == 1, ErrorCode.INTERNAL_ERROR,
-                    () -> "Requested a default connection URI, but multiple available to choose from in global: " + String.join(", ", globalList));
-            return URI.create(globalList.get(0));
+                    () -> "Requested a default connection URI, but multiple available to choose from in global: " + globalList.stream().map(c -> c.uri().toString()).collect(Collectors.joining(", ")));
+            return globalList.get(0);
         }
         final var list = !isGlobal ? connectionURIs.getOrDefault(resource, List.of()) : getGlobalConnectionURIList(resource);
         if (idx == 0) {
-            return SYSTEM_CATALOG_ADDRESS;
+            return new RegisteredConnection(SYSTEM_CATALOG_ADDRESS, null);
         }
         Assert.thatUnchecked(idx <= list.size(), ErrorCode.INTERNAL_ERROR,
                 () -> String.format(Locale.ROOT, "Requested connection URI at index %d, but only have %d available connection URIs.", idx, list.size()));
-        return URI.create(list.get(idx - 1));
+        return list.get(idx - 1);
     }
 
-    private List<String> getGlobalConnectionURIList(@Nonnull YamlReference.YamlResource resource) {
+    private List<RegisteredConnection> getGlobalConnectionURIList(@Nonnull YamlReference.YamlResource resource) {
         final var resourcesBuilder = ImmutableList.<YamlReference.YamlResource>builder();
         if (resource.getParentRef() != null) {
             resourcesBuilder.addAll(resource.getParentRef().getCallStack().reverse().stream().map(YamlReference::getResource).iterator());
