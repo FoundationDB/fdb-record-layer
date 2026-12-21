@@ -663,7 +663,7 @@
 ## AQA-77: A struct literal with an untyped NULL field fails planning with internal "should not be called"
 - status: open
 - found: 2026-12-21
-- test: yaml-tests/src/test/resources/sql-functions-with-struct-parameters-auto-qa.yamsql (YamlIntegrationTests.sqlFunctionsWithStructParametersAutoQATest, query `select * from f1((10, null));`)
+- test: yaml-tests/src/test/resources/sql-functions-with-struct-parameters-auto-qa.yamsql (YamlIntegrationTests.sqlFunctionsWithStructParametersAutoQaTest, query `select * from f1((10, null));`)
 - spec: Type.java:1251 (Type.Null.addProtoField "should not be called"); contextually typed NULL (st1.z is a nullable STRING)
 - details: Type$Record.defineProtoType (~2420) calls addProtoField on the unpromoted (LONG, NULL) record type while QueryPlan.optimize
   registers types, and Type.Null.addProtoField throws. Also `select (10, null) as s from nested`. The typed form
@@ -672,7 +672,7 @@
 ## AQA-78: Comparing an enum column with an invalid enum literal returns INTERNAL_ERROR (XX000)
 - status: open
 - found: 2026-12-21
-- test: yaml-tests/src/test/resources/sql-functions-with-struct-parameters-auto-qa.yamsql (YamlIntegrationTests.sqlFunctionsWithStructParametersAutoQATest, query `select id from colorful where x = 'purple';`)
+- test: yaml-tests/src/test/resources/sql-functions-with-struct-parameters-auto-qa.yamsql (YamlIntegrationTests.sqlFunctionsWithStructParametersAutoQaTest, query `select id from colorful where x = 'purple';`)
 - spec: fdb-relational-api ErrorCode.INTERNAL_ERROR javadoc ("caused by neither clients nor upstream system"); INSERT reports CANNOT_CONVERT_TYPE (RecordTypeTable.java:205)
 - details: PromoteValue.PhysicalOperator.stringToEnumValue (~161) throws SemanticException INVALID_ENUM_VALUE, and
   ExceptionUtil.translateErrorCode (145-171) has no case for it, so it defaults to INTERNAL_ERROR. f3('purple') does the same.
