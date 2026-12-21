@@ -273,7 +273,7 @@ class TestHelpers {
     }
 
     private static double recordsPerSecond(final int records, final long elapsedNanos) {
-        return elapsedNanos <= 0 ? 0.0d : records / (elapsedNanos / 1_000_000_000.0d);
+        return elapsedNanos <= 0 ? 0.0d : (double)records * TimeUnit.SECONDS.toNanos(1) / elapsedNanos;
     }
 
     /** Running totals for {@link #insertSIFTSmall}, reported in its summary log line. */
