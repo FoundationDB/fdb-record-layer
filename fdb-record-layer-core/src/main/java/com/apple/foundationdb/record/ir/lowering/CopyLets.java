@@ -21,6 +21,7 @@
 package com.apple.foundationdb.record.ir.lowering;
 
 import com.apple.foundationdb.record.ir.fragments.ILetFragment;
+import com.apple.foundationdb.record.ir.fragments.IVarFragment;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
@@ -29,7 +30,9 @@ import com.apple.foundationdb.record.ir.resolution.FragmentRewriter;
 
 import javax.annotation.Nonnull;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * The substitution of copy lets, a step of lowering after inlining, see {@link Lowering}. A copy let is a {@code let}
@@ -42,7 +45,8 @@ import java.util.Map;
  * <p>The new name of a reference names a variable with the same value:</p>
  * <ul>
  *     <li>A {@code let} cannot change, so the variable of a copy let always has the value of the variable that the
- *     {@code let} reads.</li>
+ *     {@code let} reads. A var can change, so a {@code let} that reads a var is not a copy let: after an assignment,
+ *     the var has the new value, but the variable of the {@code let} keeps the old one.</li>
  *     <li>The reference is in the scope of the copy let, so the variable that the {@code let} reads is in scope at the
  *     reference. The new names of lowering are unique in each chain of scopes, so no other variable of that name hides
  *     it.</li>
@@ -57,6 +61,13 @@ final class CopyLets extends FragmentRewriter {
      */
     @Nonnull
     private final Map<String, String> sources = new HashMap<>();
+    /**
+     * The names of the vars of the program. A let that reads a var is not a copy: the var can get a new value later,
+     * but the variable of the let keeps the value that the var had at the let. The new names of lowering are unique, so
+     * a name stands for one variable.
+     */
+    @Nonnull
+    private final Set<String> vars = new HashSet<>();
 
     private CopyLets() {
     }
@@ -79,10 +90,17 @@ final class CopyLets extends FragmentRewriter {
                 rebuildLet(let, rewriteExpression(let.expression()));
         // a reference has the type of the variable that it names, so only a let of the type of its source is a copy
         if (rewritten.expression() instanceof IVariableReferenceFragment source
-                && source.type().equals(rewritten.type())) {
+                && source.type().equals(rewritten.type()) && !vars.contains(source.name())) {
             sources.put(rewritten.name(), source.name());
         }
         return rewritten;
+    }
+
+    @Nonnull
+    @Override
+    protected IStatementFragment rewriteVar(@Nonnull final IVarFragment var) {
+        vars.add(var.name());
+        return super.rewriteVar(var);
     }
 
     @Nonnull

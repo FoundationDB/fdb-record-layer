@@ -44,7 +44,7 @@ public final class ParserHelpers {
     private static final ImmutableSet<String> KEYWORDS = ImmutableSet.of(
             "boolean", "int", "bigint", "half", "float", "double", "string", "bytes", "uuid", "version", "void",
             "record", "array", "stream", "meta", "vector", "enum", "function", "func", "extern", "type", "typealias",
-            "package", "in", "let", "yield", "break", "return", "if", "else", "for", "switch", "default", "consume",
+            "package", "in", "let", "var", "yield", "break", "return", "if", "else", "for", "while", "switch", "default", "consume",
             "guarded", "with", "continue", "case", "overloaded", "variant", "module", "import", "as", "true", "false",
             "null");
 

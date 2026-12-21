@@ -22,6 +22,13 @@ package com.apple.foundationdb.record.ir.resolution;
 
 import com.apple.foundationdb.annotation.API;
 import com.apple.foundationdb.record.ir.fragments.IArrayConstructorFragment;
+import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.IBreakFragment;
+import com.apple.foundationdb.record.ir.fragments.IContinueLoopFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedVarFragment;
+import com.apple.foundationdb.record.ir.fragments.IVarFragment;
+import com.apple.foundationdb.record.ir.fragments.IWhileFragment;
 import com.apple.foundationdb.record.ir.fragments.ILetFragment;
 import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
@@ -118,6 +125,36 @@ public class FragmentRewriter {
 
         @Nonnull
         @Override
+        public IStatementFragment visitVar(@Nonnull final IVarFragment var) {
+            return rewriteVar(var);
+        }
+
+        @Nonnull
+        @Override
+        public IStatementFragment visitResolvedVar(@Nonnull final IResolvedVarFragment var) {
+            return rewriteResolvedVar(var);
+        }
+
+        @Nonnull
+        @Override
+        public IStatementFragment visitAssignment(@Nonnull final IAssignmentFragment assignment) {
+            return rewriteAssignment(assignment);
+        }
+
+        @Nonnull
+        @Override
+        public IStatementFragment visitResolvedAssignment(@Nonnull final IResolvedAssignmentFragment assignment) {
+            return rewriteResolvedAssignment(assignment);
+        }
+
+        @Nonnull
+        @Override
+        public IStatementFragment visitWhile(@Nonnull final IWhileFragment loop) {
+            return rewriteWhile(loop);
+        }
+
+        @Nonnull
+        @Override
         public IStatementFragment visitIf(@Nonnull final IIfFragment anIf) {
             return rewriteIf(anIf);
         }
@@ -186,6 +223,18 @@ public class FragmentRewriter {
         @Override
         public IStatementFragment visitContinue(@Nonnull final IContinueFragment aContinue) {
             return rewriteContinue(aContinue);
+        }
+
+        @Nonnull
+        @Override
+        public IStatementFragment visitContinueLoop(@Nonnull final IContinueLoopFragment aContinue) {
+            return rewriteContinueLoop(aContinue);
+        }
+
+        @Nonnull
+        @Override
+        public IStatementFragment visitBreak(@Nonnull final IBreakFragment aBreak) {
+            return rewriteBreak(aBreak);
         }
 
         @Nonnull
@@ -422,6 +471,30 @@ public class FragmentRewriter {
     }
 
     @Nonnull
+    protected IStatementFragment rewriteVar(@Nonnull final IVarFragment var) {
+        return rebuildVar(var, rewriteExpression(var.expression()));
+    }
+
+    @Nonnull
+    protected IStatementFragment rewriteResolvedVar(@Nonnull final IResolvedVarFragment var) {
+        return rebuildResolvedVar(var, rewriteExpression(var.expression()));
+    }
+
+    @Nonnull
+    protected IStatementFragment rewriteAssignment(@Nonnull final IAssignmentFragment assignment) {
+        return rebuildAssignment(assignment, rewriteExpression(assignment.expression()));
+    }
+
+    /**
+     * Rewrites a resolved assignment. The target is an address, which the rewriting keeps; only the value is
+     * rewritten.
+     */
+    @Nonnull
+    protected IStatementFragment rewriteResolvedAssignment(@Nonnull final IResolvedAssignmentFragment assignment) {
+        return rebuildResolvedAssignment(assignment, rewriteExpression(assignment.expression()));
+    }
+
+    @Nonnull
     protected IStatementFragment rewriteIf(@Nonnull final IIfFragment anIf) {
         final IExpressionFragment condition = rewriteExpression(anIf.condition());
         final IBlockFragment thenBlock = rewriteBlock(anIf.thenBlock());
@@ -460,6 +533,12 @@ public class FragmentRewriter {
     protected IStatementFragment rewriteFor(@Nonnull final IForFragment loop) {
         final IExpressionFragment sequence = rewriteExpression(loop.sequence());
         return rebuildFor(loop, sequence, rewriteBlock(loop.body()));
+    }
+
+    @Nonnull
+    protected IStatementFragment rewriteWhile(@Nonnull final IWhileFragment loop) {
+        final IExpressionFragment condition = rewriteExpression(loop.condition());
+        return rebuildWhile(loop, condition, rewriteBlock(loop.body()));
     }
 
     @Nonnull
@@ -520,6 +599,16 @@ public class FragmentRewriter {
     @Nonnull
     protected IStatementFragment rewriteContinue(@Nonnull final IContinueFragment aContinue) {
         return rebuildContinue(aContinue, rewriteExpression(aContinue.value()));
+    }
+
+    @Nonnull
+    protected IStatementFragment rewriteContinueLoop(@Nonnull final IContinueLoopFragment aContinue) {
+        return aContinue;
+    }
+
+    @Nonnull
+    protected IStatementFragment rewriteBreak(@Nonnull final IBreakFragment aBreak) {
+        return aBreak;
     }
 
     /**
@@ -671,7 +760,7 @@ public class FragmentRewriter {
 
     @Nonnull
     protected static ILetFragment rebuildLet(@Nonnull final ILetFragment let,
-                                                           @Nonnull final IExpressionFragment expression) {
+                                             @Nonnull final IExpressionFragment expression) {
         return expression == let.expression()
                 ? let
                 : new ILetFragment(let.name(), let.type(), expression);
@@ -681,6 +770,41 @@ public class FragmentRewriter {
     protected static IResolvedLetFragment rebuildResolvedLet(
             @Nonnull final IResolvedLetFragment let, @Nonnull final IExpressionFragment expression) {
         return expression == let.expression() ? let : new IResolvedLetFragment(expression);
+    }
+
+    @Nonnull
+    protected static IVarFragment rebuildVar(@Nonnull final IVarFragment var,
+                                             @Nonnull final IExpressionFragment expression) {
+        return expression == var.expression() ? var : new IVarFragment(var.name(), var.type(), expression);
+    }
+
+    @Nonnull
+    protected static IResolvedVarFragment rebuildResolvedVar(@Nonnull final IResolvedVarFragment var,
+                                                             @Nonnull final IExpressionFragment expression) {
+        return expression == var.expression() ? var : new IResolvedVarFragment(var.type(), expression);
+    }
+
+    @Nonnull
+    protected static IAssignmentFragment rebuildAssignment(@Nonnull final IAssignmentFragment assignment,
+                                                           @Nonnull final IExpressionFragment expression) {
+        return expression == assignment.expression()
+                ? assignment
+                : new IAssignmentFragment(assignment.name(), assignment.type(), expression);
+    }
+
+    @Nonnull
+    protected static IResolvedAssignmentFragment rebuildResolvedAssignment(
+            @Nonnull final IResolvedAssignmentFragment assignment, @Nonnull final IExpressionFragment expression) {
+        return expression == assignment.expression()
+                ? assignment
+                : new IResolvedAssignmentFragment(assignment.target(), expression);
+    }
+
+    @Nonnull
+    protected static IWhileFragment rebuildWhile(@Nonnull final IWhileFragment loop,
+                                                 @Nonnull final IExpressionFragment condition,
+                                                 @Nonnull final IBlockFragment body) {
+        return condition == loop.condition() && body == loop.body() ? loop : new IWhileFragment(condition, body);
     }
 
     @Nonnull

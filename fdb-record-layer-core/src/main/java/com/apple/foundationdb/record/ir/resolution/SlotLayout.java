@@ -42,7 +42,8 @@ import java.util.Objects;
  *     <li>First come the variables that the construct of the block binds, in the order of {@code boundVariables}: the
  *     parameters of a closure, the variable of a for loop or of an if let, and the state and the binding of a case of
  *     a consume.</li>
- *     <li>Then comes the variable of each {@code let} of the block, in the order of the statements.</li>
+ *     <li>Then comes the variable of each {@code let} and each {@code var} of the block, in the order of the
+ *     statements.</li>
  * </ol>
  * A name can have two slots in one block. Checking gives the variables that a construct binds a scope of their own,
  * so a {@code let} of the body of a closure can have the name of a parameter. A reference names the newer of the two

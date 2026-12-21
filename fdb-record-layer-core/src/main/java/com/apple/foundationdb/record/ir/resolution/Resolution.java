@@ -36,6 +36,10 @@ import com.apple.foundationdb.record.ir.fragments.IOverloadedFunctionFragment;
 import com.apple.foundationdb.record.ir.fragments.IPackageStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedLetFragment;
+import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedVarFragment;
+import com.apple.foundationdb.record.ir.fragments.IVarFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedCaptureReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedClosureFragment;
@@ -84,8 +88,11 @@ import java.util.Map;
  *     statement, see {@link SlotLayout}.</li>
  *     <li>A closure becomes an {@link IResolvedClosureFragment}, and a stream block becomes an
  *     {@link IResolvedStreamBlockFragment}, with its captures.</li>
- *     <li>A {@code let}, an if let, a for loop, and a consume become an {@link IResolvedLetFragment}, an
- *     {@link IResolvedIfLetFragment}, an {@link IResolvedForFragment}, and an {@link IResolvedConsumeFragment}.</li>
+ *     <li>A {@code let}, a {@code var}, an if let, a for loop, and a consume become an {@link IResolvedLetFragment},
+ *     an {@link IResolvedVarFragment}, an {@link IResolvedIfLetFragment}, an {@link IResolvedForFragment}, and an
+ *     {@link IResolvedConsumeFragment}.</li>
+ *     <li>An assignment becomes an {@link IResolvedAssignmentFragment}, with the local address of its var. Checking
+ *     ensures that the var is a var of the current body.</li>
  * </ul>
  * A name stands for the newest variable of that name that is in scope, as in checking: the search starts at the
  * variables of the block of the reference and continues with the blocks around it. Each closure and each stream block
@@ -176,6 +183,37 @@ public final class Resolution extends FragmentRewriter {
     @Nonnull
     @Override
     protected IStatementFragment rewriteResolvedLet(@Nonnull final IResolvedLetFragment let) {
+        throw new IllegalArgumentException("resolution resolves a program once, so it cannot hold resolved statements");
+    }
+
+    @Nonnull
+    @Override
+    protected IStatementFragment rewriteVar(@Nonnull final IVarFragment var) {
+        // the variable is in scope from the next statement on, as the variable of a let is
+        final IExpressionFragment expression = rewriteExpression(var.expression());
+        currentBlock().declare(var.name(), var.type());
+        return new IResolvedVarFragment(var.type(), expression);
+    }
+
+    @Nonnull
+    @Override
+    protected IStatementFragment rewriteResolvedVar(@Nonnull final IResolvedVarFragment var) {
+        throw new IllegalArgumentException("resolution resolves a program once, so it cannot hold resolved statements");
+    }
+
+    @Nonnull
+    @Override
+    protected IStatementFragment rewriteAssignment(@Nonnull final IAssignmentFragment assignment) {
+        final IExpressionFragment expression = rewriteExpression(assignment.expression());
+        if (!(resolve(assignment.name(), assignment.type()) instanceof IResolvedLocalReferenceFragment target)) {
+            throw new IllegalArgumentException("an assignment must name a var of the current body");
+        }
+        return new IResolvedAssignmentFragment(target, expression);
+    }
+
+    @Nonnull
+    @Override
+    protected IStatementFragment rewriteResolvedAssignment(@Nonnull final IResolvedAssignmentFragment assignment) {
         throw new IllegalArgumentException("resolution resolves a program once, so it cannot hold resolved statements");
     }
 

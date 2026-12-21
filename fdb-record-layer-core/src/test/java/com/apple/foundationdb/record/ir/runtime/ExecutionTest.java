@@ -86,6 +86,7 @@ class ExecutionTest extends FDBRecordStoreTestBase {
             extern func table(_ name: string) -> stream<record<key: int, value: int>>
             extern func pair(_ a: int, _ b: int) -> string
             extern func equal(_ a: int, _ b: int) -> boolean
+            extern func greater(_ a: int, _ b: int) -> boolean
             @java(class: "com.apple.foundationdb.record.runtime.frlir.Streams")
             extern func withComputed<T, R>(_ element: T, _ computed: R) -> R
             """;
@@ -1148,6 +1149,203 @@ class ExecutionTest extends FDBRecordStoreTestBase {
                 }""");
         assertThat(elements(results(stream))).containsExactly(1, 0, 0);
         assertResumesAfterEveryResult(stream);
+    }
+
+    @Test
+    void executeProgramWithVarsAndWhileLoop() throws Exception {
+        // The loop counts i from 1 to 4. A continue skips 2, and a break leaves the loop at 4, so the total is 1 + 3.
+        assertThat(run(EXTERNS + """
+                var i = 0
+                var total = 0
+                while greater(5, i) {
+                    i = plus(i, 1)
+                    if equal(i, 2) {
+                        continue
+                    }
+                    if equal(i, 4) {
+                        break
+                    }
+                    total = plus(total, i)
+                }
+                total""")).isEqualTo(4);
+    }
+
+    @Test
+    void executeBreakAndContinueInForLoopAndConsume() throws Exception {
+        // In the for loop, a continue skips 2 and a break leaves the loop at 4. In the consume, a continue skips row
+        // 20, and a break at row 40 leaves the loop without its end case, so 99 never comes. The stream block then
+        // continues after the consume.
+        TestExterns.putTable("break rows", ImmutableMap.of(10, 1, 20, 2, 30, 3, 40, 4, 50, 5));
+        final ExecutableProgram program = link(EXTERNS + """
+                let t = stream {
+                    for x in [1, 2, 3, 4] {
+                        if equal(x, 2) {
+                            continue
+                        }
+                        if equal(x, 4) {
+                            break
+                        }
+                        yield x
+                    }
+                    consume table("break rows") {
+                        case .value(row):
+                            if equal(row.key, 20) {
+                                continue
+                            }
+                            if equal(row.key, 40) {
+                                break
+                            }
+                            yield row.value
+                        case .end:
+                            yield 99
+                        case .stopped(reason):
+                            yield break reason
+                    }
+                    yield 100
+                }
+                t""");
+        assertThat(elements(results(program))).containsExactly(1, 3, 1, 3, 100);
+        assertResumesAfterEveryResult(program);
+    }
+
+    @Test
+    void executeStreamWithVarsResumesAfterEveryResult() throws Exception {
+        // The loop yields in its body, so a continuation is in a run of the body. The vars have new values after
+        // each yield. A resume takes the values of the vars from the continuation, so it continues the sums.
+        final ExecutableProgram program = link(EXTERNS + """
+                let t = stream {
+                    var sum = 0
+                    var count = 0
+                    while greater(3, count) {
+                        count = plus(count, 1)
+                        sum = plus(sum, count)
+                        yield pair(count, sum)
+                    }
+                    yield pair(99, sum)
+                }
+                t""");
+        assertThat(elements(results(program))).containsExactly("1:1", "2:3", "3:6", "99:6");
+        assertResumesAfterEveryResult(program);
+    }
+
+    @Test
+    void executeResumeComputesLetWithValueOfVarAtLet() throws Exception {
+        // The let reads x before x gets a new value. A resume computes the let again, so it needs the value of x at
+        // the let, 1, not the value at the position, 2. The continuation holds the value that the let read.
+        TestExterns.putTable("let inputs", ImmutableMap.of(10, 1, 20, 2, 30, 3));
+        final ExecutableProgram program = link(EXTERNS + """
+                let t = stream {
+                    var x = 1
+                    let a = x
+                    x = 2
+                    consume table("let inputs") {
+                        case .value(row):
+                            yield pair(a, x)
+                        case .stopped(reason):
+                            yield break reason
+                    }
+                }
+                t""");
+        assertThat(elements(results(program))).containsExactly("1:2", "1:2", "1:2");
+        assertResumesAfterEveryResult(program);
+    }
+
+    @Test
+    void executeResumeOpensStreamWithValueOfVarAtConsume() throws Exception {
+        // The stream of the consume reads n, and the value case gives n new values. The stream gives the numbers 1 and
+        // 2, since n is 2 at the consume. A resume opens the stream again, so it needs the value of n at the consume.
+        // With the value at the position, the stream would give the numbers from 1 to 3, and the resume would give a
+        // third result.
+        final ExecutableProgram program = link(EXTERNS + """
+                let t = stream {
+                    var n = 2
+                    consume limited(n, 100) {
+                        case .value(i):
+                            n = plus(n, 1)
+                            yield pair(i, n)
+                        case .stopped(reason):
+                            yield break reason
+                    }
+                }
+                t""");
+        assertThat(elements(results(program))).containsExactly("1:3", "2:4");
+        assertResumesAfterEveryResult(program);
+    }
+
+    /**
+     * The scan of the distinct prefixes of a table, as an index with partitions needs it: a loop that reads the first
+     * row whose value is greater than the last prefix, until there is none. Each run of the loop creates a new stream
+     * that reads the table, as a skip scan opens a new scan for each prefix. The values of the rows are the prefixes:
+     * the rows of a prefix follow each other.
+     */
+    private static final String DISTINCT_PREFIXES = """
+            let t = stream {
+                var after = 0
+                var found = true
+                while found {
+                    found = false
+                    let bound = after
+                    let probe = stream {
+                        consume table("%s") {
+                            case .value(row):
+                                if greater(row.value, bound) {
+                                    yield row.value
+                                    yield break
+                                }
+                            case .stopped(reason):
+                                yield break reason
+                        }
+                    }
+                    consume probe {
+                        case .value(prefix):
+                            yield prefix
+                            after = prefix
+                            found = true
+                        case .stopped(reason):
+                            yield break reason
+                    }
+                }
+            }
+            t""";
+
+    @Test
+    void executeDistinctPrefixesResumesAfterEveryResult() throws Exception {
+        // The probe is a stream block that captures bound, a let that reads the var after. A resume computes bound again
+        // with the value that after had when the run of the loop started.
+        TestExterns.putTable("prefix rows", ImmutableMap.of(1, 1, 2, 1, 3, 2, 4, 3, 5, 3));
+        final ExecutableProgram program = link(EXTERNS + DISTINCT_PREFIXES.formatted("prefix rows"));
+        assertThat(elements(results(program))).containsExactly(1, 2, 3);
+        assertResumesAfterEveryResult(program);
+    }
+
+    @Test
+    void executeDistinctPrefixesResumesAfterStopsOfProbe() throws Exception {
+        // Each cursor on the table stops after two rows. So the probe for the prefix after 1 stops at the second row of
+        // prefix 1, and the stream stops with it. A resume continues the probe of the same run of the loop, with the
+        // same bound, and the next cursor on the table finds prefix 2. The resumes together give each prefix once.
+        TestExterns.putTable("stopping prefix rows", ImmutableMap.of(1, 1, 2, 1, 3, 2, 4, 3, 5, 3));
+        TestExterns.limitTable("stopping prefix rows", 2);
+        try {
+            final ExecutableProgram program = link(EXTERNS + DISTINCT_PREFIXES.formatted("stopping prefix rows"));
+            final List<Object> prefixes = new ArrayList<>();
+            byte[] continuation = null;
+            int stops = 0;
+            while (true) {
+                final List<RecordCursorResult<QueryResult>> results = results(program, continuation);
+                prefixes.addAll(elements(results));
+                final RecordCursorResult<QueryResult> last = results.get(results.size() - 1);
+                if (last.getNoNextReason().isSourceExhausted()) {
+                    break;
+                }
+                assertThat(last.getNoNextReason()).isEqualTo(RecordCursor.NoNextReason.SCAN_LIMIT_REACHED);
+                assertThat(++stops).as("the number of stops").isLessThan(10);
+                continuation = last.getContinuation().toBytes();
+            }
+            assertThat(prefixes).containsExactly(1, 2, 3);
+            assertThat(stops).isPositive();
+        } finally {
+            TestExterns.limitTable("stopping prefix rows", null);
+        }
     }
 
     /**

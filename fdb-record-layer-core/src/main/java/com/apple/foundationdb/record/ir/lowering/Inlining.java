@@ -21,6 +21,8 @@
 package com.apple.foundationdb.record.ir.lowering;
 
 import com.apple.foundationdb.record.ir.fragments.ILetFragment;
+import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.IVarFragment;
 import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
@@ -276,6 +278,25 @@ final class Inlining extends FragmentRewriter {
         protected IStatementFragment rewriteLet(@Nonnull final ILetFragment let) {
             final IExpressionFragment expression = rewriteExpression(let.expression());
             return new ILetFragment(declare(let.name()), let.type(), expression);
+        }
+
+        @Nonnull
+        @Override
+        protected IStatementFragment rewriteVar(@Nonnull final IVarFragment var) {
+            final IExpressionFragment expression = rewriteExpression(var.expression());
+            return new IVarFragment(declare(var.name()), var.type(), expression);
+        }
+
+        /**
+         * Renames the variable of an assignment. A body cannot assign a var of the body around it, so the copy
+         * declares the var.
+         */
+        @Nonnull
+        @Override
+        protected IStatementFragment rewriteAssignment(@Nonnull final IAssignmentFragment assignment) {
+            final IExpressionFragment expression = rewriteExpression(assignment.expression());
+            final String name = names.get(assignment.name());
+            return new IAssignmentFragment(name == null ? assignment.name() : name, assignment.type(), expression);
         }
 
         @Nonnull

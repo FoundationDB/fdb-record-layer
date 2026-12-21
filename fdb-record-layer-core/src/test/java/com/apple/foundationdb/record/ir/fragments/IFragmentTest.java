@@ -79,6 +79,13 @@ class IFragmentTest {
             .put(IYieldFragment.class, "visitYield")
             .put(IYieldBreakFragment.class, "visitYieldBreak")
             .put(IContinueFragment.class, "visitContinue")
+            .put(IVarFragment.class, "visitVar")
+            .put(IResolvedVarFragment.class, "visitResolvedVar")
+            .put(IAssignmentFragment.class, "visitAssignment")
+            .put(IResolvedAssignmentFragment.class, "visitResolvedAssignment")
+            .put(IWhileFragment.class, "visitWhile")
+            .put(IBreakFragment.class, "visitBreak")
+            .put(IContinueLoopFragment.class, "visitContinueLoop")
             .put(IFunctionDefinitionFragment.class, "visitDeclaration")
             .put(IFunctionDeclarationFragment.class, "visitDeclaration")
             .put(IOverloadedFunctionFragment.class, "visitDeclaration")
@@ -107,6 +114,41 @@ class IFragmentTest {
         @Override
         public String visitResolvedLet(@Nonnull final IResolvedLetFragment let) {
             return "visitResolvedLet";
+        }
+
+        @Override
+        public String visitVar(@Nonnull final IVarFragment var) {
+            return "visitVar";
+        }
+
+        @Override
+        public String visitResolvedVar(@Nonnull final IResolvedVarFragment var) {
+            return "visitResolvedVar";
+        }
+
+        @Override
+        public String visitAssignment(@Nonnull final IAssignmentFragment assignment) {
+            return "visitAssignment";
+        }
+
+        @Override
+        public String visitResolvedAssignment(@Nonnull final IResolvedAssignmentFragment assignment) {
+            return "visitResolvedAssignment";
+        }
+
+        @Override
+        public String visitWhile(@Nonnull final IWhileFragment loop) {
+            return "visitWhile";
+        }
+
+        @Override
+        public String visitBreak(@Nonnull final IBreakFragment aBreak) {
+            return "visitBreak";
+        }
+
+        @Override
+        public String visitContinueLoop(@Nonnull final IContinueLoopFragment aContinue) {
+            return "visitContinueLoop";
         }
 
         @Override
@@ -360,6 +402,15 @@ class IFragmentTest {
                 pinned(() -> new IConsumeFragment(new IVariableReferenceFragment("s", new IStreamType(intType())),
                         new IConsumeFragment.Case("x", emptyBlock()), null, stoppedCase()), 1470978896),
                 pinned(() -> new IContinueFragment(literal42()), 794785686),
+                pinned(() -> new IVarFragment("x", intType(), literal42()), 609074902),
+                pinned(() -> new IResolvedVarFragment(intType(), literal42()), 1364743426),
+                pinned(() -> new IAssignmentFragment("x", intType(), literal42()), -1482489801),
+                pinned(() -> new IResolvedAssignmentFragment(new IResolvedLocalReferenceFragment(intType(), 1, 0),
+                        literal42()), -828978937),
+                pinned(() -> new IWhileFragment(new ILiteralFragment(true, booleanType()),
+                        new ICheckedBlockFragment(ImmutableList.of(new IBreakFragment()))), 472965764),
+                pinned(IBreakFragment::new, 94001407),
+                pinned(IContinueLoopFragment::new, -1936106883),
                 pinned(() -> new IConsumeFragment.State("n", literal42()), 23481722),
                 pinned(() -> new IConsumeFragment(new IVariableReferenceFragment("s", new IStreamType(intType())),
                         new IConsumeFragment.State("n", literal42()), new IConsumeFragment.Case("x",
@@ -474,6 +525,38 @@ class IFragmentTest {
         } else if (fragment instanceof IStatementFragment statement) {
             assertThat(statement.accept(NAMING_STATEMENT_VISITOR)).isEqualTo(VISIT_METHODS.get(fragment.getClass()));
         }
+    }
+
+    @Test
+    void loopFragmentsCheckTheirParts() {
+        final ICheckedBlockFragment continueWithValue =
+                new ICheckedBlockFragment(ImmutableList.of(new IContinueFragment(literal42())));
+        // a continue with a value gives the next state of a consume, and a while loop has no state
+        assertThatThrownBy(() -> new IWhileFragment(new ILiteralFragment(true, booleanType()), continueWithValue))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("a continue with a value gives the next state of a consume, so it cannot be in a for loop "
+                        + "or a while loop");
+        assertThatThrownBy(() -> new IWhileFragment(literal42(),
+                new ICheckedBlockFragment(ImmutableList.of(new IBreakFragment()))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("the condition of a while loop must be a boolean");
+        // a break and a continue without a value need a loop around them, also in the blocks of an if
+        assertThatThrownBy(() -> new IProgramFragment(ImmutableList.of(new IIfFragment(
+                new ILiteralFragment(true, booleanType()),
+                new ICheckedBlockFragment(ImmutableList.of(new IContinueLoopFragment())), null))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("a break or a continue without a value must be in a while loop, a for loop, or the value "
+                        + "case of a consume");
+        // a break and a continue do not complete normally, so no statement can follow them
+        assertThat(new ICheckedBlockFragment(ImmutableList.of(new IBreakFragment())).completesNormally()).isFalse();
+        assertThat(new ICheckedBlockFragment(ImmutableList.of(new IContinueLoopFragment())).completesNormally())
+                .isFalse();
+        // the type of a var has no function type in it, since a continuation holds the value of the var
+        final IFunctionType function = new IFunctionType(false, ImmutableList.of(intType()), intType());
+        assertThatThrownBy(() -> new IVarFragment("f", new IArrayType(false, function),
+                new IVariableReferenceFragment("fs", new IArrayType(false, function))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(IVarFragment.VAR_TYPE);
     }
 
     @Nonnull

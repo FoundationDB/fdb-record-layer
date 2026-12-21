@@ -21,6 +21,14 @@
 package com.apple.foundationdb.record.ir.lowering;
 
 import com.apple.foundationdb.record.ir.fragments.ILetFragment;
+import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.IBreakFragment;
+import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
+import com.apple.foundationdb.record.ir.fragments.IIfFragment;
+import com.apple.foundationdb.record.ir.fragments.ILiteralFragment;
+import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
+import com.apple.foundationdb.record.ir.fragments.IVarFragment;
+import com.apple.foundationdb.record.ir.fragments.IWhileFragment;
 import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
@@ -121,6 +129,65 @@ final class Linearization extends FragmentRewriter {
                 ? rewriteChildrenOf(call)
                 : rewriteExpression(let.expression());
         return rebuildLet(let, expression);
+    }
+
+    /**
+     * Linearizes a var. A call of an extern function that is the whole initial value stays where it is, so that a
+     * resume does not call it again: a resume computes the {@code let}s on its path again, but it takes the value of a
+     * var from the continuation. Any other call moves to a {@code let}, so that inlining can replace a call of a
+     * closure, which it does only for the whole expression of a {@code let}.
+     */
+    @Nonnull
+    @Override
+    protected IStatementFragment rewriteVar(@Nonnull final IVarFragment var) {
+        return rebuildVar(var, linearizeValue(var.expression()));
+    }
+
+    /**
+     * Linearizes an assignment, as a var, see {@link #rewriteVar}.
+     */
+    @Nonnull
+    @Override
+    protected IStatementFragment rewriteAssignment(@Nonnull final IAssignmentFragment assignment) {
+        return rebuildAssignment(assignment, linearizeValue(assignment.expression()));
+    }
+
+    /**
+     * Linearizes the value of a var or an assignment, see {@link #rewriteVar}.
+     */
+    @Nonnull
+    private IExpressionFragment linearizeValue(@Nonnull final IExpressionFragment value) {
+        return value instanceof IFunctionCallFragment call && call.callee() instanceof IFunctionReferenceFragment
+                ? rewriteChildrenOf(call)
+                : rewriteExpression(value);
+    }
+
+    /**
+     * Linearizes a while loop. The loop evaluates its condition before each run of its body, so the calls of the
+     * condition cannot move before the loop, where they would run once. If the condition has calls, the loop becomes
+     * {@code while true { lets of the calls; if c { } else { break }; body }}: the calls run before each run of the
+     * body, and a continue in the body runs them again.
+     */
+    @Nonnull
+    @Override
+    protected IStatementFragment rewriteWhile(@Nonnull final IWhileFragment loop) {
+        final List<IStatementFragment> enclosing = moved;
+        moved = new ArrayList<>();
+        final IExpressionFragment condition = rewriteExpression(loop.condition());
+        final List<IStatementFragment> conditionLets = moved;
+        moved = enclosing;
+        final IBlockFragment body = rewriteBlock(loop.body());
+        if (conditionLets.isEmpty()) {
+            return rebuildWhile(loop, condition, body);
+        }
+        final IIfFragment exit = new IIfFragment(condition, body.withStatements(ImmutableList.of()),
+                body.withStatements(ImmutableList.of(new IBreakFragment())));
+        return new IWhileFragment(new ILiteralFragment(true, new IPrimitiveType(IPrimitiveType.Kind.BOOLEAN, false)),
+                body.withStatements(ImmutableList.<IStatementFragment>builder()
+                        .addAll(conditionLets)
+                        .add(exit)
+                        .addAll(body.statements())
+                        .build()));
     }
 
     /**

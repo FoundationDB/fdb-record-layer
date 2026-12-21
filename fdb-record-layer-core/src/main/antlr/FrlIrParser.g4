@@ -486,7 +486,8 @@ separators
     ;
 
 // An expression is a statement too: `f(1)` on its own calls `f`, and as the only statement of a body it is the value of
-// the body. No statement can follow a statement that does not complete normally: a return, a yield break, a continue,
+// the body. No statement can follow a statement that does not complete normally: a return, a yield break, a continue, a
+// break,
 // an if with an else whose blocks both do not complete normally, or a consume whose end case does not. Such a statement
 // would never run.
 statement
@@ -501,12 +502,16 @@ statement
     | moduleDeclaration              # moduleStatement
     | importDeclaration                # importStatement
     | letDeclaration                   # letStatement
+    | varDeclaration                   # varStatement
+    | assignment                       # assignmentStatement
     | yieldValue                       # yieldStatement
     | yieldBreak                       # yieldBreakStatement
     | returnValue                      # returnStatement
     | continueValue                    # continueStatement
+    | BREAK                            # breakStatement
     | conditional                      # ifStatement
     | forLoop                          # forStatement
+    | whileLoop                        # whileStatement
     | enumSwitch                       # switchStatement
     | consumeLoop                      # consumeStatement
     | expression                       # expressionStatement
@@ -519,6 +524,24 @@ statement
 // next statement on.
 letDeclaration
     : LET NL* identifier (NL* COLON NL* type)? NL* EQUAL NL* expression
+    ;
+
+// `var x = f(1)` declares a variable with an initial value, as `let` does, but the variable can get a new value with an
+// assignment. The type of the variable is the type that the text states, as in `var x: int? = null`, or else the type
+// of the expression. A var has two rules:
+// - A closure, a stream block, or a function cannot use a var of the body around it, as a lambda in Java cannot use a
+//   variable that changes. A closure copies the values that it uses when the program creates it, so a copy of a var
+//   would not change with the var.
+// - The type of a var is not a function type or a stream type, and it holds none. A continuation of a stream block
+//   holds the value of each var, so a resume does not compute it again.
+varDeclaration
+    : VAR NL* identifier (NL* COLON NL* type)? NL* EQUAL NL* expression
+    ;
+
+// `x = f(1)` gives the var `x` a new value. The value is of the type of the variable or of a subtype of it, which is its
+// context. The variable is a var of the same body. An assignment is a statement, not an expression, so it has no value.
+assignment
+    : identifier EQUAL NL* expression
     ;
 
 // `yield x` adds `x` to the stream of the stream block it is in, as `yield return` does in C#: the block stops there
@@ -552,13 +575,21 @@ returnValue
     ;
 
 // `continue x` ends the value case of a consume that has a state, and `x` is the state for the next element, see
-// `consumeLoop`. The value has the type of the state, which is its context. A continue belongs to the innermost consume
-// around it, and it can be in the blocks of an if or a switch in its value case, but not in a for loop, which it would
-// leave too, and not in a function, a closure, or a stream block, which can run when the loop is not running. The end
-// case and the stopped case have no continue, since the loop ends there. A continue ends its statement, so its value
-// stays on its line.
+// `consumeLoop`. The value has the type of the state, which is its context. A continue with a value belongs to the
+// innermost consume around it, and it can be in the blocks of an if or a switch in its value case, but not in a for loop
+// or a while loop, which have no state, and not in a function, a closure, or a stream block, which can run when the loop
+// is not running. The end case and the stopped case have no continue, since the loop ends there. A continue ends its
+// statement, so its value stays on its line.
+//
+// `continue` without a value, and `break`, belong to the innermost loop around them, as in Swift: a while loop, a for
+// loop, or the value case of a consume. They can be in the blocks of an if or a switch in the loop, but not in a
+// function, a closure, or a stream block in it. `continue` ends the current run of the body: a while loop then
+// evaluates its condition again, a for loop takes the next element, and a consume pulls the next element of its
+// stream. The value case of a consume with a state needs the next state, so a continue there has a value. `break`
+// leaves the loop; a consume then closes its stream and does not run its end case. The end case and the stopped case
+// of a consume have neither.
 continueValue
-    : CONTINUE expression
+    : CONTINUE expression?
     ;
 
 // `if c { } else { }` runs its first block if the boolean `c` is true, and the block after `else`, if there is one,
@@ -584,6 +615,13 @@ forLoop
     : FOR NL* identifier NL* IN NL* conditionExpression NL* block
     ;
 
+// `while c { }` runs its block as long as the boolean `c` is true. The loop evaluates `c` before each run of the block,
+// so a var that the block assigns can end the loop. The statements of the block are typed as those of the blocks of an
+// if.
+whileLoop
+    : WHILE NL* conditionExpression NL* block
+    ;
+
 // `consume s { case .value(x): … case .end: … case .stopped(r): … }` pulls the elements of the stream `s` in a loop,
 // one case for each answer of `s`:
 // - `.value(x)` runs for every element `x`, and then the loop pulls the next element;
@@ -601,9 +639,9 @@ forLoop
 // value before the first element. A type after the name must be the type of the value, as for `let`, and it is how
 // `null` gets a type: `with group: record<key: int, count: bigint>? = null`. On every path, the value case ends with
 // `continue x`, which makes `x` the state for the next element, or with a yield break. The end case and the stopped
-// case see the last state. The state is the only value that a loop carries from one element to the next, since FRL-IR
-// cannot assign a new value to a variable. So a continuation of the stream block includes it, as the continuation of
-// an AggregateCursor includes the partial aggregate of its group.
+// case see the last state. The state is a value that a loop carries from one element to the next, as a var before the
+// consume can. So a continuation of the stream block includes it, as the continuation of an AggregateCursor includes
+// the partial aggregate of its group.
 //
 // A continuation of a position in `.value(x)` holds `x`. A resume finishes the case with that `x`, and then the loop
 // pulls the element after it. `guarded consume s { … }` first reads the element at the old position of `s` again and
@@ -959,7 +997,8 @@ nameAfterDot
 keyword
     : BOOLEAN | INT | BIGINT | HALF | FLOAT | DOUBLE | STRING | BYTES | UUID | VERSION | VOID
     | RECORD | ARRAY | STREAM | META | VECTOR | ENUM | FUNCTION
-    | FUNC | EXTERN | TYPE | TYPEALIAS | PACKAGE | IN | LET | YIELD | BREAK | RETURN | IF | ELSE | FOR | SWITCH
+    | FUNC | EXTERN | TYPE | TYPEALIAS | PACKAGE | IN | LET | VAR | YIELD | BREAK | RETURN | IF | ELSE | FOR | WHILE
+    | SWITCH
     | DEFAULT | CONSUME | GUARDED | WITH | CONTINUE | CASE | OVERLOADED | VARIANT | MODULE | IMPORT | AS
     | TRUE | FALSE | NULL
     ;

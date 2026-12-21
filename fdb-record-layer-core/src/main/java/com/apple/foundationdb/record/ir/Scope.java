@@ -191,6 +191,20 @@ final class Scope {
     private final TypeInference.Term continueState;
 
     /**
+     * The kind of the innermost loop around this scope, which a break or a continue without a value here belongs to,
+     * or {@link LoopKind#NONE} if neither can be here: outside of loops, in the end case and the stopped case of a
+     * consume, and in a function, a closure, or a stream block, which can run when the loop is not running.
+     */
+    @Nonnull
+    private final LoopKind loopKind;
+
+    /**
+     * Whether this is the scope of a function, a closure, or a stream block: a body that can run when the body around
+     * it does not run. A lookup that leaves such a scope cannot find a var, see {@link #isVarOfEnclosingBody}.
+     */
+    private final boolean isBody;
+
+    /**
      * The extern types and the type aliases declared in this scope, by name, see {@link NamedType}. Like
      * {@link #values}, they are declared while the statements of the scope are inferred. In the scope of a module,
      * they are the types of the module.
@@ -258,8 +272,11 @@ final class Scope {
     private Scope(@Nullable final Scope enclosing, @Nonnull final ImmutableMap<String, IGenericType> typeParameters,
                   @Nullable final TypeInference inference, final boolean isStatement,
                   @Nullable final TypeInference.Term yieldElementType, @Nullable final ReturnTarget returnTarget,
-                  @Nullable final TypeInference.Term continueState, @Nullable final ModuleBinding moduleBinding) {
+                  @Nullable final TypeInference.Term continueState, @Nonnull final LoopKind loopKind,
+                  final boolean isBody, @Nullable final ModuleBinding moduleBinding) {
         this.enclosing = enclosing;
+        this.loopKind = loopKind;
+        this.isBody = isBody;
         this.typeParameters = typeParameters;
         this.inference = inference;
         this.isStatement = isStatement;
@@ -298,7 +315,7 @@ final class Scope {
      */
     @Nonnull
     static Scope root(@Nonnull final Map<List<String>, ModuleBinding> libraryModules) {
-        final Scope root = new Scope(null, ImmutableMap.of(), null, false, null, null, null, null);
+        final Scope root = new Scope(null, ImmutableMap.of(), null, false, null, null, null, LoopKind.NONE, false, null);
         root.libraryModules = ImmutableMap.copyOf(libraryModules);
         return root;
     }
@@ -320,7 +337,7 @@ final class Scope {
                 newTypeParameters.stream().noneMatch(typeParameter -> lookupTypeParameter(typeParameter.name()).isPresent()),
                 "a type parameter must not have the name of a type parameter of an enclosing function");
         return new Scope(this, Maps.uniqueIndex(newTypeParameters, IGenericType::name), null, false, null, null, null,
-                null);
+                LoopKind.NONE, true, null);
     }
 
     /**
@@ -332,7 +349,8 @@ final class Scope {
      */
     @Nonnull
     Scope enterBody(@Nonnull final ReturnTarget target) {
-        return new Scope(this, ImmutableMap.of(), inference, false, yieldElementType, target, null, null);
+        return new Scope(this, ImmutableMap.of(), inference, false, yieldElementType, target, null, LoopKind.NONE,
+                false, null);
     }
 
     /**
@@ -345,7 +363,7 @@ final class Scope {
     @Nonnull
     Scope enterBlock() {
         return new Scope(this, ImmutableMap.of(), inference, false, yieldElementType, returnTarget, continueState,
-                null);
+                loopKind, false, null);
     }
 
     /**
@@ -357,12 +375,14 @@ final class Scope {
      *
      * @param newContinueState the type of the state of the consume for the value case of a consume with a state, or
      *        {@code null}
+     * @param newLoopKind the kind of loop that a break or a continue without a value in the case belongs to: the
+     *        consume for its value case, and {@link LoopKind#NONE} for its end case and its stopped case
      * @return a new scope enclosed by this one
      */
     @Nonnull
-    Scope enterConsumeCase(@Nullable final TypeInference.Term newContinueState) {
+    Scope enterConsumeCase(@Nullable final TypeInference.Term newContinueState, @Nonnull final LoopKind newLoopKind) {
         return new Scope(this, ImmutableMap.of(), inference, false, yieldElementType, returnTarget, newContinueState,
-                null);
+                newLoopKind, false, null);
     }
 
     /**
@@ -378,7 +398,21 @@ final class Scope {
     @Nonnull
     Scope enterForLoop(final boolean withInference) {
         return new Scope(this, ImmutableMap.of(), withInference ? inference : null, false, yieldElementType,
-                returnTarget, null, null);
+                returnTarget, null, LoopKind.FOR, false, null);
+    }
+
+    /**
+     * Returns the scope of a while loop nested in this one, which the body of the loop is nested in. As the scope of a
+     * for loop, it has the element type of yields and the target of returns of this scope, but no state of continues:
+     * a continue with a value gives the next state of a consume, and a while loop has no state.
+     *
+     * @param withInference whether the scope has the inference of this scope, or none, see {@link #enterForLoop}
+     * @return a new scope enclosed by this one
+     */
+    @Nonnull
+    Scope enterWhileLoop(final boolean withInference) {
+        return new Scope(this, ImmutableMap.of(), withInference ? inference : null, false, yieldElementType,
+                returnTarget, null, LoopKind.WHILE, false, null);
     }
 
     /**
@@ -391,7 +425,8 @@ final class Scope {
      */
     @Nonnull
     Scope enterBlockWithoutInference() {
-        return new Scope(this, ImmutableMap.of(), null, false, yieldElementType, returnTarget, continueState, null);
+        return new Scope(this, ImmutableMap.of(), null, false, yieldElementType, returnTarget, continueState, loopKind,
+                false, null);
     }
 
     /**
@@ -403,7 +438,7 @@ final class Scope {
      */
     @Nonnull
     Scope enterClosure() {
-        return new Scope(this, ImmutableMap.of(), inference, false, null, null, null, null);
+        return new Scope(this, ImmutableMap.of(), inference, false, null, null, null, LoopKind.NONE, true, null);
     }
 
     /**
@@ -416,7 +451,8 @@ final class Scope {
      */
     @Nonnull
     Scope enterStream(@Nonnull final TypeInference.Term elementType) {
-        return new Scope(this, ImmutableMap.of(), inference, false, elementType, null, null, null);
+        return new Scope(this, ImmutableMap.of(), inference, false, elementType, null, null, LoopKind.NONE, true,
+                null);
     }
 
     /**
@@ -430,7 +466,7 @@ final class Scope {
     Scope enterStatement(@Nonnull final TypeInference statementInference) {
         Preconditions.checkState(inference == null, "a statement of a closure joins the inference of its closure");
         return new Scope(this, ImmutableMap.of(), statementInference, true, yieldElementType, returnTarget,
-                continueState, null);
+                continueState, loopKind, false, null);
     }
 
     /**
@@ -444,7 +480,7 @@ final class Scope {
      */
     @Nonnull
     Scope enterModule(@Nonnull final ModuleBinding binding) {
-        return new Scope(this, ImmutableMap.of(), null, false, null, null, null, binding);
+        return new Scope(this, ImmutableMap.of(), null, false, null, null, null, LoopKind.NONE, false, binding);
     }
 
     /**
@@ -490,6 +526,17 @@ final class Scope {
     @Nullable
     TypeInference.Term continueState() {
         return continueState;
+    }
+
+    /**
+     * Returns the kind of the innermost loop around this scope, which a break or a continue without a value here
+     * belongs to.
+     *
+     * @return the kind of the loop, or {@link LoopKind#NONE} if no break and no continue without a value can be here
+     */
+    @Nonnull
+    LoopKind loopKind() {
+        return loopKind;
     }
 
     /**
@@ -796,7 +843,39 @@ final class Scope {
      * @param type the type of the variable, which can contain variables of the inference of this scope
      */
     void declareVariable(@Nonnull final String name, @Nonnull final TypeInference.Term type) {
-        declare(name, new VariableBinding(type, inference));
+        declare(name, new VariableBinding(type, inference, false));
+    }
+
+    /**
+     * Declares the variable of a var in this scope, see {@link #declareVariable}. An assignment can give the variable
+     * a new value, see {@link VariableBinding#isVar()}.
+     *
+     * @param name the name of the variable
+     * @param type the type of the variable, which can contain variables of the inference of this scope
+     */
+    void declareVar(@Nonnull final String name, @Nonnull final TypeInference.Term type) {
+        declare(name, new VariableBinding(type, inference, true));
+    }
+
+    /**
+     * Returns whether the newest value of the given name is a var of a body around the current one: whether the
+     * lookup leaves the scope of a function, a closure, or a stream block before it finds the var. Such a body can run
+     * when the body around it does not run, and a closure copies the values that it uses when the program creates it,
+     * so it cannot use a var of the body around it.
+     *
+     * @param name the name of the var
+     * @return {@code true} if the name stands for a var that a body around the current one declares
+     */
+    boolean isVarOfEnclosingBody(@Nonnull final String name) {
+        boolean leftBody = false;
+        for (Scope current = this; current != null; current = current.enclosing) {
+            final Binding binding = current.values.get(name);
+            if (binding != null) {
+                return leftBody && binding instanceof VariableBinding variable && variable.isVar();
+            }
+            leftBody = leftBody || current.isBody;
+        }
+        return false;
     }
 
     /**
@@ -1085,13 +1164,41 @@ final class Scope {
     }
 
     /**
-     * A variable, the variable of a let or a parameter, with its type.
+     * A variable, the variable of a let, of a var, or a parameter, with its type.
      *
      * @param type the type of the variable
      * @param owner the inference of the scope that declares the variable, which the type is a term of, or {@code null}
      *        if the type is known
+     * @param isVar whether the variable is the variable of a var, which an assignment can give a new value
      */
-    record VariableBinding(@Nonnull TypeInference.Term type, @Nullable TypeInference owner) implements Binding {
+    record VariableBinding(@Nonnull TypeInference.Term type, @Nullable TypeInference owner, boolean isVar)
+            implements Binding {
+    }
+
+    /**
+     * The kinds of loops that a break or a continue without a value can belong to.
+     */
+    enum LoopKind {
+        /**
+         * No loop: a break or a continue without a value cannot be here.
+         */
+        NONE,
+        /**
+         * A for loop.
+         */
+        FOR,
+        /**
+         * A while loop.
+         */
+        WHILE,
+        /**
+         * The value case of a consume without a state.
+         */
+        CONSUME,
+        /**
+         * The value case of a consume with a state, whose continue needs the next state.
+         */
+        CONSUME_WITH_STATE
     }
 
     /**

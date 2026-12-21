@@ -31,6 +31,11 @@ import com.apple.foundationdb.record.ir.fragments.ICheckedBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
 import com.apple.foundationdb.record.ir.fragments.IContinueFragment;
+import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.IBreakFragment;
+import com.apple.foundationdb.record.ir.fragments.IContinueLoopFragment;
+import com.apple.foundationdb.record.ir.fragments.IVarFragment;
+import com.apple.foundationdb.record.ir.fragments.IWhileFragment;
 import com.apple.foundationdb.record.ir.fragments.IControlFlowFragment;
 import com.apple.foundationdb.record.ir.fragments.IEnumType;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
@@ -240,8 +245,27 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      * The message of the exception if a continue is not in the value case of a consume with a state.
      */
     @Nonnull
-    private static final String CONTINUE_PLACE = "a continue must be in the value case of a consume with a state, and "
-            + "not in a for loop, a function, a closure, or a stream block within it";
+    private static final String CONTINUE_PLACE = "a continue with a value must be in the value case of a consume "
+            + "with a state, and not in a for loop, a while loop, a function, a closure, or a stream block within it";
+
+    /**
+     * The message of a break or a continue without a value outside of a loop.
+     */
+    private static final String LOOP_CONTROL_PLACE = "a break or a continue without a value must be in a while loop, "
+            + "a for loop, or the value case of a consume, and not in a function, a closure, or a stream block within "
+            + "it";
+
+    /**
+     * The message of a continue without a value in the value case of a consume with a state.
+     */
+    private static final String CONTINUE_NEEDS_STATE =
+            "a continue in the value case of a consume with a state needs a value, the next state";
+
+    /**
+     * The message of a closure, a stream block, or a function that uses a var of the body around it.
+     */
+    private static final String VAR_OF_ENCLOSING_BODY =
+            "a closure, a stream block, or a function cannot use a var of the body around it";
 
     /**
      * The message of the exception if the value of a continue does not have the type of the state of its consume.
@@ -1987,6 +2011,52 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         }
 
         /**
+         * Infers a var, as a let: the variable is declared after its expression is inferred, and its type is the type
+         * that the text states, or else the type of the expression. The fragment checks that the type has no function
+         * type and no stream type in it, once the inference is solved.
+         */
+        @Nonnull
+        @Override
+        public PendingStatement visitVarStatement(@Nonnull final FrlIrParser.VarStatementContext ctx) {
+            final FrlIrParser.VarDeclarationContext var = ctx.varDeclaration();
+            final IType statedType = var.type() == null ? null : type(var.type());
+            final Inferred value = infer(var.expression(),
+                    statedType == null ? null : TypeInference.known(statedType),
+                    "the expression of a var must be of the type stated for the variable or of a subtype of it");
+            final String name = name(var.identifier());
+            scope.declareVar(name, statedType == null ? value.type() : TypeInference.known(statedType));
+            return new PendingStatement(() -> {
+                final IExpressionFragment expression = value.builder().get();
+                return new IVarFragment(name, statedType == null ? expression.type() : statedType, expression);
+            }, null);
+        }
+
+        /**
+         * Infers an assignment. The name stands for a var of the current body, and the type of the variable is the
+         * context of the value, so the value can be of a subtype of it. As for a reference, the term of the variable is
+         * the term itself if the current inference declares the variable, and a copy of its resolved type otherwise.
+         */
+        @Nonnull
+        @Override
+        public PendingStatement visitAssignmentStatement(@Nonnull final FrlIrParser.AssignmentStatementContext ctx) {
+            final FrlIrParser.AssignmentContext assignment = ctx.assignment();
+            final String name = name(assignment.identifier());
+            final Scope.Binding binding = scope.lookupValue(name)
+                    .orElseThrow(() -> new IllegalArgumentException("unknown name"));
+            Preconditions.checkArgument(binding instanceof Scope.VariableBinding variable && variable.isVar(),
+                    "only the variable of a var can get a new value");
+            Preconditions.checkArgument(!scope.isVarOfEnclosingBody(name), VAR_OF_ENCLOSING_BODY);
+            final Scope.VariableBinding variable = (Scope.VariableBinding)binding;
+            final TypeInference.Term type = variable.owner() == null || variable.owner() == inference()
+                    ? variable.type()
+                    : TypeInference.known(TypeInference.resolve(variable.type()));
+            final Inferred value = infer(assignment.expression(), type,
+                    "the value of an assignment must be of the type of its variable or of a subtype of it");
+            return new PendingStatement(() -> new IAssignmentFragment(name, TypeInference.resolve(type),
+                    value.builder().get()), null);
+        }
+
+        /**
          * Infers a yield. The element type of the stream of the enclosing stream block is the context of the value, so
          * that, as for an argument, a literal or a closure takes its type from it.
          */
@@ -2058,12 +2128,30 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         @Nonnull
         @Override
         public PendingStatement visitContinueStatement(@Nonnull final FrlIrParser.ContinueStatementContext ctx) {
+            final FrlIrParser.ExpressionContext expression = ctx.continueValue().expression();
+            if (expression == null) {
+                // a continue without a value belongs to the innermost loop, see Scope.loopKind()
+                final Scope.LoopKind loopKind = scope.loopKind();
+                Preconditions.checkArgument(loopKind != Scope.LoopKind.CONSUME_WITH_STATE, CONTINUE_NEEDS_STATE);
+                Preconditions.checkArgument(loopKind != Scope.LoopKind.NONE, LOOP_CONTROL_PLACE);
+                return PendingStatement.built(new IContinueLoopFragment());
+            }
             final TypeInference.Term state = scope.continueState();
             if (state == null) {
                 throw new IllegalArgumentException(CONTINUE_PLACE);
             }
-            final Inferred value = infer(ctx.continueValue().expression(), state, CONTINUE_VALUE);
+            final Inferred value = infer(expression, state, CONTINUE_VALUE);
             return new PendingStatement(() -> new IContinueFragment(value.builder().get()), null);
+        }
+
+        /**
+         * Infers a break, which leaves the innermost loop around it, see {@code Scope.loopKind()}.
+         */
+        @Nonnull
+        @Override
+        public PendingStatement visitBreakStatement(@Nonnull final FrlIrParser.BreakStatementContext ctx) {
+            Preconditions.checkArgument(scope.loopKind() != Scope.LoopKind.NONE, LOOP_CONTROL_PLACE);
+            return PendingStatement.built(new IBreakFragment());
         }
 
         @Nonnull
@@ -2173,6 +2261,22 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         }
 
         /**
+         * Infers a while loop. The condition is a boolean, which is its context. The body is typed as the block of an
+         * if, in a scope of the loop, which a break or a continue in the body belongs to.
+         */
+        @Nonnull
+        @Override
+        public PendingStatement visitWhileStatement(@Nonnull final FrlIrParser.WhileStatementContext ctx) {
+            final FrlIrParser.WhileLoopContext loop = ctx.whileLoop();
+            final Inferred condition = infer(loop.conditionExpression(),
+                    TypeInference.known(new IPrimitiveType(IPrimitiveType.Kind.BOOLEAN, false)),
+                    "the condition of a while loop must be a boolean");
+            final Supplier<IBlockFragment> body = inScope(scope.enterWhileLoop(!hasOwnInference),
+                    () -> block(loop.block()));
+            return new PendingStatement(() -> new IWhileFragment(condition.builder().get(), body.get()), null);
+        }
+
+        /**
          * Infers a switch. Its value has no context. The builder looks up the names of the cases among the values of
          * the enum type of the value, once the value is typed, and the switch itself checks that its cases name every
          * value of the enum type or that it has a default case. The statements of the cases are typed as those of the
@@ -2262,16 +2366,17 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                 switch (name(consumeCase.kind)) {
                     case "value" -> {
                         Preconditions.checkArgument(valueCase == null && consumeCase.binding != null, CONSUME_CASES);
-                        valueCase = consumeCase(consumeCase, elementType, stateName, stateType, stateType);
+                        valueCase = consumeCase(consumeCase, elementType, stateName, stateType, stateType,
+                                stateType == null ? Scope.LoopKind.CONSUME : Scope.LoopKind.CONSUME_WITH_STATE);
                     }
                     case "end" -> {
                         Preconditions.checkArgument(endCase == null && consumeCase.binding == null, CONSUME_CASES);
-                        endCase = consumeCase(consumeCase, null, stateName, stateType, null);
+                        endCase = consumeCase(consumeCase, null, stateName, stateType, null, Scope.LoopKind.NONE);
                     }
                     case "stopped" -> {
                         Preconditions.checkArgument(stoppedCase == null && consumeCase.binding != null, CONSUME_CASES);
                         stoppedCase = consumeCase(consumeCase, TypeInference.known(IConsumeFragment.STOP_REASON_TYPE),
-                                stateName, stateType, null);
+                                stateName, stateType, null, Scope.LoopKind.NONE);
                     }
                     default -> throw new IllegalArgumentException(CONSUME_CASES);
                 }
@@ -2306,15 +2411,17 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
          * @param stateType the type of the state of the consume, or {@code null} if it has none
          * @param continueState the type of the state that a continue in the case gives: the type of the state for the
          *        value case of a consume with a state, and {@code null} for the other cases, which cannot continue
+         * @param loopKind the kind of loop that a break or a continue without a value in the case belongs to
          */
         @Nonnull
         private Supplier<IConsumeFragment.Case> consumeCase(@Nonnull final FrlIrParser.ConsumeCaseContext ctx,
                                                             @Nullable final TypeInference.Term bindingType,
                                                             @Nullable final String stateName,
                                                             @Nullable final TypeInference.Term stateType,
-                                                            @Nullable final TypeInference.Term continueState) {
+                                                            @Nullable final TypeInference.Term continueState,
+                                                            @Nonnull final Scope.LoopKind loopKind) {
             final String binding = ctx.binding == null ? null : name(ctx.binding);
-            final PendingStatements statements = inScope(scope.enterConsumeCase(continueState), () -> {
+            final PendingStatements statements = inScope(scope.enterConsumeCase(continueState, loopKind), () -> {
                 if (stateName != null) {
                     scope.declareVariable(stateName, Objects.requireNonNull(stateType));
                 }
@@ -2577,6 +2684,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                             scope.lookupModule(name).isPresent() ? MODULE_NOT_VALUE : "unknown name"));
             if (binding instanceof Scope.VariableBinding variable) {
                 Preconditions.checkArgument(ctx.typeArguments() == null, TYPE_ARGUMENTS);
+                Preconditions.checkArgument(!scope.isVarOfEnclosingBody(name), VAR_OF_ENCLOSING_BODY);
                 final TypeInference.Term type;
                 if (variable.owner() == null || variable.owner() == inference) {
                     type = variable.type();

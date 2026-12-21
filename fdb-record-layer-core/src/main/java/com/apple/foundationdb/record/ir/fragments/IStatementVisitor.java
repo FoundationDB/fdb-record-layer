@@ -56,6 +56,28 @@ public interface IStatementVisitor<R> {
 
     R visitResolvedLet(@Nonnull IResolvedLetFragment let);
 
+    /**
+     * Visits a var as checking gives it, with the name of its variable. Resolution replaces each one with a resolved
+     * var.
+     *
+     * @param var the var
+     * @return the result of the visit
+     */
+    R visitVar(@Nonnull IVarFragment var);
+
+    R visitResolvedVar(@Nonnull IResolvedVarFragment var);
+
+    /**
+     * Visits an assignment as checking gives it, with the name of its variable. Resolution replaces each one with a
+     * resolved assignment, which has the address of the variable.
+     *
+     * @param assignment the assignment
+     * @return the result of the visit
+     */
+    R visitAssignment(@Nonnull IAssignmentFragment assignment);
+
+    R visitResolvedAssignment(@Nonnull IResolvedAssignmentFragment assignment);
+
     R visitIf(@Nonnull IIfFragment anIf);
 
     /**
@@ -82,6 +104,8 @@ public interface IStatementVisitor<R> {
 
     R visitResolvedFor(@Nonnull IResolvedForFragment loop);
 
+    R visitWhile(@Nonnull IWhileFragment loop);
+
     /**
      * Visits a consume as checking gives it, with the names that it binds. Resolution replaces each one with a resolved
      * consume.
@@ -100,6 +124,10 @@ public interface IStatementVisitor<R> {
     R visitYieldBreak(@Nonnull IYieldBreakFragment yieldBreak);
 
     R visitContinue(@Nonnull IContinueFragment aContinue);
+
+    R visitContinueLoop(@Nonnull IContinueLoopFragment aContinue);
+
+    R visitBreak(@Nonnull IBreakFragment aBreak);
 
     /**
      * Visits a declaration: of a function, an overloaded function, a type, a type alias, a module, an import, or the

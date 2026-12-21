@@ -72,6 +72,7 @@ public final class IResolvedStreamBlockFragment implements IExpressionFragment {
                 "the type of each value that a stream block yields must be a subtype of its element type");
         Preconditions.checkArgument(body.returns().isEmpty(), "a stream block cannot return; a yield break ends it");
         Preconditions.checkArgument(body.continues().isEmpty(), "a continue must be in the value case of a consume");
+        Statements.checkNoLoopControls(body.statements());
         Preconditions.checkArgument(ImmutableSet.copyOf(this.captures).size() == this.captures.size(),
                 "a stream block must capture each variable once");
     }

@@ -22,6 +22,10 @@ package com.apple.foundationdb.record.ir.lowering;
 
 import com.apple.foundationdb.annotation.API;
 import com.apple.foundationdb.record.ir.fragments.ILetFragment;
+import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedVarFragment;
+import com.apple.foundationdb.record.ir.fragments.IVarFragment;
 import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
@@ -181,6 +185,21 @@ public final class Lowering extends FragmentRewriter {
 
     @Nonnull
     @Override
+    protected IStatementFragment rewriteVar(@Nonnull final IVarFragment var) {
+        // the variable is in scope from the next statement on, as the variable of a let is
+        final IExpressionFragment expression = rewriteExpression(var.expression());
+        return new IVarFragment(declare(var.name()), var.type(), expression);
+    }
+
+    @Nonnull
+    @Override
+    protected IStatementFragment rewriteAssignment(@Nonnull final IAssignmentFragment assignment) {
+        final IExpressionFragment expression = rewriteExpression(assignment.expression());
+        return new IAssignmentFragment(newNameOf(assignment.name()), assignment.type(), expression);
+    }
+
+    @Nonnull
+    @Override
     protected IStatementFragment rewriteIfLet(@Nonnull final IIfLetFragment ifLet) {
         final IExpressionFragment value = rewriteExpression(ifLet.value());
         enterScope();
@@ -257,6 +276,18 @@ public final class Lowering extends FragmentRewriter {
     @Nonnull
     @Override
     protected IStatementFragment rewriteResolvedLet(@Nonnull final IResolvedLetFragment let) {
+        throw new IllegalArgumentException("lowering comes before resolution, so a program has no resolved fragments");
+    }
+
+    @Nonnull
+    @Override
+    protected IStatementFragment rewriteResolvedVar(@Nonnull final IResolvedVarFragment var) {
+        throw new IllegalArgumentException("lowering comes before resolution, so a program has no resolved fragments");
+    }
+
+    @Nonnull
+    @Override
+    protected IStatementFragment rewriteResolvedAssignment(@Nonnull final IResolvedAssignmentFragment assignment) {
         throw new IllegalArgumentException("lowering comes before resolution, so a program has no resolved fragments");
     }
 

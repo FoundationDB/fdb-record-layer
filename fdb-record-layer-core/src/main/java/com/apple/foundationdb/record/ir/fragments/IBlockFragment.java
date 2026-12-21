@@ -140,14 +140,15 @@ public sealed interface IBlockFragment extends IFragment permits ICheckedBlockFr
      * expression of such a type, or it cannot complete normally, so that every path gives a value. Neither kind of body
      * can yield, consume, or continue, also not in the blocks of its statements of control flow: a yield belongs to a
      * stream block, a consume stops the stream block it is in when the consumed stream stops, and a continue belongs to
-     * a consume, while a function or a closure can be called when no stream block is running.
+     * a consume, while a function or a closure can be called when no stream block is running. A break and a continue
+     * without a value are only in the loops of the body, since no loop is around the body.
      *
      * @param resultType the result type of the function or the closure
      * @return {@code true} if this block does not yield or consume, and if it gives a value of a subtype of the result
      *         type on every path, or the result type is {@code void} and no return has a value
      */
     default boolean isBodyOf(@Nonnull final IType resultType) {
-        if (Statements.hasStreamStatements(statements())) {
+        if (Statements.hasStreamStatements(statements()) || Statements.loopControls(statements()).findAny().isPresent()) {
             return false;
         }
         final List<IReturnFragment> returns = returns();

@@ -185,7 +185,7 @@ class ScopeTest {
         inner.declareVariable("x", INT_TERM);
         // a function is held by its declaration, which a reference to the function refers to
         assertThat(inner.lookupValue("f")).contains(new Scope.FunctionBinding(IDENTITY));
-        assertThat(inner.lookupValue("x")).contains(new Scope.VariableBinding(INT_TERM, null));
+        assertThat(inner.lookupValue("x")).contains(new Scope.VariableBinding(INT_TERM, null, false));
         assertThat(outer.lookupValue("x")).isEmpty();
         assertThat(inner.exit().lookupValue("x")).isEmpty();
     }
@@ -196,8 +196,8 @@ class ScopeTest {
         outer.declareVariable("x", INT_TERM);
         final Scope inner = outer.enterBlock();
         inner.declareVariable("x", STRING_TERM);
-        assertThat(inner.lookupValue("x")).contains(new Scope.VariableBinding(STRING_TERM, null));
-        assertThat(inner.exit().lookupValue("x")).contains(new Scope.VariableBinding(INT_TERM, null));
+        assertThat(inner.lookupValue("x")).contains(new Scope.VariableBinding(STRING_TERM, null, false));
+        assertThat(inner.exit().lookupValue("x")).contains(new Scope.VariableBinding(INT_TERM, null, false));
     }
 
     @Test
@@ -208,7 +208,7 @@ class ScopeTest {
         inner.declareVariable("f", INT_TERM);
         // a dot call calls a function, so a variable of the name hides the function only from other lookups
         assertThat(inner.lookupFunction("f")).contains(new Scope.FunctionBinding(IDENTITY));
-        assertThat(inner.lookupValue("f")).contains(new Scope.VariableBinding(INT_TERM, null));
+        assertThat(inner.lookupValue("f")).contains(new Scope.VariableBinding(INT_TERM, null, false));
         assertThat(Scope.root().lookupFunction("f")).isEmpty();
     }
 
@@ -233,7 +233,7 @@ class ScopeTest {
         scope.declareVariable("range", INT_TERM);
         assertThat(scope.lookupTypeParameter("T")).isEmpty();
         assertThat(scope.lookupType("range")).contains(new IExternType(RANGE, false));
-        assertThat(scope.lookupValue("range")).contains(new Scope.VariableBinding(INT_TERM, null));
+        assertThat(scope.lookupValue("range")).contains(new Scope.VariableBinding(INT_TERM, null, false));
         assertThat(scope.enterFunction(ImmutableList.of(U)).lookupValue("U")).isEmpty();
     }
 
@@ -294,14 +294,14 @@ class ScopeTest {
         statement.declareTypeAlias(new ITypeAliasFragment("row", INT));
         // what a statement declares is visible after it, and a variable belongs to the inference of its statement
         assertThat(statement.exit()).isSameAs(block);
-        assertThat(block.lookupValue("x")).contains(new Scope.VariableBinding(INT_TERM, inference));
+        assertThat(block.lookupValue("x")).contains(new Scope.VariableBinding(INT_TERM, inference, false));
         assertThat(block.lookupValue("f")).isPresent();
         assertThat(block.lookupType("range")).isPresent();
         assertThat(block.lookupType("row")).contains(INT);
         // a closure's variable belongs to the inference of the closure's statement too
         final Scope closure = statement.enterClosure();
         closure.declareVariable("y", STRING_TERM);
-        assertThat(closure.lookupValue("y")).contains(new Scope.VariableBinding(STRING_TERM, inference));
+        assertThat(closure.lookupValue("y")).contains(new Scope.VariableBinding(STRING_TERM, inference, false));
     }
 
     @Test

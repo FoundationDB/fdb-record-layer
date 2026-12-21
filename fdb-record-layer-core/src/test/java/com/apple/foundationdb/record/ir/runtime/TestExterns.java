@@ -179,6 +179,18 @@ public final class TestExterns {
                 CompletableFuture.completedFuture(Objects.equals(arguments.get(0), arguments.get(1)));
     }
 
+    /**
+     * Gives whether the first argument is greater than the second.
+     *
+     * @param specialization the specialization
+     * @return the call site
+     */
+    @Nonnull
+    public static CallSite greater(@Nonnull final Specialization specialization) {
+        return (execution, arguments) ->
+                CompletableFuture.completedFuture((Integer)arguments.get(0) > (Integer)arguments.get(1));
+    }
+
     @Nonnull
     public static CallSite isPositive(@Nonnull final Specialization specialization) {
         return (execution, arguments) -> CompletableFuture.completedFuture((Integer)arguments.get(0) > 0);

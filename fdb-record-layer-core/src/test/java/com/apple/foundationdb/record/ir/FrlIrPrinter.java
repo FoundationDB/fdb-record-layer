@@ -26,6 +26,13 @@ import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
 import com.apple.foundationdb.record.ir.fragments.IContinueFragment;
+import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.IBreakFragment;
+import com.apple.foundationdb.record.ir.fragments.IContinueLoopFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedVarFragment;
+import com.apple.foundationdb.record.ir.fragments.IVarFragment;
+import com.apple.foundationdb.record.ir.fragments.IWhileFragment;
 import com.apple.foundationdb.record.ir.fragments.IEnumType;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
 import com.apple.foundationdb.record.ir.fragments.IExpressionVisitor;
@@ -320,6 +327,43 @@ public final class FrlIrPrinter {
         public String visitResolvedLet(@Nonnull final IResolvedLetFragment let) {
             final String value = expression(let.expression());
             return "let " + slot(nextSlot++) + " = " + value;
+        }
+
+        @Override
+        public String visitVar(@Nonnull final IVarFragment var) {
+            final String type = var.type().equals(var.expression().type()) ? "" : ": " + var.type();
+            return "var " + var.name() + type + " = " + expression(var.expression());
+        }
+
+        @Override
+        public String visitResolvedVar(@Nonnull final IResolvedVarFragment var) {
+            final String value = expression(var.expression());
+            return "var " + slot(nextSlot++) + " = " + value;
+        }
+
+        @Override
+        public String visitAssignment(@Nonnull final IAssignmentFragment assignment) {
+            return assignment.name() + " = " + expression(assignment.expression());
+        }
+
+        @Override
+        public String visitResolvedAssignment(@Nonnull final IResolvedAssignmentFragment assignment) {
+            return expression(assignment.target()) + " = " + expression(assignment.expression());
+        }
+
+        @Override
+        public String visitWhile(@Nonnull final IWhileFragment loop) {
+            return "while " + expression(loop.condition()) + " " + block(loop.body(), 0);
+        }
+
+        @Override
+        public String visitBreak(@Nonnull final IBreakFragment aBreak) {
+            return "break";
+        }
+
+        @Override
+        public String visitContinueLoop(@Nonnull final IContinueLoopFragment aContinue) {
+            return "continue";
         }
 
         @Override

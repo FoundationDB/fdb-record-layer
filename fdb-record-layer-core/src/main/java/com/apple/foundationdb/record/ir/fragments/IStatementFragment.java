@@ -26,8 +26,8 @@ import javax.annotation.Nonnull;
 
 /**
  * A statement in a block or a program: a function, defined or declared, an overloaded function, a type declaration, a
- * type alias, the package statement of a program, a module with or without its members, an import, a let,
- * a yield or a yield break, a return, a statement of control flow, or an expression. An expression on its own is
+ * type alias, the package statement of a program, a module with or without its members, an import, a let, a var, an
+ * assignment, a yield or a yield break, a return, a continue, a break, a statement of control flow, or an expression. An expression on its own is
  * evaluated for its effect, and as the only statement of a block it is the value of the block. Resolution replaces
  * each let with a resolved let, which has no name, see {@link IResolvedLetFragment}.
  */
@@ -35,8 +35,9 @@ import javax.annotation.Nonnull;
 public sealed interface IStatementFragment extends IFragment
         permits IFunctionFragment, IOverloadedFunctionFragment, ITypeDeclarationFragment, ITypeAliasFragment,
                 IPackageStatementFragment, IModuleFragment, IModuleBlockFragment, IImportFragment,
-                ILetFragment, IResolvedLetFragment, IYieldFragment, IYieldBreakFragment,
-                IReturnFragment, IContinueFragment, IControlFlowFragment, IExpressionFragment {
+                ILetFragment, IResolvedLetFragment, IVarFragment, IResolvedVarFragment, IAssignmentFragment,
+                IResolvedAssignmentFragment, IYieldFragment, IYieldBreakFragment, IReturnFragment, IContinueFragment,
+                IBreakFragment, IContinueLoopFragment, IControlFlowFragment, IExpressionFragment {
     /**
      * Calls the method of the visitor for the kind of this statement.
      *

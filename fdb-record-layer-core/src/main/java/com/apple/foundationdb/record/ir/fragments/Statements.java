@@ -34,6 +34,18 @@ import java.util.stream.Stream;
  * checks of for loops and consumes are here too, because both kinds of each statement share them.
  */
 final class Statements {
+    /**
+     * The message of a continue with a value in a for loop or a while loop.
+     */
+    static final String CONTINUE_WITH_VALUE_IN_LOOP = "a continue with a value gives the next state of a consume, so it "
+            + "cannot be in a for loop or a while loop";
+
+    /**
+     * The message of a break or a continue without a value outside of a loop.
+     */
+    static final String LOOP_CONTROL_OUTSIDE_LOOP = "a break or a continue without a value must be in a while loop, a "
+            + "for loop, or the value case of a consume";
+
     private Statements() {
     }
 
@@ -65,6 +77,7 @@ final class Statements {
         Preconditions.checkArgument(!hasStreamStatements(statements),
                 "a yield, a yield break, a consume, and a continue must be in a stream block");
         Preconditions.checkArgument(!hasReturns(statements), "a return must be in a function or a closure");
+        checkNoLoopControls(statements);
     }
 
     /**
@@ -79,7 +92,30 @@ final class Statements {
     static void checkFor(@Nonnull final IExpressionFragment sequence, @Nonnull final IBlockFragment body) {
         Preconditions.checkArgument(sequence.type() instanceof IArrayType arrayType && !arrayType.isNullable(),
                 "a for loop must iterate over an array that is not nullable");
-        Preconditions.checkArgument(body.continues().isEmpty(), "a continue cannot be in a for loop");
+        checkLoopBody(body);
+    }
+
+    /**
+     * Checks the body of a for loop or a while loop. The body has no continue with a value: such a continue gives the
+     * next state of a consume, and a for loop or a while loop has no state. A break and a continue without a value in
+     * the body belong to the loop.
+     *
+     * @param body the body of the loop
+     * @throws IllegalArgumentException if the body has a continue with a value
+     */
+    static void checkLoopBody(@Nonnull final IBlockFragment body) {
+        Preconditions.checkArgument(body.continues().isEmpty(), CONTINUE_WITH_VALUE_IN_LOOP);
+    }
+
+    /**
+     * Checks that statements have no break and no continue without a value outside of a loop, see
+     * {@link #loopControls}. The body of a program, a function, a closure, or a stream block has no loop around it.
+     *
+     * @param statements the statements of the body
+     * @throws IllegalArgumentException if a break or a continue without a value is outside of a loop
+     */
+    static void checkNoLoopControls(@Nonnull final List<IStatementFragment> statements) {
+        Preconditions.checkArgument(loopControls(statements).findAny().isEmpty(), LOOP_CONTROL_OUTSIDE_LOOP);
     }
 
     /**
@@ -111,6 +147,10 @@ final class Statements {
         Preconditions.checkArgument((endCase == null || endCase.continues().isEmpty())
                         && stoppedCase.continues().isEmpty(),
                 "only the value case of a consume can continue; the loop ends in the end case and the stopped case");
+        Preconditions.checkArgument((endCase == null || loopControls(endCase.statements()).findAny().isEmpty())
+                        && loopControls(stoppedCase.statements()).findAny().isEmpty(),
+                "a break or a continue without a value must be in the value case of a consume; the loop ends in "
+                        + "the end case and the stopped case");
         if (stateType == null) {
             Preconditions.checkArgument(valueCase.continues().isEmpty(),
                     "only a consume with a state can continue, which gives the state for the next element");
@@ -120,6 +160,9 @@ final class Statements {
             Preconditions.checkArgument(!valueCase.completesNormally(),
                     "the value case of a consume with a state must end with a continue or a yield break on every "
                             + "path");
+            Preconditions.checkArgument(loopControls(valueCase.statements())
+                            .noneMatch(IContinueLoopFragment.class::isInstance),
+                    "a continue in the value case of a consume with a state needs a value, the next state");
             Preconditions.checkArgument(valueCase.continues()
                             .stream()
                             .allMatch(continueStatement -> continueStatement.value().type().isSubtypeOf(stateType)),
@@ -140,7 +183,8 @@ final class Statements {
      */
     static boolean completesNormally(@Nonnull final IStatementFragment statement) {
         if (statement instanceof IReturnFragment || statement instanceof IYieldBreakFragment
-                || statement instanceof IContinueFragment) {
+                || statement instanceof IContinueFragment || statement instanceof IBreakFragment
+                || statement instanceof IContinueLoopFragment) {
             return false;
         }
         if (statement instanceof IIfFragment conditional) {
@@ -158,11 +202,14 @@ final class Statements {
         if (statement instanceof ISwitchFragment switchStatement) {
             return switchStatement.blocks().stream().anyMatch(IBlockFragment::completesNormally);
         }
+        // a break in the value case leaves the loop of a consume without its end case
         if (statement instanceof IConsumeFragment consume) {
-            return consume.endCase().isEmpty() || consume.endCase().get().body().completesNormally();
+            return consume.endCase().isEmpty() || consume.endCase().get().body().completesNormally()
+                    || hasBreak(consume.valueCase().body().statements());
         }
         if (statement instanceof IResolvedConsumeFragment consume) {
-            return consume.endCase().isEmpty() || consume.endCase().get().completesNormally();
+            return consume.endCase().isEmpty() || consume.endCase().get().completesNormally()
+                    || hasBreak(consume.valueCase().statements());
         }
         return true;
     }
@@ -211,6 +258,37 @@ final class Statements {
                         .stream()
                         .flatMap(block -> runningStatements(block.statements())))
                 : Stream.of(statement));
+    }
+
+    /**
+     * Returns the breaks and the continues without a value of statements that belong to a loop around the statements:
+     * those among them, and those in the blocks of their ifs, if lets, and switches. The breaks and the continues in
+     * the body of a while loop or a for loop, or in the cases of a consume, belong to that loop.
+     *
+     * @param statements the statements
+     * @return the breaks and the continues without a value, in order
+     */
+    @Nonnull
+    static Stream<IStatementFragment> loopControls(@Nonnull final List<IStatementFragment> statements) {
+        return statements.stream().flatMap(statement -> {
+            if (statement instanceof IBreakFragment || statement instanceof IContinueLoopFragment) {
+                return Stream.of(statement);
+            }
+            if (statement instanceof IIfFragment || statement instanceof IIfLetFragment
+                    || statement instanceof IResolvedIfLetFragment || statement instanceof ISwitchFragment) {
+                return ((IControlFlowFragment)statement).blocks()
+                        .stream()
+                        .flatMap(block -> loopControls(block.statements()));
+            }
+            return Stream.empty();
+        });
+    }
+
+    /**
+     * Returns whether statements have a break that leaves the loop around them, see {@link #loopControls}.
+     */
+    private static boolean hasBreak(@Nonnull final List<IStatementFragment> statements) {
+        return loopControls(statements).anyMatch(IBreakFragment.class::isInstance);
     }
 
     /**

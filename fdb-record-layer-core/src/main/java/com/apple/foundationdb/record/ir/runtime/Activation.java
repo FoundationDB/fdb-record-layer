@@ -43,6 +43,14 @@ import com.apple.foundationdb.record.ir.fragments.IForFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionCallFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IIfFragment;
+import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.IBreakFragment;
+import com.apple.foundationdb.record.ir.fragments.IContinueLoopFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedVarFragment;
+import com.apple.foundationdb.record.ir.fragments.IVarFragment;
+import com.apple.foundationdb.record.ir.fragments.IWhileFragment;
+import com.apple.foundationdb.record.ir.resolution.FragmentRewriter;
 import com.apple.foundationdb.record.ir.fragments.IIfLetFragment;
 import com.apple.foundationdb.record.ir.fragments.ILiteralFragment;
 import com.apple.foundationdb.record.ir.fragments.IMetaConstructorFragment;
@@ -85,6 +93,7 @@ import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
@@ -116,7 +125,8 @@ import java.util.function.Supplier;
  * <p>Environments are immutable: a step creates a new environment, with the next position, instead of changing the
  * old one. So a reference to the top environment is a snapshot of the whole position, and the continuation of a result
  * of a stream block keeps one, see {@link StreamBlockContinuation}. Only the slots of one run of a block are shared by
- * the environments of that run, and each slot is written once, before any statement can read it.</p>
+ * the environments of that run. The slot of a {@code let} is written once, before any statement can read it. The slot
+ * of a var changes with each assignment, so a continuation copies the values of the vars when it is created.</p>
  *
  * <p>The continuation of a result of a stream block holds the state of the stream block at the yield. For each consume
  * that is running, it also holds the continuation that the input of the consume returned with the current element,
@@ -127,10 +137,18 @@ import java.util.function.Supplier;
  * <p>A continuation has a byte form, see {@link StreamBlockContinuation}, which a run of the program in another
  * transaction resumes from. The bytes hold the path from the body of the stream block to the position, and only the
  * values on the path that a resume cannot compute again: the state of each consume, the element of each value case,
- * the index of each for loop, the reason of a stopped case, and the continuations of the inputs. A resume replays the
- * path, see {@link #replay}: it computes the {@code let}s on the path again, opens the inputs of the consumes on the
- * path after their last results, and finishes each value case on the path with the element from the continuation. A
- * guarded consume first reads its element again, see {@link IConsumeFragment#isGuarded()}.</p>
+ * the index of each for loop, the reason of a stopped case, the continuations of the inputs, the value of each var, and
+ * the inputs of the vars, see {@link #record}. A resume replays the path, see {@link #replay}: it computes the
+ * {@code let}s on the path again, opens the inputs of the consumes on the path after their last results, and finishes
+ * each value case on the path with the element from the continuation. A guarded consume first reads its element again,
+ * see {@link IConsumeFragment#isGuarded()}.</p>
+ *
+ * <p>A resume computes a statement again with the values that the vars had when the statement ran first: a
+ * {@code let}, the value of an if let, the array of a for loop, and the stream of a consume. So when such a statement
+ * reads vars, the run records their values, the inputs of the statement, and the continuation holds them. The replay
+ * writes them to the slots of the vars before it computes the statement. At the end of the replay, each var has the
+ * value from the continuation. The inputs of a statement are only the vars that its expression reads itself: a
+ * {@code let} that reads another {@code let} gets its value right, since the replay computed the other one first.</p>
  */
 final class Activation {
     @Nonnull
@@ -384,7 +402,8 @@ final class Activation {
         for (int i = 0; i < boundValues.size(); i++) {
             slots[i] = boundValues.get(i);
         }
-        top = new Environment(parent, statements, 0, slots, owner, boundValues.size(), 0);
+        top = new Environment(parent, statements, 0, slots, new Object[statements.size()][], owner,
+                boundValues.size(), 0);
     }
 
     /**
@@ -527,6 +546,238 @@ final class Activation {
     }
 
     /**
+     * Records the inputs of a statement that a resume computes again: the values of the vars that its expression reads,
+     * see {@link Activation}. Only the run of a stream block records, since only a stream block has continuations.
+     *
+     * @param environment the environment of the statement
+     * @param index the index of the statement in its block
+     */
+    private void record(@Nonnull final Environment environment, final int index) {
+        if (streamBlock == null) {
+            return;
+        }
+        final List<IResolvedLocalReferenceFragment> reads = varReads(environment, index);
+        if (reads.isEmpty()) {
+            return;
+        }
+        final Object[] values = new Object[reads.size()];
+        for (int i = 0; i < reads.size(); i++) {
+            values[i] = environment.at(reads.get(i).depth()).slots[reads.get(i).slot()];
+        }
+        environment.inputs[index] = values;
+    }
+
+    /**
+     * Returns the references to vars that the expression of a statement reads itself, in the order of the expression,
+     * once for each var: the expression of a {@code let}, the value of an if let, the array of a for loop, or the
+     * stream of a consume. A closure or a stream block in the expression cannot use a var, so the references in their
+     * bodies do not count.
+     *
+     * @param environment the environment of the statement
+     * @param index the index of the statement in its block
+     */
+    @Nonnull
+    private static List<IResolvedLocalReferenceFragment> varReads(@Nonnull final Environment environment,
+                                                                  final int index) {
+        final IStatementFragment statement = environment.statements.get(index);
+        final IExpressionFragment expression;
+        if (statement instanceof IResolvedLetFragment let) {
+            expression = let.expression();
+        } else if (statement instanceof IResolvedIfLetFragment ifLet) {
+            expression = ifLet.value();
+        } else if (statement instanceof IResolvedForFragment loop) {
+            expression = loop.sequence();
+        } else if (statement instanceof IResolvedConsumeFragment consume) {
+            expression = consume.stream();
+        } else {
+            return Collections.emptyList();
+        }
+        final List<IResolvedLocalReferenceFragment> reads = new ArrayList<>();
+        new FragmentRewriter() {
+            @Nonnull
+            @Override
+            protected IExpressionFragment rewriteResolvedReference(@Nonnull final IResolvedReferenceFragment reference) {
+                if (reference instanceof IResolvedLocalReferenceFragment local && !reads.contains(local)
+                        && isVarSlot(environment.at(local.depth()), local.slot())) {
+                    reads.add(local);
+                }
+                return reference;
+            }
+
+            @Nonnull
+            @Override
+            protected IExpressionFragment rewriteResolvedClosure(@Nonnull final IResolvedClosureFragment closure) {
+                return closure;
+            }
+
+            @Nonnull
+            @Override
+            protected IExpressionFragment rewriteResolvedStreamBlock(
+                    @Nonnull final IResolvedStreamBlockFragment block) {
+                return block;
+            }
+        }.rewriteExpression(expression);
+        return reads;
+    }
+
+    /**
+     * Returns whether a slot of the run of a block is the slot of a var.
+     */
+    private static boolean isVarSlot(@Nonnull final Environment environment, final int slot) {
+        return varSlots(environment.statements, environment.firstLetSlot).stream()
+                .anyMatch(varSlot -> varSlot.slot() == slot);
+    }
+
+    /**
+     * Returns the vars of a block: the index of the statement of each var, its slot, and its type. The {@code let}s and
+     * the vars of a block have the slots after the variables that the construct of the block binds, in the order of
+     * the statements, see {@link SlotLayout}.
+     *
+     * @param statements the statements of the block
+     * @param firstLetSlot the slot of the first {@code let} or var of the block
+     */
+    @Nonnull
+    static List<VarSlot> varSlots(@Nonnull final List<IStatementFragment> statements, final int firstLetSlot) {
+        final List<VarSlot> varSlots = new ArrayList<>();
+        int count = 0;
+        for (int i = 0; i < statements.size(); i++) {
+            final IStatementFragment statement = statements.get(i);
+            if (statement instanceof IResolvedVarFragment var) {
+                varSlots.add(new VarSlot(i, firstLetSlot + count, var.type()));
+                count++;
+            } else if (statement instanceof IResolvedLetFragment) {
+                count++;
+            }
+        }
+        return varSlots;
+    }
+
+    /**
+     * A var of a block, see {@link #varSlots}.
+     *
+     * @param statementIndex the index of the statement of the var in its block
+     * @param slot the slot of the var
+     * @param type the type of the var
+     */
+    record VarSlot(int statementIndex, int slot, @Nonnull IType type) {
+    }
+
+    /**
+     * The vars of one block on the path of a continuation: the values of the vars that the block declared before its
+     * position, and the inputs of the statements before its position that read vars, see {@link #record}. The byte form
+     * is a tuple of two tuples: the tuple forms of the values in the order of the slots, and for each statement with
+     * inputs, its index and the tuple forms of its inputs in the order of {@link #varReads}.
+     *
+     * @param next the index of the next statement of the block in the continuation: the vars before it have values
+     * @param values the values of the vars, in the order of their slots
+     * @param inputs the inputs of the statements, by the index of the statement
+     */
+    private record VarData(int next, @Nonnull List<Object> values, @Nonnull Map<Integer, Object[]> inputs) {
+        /**
+         * The tuple of a block without vars and without inputs, which a new run of a block has.
+         */
+        @Nonnull
+        static final Tuple NONE = Tuple.from(Tuple.from(), Tuple.from());
+
+        /**
+         * Returns the tuple form of the vars of a block at a position, with the values that the continuation copied.
+         *
+         * @param environment the environment of the block
+         * @param next the index of the next statement of the block in the continuation
+         * @param values the values of the vars of the block when the continuation was created, by slot
+         */
+        @Nonnull
+        static Tuple encode(@Nonnull final Environment environment, final int next, @Nonnull final Object[] values,
+                            @Nonnull final ExecutableProgram program) {
+            final List<Object> encodedValues = new ArrayList<>();
+            for (final VarSlot varSlot : varSlots(environment.statements, environment.firstLetSlot)) {
+                if (varSlot.statementIndex() < next) {
+                    encodedValues.add(TupleValues.encode(varSlot.type(), values[varSlot.slot()], program));
+                }
+            }
+            final List<Object> encodedInputs = new ArrayList<>();
+            for (int i = 0; i < Math.min(next, environment.inputs.length); i++) {
+                final Object[] inputs = environment.inputs[i];
+                if (inputs != null) {
+                    final List<IResolvedLocalReferenceFragment> reads = varReads(environment, i);
+                    final List<Object> encoded = new ArrayList<>(inputs.length);
+                    for (int j = 0; j < inputs.length; j++) {
+                        encoded.add(TupleValues.encode(reads.get(j).type(), inputs[j], program));
+                    }
+                    encodedInputs.add(Tuple.from(i, Tuple.fromList(encoded)));
+                }
+            }
+            return Tuple.from(Tuple.fromList(encodedValues), Tuple.fromList(encodedInputs));
+        }
+
+        /**
+         * Returns the vars of a block from their tuple form, see {@link #encode}.
+         *
+         * @param environment the environment of the block, which the replay has just created
+         * @param next the index of the next statement of the block in the continuation
+         */
+        @Nonnull
+        static VarData decode(@Nonnull final Activation activation, @Nonnull final Environment environment,
+                              final int next, @Nonnull final Tuple vars) {
+            final ExecutableProgram program = activation.execution.program();
+            final Tuple encodedValues = vars.getNestedTuple(0);
+            final List<Object> values = new ArrayList<>();
+            int position = 0;
+            for (final VarSlot varSlot : varSlots(environment.statements, environment.firstLetSlot)) {
+                if (varSlot.statementIndex() < next) {
+                    values.add(TupleValues.decode(varSlot.type(), encodedValues.get(position++), program));
+                }
+            }
+            final Map<Integer, Object[]> inputs = new HashMap<>();
+            // a tuple gives its nested tuples as lists from getItems, so the entries are read by their positions
+            final Tuple encodedInputs = vars.getNestedTuple(1);
+            for (int k = 0; k < encodedInputs.size(); k++) {
+                final Tuple entry = encodedInputs.getNestedTuple(k);
+                final int index = (int)entry.getLong(0);
+                final List<IResolvedLocalReferenceFragment> reads = varReads(environment, index);
+                final Tuple encoded = entry.getNestedTuple(1);
+                final Object[] decoded = new Object[reads.size()];
+                for (int j = 0; j < reads.size(); j++) {
+                    decoded[j] = TupleValues.decode(reads.get(j).type(), encoded.get(j), program);
+                }
+                inputs.put(index, decoded);
+            }
+            return new VarData(next, values, inputs);
+        }
+
+        /**
+         * Writes the inputs of a statement to the slots of the vars that it reads, before the replay computes the
+         * statement again, and records them for the continuations of the resumed run.
+         *
+         * @param environment the environment of the statement
+         * @param index the index of the statement in its block
+         */
+        void restoreInputs(@Nonnull final Environment environment, final int index) {
+            final Object[] values = inputs.get(index);
+            if (values == null) {
+                return;
+            }
+            final List<IResolvedLocalReferenceFragment> reads = varReads(environment, index);
+            for (int i = 0; i < reads.size(); i++) {
+                environment.at(reads.get(i).depth()).slots[reads.get(i).slot()] = values[i];
+            }
+            environment.inputs[index] = values;
+        }
+
+        /**
+         * Writes the values of the vars of the block to their slots.
+         */
+        void restoreValues(@Nonnull final Environment environment) {
+            int position = 0;
+            for (final VarSlot varSlot : varSlots(environment.statements, environment.firstLetSlot)) {
+                if (varSlot.statementIndex() < next) {
+                    environment.slots[varSlot.slot()] = values.get(position++);
+                }
+            }
+        }
+    }
+
+    /**
      * Rebuilds the position of a continuation, see {@link StreamBlockContinuation}, before the run continues from it.
      * The body of the stream block is the top when the replay starts. For each block on the path, the replay computes
      * the {@code let}s before the statement that started the next block again. It skips the other statements before
@@ -551,7 +802,11 @@ final class Activation {
      */
     @Nonnull
     private CompletableFuture<Void> replay(@Nonnull final Tuple continuation) {
-        return replay(Objects.requireNonNull(top), (int)continuation.getLong(1), continuation, 2);
+        final List<Runnable> varValues = new ArrayList<>();
+        return replay(Objects.requireNonNull(top), (int)continuation.getLong(1), continuation.getNestedTuple(2),
+                continuation, 3, varValues)
+                // the vars get the values of the position once the replay has computed everything on the path
+                .thenRun(() -> varValues.forEach(Runnable::run));
     }
 
     /**
@@ -559,46 +814,61 @@ final class Activation {
      * the continuation on.
      *
      * @param next the index of the next statement of the block at the position
-     * @param continuation the continuation, whose items from the third on are the frames of the path
+     * @param vars the values of the vars of the block and the inputs of its statements, see {@link VarData}
+     * @param continuation the continuation, whose items from the fourth on are the frames of the path
      * @param position the position of the frame of the next block in the continuation
+     * @param varValues the steps that give the vars of the blocks of the path their values, which run at the end
      */
     @Nonnull
     private CompletableFuture<Void> replay(@Nonnull final Environment environment, final int next,
-                                           @Nonnull final Tuple continuation, final int position) {
+                                           @Nonnull final Tuple vars, @Nonnull final Tuple continuation,
+                                           final int position, @Nonnull final List<Runnable> varValues) {
+        final VarData data = VarData.decode(this, environment, next, vars);
+        varValues.add(() -> data.restoreValues(environment));
         // before the last block of the path, the statement before the next one started the next block of the path
         final boolean isLast = position == continuation.size();
-        return computeLets(environment, isLast ? next : next - 1).thenCompose(atStatement -> {
+        return computeLets(environment, isLast ? next : next - 1, data).thenCompose(atStatement -> {
             if (isLast) {
                 top = atStatement;
                 return AsyncUtil.DONE;
             }
             final Tuple frame = continuation.getNestedTuple(position);
+            data.restoreInputs(atStatement, atStatement.next);
             return enter(atStatement, frame, continuation).thenCompose(entered -> entered == null
                     ? AsyncUtil.DONE
-                    : replay(entered, (int)frame.getLong(1), continuation, position + 1));
+                    : replay(entered, (int)frame.getLong(1), frame.getNestedTuple(frame.size() - 1), continuation,
+                            position + 1, varValues));
         });
     }
 
     /**
-     * Computes the {@code let}s of a block again, up to a statement, and skips the other statements.
+     * Computes the {@code let}s of a block again, up to a statement, and skips the other statements. A {@code let}
+     * that read vars is computed with the values that the vars had then, see {@link #record}. A var is not computed
+     * again: its slot gets the value from the continuation at the end of the replay.
      *
+     * @param data the values of the vars of the block and the inputs of its statements
      * @return a future of the environment of the block at the statement
      */
     @Nonnull
-    private CompletableFuture<Environment> computeLets(@Nonnull final Environment environment, final int limit) {
+    private CompletableFuture<Environment> computeLets(@Nonnull final Environment environment, final int limit,
+                                                       @Nonnull final VarData data) {
         Environment current = environment;
         while (current.next < limit) {
-            if (current.statements.get(current.next) instanceof IResolvedLetFragment let) {
+            final IStatementFragment statement = current.statements.get(current.next);
+            if (statement instanceof IResolvedLetFragment let) {
                 top = current;
+                data.restoreInputs(current, current.next);
                 final CompletableFuture<Object> value = evaluate(let.expression());
                 final Environment atLet = current;
                 if (!value.isDone() || value.isCompletedExceptionally()) {
                     return value.thenCompose(arrived -> {
                         atLet.slots[atLet.nextLetSlot()] = arrived;
-                        return computeLets(atLet.advanceAfterLet(), limit);
+                        return computeLets(atLet.advanceAfterLet(), limit, data);
                     });
                 }
                 current.slots[current.nextLetSlot()] = value.getNow(null);
+                current = current.advanceAfterLet();
+            } else if (statement instanceof IResolvedVarFragment) {
                 current = current.advanceAfterLet();
             } else {
                 current = current.advance();
@@ -625,6 +895,12 @@ final class Activation {
         }
         if (kind == FrameKind.LOOP) {
             return enterLoop((IResolvedForFragment)statement, advanced, (int)frame.getLong(2));
+        }
+        if (kind == FrameKind.WHILE) {
+            // the run of the body continues without the condition, as the block of an if does
+            push(advanced, resolved(((IWhileFragment)statement).body()), Collections.emptyList(),
+                    new WhileLoop(atStatement.next));
+            return CompletableFuture.completedFuture(top);
         }
         return enterConsume((IResolvedConsumeFragment)statement, advanced, kind, frame, continuation);
     }
@@ -982,10 +1258,74 @@ final class Activation {
         @Override
         public CompletableFuture<Void> visitResolvedLet(@Nonnull final IResolvedLetFragment let) {
             final Environment environment = currentEnvironment();
+            record(environment, environment.next);
             return finish(evaluate(let.expression()), value -> {
                 environment.slots[environment.nextLetSlot()] = value;
                 top = environment.advanceAfterLet();
             });
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Void> visitVar(@Nonnull final IVarFragment var) {
+            // linking rejects a var with a name, since resolution replaces each one
+            throw new IllegalStateException("the interpreter runs only resolved programs");
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Void> visitResolvedVar(@Nonnull final IResolvedVarFragment var) {
+            final Environment environment = currentEnvironment();
+            return finish(evaluate(var.expression()), value -> {
+                environment.slots[environment.nextLetSlot()] = value;
+                top = environment.advanceAfterLet();
+            });
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Void> visitAssignment(@Nonnull final IAssignmentFragment assignment) {
+            // linking rejects an assignment with a name, since resolution replaces each one
+            throw new IllegalStateException("the interpreter runs only resolved programs");
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Void> visitResolvedAssignment(
+                @Nonnull final IResolvedAssignmentFragment assignment) {
+            final Environment environment = currentEnvironment();
+            return finish(evaluate(assignment.expression()), value -> {
+                final IResolvedLocalReferenceFragment target = assignment.target();
+                environment.at(target.depth()).slots[target.slot()] = value;
+                advance(environment);
+            });
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Void> visitWhile(@Nonnull final IWhileFragment loop) {
+            final Environment environment = currentEnvironment();
+            return finish(evaluate(loop.condition()), value -> {
+                final Environment advanced = advance(environment);
+                if (Boolean.TRUE.equals(value)) {
+                    // the end of the body evaluates the condition again, see WhileLoop
+                    push(advanced, resolved(loop.body()), Collections.emptyList(), new WhileLoop(environment.next));
+                }
+            });
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Void> visitBreak(@Nonnull final IBreakFragment aBreak) {
+            final Environment environment = currentEnvironment();
+            return environment.owner.breakLoop(Activation.this, environment);
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Void> visitContinueLoop(@Nonnull final IContinueLoopFragment aContinue) {
+            final Environment environment = currentEnvironment();
+            return environment.owner.continueLoop(Activation.this, environment);
         }
 
         @Nonnull
@@ -1013,6 +1353,7 @@ final class Activation {
         @Override
         public CompletableFuture<Void> visitResolvedIfLet(@Nonnull final IResolvedIfLetFragment ifLet) {
             final Environment environment = currentEnvironment();
+            record(environment, environment.next);
             return finish(evaluate(ifLet.value()), value -> {
                 final Environment advanced = advance(environment);
                 if (value != null) {
@@ -1053,6 +1394,7 @@ final class Activation {
         @Override
         public CompletableFuture<Void> visitResolvedFor(@Nonnull final IResolvedForFragment loop) {
             final Environment environment = currentEnvironment();
+            record(environment, environment.next);
             return finish(evaluate(loop.sequence()), value -> {
                 final Environment advanced = advance(environment);
                 final List<?> elements = (List<?>)Objects.requireNonNull(value);
@@ -1073,6 +1415,7 @@ final class Activation {
         @Override
         public CompletableFuture<Void> visitResolvedConsume(@Nonnull final IResolvedConsumeFragment consume) {
             final Environment environment = currentEnvironment();
+            record(environment, environment.next);
             // the stream, and then the initial value of the state, in the order of the text
             final ImmutableList.Builder<IExpressionFragment> expressions = ImmutableList.builder();
             expressions.add(consume.stream());
@@ -1294,6 +1637,13 @@ final class Activation {
         private final int next;
         @Nonnull
         private final Object[] slots;
+        /**
+         * The inputs of the statements of the run of the block that read vars, by the index of the statement, see
+         * {@link Activation#record}; {@code null} for a statement without inputs. All environments of one run of a
+         * block share them, as they share the slots.
+         */
+        @Nonnull
+        private final Object[][] inputs;
         @Nonnull
         private final Owner owner;
         /**
@@ -1306,12 +1656,13 @@ final class Activation {
         private final int letCount;
 
         private Environment(@Nullable final Environment parent, @Nonnull final List<IStatementFragment> statements,
-                            final int next, @Nonnull final Object[] slots, @Nonnull final Owner owner,
-                            final int firstLetSlot, final int letCount) {
+                            final int next, @Nonnull final Object[] slots, @Nonnull final Object[][] inputs,
+                            @Nonnull final Owner owner, final int firstLetSlot, final int letCount) {
             this.parent = parent;
             this.statements = statements;
             this.next = next;
             this.slots = slots;
+            this.inputs = inputs;
             this.owner = owner;
             this.firstLetSlot = firstLetSlot;
             this.letCount = letCount;
@@ -1323,12 +1674,33 @@ final class Activation {
 
         @Nonnull
         private Environment advance() {
-            return new Environment(parent, statements, next + 1, slots, owner, firstLetSlot, letCount);
+            return new Environment(parent, statements, next + 1, slots, inputs, owner, firstLetSlot, letCount);
         }
 
         @Nonnull
         private Environment advanceAfterLet() {
-            return new Environment(parent, statements, next + 1, slots, owner, firstLetSlot, letCount + 1);
+            return new Environment(parent, statements, next + 1, slots, inputs, owner, firstLetSlot, letCount + 1);
+        }
+
+        /**
+         * Returns this environment with an earlier statement as the next one, which is not a {@code let} or a var: a
+         * while loop, which evaluates its condition again after a run of its body.
+         */
+        @Nonnull
+        private Environment withNext(final int newNext) {
+            return new Environment(parent, statements, newNext, slots, inputs, owner, firstLetSlot, letCount);
+        }
+
+        /**
+         * Returns the environment that is as many parents away as the depth of a reference says.
+         */
+        @Nonnull
+        private Environment at(final int depth) {
+            Environment environment = this;
+            for (int i = 0; i < depth; i++) {
+                environment = Objects.requireNonNull(environment.parent);
+            }
+            return environment;
         }
     }
 
@@ -1337,7 +1709,8 @@ final class Activation {
      * the value case can give a result at a position before its end. A result comes from a yield, or from a yield
      * break with a reason. The position after it is at the end of the value case if the statement is the last one of
      * the case, or the last one of a block of an if, an if let, or a switch whose statement is at the end of the case.
-     * A result in a for loop or in a consume is always before the end, because the loop or the consume continues.
+     * A result in a for loop, in a while loop, or in a consume is always before the end, because the loop or the
+     * consume continues.
      *
      * @param consume the consume
      * @return {@code true} if a continuation can hold the element of the consume
@@ -1373,8 +1746,8 @@ final class Activation {
         if (!(statement instanceof IControlFlowFragment controlFlow)) {
             return false;
         }
-        // a for loop and a consume continue after a result in their blocks
-        final boolean continues = statement instanceof IResolvedForFragment
+        // a for loop, a while loop, and a consume continue after a result in their blocks
+        final boolean continues = statement instanceof IResolvedForFragment || statement instanceof IWhileFragment
                 || statement instanceof IResolvedConsumeFragment;
         return controlFlow.blocks()
                 .stream()
@@ -1394,16 +1767,20 @@ final class Activation {
      * The continuation of a result of a stream block: the position of the run right after the yield or the yield
      * break that gave the result. The position is an environment, so it holds the whole chain of the run, with the
      * variables and with the state of each consume of the chain. Environments are immutable, so the continuation stays
-     * valid after the cursor has moved on, as a continuation of the record layer must.
+     * valid after the cursor has moved on, as a continuation of the record layer must. The slots of the vars change
+     * with each assignment, so the continuation copies the slots of the path when it is created.
      *
      * <p>The byte form is an FDB tuple, which the first call of {@link #toBytes} computes, so a continuation that no
      * one asks for costs nothing. The continuations of the inputs give their bytes then too. The tuple holds the hash
-     * code of the stream block, the index of the next statement of the body of the stream block, and one nested tuple
-     * for each block on the path from the body to the position, see {@link FrameKind}. A block at its end ends as soon
-     * as the run continues, so the tuple holds what comes after it instead:</p>
+     * code of the stream block, the index of the next statement of the body of the stream block, the tuple of the vars
+     * of the body, see {@link VarData}, and one nested tuple for each block on the path from the body to the position,
+     * see {@link FrameKind}. A block at its end ends as soon as the run continues, so the tuple holds what comes after
+     * it instead:</p>
      * <ul>
      *     <li>after a block of an if, an if let, or a switch, and after an end case: the parent block;</li>
      *     <li>after an iteration of a for loop: the next iteration, or the parent block after the last one;</li>
+     *     <li>after a run of the body of a while loop: the parent block at the while loop, which evaluates its
+     *     condition again;</li>
      *     <li>after a value case or a stopped case: the pull of the next result of the consume.</li>
      * </ul>
      * So a continuation holds the element of a value case only where the run still needs it. Linking checks that such
@@ -1411,10 +1788,17 @@ final class Activation {
      */
     private static final class StreamBlockContinuation implements RecordCursorContinuation {
         /**
-         * The top environment after the statement that gave the result.
+         * The path of the run, from the body of the stream block to the top environment after the statement that gave
+         * the result.
          */
         @Nonnull
-        private final Environment position;
+        private final List<Environment> path;
+        /**
+         * The slots of each environment of the path when the continuation was created. The slot of a var changes with
+         * each assignment, so the continuation copies the slots.
+         */
+        @Nonnull
+        private final List<Object[]> slots;
         private final int streamBlockHash;
         /**
          * The program of the stream block, whose types the tuple form of a state needs, see {@link TupleValues}.
@@ -1426,7 +1810,16 @@ final class Activation {
 
         private StreamBlockContinuation(@Nonnull final Environment position, final int streamBlockHash,
                                         @Nonnull final ExecutableProgram program) {
-            this.position = position;
+            final List<Environment> environments = new ArrayList<>();
+            for (Environment environment = position; environment != null; environment = environment.parent) {
+                environments.add(environment);
+            }
+            Collections.reverse(environments);
+            this.path = environments;
+            this.slots = new ArrayList<>(environments.size());
+            for (final Environment environment : environments) {
+                slots.add(environment.slots.clone());
+            }
             this.streamBlockHash = streamBlockHash;
             this.program = program;
         }
@@ -1450,51 +1843,69 @@ final class Activation {
 
         @Nonnull
         private ByteString encode() {
-            final List<Environment> path = new ArrayList<>();
-            for (Environment environment = position; environment != null; environment = environment.parent) {
-                path.add(environment);
+            final int[] nexts = new int[path.size()];
+            for (int i = 0; i < path.size(); i++) {
+                nexts[i] = path.get(i).next;
             }
-            Collections.reverse(path);
             // the blocks at their end end as soon as the run continues; the first owner that does not continue in the
             // parent block gives the last frame
             int last = path.size() - 1;
             Tuple lastFrame = null;
-            while (last > 0 && path.get(last).next == path.get(last).statements.size()) {
+            while (last > 0 && nexts[last] == path.get(last).statements.size()) {
                 final Owner owner = path.get(last).owner;
+                // the next iteration and the pull start a new run of the block, which has no vars yet
                 if (owner instanceof Loop loop && loop.index() + 1 < loop.elements().size()) {
-                    lastFrame = Tuple.from(FrameKind.LOOP.ordinal(), 0, loop.index() + 1);
+                    lastFrame = Tuple.from(FrameKind.LOOP.ordinal(), 0, loop.index() + 1, VarData.NONE);
                     break;
                 }
                 if (owner instanceof ConsumeCase consumeCase && consumeCase.kind() != CaseKind.END) {
                     lastFrame = Tuple.from(FrameKind.PULL.ordinal(), state(consumeCase),
-                            consumeCase.after().toBytes());
+                            consumeCase.after().toBytes(), VarData.NONE);
                     break;
+                }
+                if (owner instanceof WhileLoop whileLoop) {
+                    // the parent continues at the while loop, which evaluates its condition again
+                    nexts[last - 1] = whileLoop.whileIndex();
                 }
                 last--;
             }
-            final List<Object> items = new ArrayList<>(path.size() + 1);
+            final List<Object> items = new ArrayList<>(path.size() + 2);
             items.add(streamBlockHash);
-            items.add(path.get(0).next);
+            items.add(nexts[0]);
+            items.add(vars(0, nexts[0]));
             for (int i = 1; i < last; i++) {
-                items.add(frame(path.get(i)));
+                items.add(frame(i, nexts[i]));
             }
             if (last > 0) {
-                items.add(lastFrame == null ? frame(path.get(last)) : lastFrame);
+                items.add(lastFrame == null ? frame(last, nexts[last]) : lastFrame);
             }
             return ByteString.copyFrom(Tuple.fromList(items).pack());
         }
 
         /**
-         * Returns the nested tuple of a block on the path that the run is in.
+         * Returns the tuple of the vars of a block on the path, see {@link VarData}.
          */
         @Nonnull
-        private Tuple frame(@Nonnull final Environment environment) {
+        private Tuple vars(final int index, final int next) {
+            return VarData.encode(path.get(index), next, slots.get(index), program);
+        }
+
+        /**
+         * Returns the nested tuple of a block on the path that the run is in, which ends with the tuple of its vars.
+         */
+        @Nonnull
+        private Tuple frame(final int index, final int next) {
+            final Environment environment = path.get(index);
+            final Tuple vars = vars(index, next);
             final Owner owner = environment.owner;
             if (owner instanceof Branch branch) {
-                return Tuple.from(FrameKind.BRANCH.ordinal(), environment.next, branch.blockIndex());
+                return Tuple.from(FrameKind.BRANCH.ordinal(), next, branch.blockIndex(), vars);
             }
             if (owner instanceof Loop loop) {
-                return Tuple.from(FrameKind.LOOP.ordinal(), environment.next, loop.index());
+                return Tuple.from(FrameKind.LOOP.ordinal(), next, loop.index(), vars);
+            }
+            if (owner instanceof WhileLoop) {
+                return Tuple.from(FrameKind.WHILE.ordinal(), next, vars);
             }
             final ConsumeCase consumeCase = (ConsumeCase)owner;
             final IResolvedConsumeFragment consume = consumeCase.consume();
@@ -1504,18 +1915,20 @@ final class Activation {
                     final Object element = TupleValues.encode(consume.elementType(),
                             environment.slots[consume.initialState().isPresent() ? 1 : 0], program);
                     return consume.isGuarded()
-                            ? Tuple.from(FrameKind.VALUE_CASE.ordinal(), environment.next, state(consumeCase),
+                            ? Tuple.from(FrameKind.VALUE_CASE.ordinal(), next, state(consumeCase),
                                     consumeCase.after().toBytes(), element,
-                                    Objects.requireNonNull(consumeCase.before()).toBytes(), consumeCase.isDropping())
-                            : Tuple.from(FrameKind.VALUE_CASE.ordinal(), environment.next, state(consumeCase),
-                                    consumeCase.after().toBytes(), element);
+                                    Objects.requireNonNull(consumeCase.before()).toBytes(), consumeCase.isDropping(),
+                                    vars)
+                            : Tuple.from(FrameKind.VALUE_CASE.ordinal(), next, state(consumeCase),
+                                    consumeCase.after().toBytes(), element, vars);
                 case END:
-                    return Tuple.from(FrameKind.END_CASE.ordinal(), environment.next, state(consumeCase));
+                    return Tuple.from(FrameKind.END_CASE.ordinal(), next, state(consumeCase), vars);
                 default:
                     // the reason is the variable of the case after the state
                     final Object reason = environment.slots[consume.initialState().isPresent() ? 1 : 0];
-                    return Tuple.from(FrameKind.STOPPED_CASE.ordinal(), environment.next, state(consumeCase),
-                            consumeCase.after().toBytes(), ((Descriptors.EnumValueDescriptor)reason).getNumber());
+                    return Tuple.from(FrameKind.STOPPED_CASE.ordinal(), next, state(consumeCase),
+                            consumeCase.after().toBytes(), ((Descriptors.EnumValueDescriptor)reason).getNumber(),
+                            vars);
             }
         }
 
@@ -1533,7 +1946,7 @@ final class Activation {
      * The kinds of the nested tuples in the byte form of a continuation, one for each block on the path, see
      * {@link StreamBlockContinuation}. A tuple starts with the number of its kind, which is the ordinal, so the order of
      * the constants is part of the byte form. The tuple of a block that the run is in then gives the index of the next
-     * statement of the block.
+     * statement of the block, and its last item is the tuple of the vars of the block, see {@link VarData}.
      */
     private enum FrameKind {
         /**
@@ -1563,7 +1976,11 @@ final class Activation {
          * continuation of the input after the last result. It has no index of a next statement, and it is always the
          * last tuple.
          */
-        PULL
+        PULL,
+        /**
+         * A run of the body of a while loop: then the index of the next statement of the body.
+         */
+        WHILE
     }
 
     /**
@@ -1578,7 +1995,7 @@ final class Activation {
     /**
      * The owner of an environment: what happens when its block ends.
      */
-    private sealed interface Owner permits Body, StreamBody, Branch, Loop, ConsumeCase {
+    private sealed interface Owner permits Body, StreamBody, Branch, Loop, WhileLoop, ConsumeCase {
         /**
          * Ends the block of an environment of this owner, and decides which environment is the top then. The end of a
          * case of a consume pulls the next result of its stream, so it can wait.
@@ -1615,6 +2032,34 @@ final class Activation {
                                                      @Nonnull final Environment environment,
                                                      @Nullable final Object state) {
             throw new IllegalStateException("a continue must be in the value case of a consume");
+        }
+
+        /**
+         * Leaves the loop of an environment of this owner at a break. Only the body of a while loop or a for loop, the
+         * value case of a consume, and the block of an if, an if let, or a case of a switch in them, can have a break.
+         *
+         * @param activation the activation of the environment
+         * @param environment the environment of the break, or of a block around it
+         * @return a future that completes once the top is decided
+         */
+        @Nonnull
+        default CompletableFuture<Void> breakLoop(@Nonnull final Activation activation,
+                                                  @Nonnull final Environment environment) {
+            throw new IllegalStateException("a break must be in a loop");
+        }
+
+        /**
+         * Ends the current run of the body of the loop of an environment of this owner at a continue without a value,
+         * as the end of the body does.
+         *
+         * @param activation the activation of the environment
+         * @param environment the environment of the continue, or of a block around it
+         * @return a future that completes once the top is decided
+         */
+        @Nonnull
+        default CompletableFuture<Void> continueLoop(@Nonnull final Activation activation,
+                                                     @Nonnull final Environment environment) {
+            throw new IllegalStateException("a continue without a value must be in a loop");
         }
     }
 
@@ -1672,6 +2117,23 @@ final class Activation {
             final Environment parent = Objects.requireNonNull(environment.parent);
             return parent.owner.continueWith(activation, parent, state);
         }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Void> breakLoop(@Nonnull final Activation activation,
+                                                 @Nonnull final Environment environment) {
+            // a break in the block ends the block, and then leaves the loop that the block is in
+            final Environment parent = Objects.requireNonNull(environment.parent);
+            return parent.owner.breakLoop(activation, parent);
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Void> continueLoop(@Nonnull final Activation activation,
+                                                    @Nonnull final Environment environment) {
+            final Environment parent = Objects.requireNonNull(environment.parent);
+            return parent.owner.continueLoop(activation, parent);
+        }
     }
 
     /**
@@ -1695,6 +2157,52 @@ final class Activation {
                 activation.top = environment.parent;
             }
             return AsyncUtil.DONE;
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Void> breakLoop(@Nonnull final Activation activation,
+                                                 @Nonnull final Environment environment) {
+            activation.top = environment.parent;
+            return AsyncUtil.DONE;
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Void> continueLoop(@Nonnull final Activation activation,
+                                                    @Nonnull final Environment environment) {
+            return end(activation, environment);
+        }
+    }
+
+    /**
+     * One run of the body of a while loop. When it ends, the run continues at the while loop, which evaluates its
+     * condition again. The parent of the body is the environment after the loop, so a break continues there.
+     *
+     * @param whileIndex the index of the while loop in the block of the parent
+     */
+    private record WhileLoop(int whileIndex) implements Owner {
+        @Nonnull
+        @Override
+        public CompletableFuture<Void> end(@Nonnull final Activation activation,
+                                           @Nonnull final Environment environment) {
+            activation.top = Objects.requireNonNull(environment.parent).withNext(whileIndex);
+            return AsyncUtil.DONE;
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Void> breakLoop(@Nonnull final Activation activation,
+                                                 @Nonnull final Environment environment) {
+            activation.top = environment.parent;
+            return AsyncUtil.DONE;
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Void> continueLoop(@Nonnull final Activation activation,
+                                                    @Nonnull final Environment environment) {
+            return end(activation, environment);
         }
     }
 
@@ -1735,6 +2243,23 @@ final class Activation {
                                                     @Nonnull final Environment environment,
                                                     @Nullable final Object nextState) {
             return activation.pull(Objects.requireNonNull(environment.parent), consume, nextState, after);
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Void> breakLoop(@Nonnull final Activation activation,
+                                                 @Nonnull final Environment environment) {
+            // the loop is left without the end case, and the cursor of the stream is closed
+            activation.leaveLoop(Objects.requireNonNull(environment.parent), consume);
+            return AsyncUtil.DONE;
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Void> continueLoop(@Nonnull final Activation activation,
+                                                    @Nonnull final Environment environment) {
+            // a consume without a state pulls the next result with the same state, as at the end of the value case
+            return end(activation, environment);
         }
     }
 }

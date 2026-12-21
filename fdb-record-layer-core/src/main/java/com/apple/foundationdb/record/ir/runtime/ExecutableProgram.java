@@ -41,6 +41,9 @@ import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionType;
 import com.apple.foundationdb.record.ir.fragments.IGenericType;
 import com.apple.foundationdb.record.ir.fragments.IIfLetFragment;
+import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.IResolvedVarFragment;
+import com.apple.foundationdb.record.ir.fragments.IVarFragment;
 import com.apple.foundationdb.record.ir.fragments.IMetaType;
 import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
 import com.apple.foundationdb.record.ir.fragments.IRecordType;
@@ -94,8 +97,8 @@ import java.util.concurrent.CompletableFuture;
  * replace first; an extern function without an initializer; and a type without a representation at run time, such as
  * {@code half} outside of a vector. It also rejects a program whose value is a stream if a continuation of the stream
  * could not resume it: a consume whose state has no tuple form, see {@link TupleValues}, a consume whose element has no
- * tuple form if a continuation can hold the element, see {@link Activation#holdsElement}, and a call site that is not
- * deterministic, see {@link CallSite#isDeterministic()}.
+ * tuple form if a continuation can hold the element, see {@link Activation#holdsElement}, a var whose type has no tuple
+ * form, and a call site that is not deterministic, see {@link CallSite#isDeterministic()}.
  */
 @API(API.Status.EXPERIMENTAL)
 public final class ExecutableProgram {
@@ -139,6 +142,13 @@ public final class ExecutableProgram {
                 throw new FrlIrLinkingException("the state of a consume must have a tuple form, so that a continuation "
                         + "can hold it")
                         .addLogInfo("type", stateType.toString());
+            }
+        }
+        for (final IType varType : scan.varTypes) {
+            if (!TupleValues.hasTupleForm(varType)) {
+                throw new FrlIrLinkingException("the type of a var must have a tuple form, so that a continuation can "
+                        + "hold its value")
+                        .addLogInfo("type", varType.toString());
             }
         }
         for (final IType elementType : scan.heldElementTypes) {
@@ -462,6 +472,11 @@ public final class ExecutableProgram {
          */
         @Nonnull
         private final Set<IType> heldElementTypes = new LinkedHashSet<>();
+        /**
+         * The types of the vars, which a continuation holds in their tuple form, see {@link IResolvedVarFragment}.
+         */
+        @Nonnull
+        private final Set<IType> varTypes = new LinkedHashSet<>();
 
         @Nonnull
         @Override
@@ -487,6 +502,28 @@ public final class ExecutableProgram {
         @Override
         protected IStatementFragment rewriteLet(@Nonnull final ILetFragment let) {
             throw new IllegalArgumentException("linking needs a resolved program, whose statements name no variables");
+        }
+
+        @Nonnull
+        @Override
+        protected IStatementFragment rewriteVar(@Nonnull final IVarFragment var) {
+            throw new IllegalArgumentException("linking needs a resolved program, whose statements name no variables");
+        }
+
+        @Nonnull
+        @Override
+        protected IStatementFragment rewriteAssignment(@Nonnull final IAssignmentFragment assignment) {
+            throw new IllegalArgumentException("linking needs a resolved program, whose statements name no variables");
+        }
+
+        @Nonnull
+        @Override
+        protected IStatementFragment rewriteResolvedVar(@Nonnull final IResolvedVarFragment var) {
+            // the type of a var can be a supertype of the type of its initial value, and a resume decodes the value in
+            // the type of the var
+            types.add(var.type());
+            varTypes.add(var.type());
+            return super.rewriteResolvedVar(var);
         }
 
         @Nonnull

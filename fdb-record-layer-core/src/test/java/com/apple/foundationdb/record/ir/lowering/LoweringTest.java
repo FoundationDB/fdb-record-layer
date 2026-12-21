@@ -27,6 +27,10 @@ import com.apple.foundationdb.record.ir.fragments.ICheckedBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
 import com.apple.foundationdb.record.ir.fragments.IContinueFragment;
+import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.IBreakFragment;
+import com.apple.foundationdb.record.ir.fragments.IVarFragment;
+import com.apple.foundationdb.record.ir.fragments.IWhileFragment;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
 import com.apple.foundationdb.record.ir.fragments.IForFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionCallFragment;
@@ -505,6 +509,68 @@ class LoweringTest {
                 .containsExactly("a#1", "f#1");
         final IClosureFragment f = (IClosureFragment)((ILetFragment)statements.get(2)).expression();
         assertThat(f.body().statements()).containsExactly(plus(statements, reference("x#1"), reference("a#1")));
+    }
+
+    @Test
+    void lowerKeepsLetThatReadsVar() {
+        // previous reads the var after, which then gets a new value. The let is not a copy: previous keeps the old
+        // value, so the closure must read previous and not after.
+        final IProgramFragment program = Lowering.lower(parseProgram("""
+                extern func plus(_ a: int, _ b: int) -> int
+                var after = 1
+                let previous = after
+                after = 2
+                let f = { (x: int) -> int in plus(x, previous) }"""));
+        final List<IStatementFragment> statements = program.statements();
+        assertThat(statements.get(2)).isEqualTo(new ILetFragment("previous#1", reference("after#1")));
+        final IClosureFragment f = (IClosureFragment)((ILetFragment)statements.get(4)).expression();
+        assertThat(f.body().statements()).containsExactly(plus(statements, reference("x#1"), reference("previous#1")));
+    }
+
+    @Test
+    void linearizeMovesCallsOfWhileConditionIntoBody() {
+        // the condition runs before each run of the body, so its call cannot move before the loop
+        final IProgramFragment program = Linearization.linearize(Lowering.replaceFunctions(parseProgram("""
+                extern func plus(_ a: int, _ b: int) -> int
+                extern func isPositive(_ x: int) -> boolean
+                var i = 3
+                while isPositive(i) {
+                    i = plus(i, -1)
+                }""")));
+        final List<IStatementFragment> statements = program.statements();
+        final IWhileFragment loop = (IWhileFragment)statements.get(statements.size() - 1);
+        assertThat(loop.condition()).isEqualTo(new ILiteralFragment(true, BOOLEAN));
+        final List<IStatementFragment> body = loop.body().statements();
+        assertThat(body).hasSize(3);
+        assertThat(body.get(0)).isEqualTo(new ILetFragment("#1", new IFunctionCallFragment(
+                functionReference(statements, 1), ImmutableList.of(reference("i#1")))));
+        assertThat(body.get(1)).isInstanceOfSatisfying(IIfFragment.class, exit -> {
+            assertThat(exit.condition()).isEqualTo(new IVariableReferenceFragment("#1", BOOLEAN));
+            assertThat(exit.thenBlock().statements()).isEmpty();
+            assertThat(exit.elseBlock().orElseThrow().statements()).containsExactly(new IBreakFragment());
+        });
+        // the value of the assignment is a call of an extern function, which stays whole
+        assertThat(body.get(2)).isEqualTo(new IAssignmentFragment("i#1", INT,
+                plus(statements, reference("i#1"), literal(-1))));
+    }
+
+    @Test
+    void lowerKeepsCallOfExternInVarAndInlinesCallOfFunction() {
+        // a resume takes the value of a var from the continuation, so the extern call stays in the var and a resume
+        // does not call it again; a call of a function that FRL-IR defines moves to a let, which inlining replaces
+        final IProgramFragment program = Lowering.lower(parseProgram("""
+                extern func plus(_ a: int, _ b: int) -> int
+                func twice(_ x: int) -> int { plus(x, x) }
+                var a = plus(1, 2)
+                var b = twice(3)"""));
+        final List<IVarFragment> vars = program.statements()
+                .stream()
+                .filter(IVarFragment.class::isInstance)
+                .map(IVarFragment.class::cast)
+                .collect(ImmutableList.toImmutableList());
+        assertThat(vars).hasSize(2);
+        assertThat(vars.get(0).expression()).isEqualTo(plus(program.statements(), literal(1), literal(2)));
+        assertThat(vars.get(1).expression()).isInstanceOf(IVariableReferenceFragment.class);
     }
 
     /**
