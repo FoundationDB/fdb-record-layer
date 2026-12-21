@@ -590,7 +590,7 @@ public abstract class StandardIndexMaintainer extends IndexMaintainer {
                     }
                 }, getExecutor()));
         // Add a pre-commit check to prevent accidentally committing and getting into an invalid state.
-        state.store.addIndexUniquenessCommitCheck(state.index, state.indexSubspace, checker);
+        state.store.addIndexUniquenessCommitCheck(state.index, state.indexSubspace, valueKey, checker);
     }
 
     private boolean isWriteOnlyOrUniquePending() {
@@ -622,10 +622,10 @@ public abstract class StandardIndexMaintainer extends IndexMaintainer {
      * <p>This will remove the last uniqueness violation entry when removing the second
      * last entry that contains the value key.
      *
-     * <p>The uniqueness checks of the transaction record their violations in the background, so this waits for them
-     * first. Otherwise, the violations that are left would be scanned while they were still being recorded, and any that
-     * were recorded before the last one is removed would be removed with it. This relies on the saves of the transaction
-     * not running at the same time, which the concurrency manager of the store makes sure of.
+     * <p>The uniqueness checks of the transaction record their violations in the background, so this waits for the
+     * ones for the value key first. Otherwise, the violations that are left would be scanned while they were still being
+     * recorded, and any that were recorded before the last one is removed would be removed with it. This relies on the
+     * saves of the transaction not running at the same time, which the concurrency manager of the store makes sure of.
      *
      * @param valueKey the indexed key that is (apparently) not unique
      * @param primaryKey the primary key of one record that is causing a violation
@@ -634,13 +634,13 @@ public abstract class StandardIndexMaintainer extends IndexMaintainer {
     @Nonnull
     protected CompletableFuture<Void> removeUniquenessViolationsAsync(@Nonnull Tuple valueKey, @Nonnull Tuple primaryKey) {
         // If a check failed, it is for the commit to report, and it does not matter here.
-        return AsyncUtil.composeHandle(state.store.whenAllIndexUniquenessCommitChecks(state.index),
-                (vignore, eignore) -> removeUniquenessViolations(valueKey, primaryKey));
+        return AsyncUtil.composeHandle(state.store.whenAllIndexUniquenessCommitChecks(state.index, valueKey),
+                (vignore, eignore) -> removeUniquenessViolationsImpl(valueKey, primaryKey));
     }
 
     @Nonnull
     @SuppressWarnings("PMD.CloseResource")
-    private CompletableFuture<Void> removeUniquenessViolations(@Nonnull Tuple valueKey, @Nonnull Tuple primaryKey) {
+    private CompletableFuture<Void> removeUniquenessViolationsImpl(@Nonnull Tuple valueKey, @Nonnull Tuple primaryKey) {
         Subspace uniqueValueSubspace = state.store.indexUniquenessViolationsSubspace(state.index).subspace(valueKey);
         state.transaction.clear(uniqueValueSubspace.pack(primaryKey));
         // Remove the last entry if it was the second last entry in the unique value subspace.

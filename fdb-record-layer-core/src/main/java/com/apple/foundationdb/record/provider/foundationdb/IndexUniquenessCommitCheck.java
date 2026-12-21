@@ -22,13 +22,15 @@ package com.apple.foundationdb.record.provider.foundationdb;
 
 import com.apple.foundationdb.record.metadata.Index;
 import com.apple.foundationdb.subspace.Subspace;
+import com.apple.foundationdb.tuple.Tuple;
 
 import javax.annotation.Nonnull;
 import java.util.concurrent.CompletableFuture;
 
 /**
  * Commit check used to check index uniqueness constraints. This is used internally to differentiate this commit check
- * from other types of commit checks and to associate it with the {@link Index} it is checking.
+ * from other types of commit checks and to associate it with the {@link Index} it is checking, and the value of the
+ * index that it is checking.
  */
 class IndexUniquenessCommitCheck implements FDBRecordContext.CommitCheckAsync {
     @Nonnull
@@ -37,11 +39,15 @@ class IndexUniquenessCommitCheck implements FDBRecordContext.CommitCheckAsync {
     @Nonnull
     private final Subspace indexSubspace;
     @Nonnull
+    private final Tuple valueKey;
+    @Nonnull
     private final FDBRecordContext.CommitCheckAsync underlying;
 
-    IndexUniquenessCommitCheck(@Nonnull Index index, @Nonnull Subspace indexSubspace, @Nonnull CompletableFuture<Void> check) {
+    IndexUniquenessCommitCheck(@Nonnull Index index, @Nonnull Subspace indexSubspace, @Nonnull Tuple valueKey,
+                               @Nonnull CompletableFuture<Void> check) {
         this.index = index;
         this.indexSubspace = indexSubspace;
+        this.valueKey = valueKey;
         this.underlying = FDBRecordContext.CommitCheckAsync.fromFuture(check);
     }
 
@@ -64,5 +70,15 @@ class IndexUniquenessCommitCheck implements FDBRecordContext.CommitCheckAsync {
     @Nonnull
     public Subspace getIndexSubspace() {
         return indexSubspace;
+    }
+
+    /**
+     * The value of the index that this checks is unique, which is where it records any violations.
+     *
+     * @return the value key of the entry that is checked
+     */
+    @Nonnull
+    public Tuple getValueKey() {
+        return valueKey;
     }
 }

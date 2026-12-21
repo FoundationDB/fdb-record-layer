@@ -241,12 +241,12 @@ public class FDBRecordStoreUniqueIndexTest extends FDBRecordStoreTestBase {
             AtomicBoolean check1Run = new AtomicBoolean(false);
             CompletableFuture<Void> check1 = MoreAsyncUtil.delayedFuture(1L, TimeUnit.MILLISECONDS, context.getScheduledExecutor())
                     .thenRun(() -> check1Run.set(true));
-            recordStore.addIndexUniquenessCommitCheck(index1, recordStore.indexSubspace(index1), check1);
+            recordStore.addIndexUniquenessCommitCheck(index1, recordStore.indexSubspace(index1), Tuple.from(1L), check1);
 
             CompletableFuture<Void> check2 = new CompletableFuture<>();
             RecordCoreException err = new RecordCoreException("unable to run check");
             check2.completeExceptionally(err);
-            recordStore.addIndexUniquenessCommitCheck(index2, recordStore.indexSubspace(index2), check2);
+            recordStore.addIndexUniquenessCommitCheck(index2, recordStore.indexSubspace(index2), Tuple.from(1L), check2);
 
             // Checks For index 1 should complete successfully and mark the "check1Run" boolean as completed. It
             // should not throw an error from check 2 completing exceptionally.
@@ -264,6 +264,42 @@ public class FDBRecordStoreUniqueIndexTest extends FDBRecordStoreTestBase {
     }
 
     @Test
+    public void uniquenessChecksShouldBeValueScoped() throws Exception {
+        try (FDBRecordContext context = openContext()) {
+            openSimpleRecordStore(context);
+            Index index = recordStore.getRecordMetaData().getIndex("MySimpleRecord$num_value_unique");
+
+            AtomicBoolean check1Run = new AtomicBoolean(false);
+            CompletableFuture<Void> check1 = MoreAsyncUtil.delayedFuture(1L, TimeUnit.MILLISECONDS, context.getScheduledExecutor())
+                    .thenRun(() -> check1Run.set(true));
+            recordStore.addIndexUniquenessCommitCheck(index, recordStore.indexSubspace(index), Tuple.from(1L), check1);
+
+            CompletableFuture<Void> check2 = new CompletableFuture<>();
+            RecordCoreException err = new RecordCoreException("unable to run check");
+            check2.completeExceptionally(err);
+            recordStore.addIndexUniquenessCommitCheck(index, recordStore.indexSubspace(index), Tuple.from(2L), check2);
+
+            // Checks for the first value should complete successfully, and should not throw the error from the check of
+            // the other value.
+            recordStore.whenAllIndexUniquenessCommitChecks(index, Tuple.from(1L)).get();
+            assertTrue(check1Run.get(), "check1 should have marked check1Run as having completed");
+
+            // For the other value, and for the whole index, the error should be caught when the checks are waited on
+            ExecutionException valueException = assertThrows(ExecutionException.class,
+                    () -> recordStore.whenAllIndexUniquenessCommitChecks(index, Tuple.from(2L)).get());
+            assertSame(err, valueException.getCause());
+            ExecutionException indexException = assertThrows(ExecutionException.class,
+                    () -> recordStore.whenAllIndexUniquenessCommitChecks(index).get());
+            assertSame(err, indexException.getCause());
+
+            // A value without any checks has nothing to wait for
+            recordStore.whenAllIndexUniquenessCommitChecks(index, Tuple.from(3L)).get();
+
+            assertSame(err, assertThrows(RecordCoreException.class, context::commit));
+        }
+    }
+
+    @Test
     public void uniquenessChecksShouldBeStoreScoped() throws Exception {
         final KeySpacePath otherPath = pathManager.createPath(TestKeySpace.RECORD_STORE);
         try (FDBRecordContext context = openContext()) {
@@ -274,12 +310,12 @@ public class FDBRecordStoreUniqueIndexTest extends FDBRecordStoreTestBase {
             AtomicBoolean check1Run = new AtomicBoolean(false);
             CompletableFuture<Void> check1 = MoreAsyncUtil.delayedFuture(1L, TimeUnit.MILLISECONDS, context.getScheduledExecutor())
                     .thenRun(() -> check1Run.set(true));
-            firstStore.addIndexUniquenessCommitCheck(index, firstStore.indexSubspace(index), check1);
+            firstStore.addIndexUniquenessCommitCheck(index, firstStore.indexSubspace(index), Tuple.from(1L), check1);
 
             CompletableFuture<Void> check2 = new CompletableFuture<>();
             RecordCoreException err = new RecordCoreException("unable to run check");
             check2.completeExceptionally(err);
-            otherStore.addIndexUniquenessCommitCheck(index, otherStore.indexSubspace(index), check2);
+            otherStore.addIndexUniquenessCommitCheck(index, otherStore.indexSubspace(index), Tuple.from(1L), check2);
 
             // Checks For index 1 should complete successfully and mark the "check1Run" boolean as completed. It
             // should not throw an error from check 2 completing exceptionally.

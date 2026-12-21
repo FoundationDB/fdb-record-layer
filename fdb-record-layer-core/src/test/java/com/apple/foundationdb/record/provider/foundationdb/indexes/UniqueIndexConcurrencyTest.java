@@ -379,16 +379,17 @@ class UniqueIndexConcurrencyTest extends FDBRecordStoreConcurrentTestBase {
      *
      * @param recordedDuringRemoval whether the violations of the second insert are recorded while the moved record's
      * violations are removed. If not, they are recorded before.
+     * @param disableConcurrencyManagement whether to disable the store's serialization of record mutations
      */
     @ParameterizedTest
-    @BooleanSource("recordedDuringRemoval")
-    void movingRecordClearsViolationsOfDuplicates(boolean recordedDuringRemoval) {
+    @BooleanSource({"recordedDuringRemoval", "disableConcurrencyManagement"})
+    void movingRecordClearsViolationsOfDuplicates(boolean recordedDuringRemoval, boolean disableConcurrencyManagement) {
         ControlledViolationsIndexMaintainer.reset();
         final int seedId = 10;
         final int newId1 = 12;
         final int newId2 = 14;
         final int value = 17;
-        final Supplier<FDBRecordStore> storeSupplier = () -> openStore(CONTROLLED_VIOLATIONS_META_DATA, false);
+        final Supplier<FDBRecordStore> storeSupplier = () -> openStore(CONTROLLED_VIOLATIONS_META_DATA, disableConcurrencyManagement);
 
         final FDBRecordStore seedStore = storeSupplier.get();
         try (FDBRecordContext context = seedStore.getContext()) {
