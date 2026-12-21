@@ -1,0 +1,80 @@
+#
+# sql-functions-auto-qa.yamsql
+#
+# This source file is part of the FoundationDB open source project
+#
+# Copyright 2015-2026 Apple Inc. and the FoundationDB project authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+options:
+    supported_version: !current_version
+---
+schema_template:
+    create table t1(col1 bigint, col2 string, col3 integer, primary key(col1))
+    create table t2(x bigint, y bigint, z bigint, primary key(x))
+    create index t1_idx1 as select col2, col1, col3 FROM t1 order by col2, col1, col3
+    create index t2_idx1 as select y, x, z FROM t2 order by y, x, z
+    create function f1 ( in a bigint, in b string )
+       as select col1, col2 from t1 where col1 < a and col2 = b
+    create function f2 ( k bigint )
+       as select col1, col2, col3 from t1 where col3 = k
+    create function f6 ( in a bigint )
+       as select col1, a as p from t1 where col1 = a
+    create function f7 ( in k bigint )
+       as select col2, count(*) as c from t1 where col3 = k group by col2
+    create function f8 ( in a bigint default null )
+       as select col1 from t1 where a is null or col1 = a
+---
+setup:
+  steps:
+    - query: insert into t1 values
+        (100, 'a', 1),
+        (101, 'b', 2),
+        (102, 'b', 2),
+        (103, 'b', 2),
+        (104, 'c', 2),
+        (105, 'd', 4)
+    - query: insert into t2 values
+        (10, 14, 1),
+        (11, 16, 1),
+        (12, 18, 3),
+        (13, 20, 3),
+        (14, 22, 5),
+        (15, 25, 3)
+---
+test_block:
+  name: sql-function-auto-qa-tests
+  preset: single_repetition_ordered
+  tests:
+    -
+      # two invocations of the same function with different arguments each see their own arguments
+      - query: select A.col1 AS P, B.col1 AS Q from f1(103, 'b') A, f1(106, 'c') B
+      - unorderedResult: [{P: 101, Q: 104}, {P: 102, Q: 104}]
+    -
+      # a NULL argument makes the comparison unknown, so no row qualifies
+      - query: select col1, col2 from f1(null, 'b')
+      - result: []
+    -
+      # a parameter referenced in the select list of the body is returned with the call-site value
+      - query: select * from f6(102)
+      - result: [{COL1: 102, P: 102}]
+    -
+      # a function body with GROUP BY returns one row per group
+      - query: select * from f7(2)
+      - unorderedResult: [{'b', 3}, {'c', 1}]
+    -
+      # a NULL default is used when the argument is omitted, so the IS NULL branch returns every row
+      - query: select * from f8()
+      - unorderedResult: [{100}, {101}, {102}, {103}, {104}, {105}]
+...

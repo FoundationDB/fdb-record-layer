@@ -474,6 +474,11 @@ public class YamlIntegrationTests {
     }
 
     @TestTemplate
+    public void sqlFunctionsAutoQaTest(YamlTest.Runner runner) throws Exception {
+        runner.runYamsql("sql-functions-auto-qa.yamsql");
+    }
+
+    @TestTemplate
     public void sqlFunctionsWithStructParametersTest(YamlTest.Runner runner) throws Exception {
         runner.runYamsql("sql-functions-with-struct-parameters.yamsql");
     }

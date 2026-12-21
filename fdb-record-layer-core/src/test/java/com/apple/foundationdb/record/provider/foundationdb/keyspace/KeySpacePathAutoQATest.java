@@ -20,6 +20,7 @@
 
 package com.apple.foundationdb.record.provider.foundationdb.keyspace;
 
+import com.apple.foundationdb.record.ScanProperties;
 import com.apple.foundationdb.record.provider.foundationdb.FDBDatabase;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordContext;
 import com.apple.foundationdb.record.test.FDBDatabaseExtension;
@@ -27,11 +28,13 @@ import com.apple.foundationdb.tuple.Tuple;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
 
+import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -112,6 +115,24 @@ class KeySpacePathAutoQATest {
             context.ensureActive().set(sibling.toSubspace(context).pack(Tuple.from(1L)), Tuple.from("x").pack());
             assertTrue(sibling.hasData(context));
             assertFalse(path.hasData(context));
+        }
+    }
+
+    @Test
+    void exportAllDataFromLeafPathReturnsKeyEqualToPathWithoutRemainder() {
+        // a key exactly equal to a leaf path's tuple is exported with that path and no remainder
+        final FDBDatabase database = dbExtension.getDatabase();
+        final KeySpace keySpace = createKeySpace(KeySpaceDirectory.KeyType.STRING);
+        final KeySpacePath path = keySpace.path("test_root").add("leaf", "a");
+
+        try (FDBRecordContext context = database.openContext()) {
+            context.ensureActive().set(path.toTuple(context).pack(), Tuple.from("x").pack());
+            final List<DataInKeySpacePath> exported = path.exportAllData(context, null, ScanProperties.FORWARD_SCAN)
+                    .asList().join();
+
+            assertEquals(1, exported.size());
+            assertEquals(path, exported.get(0).getPath());
+            assertNull(exported.get(0).getRemainder());
         }
     }
 }

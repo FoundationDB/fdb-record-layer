@@ -62,6 +62,11 @@ class GeospatialWithinDistanceComponentAutoQATest extends FDBRecordStoreQueryTes
     private static final String INDEX_NAME = "cityLocation";
     private static final RecordMetaDataHook INDEX_HOOK = metaData ->
             metaData.addIndex("City", new Index(INDEX_NAME, coordinates(), IndexTypes.GEOSPATIAL_RTREE));
+    private static final String GROUPED_INDEX_NAME = "cityLocationByCountry";
+    private static final RecordMetaDataHook GROUPED_INDEX_HOOK = metaData ->
+            metaData.addIndex("City", new Index(GROUPED_INDEX_NAME,
+                    field("location").nest(concat(field("latitude"), field("longitude"))).groupBy(field("country")),
+                    IndexTypes.GEOSPATIAL_RTREE));
 
     @Test
     void nestedComponentEvaluatesAgainstNestedMessage() throws Exception {
@@ -254,6 +259,70 @@ class GeospatialWithinDistanceComponentAutoQATest extends FDBRecordStoreQueryTes
                 .isNotEqualTo(original.planHash(PlanHashable.CURRENT_FOR_CONTINUATION));
     }
 
+    @DualPlannerTest
+    void groupedIndexWithParameterizedGroupingHonorsBindings() throws Exception {
+        // One plan with the grouping column bound by a parameter must use the grouped index and return only the
+        // bound group's matches, for each binding.
+        saveCities(GROUPED_INDEX_HOOK, ImmutableList.of(
+                city(1, "A", 0.0, 0.0), city(2, "A", 0.3, 0.0), city(3, "B", 0.0, 0.0), city(4, "B", 5.0, 5.0)));
+        final QueryComponent filter = Query.and(Query.field("country").equalsParameter("country"),
+                new GeospatialWithinDistanceComponent(DoubleValueOrParameter.value(0.0),
+                        DoubleValueOrParameter.value(0.0), DoubleValueOrParameter.parameter("radius"), coordinates()));
+        try (FDBRecordContext context = openContext()) {
+            openRecordStore(context, GROUPED_INDEX_HOOK);
+            final RecordQueryPlan plan = planQuery(RecordQuery.newBuilder()
+                    .setRecordType("City").setFilter(filter).build());
+            assertThat(plan.getUsedIndexes()).contains(GROUPED_INDEX_NAME);
+            assertThat(executeIds(context, plan, groupBindings("A", 100_000.0))).containsExactlyInAnyOrder(1L, 2L);
+            assertThat(executeIds(context, plan, groupBindings("B", 100_000.0))).containsExactly(3L);
+            assertThat(executeIds(context, plan, groupBindings("C", 100_000.0))).isEmpty();
+        }
+    }
+
+    @DualPlannerTest
+    void residualFilterIsAppliedAfterIndexScan() throws Exception {
+        // A non-geospatial filter AND'd with the within-distance filter must still be applied when the index serves
+        // the distance predicate.
+        saveCities(INDEX_HOOK, ImmutableList.of(
+                city(1, "A", 0.0, 0.0), city(2, "B", 0.3, 0.0), city(3, "A", 5.0, 5.0)));
+        final QueryComponent filter = Query.and(Query.field("country").equalsValue("A"),
+                new GeospatialWithinDistanceComponent(DoubleValueOrParameter.value(0.0),
+                        DoubleValueOrParameter.value(0.0), DoubleValueOrParameter.value(100_000.0), coordinates()));
+        try (FDBRecordContext context = openContext()) {
+            openRecordStore(context, INDEX_HOOK);
+            final RecordQueryPlan plan = planQuery(RecordQuery.newBuilder()
+                    .setRecordType("City").setFilter(filter).build());
+            assertThat(plan.getUsedIndexes()).contains(INDEX_NAME);
+            assertThat(executeIds(context, plan, EvaluationContext.EMPTY)).containsExactly(1L);
+        }
+    }
+
+    @Test
+    void residualFilterOnPrimaryKeyFieldIsAppliedAfterIndexScan() throws Exception {
+        // BUG AQA-62: AvailableFields treats GEOSPATIAL_RTREE as an aggregate index, so the covering filter reads the
+        // primary key from the latitude position. Spec: GeospatialRTreeIndexMaintainer class javadoc (grouping
+        // columns, two coordinates, primary key in the key suffix); RTreeIndexHelper.java:197-203.
+        // A filter on the primary key field AND'd with the within-distance filter must select by the record's primary
+        // key, which a geospatial index entry stores after the two coordinates. (Old planner: Cascades prefers a
+        // primary key range scan here.)
+        saveCities(INDEX_HOOK, ImmutableList.of(city(1, 0.0, 0.0), city(2, 0.3, 0.0), city(3, 5.0, 5.0)));
+        final QueryComponent filter = Query.and(Query.field("geo_name_id").greaterThan(1),
+                new GeospatialWithinDistanceComponent(DoubleValueOrParameter.value(0.0),
+                        DoubleValueOrParameter.value(0.0), DoubleValueOrParameter.value(100_000.0), coordinates()));
+        try (FDBRecordContext context = openContext()) {
+            openRecordStore(context, INDEX_HOOK);
+            final RecordQueryPlan plan = planQuery(RecordQuery.newBuilder()
+                    .setRecordType("City").setFilter(filter).build());
+            assertThat(plan.getUsedIndexes()).contains(INDEX_NAME);
+            assertThat(executeIds(context, plan, EvaluationContext.EMPTY)).containsExactly(2L);
+        }
+    }
+
+    @Nonnull
+    private static EvaluationContext groupBindings(@Nonnull final String country, final double radius) {
+        return EvaluationContext.forBindings(Bindings.newBuilder().set("country", country).set("radius", radius).build());
+    }
+
     @Nonnull
     private static EvaluationContext bindings(final double latitude, final double longitude, final double radius) {
         return EvaluationContext.forBindings(Bindings.newBuilder()
@@ -269,6 +338,12 @@ class GeospatialWithinDistanceComponentAutoQATest extends FDBRecordStoreQueryTes
     @Nonnull
     private static KeyExpression coordinates() {
         return field("location").nest(concat(field("latitude"), field("longitude")));
+    }
+
+    @Nonnull
+    private static TestRecordsGeoProto.City city(final int id, @Nonnull final String country,
+                                                 final double latitude, final double longitude) {
+        return city(id, latitude, longitude).toBuilder().setCountry(country).build();
     }
 
     @Nonnull

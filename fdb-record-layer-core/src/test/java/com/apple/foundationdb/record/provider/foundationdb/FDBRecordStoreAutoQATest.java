@@ -25,6 +25,7 @@ import com.apple.foundationdb.record.FunctionNames;
 import com.apple.foundationdb.record.IndexEntry;
 import com.apple.foundationdb.record.IndexScanType;
 import com.apple.foundationdb.record.IsolationLevel;
+import com.apple.foundationdb.record.RecordCoreException;
 import com.apple.foundationdb.record.ScanProperties;
 import com.apple.foundationdb.record.TestRecords1Proto;
 import com.apple.foundationdb.record.TestRecordsWithUnionProto;
@@ -190,6 +191,80 @@ class FDBRecordStoreAutoQATest extends FDBRecordStoreTestBase {
             final FDBStoredRecord<Message> loaded = recordStore.loadRecord(Tuple.from("key"));
             assertThat(loaded).isNotNull();
             assertThat(loaded.getRecordType().getName()).isEqualTo("MySimpleRecord2");
+        }
+    }
+
+    @Test
+    void deleteRecordReturnsFalseForRecordDeletedEarlierInSameTransaction() throws Exception {
+        // a second deleteRecord of the same primary key in one transaction must report that nothing was deleted
+        try (FDBRecordContext context = openContext()) {
+            openSimpleRecordStore(context);
+            recordStore.saveRecord(TestRecords1Proto.MySimpleRecord.newBuilder().setRecNo(1L).setNumValueUnique(1).build());
+            commit(context);
+        }
+        try (FDBRecordContext context = openContext()) {
+            openSimpleRecordStore(context);
+            recordStore.preloadRecordAsync(Tuple.from(1L)).join();
+            assertThat(recordStore.deleteRecord(Tuple.from(1L))).isTrue();
+            assertThat(recordStore.deleteRecord(Tuple.from(1L))).isFalse();
+            assertThat(recordStore.recordExists(Tuple.from(1L))).isFalse();
+        }
+    }
+
+    @Test
+    void dryRunSaveRecordRejectsOversizedRecordWithoutSplitLongRecords() throws Exception {
+        // BUG AQA-65: SplitHelper.dryRunSaveWithSplitOnlySetSizeInfo ignores splitLongRecords for oversized records,
+        // while the real save throws. Spec: SplitHelper.saveWithSplit javadoc ("if false, serialized must fit in a
+        // single key"); Options.DRY_RUN ("Execute this insert / update / delete without persisting data").
+        // a dry-run save must fail like a real save when the record is too long and split_long_records is off
+        final TestRecords1Proto.MySimpleRecord large = TestRecords1Proto.MySimpleRecord.newBuilder()
+                .setRecNo(1L).setNumValueUnique(1).setStrValueIndexed(Strings.repeat("x", SplitHelper.SPLIT_RECORD_SIZE + 10)).build();
+        try (FDBRecordContext context = openContext()) {
+            openSimpleRecordStore(context);
+            assertThat(recordStore.getRecordMetaData().isSplitLongRecords()).isFalse();
+            assertThatThrownBy(() -> recordStore.saveRecordAsync(large).join())
+                    .hasCauseInstanceOf(FDBExceptions.FDBStoreValueSizeException.class);
+        }
+        try (FDBRecordContext context = openContext()) {
+            openSimpleRecordStore(context);
+            assertThatThrownBy(() -> recordStore.dryRunSaveRecordAsync(large, FDBRecordStoreBase.RecordExistenceCheck.NONE).join())
+                    .hasCauseInstanceOf(FDBExceptions.FDBStoreValueSizeException.class);
+        }
+    }
+
+    @Test
+    void dryRunSaveRecordRejectsVersionWithNoVersionBehavior() throws Exception {
+        // BUG AQA-66: FDBRecordStore.dryRunSaveRecordAsync passes null and DEFAULT instead of its version and
+        // behavior arguments. Spec: VersionstampSaveBehavior.NO_VERSION javadoc (FDBRecordStoreBase.java:477-481,
+        // error for a non-null version).
+        // a dry-run save must reject a non-null version with NO_VERSION, as the real save does
+        final TestRecords1Proto.MySimpleRecord rec = TestRecords1Proto.MySimpleRecord.newBuilder().setRecNo(1L).setNumValueUnique(1).build();
+        final FDBRecordVersion version = FDBRecordVersion.firstInDBVersion(1L);
+        try (FDBRecordContext context = openContext()) {
+            openSimpleRecordStore(context);
+            assertThatThrownBy(() -> recordStore.saveRecordAsync(rec, FDBRecordStoreBase.RecordExistenceCheck.NONE, version,
+                    FDBRecordStoreBase.VersionstampSaveBehavior.NO_VERSION).join())
+                    .isInstanceOf(RecordCoreException.class);
+            assertThatThrownBy(() -> recordStore.dryRunSaveRecordAsync(rec, FDBRecordStoreBase.RecordExistenceCheck.NONE, version,
+                    FDBRecordStoreBase.VersionstampSaveBehavior.NO_VERSION).join())
+                    .isInstanceOf(RecordCoreException.class);
+        }
+    }
+
+    @Test
+    void dryRunSaveRecordSizeInfoMatchesSaveWithStoredVersions() throws Exception {
+        // with store_record_versions the dry-run size info must match the real save, which stores the version inline
+        final TestRecords1Proto.MySimpleRecord rec = TestRecords1Proto.MySimpleRecord.newBuilder().setRecNo(1L).setNumValueUnique(1).build();
+        final RecordMetaDataHook hook = md -> md.setStoreRecordVersions(true);
+        try (FDBRecordContext context = openContext()) {
+            openSimpleRecordStore(context, hook);
+            final FDBStoredRecord<Message> dryRun = recordStore.dryRunSaveRecordAsync(rec, FDBRecordStoreBase.RecordExistenceCheck.NONE).join();
+            final FDBStoredRecord<Message> saved = recordStore.saveRecord(rec);
+            assertThat(saved.isVersionedInline()).isTrue();
+            assertThat(dryRun.isVersionedInline()).isEqualTo(saved.isVersionedInline());
+            assertThat(dryRun.getKeyCount()).isEqualTo(saved.getKeyCount());
+            assertThat(dryRun.getKeySize()).isEqualTo(saved.getKeySize());
+            assertThat(dryRun.getValueSize()).isEqualTo(saved.getValueSize());
         }
     }
 }

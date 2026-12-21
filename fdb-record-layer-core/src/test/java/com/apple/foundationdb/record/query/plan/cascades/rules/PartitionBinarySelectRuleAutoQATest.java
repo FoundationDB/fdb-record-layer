@@ -34,7 +34,9 @@ import com.apple.foundationdb.record.query.plan.cascades.predicates.QueryPredica
 import com.apple.foundationdb.record.query.plan.cascades.predicates.RangeConstraints;
 import com.apple.foundationdb.record.query.plan.cascades.predicates.ValuePredicate;
 import com.apple.foundationdb.record.query.plan.cascades.values.ArithmeticValue;
+import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
 import com.apple.foundationdb.record.query.plan.cascades.values.LiteralValue;
+import com.apple.foundationdb.record.query.plan.cascades.values.PromoteValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.QuantifiedObjectValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.RecordConstructorValue;
 import com.apple.foundationdb.record.query.plan.cascades.values.Value;
@@ -232,9 +234,76 @@ class PartitionBinarySelectRuleAutoQATest {
         assertPushedPredicatesEquivalent(first, second, original);
     }
 
+    @ParameterizedTest(name = "{0} firstOnLeft={1}")
+    @MethodSource("typesAndOrientations")
+    void reorientedStringPredicateIsEquivalentAcrossSurrogates(@Nonnull final Comparisons.Type type, final boolean firstOnLeft) {
+        // Reorienting a comparison of strings whose first difference is a surrogate versus a code unit in
+        // U+E000-U+FFFF (where code point and UTF-16 order disagree) must not change its result
+        final Quantifier first = valuesQun(LiteralValue.ofScalar("a"));
+        final Quantifier second = valuesQun(LiteralValue.ofScalar("b"));
+        final Value firstValue = QuantifiedObjectValue.of(first);
+        final Value secondValue = QuantifiedObjectValue.of(second);
+        final QueryPredicate original = firstOnLeft
+                ? new ValuePredicate(firstValue, new Comparisons.ValueComparison(type, secondValue))
+                : new ValuePredicate(secondValue, new Comparisons.ValueComparison(type, firstValue));
+        final List<String> operands = Arrays.asList(null, "x" + (char)0xFFFF,
+                "x" + new String(Character.toChars(0x1F600)), "x" + (char)0xD83D);
+
+        assertPushedPredicatesEquivalent(first, second, original, operands, operands);
+    }
+
+    @ParameterizedTest(name = "{0} firstOnLeft={1}")
+    @MethodSource("typesAndOrientations")
+    void reorientedPromotedPredicateIsEquivalent(@Nonnull final Comparisons.Type type, final boolean firstOnLeft) {
+        // An INT operand promoted to LONG for comparison with a LONG operand must keep its promotion after the
+        // reorientation, so the pushed predicate evaluates exactly like the original one
+        final Quantifier first = valuesQun(LiteralValue.ofScalar(1));
+        final Quantifier second = valuesQun(LiteralValue.ofScalar(2L));
+        final Value firstValue = PromoteValue.inject(QuantifiedObjectValue.of(first),
+                Type.primitiveType(Type.TypeCode.LONG, true));
+        final Value secondValue = QuantifiedObjectValue.of(second);
+        final QueryPredicate original = firstOnLeft
+                ? new ValuePredicate(firstValue, new Comparisons.ValueComparison(type, secondValue))
+                : new ValuePredicate(secondValue, new Comparisons.ValueComparison(type, firstValue));
+
+        assertPushedPredicatesEquivalent(first, second, original, Arrays.asList(null, 1, 2), OPERANDS);
+    }
+
+    @Test
+    void pushPredicateCorrelatedToOuterAliasReoriented() {
+        // A predicate between an outer alias and tau (outer.a < tau.alpha) is pushed to tau with either assignment
+        // and reoriented to tau.alpha > outer.a, keeping its correlation to the outer alias
+        final Quantifier t = baseT();
+        final Quantifier tau = baseTau();
+        final Quantifier outer = baseT();
+        final SelectExpression join = join(t, tau)
+                .addResultColumn(projectColumn(t, "a"))
+                .addResultColumn(projectColumn(tau, "alpha"))
+                .addPredicate(fieldPredicate(outer, "a",
+                        new Comparisons.ValueComparison(Comparisons.Type.LESS_THAN, fieldValue(tau, "alpha"))))
+                .build().buildSelect();
+
+        final Quantifier newTau = forEach(selectWithPredicates(tau, fieldPredicate(tau, "alpha",
+                new Comparisons.ValueComparison(Comparisons.Type.GREATER_THAN, fieldValue(outer, "a")))));
+        final SelectExpression newJoin = join(t, newTau)
+                .addResultColumn(projectColumn(t, "a"))
+                .addResultColumn(projectColumn(newTau, "alpha"))
+                .build().buildSelect();
+
+        testHelper.assertYields(join, newJoin);
+    }
+
     private void assertPushedPredicatesEquivalent(@Nonnull final Quantifier first,
                                                   @Nonnull final Quantifier second,
                                                   @Nonnull final QueryPredicate original) {
+        assertPushedPredicatesEquivalent(first, second, original, OPERANDS, OPERANDS);
+    }
+
+    private void assertPushedPredicatesEquivalent(@Nonnull final Quantifier first,
+                                                  @Nonnull final Quantifier second,
+                                                  @Nonnull final QueryPredicate original,
+                                                  @Nonnull final List<?> firstOperands,
+                                                  @Nonnull final List<?> secondOperands) {
         final SelectExpression join = join(first, second)
                 .addResultValue(RecordConstructorValue.ofUnnamed(ImmutableList.of(
                         QuantifiedObjectValue.of(first), QuantifiedObjectValue.of(second))))
@@ -286,8 +355,8 @@ class PartitionBinarySelectRuleAutoQATest {
             final QueryPredicate pushedPredicate = pushed.get(0);
             assertThat(pushedPredicate.getCorrelatedTo()).isEqualTo(ImmutableSet.of(firstAlias, secondAlias));
             final QueryPredicate evaluablePushed = toEvaluable(pushedPredicate);
-            for (final Long firstOperand : OPERANDS) {
-                for (final Long secondOperand : OPERANDS) {
+            for (final Object firstOperand : firstOperands) {
+                for (final Object secondOperand : secondOperands) {
                     final EvaluationContext context = EvaluationContext.empty()
                             .withBinding(Bindings.Internal.CORRELATION, firstAlias, QueryResult.ofComputed(firstOperand))
                             .withBinding(Bindings.Internal.CORRELATION, secondAlias, QueryResult.ofComputed(secondOperand));

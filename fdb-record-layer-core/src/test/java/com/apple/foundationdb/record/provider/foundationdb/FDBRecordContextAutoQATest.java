@@ -20,8 +20,16 @@
 
 package com.apple.foundationdb.record.provider.foundationdb;
 
+import com.apple.foundationdb.MutationType;
 import com.apple.foundationdb.async.AsyncUtil;
+import com.apple.foundationdb.async.MoreAsyncUtil;
+import com.apple.foundationdb.record.IsolationLevel;
 import com.apple.foundationdb.record.test.FDBDatabaseExtension;
+import com.apple.foundationdb.record.test.TestKeySpace;
+import com.apple.foundationdb.record.test.TestKeySpacePathManagerExtension;
+import com.apple.foundationdb.subspace.Subspace;
+import com.apple.foundationdb.tuple.Tuple;
+import com.apple.foundationdb.tuple.Versionstamp;
 import com.apple.test.Tags;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Tag;
@@ -33,6 +41,7 @@ import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -45,6 +54,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 class FDBRecordContextAutoQATest {
     @RegisterExtension
     final FDBDatabaseExtension dbExtension = new FDBDatabaseExtension();
+    @RegisterExtension
+    final TestKeySpacePathManagerExtension pathManager = new TestKeySpacePathManagerExtension(dbExtension);
     private FDBDatabase fdb;
 
     @BeforeEach
@@ -91,6 +102,73 @@ class FDBRecordContextAutoQATest {
             }
             AsyncUtil.whenAll(context.removeCommitChecks(check -> true, err -> false)).join();
             assertThat(context.getCommitChecks(check -> true)).isEmpty();
+        }
+    }
+
+    @Test
+    void addVersionMutationFromPendingCommitCheckIsFlushed() {
+        // BUG AQA-58: commitAsync flushes versionMutationCache before waiting for commit checks, so a version
+        // mutation added by a pending check is lost. Spec: FDBRecordContext.addVersionMutation javadoc (~1390,
+        // "commitAsync ... flush these mutations ... prior to calling commit"); addCommitCheck(CompletableFuture)
+        // javadoc (~820).
+        // A version mutation added by a future registered with addCommitCheck(CompletableFuture) must be written,
+        // since commit waits for that future and commitAsync promises to flush cached version mutations.
+        final Subspace subspace = rawSubspace();
+        final byte[] key = subspace.pack(Tuple.from("versioned"));
+        try (FDBRecordContext context = fdb.openContext()) {
+            final CompletableFuture<Void> pending = MoreAsyncUtil.delayedFuture(100, TimeUnit.MILLISECONDS, context.getScheduledExecutor())
+                    .thenAccept(ignore -> context.addVersionMutation(MutationType.SET_VERSIONSTAMPED_VALUE, key,
+                            Tuple.from(Versionstamp.incomplete(0)).packWithVersionstamp()));
+            context.addCommitCheck(pending);
+            context.ensureActive().set(subspace.pack(Tuple.from("plain")), Tuple.from("value").pack());
+            context.commit();
+            assertThat(pending).isCompleted();
+        }
+        try (FDBRecordContext context = fdb.openContext()) {
+            assertThat(context.ensureActive().get(key).join()).isNotNull();
+        }
+    }
+
+    @Test
+    void updateVersionMutationRemappingToNullRemovesMutation() {
+        // BUG AQA-59: updateVersionMutation dereferences the null result of merge() when the remapping function
+        // returns null. Spec: FDBRecordContext.updateVersionMutation (1466-1477): @Nullable return and an explicit
+        // null-removal branch in the merge lambda.
+        // updateVersionMutation explicitly handles a remapping function returning null (Map.merge removal) and is
+        // declared @Nullable, so it should return null and drop the cached mutation instead of failing.
+        final Subspace subspace = rawSubspace();
+        final byte[] key = subspace.pack(Tuple.from("versioned"));
+        final byte[] param = Tuple.from(Versionstamp.incomplete(0)).packWithVersionstamp();
+        try (FDBRecordContext context = fdb.openContext()) {
+            context.addVersionMutation(MutationType.SET_VERSIONSTAMPED_VALUE, key, param);
+            final byte[] result = context.updateVersionMutation(MutationType.SET_VERSIONSTAMPED_VALUE, key, param,
+                    (oldParam, newParam) -> null);
+            assertThat(result).isNull();
+            assertThat(context.removeVersionMutation(key)).isNull();
+        }
+    }
+
+    @Test
+    void setMetaDataVersionStampMatchesCommittedVersionStamp() {
+        // After committing setMetaDataVersionStamp, getVersionStamp is the value later read back as the meta-data
+        // version stamp, and the stamp reads as null within the writing transaction.
+        final byte[] committedStamp;
+        try (FDBRecordContext context = fdb.openContext()) {
+            context.setMetaDataVersionStamp();
+            assertThat(context.getMetaDataVersionStamp(IsolationLevel.SERIALIZABLE)).isNull();
+            context.commit();
+            committedStamp = context.getVersionStamp();
+        }
+        assertThat(committedStamp).isNotNull();
+        try (FDBRecordContext context = fdb.openContext()) {
+            assertThat(context.getMetaDataVersionStamp(IsolationLevel.SNAPSHOT)).isEqualTo(committedStamp);
+        }
+    }
+
+    @Nonnull
+    private Subspace rawSubspace() {
+        try (FDBRecordContext context = fdb.openContext()) {
+            return pathManager.createPath(TestKeySpace.RAW_DATA).toSubspace(context);
         }
     }
 

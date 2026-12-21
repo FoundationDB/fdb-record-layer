@@ -477,3 +477,142 @@
 - spec: IndexingMerger.java:135-137 ("increase 25%, case there was an isolated issue")
 - details: handleMultiMergeFailure sets mergesLimit = mergesTried / 2 (1 after a 2-3 merge failure); handleSuccess grows it
   with (mergesLimit * 5) / 4, which is a no-op for 1-3, so the session stays at 1 merge per transaction.
+
+## AQA-56: KeySpace listSubdirectory skips a STRING value that extends another with NUL (exclusive low uses strinc)
+- status: open
+- found: 2026-12-20
+- test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/provider/foundationdb/keyspace/KeySpaceDirectoryAutoQATest.java#listSubdirectoryForwardIncludesNulSuffixedValue, #listSubdirectoryExclusiveLowIncludesNulSuffixedValue
+- spec: KeySpacePath.listSubdirectoryAsync javadoc (KeySpacePath.java:255-258, "path to each distinct value"; "@param range the range of the subdirectory values to be listed")
+- details: TupleRange.toRange (~486) turns an exclusive low into strinc(lowBytes), which jumps past "x\0y" after "x" (packed 02 78 00 FF 79 00).
+  Reached via KeySpaceDirectory.nextTuple (~628, forward listing) and a user exclusive-low ValueRange (getValueRange). The inclusive-high
+  branch of the same method already handles NUL-suffixed strings with 0xFF; may also affect other exclusive-low tuple scans.
+
+## AQA-57: Listing a constant STRING directory returns a sibling constant directory whose value extends it with NUL
+- status: open
+- found: 2026-12-20
+- test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/provider/foundationdb/keyspace/KeySpaceDirectoryAutoQATest.java#listConstantSubdirectoryIgnoresNulSuffixedSibling
+- spec: KeySpacePath.listSubdirectoryAsync javadoc (KeySpacePath.java:270, "paths for each value contained within this directory")
+- details: KeySpaceDirectory.getValueRange constant branch (~585-590) scans [pack(v), strinc(pack(v))), which also covers sibling "x\0y".
+  Same class of defect as AQA-22 / AQA-31, but a different code site and fix.
+
+## AQA-58: A version mutation added by a still-pending commit check is silently lost at commit
+- status: open
+- found: 2026-12-20
+- test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/provider/foundationdb/FDBRecordContextAutoQATest.java#addVersionMutationFromPendingCommitCheckIsFlushed
+- spec: FDBRecordContext.addVersionMutation javadoc (~1390, "commitAsync ... flush these mutations ... prior to calling commit"); addCommitCheck(CompletableFuture) javadoc (~820)
+- details: FDBRecordContext.commitAsync (476-482) copies versionMutationCache into the transaction right after starting runCommitChecks()
+  and before waiting for them, so a mutation added by a pending check never reaches the transaction. Writing commit checks are
+  used in production (Lucene AgileContext, FDBDirectoryWrapper).
+
+## AQA-59: updateVersionMutation throws NullPointerException when the remapping function returns null
+- status: open
+- found: 2026-12-20
+- test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/provider/foundationdb/FDBRecordContextAutoQATest.java#updateVersionMutationRemappingToNullRemovesMutation
+- spec: FDBRecordContext.updateVersionMutation (1466-1477): @Nullable return and an explicit null-removal branch in the merge lambda
+- details: ConcurrentSkipListMap.merge removes the entry and returns null, and the result is dereferenced with .getRight().
+  Latent: the only production caller (AtomicMutationIndexMaintainer:165) never returns null. Low impact.
+
+## AQA-60: Plan cache hit on a grouped query returns the select-list constant of the first query (wrong results)
+- status: open
+- found: 2026-12-20
+- test: fdb-relational-core/src/test/java/com/apple/foundationdb/relational/recordlayer/query/AstNormalizerAutoQATest.java#constantInSelectListOfAggregateQueryFollowsEachLiteral
+- spec: docs/sphinx/source/reference/sql_commands/DDL/CREATE/STORED_QUERY.rst:175 (literals stripped, any query of the same shape reuses the plan); SQL semantics
+- details: `select 7 as id, count(*) from t1` then `select 8 ...` both return 7 (also with `?` parameters and `select id + ? ... group by id`).
+  QueryVisitor (~361, grouped branch) calls selectExpressions.dereferenced(literals), baking the current literal values into the
+  cached plan, while AstNormalizer strips them from the cache key and no plan constraint ties the plan to the values.
+
+## AQA-61: An array bound to ? in the select list of an ungrouped query fails with NoSuchElementException
+- status: open
+- found: 2026-12-20
+- test: fdb-relational-core/src/test/java/com/apple/foundationdb/relational/recordlayer/query/AstNormalizerAutoQATest.java#arrayParameterInSelectListIsReturned
+- spec: QueryVisitor.probe() javadoc ("visitations that only inspect their result and that are repeated for real later"); Literals.getFirstDuplicateOfConstantIdMaybe returns Optional
+- details: QueryVisitor.hasAggregations (~1152) probes with literal processing disabled, so the array literal is never registered, but
+  MutablePlanGenerationContext.processComplexLiteral (~488) still calls getFirstDuplicate, which calls orElseThrow (Literals.java:300).
+  A scalar ? there works; an array ? in WHERE works.
+
+## AQA-62: Old planner: a residual filter on a primary-key field over a geospatial index reads the latitude (ClassCastException)
+- status: open
+- found: 2026-12-20
+- test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/query/expressions/GeospatialWithinDistanceComponentAutoQATest.java#residualFilterOnPrimaryKeyFieldIsAppliedAfterIndexScan
+- spec: GeospatialRTreeIndexMaintainer class javadoc (grouping columns, two coordinates, primary key in the key suffix); RTreeIndexHelper.java:197-203
+- details: GEOSPATIAL_RTREE is not in PlannableIndexTypes.DEFAULT (line 44), so AvailableFields.partitionFields (~212-245) takes the
+  "Aggregate index" branch and maps the primary key to KEY[prefixSize] (the latitude). The covering filter then throws
+  ClassCastException (Double -> Long) in IndexKeyValueToPartialRecord$FieldCopier.copy.
+
+## AQA-63: RTree.insertOrUpdate of an existing item keeps the old value with BY_NODE storage (the default)
+- status: open
+- found: 2026-12-20
+- test: fdb-extensions/src/test/java/com/apple/foundationdb/async/rtree/RTreeDoubleCoordinateAutoQATest.java#updateOfExistingItemReplacesValueWithByNodeStorage
+- spec: RTree.insertOrUpdateSlot javadoc ("updates an existing slot"); StorageAdapter.writeLeafNodeSlot javadoc ("@param itemSlot the node slot to persist")
+- details: The update path of RTree.insertOrUpdateSlot (~809-813) never puts newSlot into targetNode, and
+  ByNodeStorageAdapter.writeLeafNodeSlot (77-80) ignores itemSlot and persists the unchanged node. BY_SLOT works.
+  Not specific to doubles; may affect MULTIDIMENSIONAL indexes via RTreeIndexHelper.
+
+## AQA-64: RecordMetaDataBuilder.build accepts two synthetic record types with the same record type key
+- status: open
+- found: 2026-12-20
+- test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/metadata/RecordMetaDataBuilderAutoQATest.java#syntheticRecordTypesWithSameRecordTypeKeyFailToBuild
+- spec: RecordType.getRecordTypeKey javadoc (RecordType.java:174, "stable and unique key for the record type"); MetaDataValidator.java:107-110 for stored types
+- details: MetaDataValidator checks key uniqueness only for stored types; build (~1607) puts synthetic types into
+  recordTypeKeyToSyntheticRecordTypeMap by key, so the second silently replaces the first, and getSyntheticRecordTypeFromRecordTypeKey
+  (FDBRecordStore ~986, ValueIndexScrubbingToolsDangling:103) resolves the wrong type.
+
+## AQA-65: dryRunSaveRecord accepts an oversized record when split_long_records is off (the real save throws)
+- status: open
+- found: 2026-12-20
+- test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/provider/foundationdb/FDBRecordStoreAutoQATest.java#dryRunSaveRecordRejectsOversizedRecordWithoutSplitLongRecords
+- spec: SplitHelper.saveWithSplit javadoc ("if false, serialized must fit in a single key"); Options.DRY_RUN ("Execute this insert / update / delete without persisting data")
+- details: SplitHelper.dryRunSaveWithSplitOnlySetSizeInfo (260-280) ignores splitLongRecords in the oversized branch, while saveWithSplit (~144)
+  throws FDBStoreValueSizeException. SQL DRY_RUN (RecordQueryInsertPlan/UpdatePlan) uses this path, so a dry-run INSERT/UPDATE
+  reports success where the real one fails.
+
+## AQA-66: FDBRecordStore.dryRunSaveRecordAsync ignores its version and behavior arguments
+- status: open
+- found: 2026-12-20
+- test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/provider/foundationdb/FDBRecordStoreAutoQATest.java#dryRunSaveRecordRejectsVersionWithNoVersionBehavior
+- spec: VersionstampSaveBehavior.NO_VERSION javadoc (FDBRecordStoreBase.java:477-481, error for a non-null version)
+- details: FDBRecordStore.dryRunSaveRecordAsync(rec, existenceCheck, version, behavior) (524-529) passes null and DEFAULT, so NO_VERSION
+  with a version is not rejected and IF_PRESENT/WITH_VERSION versions are dropped. FDBTypedRecordStore (line 160) passes them through.
+  Present since the dry-run support was added (#2245).
+
+## AQA-67: PromoteValue.equals ignores promoteToType (promote(x AS LONG) equals promote(x AS DOUBLE)), breaking the hashCode contract
+- status: open
+- found: 2026-12-20
+- test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/query/plan/cascades/values/PromoteValueAutoQATest.java#promotionsToDifferentTypesAreNotEqual
+- spec: Object#hashCode contract; PromoteValue.hashCodeWithoutChildren (330-333) hashes promoteToType; CastValue.equalsWithoutChildren (395-401)
+- details: PromoteValue does not override equalsWithoutChildren, so the default compares only the class, while hashCodeWithoutChildren
+  includes promoteToType. Equal values get different hash codes, and the planner may treat promotions to different types as equal.
+
+## AQA-68: LucenePartitioner oldest/newest-N document search ignores all grouping columns but the first
+- status: open
+- found: 2026-12-20
+- test: fdb-record-layer-lucene/src/test/java/com/apple/foundationdb/record/lucene/LucenePartitionerAutoQATest.java#oldestDocumentsWithTwoColumnGroupingAreFound
+- spec: LucenePartitioner.java:967 javadoc ("get the oldest N index entries in a given Lucene partition")
+- details: getEdgeNDocuments (LucenePartitioner.java:989) builds the group comparison from groupingKey.get(0) only, so for an index grouped
+  by (group, score) it opens the wrong directory and finds 0 documents to move; repartitioning / mergeIndex on such an index fails.
+
+## AQA-69: LucenePartitioner "0 records fetched" error throws IllegalArgumentException (unbalanced log key/values)
+- status: open
+- found: 2026-12-20
+- test: fdb-record-layer-lucene/src/test/java/com/apple/foundationdb/record/lucene/LucenePartitionerAutoQATest.java#rebalanceWithNoDocumentsFoundThrowsRecordCoreException
+- spec: LoggableException constructor javadoc (fdb-extensions LoggableException.java:39-41, odd keyValues throw IllegalArgumentException)
+- details: moveDocsFromPartition (LucenePartitioner.java:1067) calls new RecordCoreException("... repartitionContext {}", repartitioningContext)
+  with one varargs element (SLF4J style), so the intended RecordCoreException is replaced by "Unbalanced key/value logging info".
+
+## AQA-70: LucenePartitioner.getNextNewerPartitionInfo skips a partition whose key extends the current partition key
+- status: open
+- found: 2026-12-20
+- test: fdb-record-layer-lucene/src/test/java/com/apple/foundationdb/record/lucene/LucenePartitionerAutoQATest.java#nextNewerPartitionIncludesPartitionWhoseKeyExtendsCurrentKey
+- spec: LucenePartitioner.java:1330 javadoc ("get the next newer partition for a given partition key")
+- details: The range starts at strinc(pack(groupingKey, META, currentKey)) (LucenePartitioner.java:1347), which excludes keys such as
+  (1000, "a\0b") or (1000, "a", 5) after (1000, "a"). LuceneRecordCursor (~390) walks partitions with it in ascending sorted scans,
+  so a partition's documents can be skipped. getNextOlderPartitionInfo uses a TupleRange correctly.
+
+## AQA-71: Union of a needed compensation with the impossible compensation is not impossible
+- status: open
+- found: 2026-12-20
+- test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/query/plan/cascades/CompensationAutoQATest.java#unionOfPossibleWithImpossibleIsImpossible, #unionOfImpossibleWithPossibleIsImpossible
+- spec: Compensation.impossibleCompensation javadoc (Compensation.java:409-416); WithSelectCompensation.union (638-641); SelectExpression.compensate (845-866)
+- details: ForMatch.union hands a non-WithSelect argument to IMPOSSIBLE.union(this); IMPOSSIBLE does not override union, so the default
+  returns an anonymous composite whose isImpossible() is false and whose apply throws "this method should not be called".
+  SelectExpression.compensate relies on isImpossible() after its union fold. Real-query reachability inferred from code.
