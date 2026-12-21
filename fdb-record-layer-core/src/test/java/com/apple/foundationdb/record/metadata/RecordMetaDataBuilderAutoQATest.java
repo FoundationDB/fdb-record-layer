@@ -34,6 +34,7 @@ import java.util.List;
 
 import static com.apple.foundationdb.record.metadata.Key.Expressions.field;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Additional tests for {@link RecordMetaDataBuilder} focusing on proto round trips.
@@ -116,5 +117,20 @@ class RecordMetaDataBuilderAutoQATest {
         assertThat(metaData.getFormerIndexes()).hasSize(1);
         assertThat(metaData.getSyntheticRecordType(DOUBLE_NESTED).getIndexes()).isEmpty();
         assertThat(roundTrip(metaData).getSyntheticRecordType(DOUBLE_NESTED).getIndexes()).isEmpty();
+    }
+
+    @Test
+    void syntheticRecordTypesWithSameRecordTypeKeyFailToBuild() {
+        // BUG AQA-64: MetaDataValidator checks record type key uniqueness only for stored types, so a duplicate
+        // synthetic key silently replaces the first type. Spec: RecordType.getRecordTypeKey javadoc
+        // (RecordType.java:174, "stable and unique key for the record type"); MetaDataValidator.java:107-110 for
+        // stored types.
+        // Two synthetic record types must not share a record type key (RecordType#getRecordTypeKey: "stable and unique key").
+        // MetaDataValidator only checks the keys of stored types, so build() accepts the duplicate.
+        final RecordMetaDataBuilder builder = CompositeSyntheticRecordTypesHelper.newMetaDataBuilder();
+        CompositeSyntheticRecordTypesHelper.addOuterOther(builder).setRecordTypeKey("sameKey");
+        CompositeSyntheticRecordTypesHelper.addOtherPair(builder).setRecordTypeKey("sameKey");
+
+        assertThatThrownBy(builder::build).isInstanceOf(MetaDataException.class);
     }
 }

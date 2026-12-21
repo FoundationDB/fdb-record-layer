@@ -24,7 +24,9 @@ import com.apple.foundationdb.record.FunctionNames;
 import com.apple.foundationdb.record.IndexEntry;
 import com.apple.foundationdb.record.IndexScanType;
 import com.apple.foundationdb.record.IsolationLevel;
+import com.apple.foundationdb.record.RecordCoreException;
 import com.apple.foundationdb.record.ScanProperties;
+import com.apple.foundationdb.record.TestRecords1Proto;
 import com.apple.foundationdb.record.TupleRange;
 import com.apple.foundationdb.record.metadata.Index;
 import com.apple.foundationdb.record.metadata.IndexAggregateFunction;
@@ -35,6 +37,7 @@ import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
 import com.apple.foundationdb.record.query.expressions.Query;
 import com.apple.foundationdb.tuple.Tuple;
 import com.apple.test.Tags;
+import com.google.common.base.Strings;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
@@ -43,6 +46,7 @@ import java.util.List;
 import static com.apple.foundationdb.record.metadata.Key.Expressions.concat;
 import static com.apple.foundationdb.record.metadata.Key.Expressions.field;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Additional tests of {@link FDBRecordStore}, focused on deleteRecordsWhere, split records and existence checks.
@@ -118,6 +122,46 @@ class FDBRecordStoreAutoQATest extends FDBRecordStoreTestBase {
             final Tuple result = recordStore.evaluateAggregateFunction(List.of("MyRecord"), count,
                     Key.Evaluated.scalar(sibling), IsolationLevel.SERIALIZABLE).join();
             assertThat(result.getLong(0)).isEqualTo(2L);
+        }
+    }
+
+    @Test
+    void dryRunSaveRecordRejectsOversizedRecordWithoutSplitLongRecords() throws Exception {
+        // BUG AQA-65: SplitHelper.dryRunSaveWithSplitOnlySetSizeInfo ignores splitLongRecords for oversized records,
+        // while the real save throws. Spec: SplitHelper.saveWithSplit javadoc ("if false, serialized must fit in a
+        // single key"); Options.DRY_RUN ("Execute this insert / update / delete without persisting data").
+        // a dry-run save must fail like a real save when the record is too long and split_long_records is off
+        final TestRecords1Proto.MySimpleRecord large = TestRecords1Proto.MySimpleRecord.newBuilder()
+                .setRecNo(1L).setNumValueUnique(1).setStrValueIndexed(Strings.repeat("x", SplitHelper.SPLIT_RECORD_SIZE + 10)).build();
+        try (FDBRecordContext context = openContext()) {
+            openSimpleRecordStore(context);
+            assertThat(recordStore.getRecordMetaData().isSplitLongRecords()).isFalse();
+            assertThatThrownBy(() -> recordStore.saveRecordAsync(large).join())
+                    .hasCauseInstanceOf(FDBExceptions.FDBStoreValueSizeException.class);
+        }
+        try (FDBRecordContext context = openContext()) {
+            openSimpleRecordStore(context);
+            assertThatThrownBy(() -> recordStore.dryRunSaveRecordAsync(large, FDBRecordStoreBase.RecordExistenceCheck.NONE).join())
+                    .hasCauseInstanceOf(FDBExceptions.FDBStoreValueSizeException.class);
+        }
+    }
+
+    @Test
+    void dryRunSaveRecordRejectsVersionWithNoVersionBehavior() throws Exception {
+        // BUG AQA-66: FDBRecordStore.dryRunSaveRecordAsync passes null and DEFAULT instead of its version and
+        // behavior arguments. Spec: VersionstampSaveBehavior.NO_VERSION javadoc (FDBRecordStoreBase.java:477-481,
+        // error for a non-null version).
+        // a dry-run save must reject a non-null version with NO_VERSION, as the real save does
+        final TestRecords1Proto.MySimpleRecord rec = TestRecords1Proto.MySimpleRecord.newBuilder().setRecNo(1L).setNumValueUnique(1).build();
+        final FDBRecordVersion version = FDBRecordVersion.firstInDBVersion(1L);
+        try (FDBRecordContext context = openContext()) {
+            openSimpleRecordStore(context);
+            assertThatThrownBy(() -> recordStore.saveRecordAsync(rec, FDBRecordStoreBase.RecordExistenceCheck.NONE, version,
+                    FDBRecordStoreBase.VersionstampSaveBehavior.NO_VERSION).join())
+                    .isInstanceOf(RecordCoreException.class);
+            assertThatThrownBy(() -> recordStore.dryRunSaveRecordAsync(rec, FDBRecordStoreBase.RecordExistenceCheck.NONE, version,
+                    FDBRecordStoreBase.VersionstampSaveBehavior.NO_VERSION).join())
+                    .isInstanceOf(RecordCoreException.class);
         }
     }
 }
