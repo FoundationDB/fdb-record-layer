@@ -41,3 +41,8 @@
 | fdb-record-layer-lucene/src/test/java/com/apple/foundationdb/record/lucene/LucenePartitionerTest.java | 2026-12-20 | cefaa7603 | 3 |
 | yaml-tests/src/test/resources/sql-functions.yamsql | 2026-12-20 | cefaa7603 | 7 |
 | fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/query/plan/cascades/CompensationTests.java | 2026-12-20 | cefaa7603 | 4 |
+| fdb-relational-core/src/test/java/com/apple/foundationdb/relational/recordlayer/query/QueryVisitorTests.java | 2026-12-21 | cefaa7603 | 5 |
+| fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/query/plan/cascades/values/RecordConstructorValueTest.java | 2026-12-21 | cefaa7603 | 3 |
+| fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/query/plan/cascades/VariadicFunctionValueTest.java | 2026-12-21 | cefaa7603 | 4 |
+| yaml-tests/src/test/resources/user-defined-macro-function-tests.yamsql | 2026-12-21 | cefaa7603 | 13 |
+| yaml-tests/src/test/resources/sql-functions-with-struct-parameters.yamsql | 2026-12-21 | cefaa7603 | 10 |
