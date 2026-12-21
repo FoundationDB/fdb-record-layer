@@ -1,0 +1,67 @@
+#
+# sql-functions-with-struct-parameters-auto-qa.yamsql
+#
+# This source file is part of the FoundationDB open source project
+#
+# Copyright 2015-2026 Apple Inc. and the FoundationDB project authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+options:
+    supported_version: 4.18.4.0
+---
+schema_template:
+    create type as struct st1(y bigint, z string)
+    create type as struct st2(w bigint, x bigint)
+    create type as struct st3(u st2, v st1)
+    create type as enum color ('red', 'green', 'blue')
+    create table nested(id bigint, r st3, primary key(id))
+    create table colorful(id bigint, x color, y string, primary key(id))
+    create function f1 ( in a type st1 )
+       as select id, r.v.y from nested where r.v.y = a.y and r.v.z = a.z
+    create function f3 (in a type color)
+       as select * from colorful where colorful.x = a
+    create function f4 ( in a type st3 )
+       as select id from nested where r.u.w = a.u.w and r.u.x = a.u.x and r.v.z = a.v.z
+---
+setup:
+  steps:
+    - query: INSERT INTO NESTED VALUES (1, ((5, 11), (10, '100'))), (2, ((6, 12), (20, '200')))
+    - query: INSERT INTO COLORFUL VALUES
+          (1, 'red', 'red'),
+          (2, 'green', 'green'),
+          (3, 'blue', 'blue'),
+          (4, null, 'unset')
+---
+test_block:
+  name: sql-functions-with-struct-parameters-auto-qa-null-field
+  tests:
+    -
+      # A struct argument with an untyped NULL field is typed by the parameter (z string) and matches no row
+      # BUG AQA-77: Type$Record.defineProtoType calls Type.Null.addProtoField ("should not be called") for the
+      # unpromoted (LONG, NULL) record type. Spec: Type.java:1251 (Type.Null.addProtoField "should not be called");
+      # contextually typed NULL (st1.z is a nullable STRING).
+      - query: select * from f1((10, null));
+      - result: []
+---
+test_block:
+  name: sql-functions-with-struct-parameters-auto-qa-invalid-enum
+  tests:
+    -
+      # A literal that is not one of the enum's values is a data error (22xxx), not an internal error
+      # BUG AQA-78: PromoteValue throws SemanticException INVALID_ENUM_VALUE, which ExceptionUtil.translateErrorCode
+      # maps to INTERNAL_ERROR (XX000). Note: runs only once AQA-77 passes. Spec: fdb-relational-api
+      # ErrorCode.INTERNAL_ERROR javadoc ("caused by neither clients nor upstream system"); INSERT reports
+      # CANNOT_CONVERT_TYPE (RecordTypeTable.java:205).
+      - query: select id from colorful where x = 'purple';
+      - error: "22000"
