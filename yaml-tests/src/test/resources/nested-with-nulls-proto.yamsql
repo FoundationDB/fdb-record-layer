@@ -18,18 +18,10 @@
 # limitations under the License.
 
 ---
-setup:
-  connect: "jdbc:embed:/__SYS?schema=CATALOG"
-  steps:
-    - query: drop schema template if exists nested_with_nulls_tests_proto_template
-    - query: drop database if exists /FRL/NESTED_WITH_NULLS_PROTO_YAML
-    - query: create database /FRL/NESTED_WITH_NULLS_PROTO_YAML
-    - load schema template: NESTED_WITH_NULLS_TESTS_PROTO_TEMPLATE from com.apple.foundationdb.relational.yamltests.generated.nestednullstests.NestedNullsTestsProto
-    - query: create schema /FRL/NESTED_WITH_NULLS_PROTO_YAML/test1 with template NESTED_WITH_NULLS_TESTS_PROTO_TEMPLATE
-    - set schema state: "{\"name\": \"TEST1\", \"database_id\": \"/FRL/NESTED_WITH_NULLS_PROTO_YAML\", \"template_name\": \"NESTED_WITH_NULLS_TESTS_PROTO_TEMPLATE\", \"store_info\" : {\"formatVersion\": 2}}"
+schema_template:
+  from_proto: com.apple.foundationdb.relational.yamltests.generated.nestednullstests.NestedNullsTestsProto
 ---
 setup:
-  connect: "jdbc:embed:/FRL/NESTED_WITH_NULLS_PROTO_YAML?schema=TEST1"
   steps:
     - query: INSERT INTO T1 VALUES
        (100,  ( ('a1', 1), ('a2', 2) ), ( ('a3', 3), ('a4', 4) ) ),
@@ -42,7 +34,6 @@ setup:
        (107,  ( ('a1p', null), null ), null )
 ---
 test_block:
-  connect: "jdbc:embed:/FRL/NESTED_WITH_NULLS_PROTO_YAML?schema=TEST1"
   name: nested-with-nulls-proto-tests
   tests:
     -

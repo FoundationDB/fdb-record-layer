@@ -26,17 +26,10 @@
 options:
   supported_version: 4.12.2.0
 ---
-setup:
-  connect: "jdbc:embed:/__SYS?schema=CATALOG"
-  steps:
-    - query: drop schema template if exists skipped_field_number_proto_template
-    - query: drop database if exists /FRL/SKIPPED_FIELD_NUMBER_PROTO_YAML
-    - query: create database /FRL/SKIPPED_FIELD_NUMBER_PROTO_YAML
-    - load schema template: SKIPPED_FIELD_NUMBER_PROTO_TEMPLATE from com.apple.foundationdb.relational.yamltests.generated.testpersonskippedfield.TestPersonSkippedFieldProto
-    - query: create schema /FRL/SKIPPED_FIELD_NUMBER_PROTO_YAML/test with template SKIPPED_FIELD_NUMBER_PROTO_TEMPLATE
+schema_template:
+  from_proto: com.apple.foundationdb.relational.yamltests.generated.testpersonskippedfield.TestPersonSkippedFieldProto
 ---
 setup:
-  connect: "jdbc:embed:/FRL/SKIPPED_FIELD_NUMBER_PROTO_YAML?schema=TEST"
   steps:
     - query: INSERT INTO Person("first_name", "last_name", "id", "address")
         VALUES ('Alice', 'Smith', 1, ('123 Main St', 'Springfield')),
@@ -47,7 +40,6 @@ setup:
                ('Frank', 'White', 6, ('202 Maple Dr', 'Springfield'))
 ---
 test_block:
-  connect: "jdbc:embed:/FRL/SKIPPED_FIELD_NUMBER_PROTO_YAML?schema=TEST"
   name: skipped-field-number-proto
   tests:
     -
@@ -76,7 +68,6 @@ test_block:
 # COALESCE(), IN lists, UNION ALL and CASE. The merged type must keep the type name and the field numbers 1 and 3.
 # (Note: The result metadata shows the type name but not the field numbers; those are checked in `TypeTest`.)
 test_block:
-  connect: "jdbc:embed:/FRL/SKIPPED_FIELD_NUMBER_PROTO_YAML?schema=TEST"
   name: skipped-field-number-proto-merged-types
   options:
     connection_options:
@@ -154,10 +145,4 @@ test_block:
       - supported_version: 4.19.10.0
       - resultMetadata: [{a: [Address, {street: STRING}, {city: STRING}]}]
       - result: [{a: !null _}]
----
-setup:
-  connect: "jdbc:embed:/__SYS?schema=CATALOG"
-  steps:
-    - query: drop schema template skipped_field_number_proto_template
-    - query: drop database /FRL/SKIPPED_FIELD_NUMBER_PROTO_YAML
 ...

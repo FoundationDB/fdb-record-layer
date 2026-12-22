@@ -32,18 +32,10 @@ options:
   # vector.yamsql uses.
   supported_version: 4.8.11.0
 ---
-setup:
-  connect: "jdbc:embed:/__SYS?schema=CATALOG"
-  steps:
-    - query: drop schema template if exists VECTOR_METADATA_TEMPLATE
-    - query: drop database if exists /FRL/VECTOR_METADATA_YAML
-    - query: create database /FRL/VECTOR_METADATA_YAML
-    - load schema template: VECTOR_METADATA_TEMPLATE from src/test/resources/import-schema-template/vector_metadata.json
-    - query: create schema /FRL/VECTOR_METADATA_YAML/TEST with template VECTOR_METADATA_TEMPLATE
-    - set schema state: "{\"name\": \"TEST\", \"database_id\": \"/FRL/VECTOR_METADATA_YAML\", \"template_name\": \"VECTOR_METADATA_TEMPLATE\", \"store_info\" : {\"formatVersion\": 2}}"
+schema_template:
+  from_json: src/test/resources/import-schema-template/vector_metadata.json
 ---
 test_block:
-  connect: "jdbc:embed:/FRL/VECTOR_METADATA_YAML?schema=TEST"
   preset: single_repetition_ordered
   options:
     statement_type: prepared

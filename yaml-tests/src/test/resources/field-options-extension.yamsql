@@ -24,23 +24,14 @@
 # FieldOptions and loading fails with "Duplicated options for different generations of Table
 # MyRecord".
 ---
-setup:
-  connect: "jdbc:embed:/__SYS?schema=CATALOG"
-  steps:
-    - query: drop schema template if exists field_options_extension_template
-    - query: drop database if exists /FRL/FIELD_OPTIONS_EXTENSION_YAML
-    - query: create database /FRL/FIELD_OPTIONS_EXTENSION_YAML
-    - load schema template: FIELD_OPTIONS_EXTENSION_TEMPLATE from src/test/resources/field-options-extension-metadata.json
-    - query: create schema /FRL/FIELD_OPTIONS_EXTENSION_YAML/test with template FIELD_OPTIONS_EXTENSION_TEMPLATE
-    - set schema state: "{\"name\": \"TEST\", \"database_id\": \"/FRL/FIELD_OPTIONS_EXTENSION_YAML\", \"template_name\": \"FIELD_OPTIONS_EXTENSION_TEMPLATE\", \"store_info\" : {\"formatVersion\": 2}}"
+schema_template:
+  from_json: src/test/resources/field-options-extension-metadata.json
 ---
 setup:
-  connect: "jdbc:embed:/FRL/FIELD_OPTIONS_EXTENSION_YAML?schema=TEST"
   steps:
     - query: INSERT INTO "MyRecord" VALUES (1), (2), (3)
 ---
 test_block:
-  connect: "jdbc:embed:/FRL/FIELD_OPTIONS_EXTENSION_YAML?schema=TEST"
   name: field-options-extension
   tests:
     -
@@ -49,10 +40,4 @@ test_block:
     -
       - query: select count(*) from "MyRecord"
       - result: [{!l 3}]
----
-setup:
-  connect: "jdbc:embed:/__SYS?schema=CATALOG"
-  steps:
-    - query: drop schema template field_options_extension_template
-    - query: drop database /FRL/FIELD_OPTIONS_EXTENSION_YAML
 ...

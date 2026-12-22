@@ -589,19 +589,12 @@ test_block:
                create function func (in "नमस्ते" bigint) as SELECT id3 from T1 where id2 > "नमस्ते"
       - error: INVALID_NAME
 ---
-setup:
-  connect: "jdbc:embed:/__SYS?schema=CATALOG"
-  steps:
-    - query: drop schema template if exists IDENTIFIERS_PROTO_TEMPLATE
-    - query: drop database if exists /FRL/IDENTIFIERS_PROTO_YAML
-    - query: create database /FRL/IDENTIFIERS_PROTO_YAML
-    # See: MetaDataExportUtilityTests.createValidIdentifiersMetaData for how this file was created
-    - load schema template: IDENTIFIERS_PROTO_TEMPLATE from src/test/resources/valid_identifiers_metadata.json
-    - query: create schema /FRL/IDENTIFIERS_PROTO_YAML/test with template IDENTIFIERS_PROTO_TEMPLATE
-    - set schema state: "{\"name\": \"TEST\", \"database_id\": \"/FRL/IDENTIFIERS_PROTO_YAML\", \"template_name\": \"IDENTIFIERS_PROTO_TEMPLATE\", \"store_info\" : {\"formatVersion\": 2}}"# This does not work entirely, but theoretically should be possible!
+# See: MetaDataExportUtilityTests.createValidIdentifiersMetaData for how this file was created
+schema_template:
+  from_json: src/test/resources/valid_identifiers_metadata.json
 ---
 setup:
-  connect: "jdbc:embed:/FRL/IDENTIFIERS_PROTO_YAML?schema=TEST"
+  connect: 2
   steps:
     - query: insert into T1
         values (1, 10, 1),
@@ -650,7 +643,7 @@ setup:
                (39, -1, -1, 'A',      '__D.__')
 ---
 test_block:
-  connect: "jdbc:embed:/FRL/IDENTIFIERS_PROTO_YAML?schema=TEST"
+  connect: 2
   tests:
     -
       - query: SELECT * FROM T1
@@ -887,10 +880,4 @@ test_block:
           {"ID": 35, "T6$__ENUM_1": '__D.__' },
           {"ID": 39, "T6$__ENUM_1": 'A' },
         ]
----
-setup:
-  connect: "jdbc:embed:/__SYS?schema=CATALOG"
-  steps:
-    - query: drop schema template IDENTIFIERS_PROTO_TEMPLATE
-    - query: drop database /FRL/IDENTIFIERS_PROTO_YAML
 ...

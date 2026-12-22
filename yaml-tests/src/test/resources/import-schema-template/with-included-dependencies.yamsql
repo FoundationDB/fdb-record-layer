@@ -22,18 +22,10 @@ options:
   connection_options:
     CASE_SENSITIVE_IDENTIFIERS: true
 ---
-setup:
-  connect: "jdbc:embed:/__SYS?schema=CATALOG"
-  steps:
-    - query: drop schema template if exists WITH_INCLUDED_DEPENDENCIES_TEMPLATE
-    - query: drop database if exists /FRL/WITH_INCLUDED_DEPENDENCIES_YAML
-    - query: create database /FRL/WITH_INCLUDED_DEPENDENCIES_YAML
-    - load schema template: WITH_INCLUDED_DEPENDENCIES_TEMPLATE from src/test/resources/import-schema-template/with_included_dependencies_metadata.json
-    - query: create schema /FRL/WITH_INCLUDED_DEPENDENCIES_YAML/TEST with template WITH_INCLUDED_DEPENDENCIES_TEMPLATE
-    - set schema state: "{\"name\": \"TEST\", \"database_id\": \"/FRL/WITH_INCLUDED_DEPENDENCIES_YAML\", \"template_name\": \"WITH_INCLUDED_DEPENDENCIES_TEMPLATE\", \"store_info\" : {\"formatVersion\": 2}}"
+schema_template:
+  from_json: src/test/resources/import-schema-template/with_included_dependencies_metadata.json
 ---
 setup:
-  connect: "jdbc:embed:/FRL/WITH_INCLUDED_DEPENDENCIES_YAML?schema=TEST"
   steps:
   - query: INSERT INTO T VALUES
              (1, (10, 'foo') ),
@@ -49,7 +41,6 @@ setup:
              (5, ( 1, 'foo') )
 ---
 test_block:
-  connect: "jdbc:embed:/FRL/WITH_INCLUDED_DEPENDENCIES_YAML?schema=TEST"
   name: with-included-dependencies
   tests:
     -

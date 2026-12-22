@@ -440,6 +440,30 @@ setup:
 # These features are demonstrated in other test files, referenced here for
 # completeness:
 #
+# SCHEMA TEMPLATES FROM EXISTING METADATA
+# ============================================================================
+# Instead of a `create schema template` definition, a `schema_template` can load its metadata from a generated proto
+# class (`from_proto`), or from a metadata json file (`from_json`). Like any other `schema_template`, the framework
+# chooses the names of the template, database and schema, registers the connection (so the default `connect`, or its
+# index, refers to it), and drops everything at the end.
+#
+#   ---
+#   schema_template:
+#     from_proto: com.apple.foundationdb.relational.yamltests.generated.standardtests.StandardTestsProto
+#     # Optional: sets the store state of the schema, after it is created (the `set schema state` command).
+#     # `format_version` defaults to the Record Layer's default format version; set it to pin the store to a specific
+#     # one. `index_states` maps index names to READABLE, WRITE_ONLY or DISABLED.
+#     schema_state:
+#       format_version: 2
+#       index_states:
+#         T3$TOMBSTONE: DISABLED
+#
+#   ---
+#   schema_template:
+#     from_json: src/test/resources/field-options-extension-metadata.json
+#
+# See: standard-tests-proto.yamsql, disabled-index-tests-proto.yamsql, field-options-extension.yamsql
+#
 # INCLUDE BLOCKS
 # ============================================================================
 # Include another .yamsql file's blocks into the current execution. The included
