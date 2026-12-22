@@ -20,6 +20,7 @@
 
 package com.apple.foundationdb.record.provider.foundationdb;
 
+import com.apple.foundationdb.async.AsyncUtil;
 import com.apple.foundationdb.record.FDBRecordStoreProperties;
 import com.apple.foundationdb.record.FunctionNames;
 import com.apple.foundationdb.record.IndexBuildProto;
@@ -27,6 +28,8 @@ import com.apple.foundationdb.record.IndexScanType;
 import com.apple.foundationdb.record.IndexState;
 import com.apple.foundationdb.record.IsolationLevel;
 import com.apple.foundationdb.record.RecordCoreException;
+import com.apple.foundationdb.record.RecordMetaDataProto;
+import com.apple.foundationdb.record.RecordMetaDataProvider;
 import com.apple.foundationdb.record.ScanProperties;
 import com.apple.foundationdb.record.TestRecords1Proto;
 import com.apple.foundationdb.record.TestRecordsIndexFilteringProto;
@@ -1271,7 +1274,100 @@ class OnlineIndexerPendingWriteQueueTest extends OnlineIndexerTest {
         assertEquals(queuedRecNos.size(), queueSizeCounter(myIndex).intValue());
     }
 
+    @Test
+    void markReadableRetriesAfterConflictWithConcurrentWrite() {
+        // A write enqueued concurrently with the mark-readable transaction makes it conflict; the retry must drain the
+        // new write into the index and then mark the index readable.
+        final int concurrentRecNo = 5;
+        builtWriteOnlyWithQueueIndex();
+        final AtomicBoolean injected = new AtomicBoolean(false);
+
+        try (OnlineIndexer indexer = markReadableIndexerWithConcurrentWrite(concurrentRecNo, injected, 100).build()) {
+            assertTrue(indexer.markReadable().join());
+        }
+
+        assertTrue(injected.get());
+        assertReadable(myIndex);
+        assertEquals(List.of((long) concurrentRecNo), indexPrimaryKeysForValue(myIndex, concurrentRecNo * 19),
+                "the concurrent write must reach the index");
+        assertNull(queueSizeCounter(myIndex));
+        scrubAndValidate(List.of(myIndex));
+    }
+
+    @Test
+    void markReadableConflictsWithConcurrentWriteWithoutRetries() {
+        // Without retries, the same concurrent write surfaces as a conflict and leaves the index with its queued write.
+        final int concurrentRecNo = 5;
+        builtWriteOnlyWithQueueIndex();
+        final AtomicBoolean injected = new AtomicBoolean(false);
+
+        try (OnlineIndexer indexer = markReadableIndexerWithConcurrentWrite(concurrentRecNo, injected, 1).build()) {
+            final Exception ex = assertThrows(Exception.class, () -> indexer.markReadable().join());
+            assertNotNull(IndexingBase.findException(ex, FDBExceptions.FDBStoreTransactionConflictException.class), () -> ex.toString());
+        }
+
+        assertTrue(injected.get());
+        try (FDBRecordContext context = openContext()) {
+            assertEquals(IndexState.WRITE_ONLY_WITH_QUEUE, recordStore.getIndexState(myIndex));
+            context.commit();
+        }
+        assertEquals(1, queueSizeCounter(myIndex).intValue());
+    }
+
+    /**
+     * An indexer builder for {@link #myIndex} whose first store open (the mark-readable transaction) commits a
+     * concurrent write of {@code recNo}, making that transaction conflict.
+     */
+    @Nonnull
+    private OnlineIndexer.Builder markReadableIndexerWithConcurrentWrite(final int recNo, @Nonnull final AtomicBoolean injected,
+                                                                         final long maxDrainAttempts) {
+        final FDBRecordStoreBase.UserVersionChecker injectWriteOnFirstOpen = new FDBRecordStoreBase.UserVersionChecker() {
+            @Override
+            public CompletableFuture<Integer> checkUserVersion(@Nonnull final RecordMetaDataProto.DataStoreInfo storeHeader,
+                                                               final RecordMetaDataProvider metaDataProvider) {
+                final CompletableFuture<Void> write = injected.compareAndSet(false, true) ?
+                                                      saveRecordInSeparateTransaction(recNo) :
+                                                      AsyncUtil.DONE;
+                return write.thenApply(ignore -> storeHeader.getUserVersion());
+            }
+
+            @Override
+            @Deprecated
+            @SuppressWarnings("deprecation")
+            public CompletableFuture<Integer> checkUserVersion(final int oldUserVersion, final int oldMetaDataVersion,
+                                                               final RecordMetaDataProvider metaDataProvider) {
+                throw new RecordCoreException("deprecated checkUserVersion called");
+            }
+        };
+        return newIndexerBuilder(List.of(myIndex))
+                .setRecordStoreBuilder(createStoreBuilder().setUserVersionChecker(injectWriteOnFirstOpen))
+                .setMaxAttempts(1)
+                .setIndexingPolicy(OnlineIndexer.IndexingPolicy.newBuilder()
+                        .setUsePendingWriteQueue(List.of(myIndex))
+                        .setPendingWriteQueueIndexesMaxDrainAttempts(maxDrainAttempts)
+                        .build());
+    }
+
+    @Nonnull
+    private CompletableFuture<Void> saveRecordInSeparateTransaction(final int recNo) {
+        final FDBRecordContext context = fdb.openContext();
+        return createStoreBuilder().setContext(context).openAsync()
+                .thenCompose(store -> store.saveRecordAsync(TestRecords1Proto.MySimpleRecord.newBuilder()
+                        .setRecNo(recNo)
+                        .setNumValue2(recNo * 19)
+                        .setNumValueUnique(recNo * 1139)
+                        .build()))
+                .thenCompose(ignore -> context.commitAsync())
+                .whenComplete((ignore, err) -> context.close());
+    }
+
     private void builtWriteOnlyWithQueueIndexWithQueuedWrites(@Nonnull final List<Integer> queuedRecNos) {
+        builtWriteOnlyWithQueueIndex();
+        writeNewRecords(queuedRecNos);
+        assertEquals(queuedRecNos.size(), queueSizeCounter(myIndex).intValue());
+    }
+
+    private void builtWriteOnlyWithQueueIndex() {
         populateEvenRecords(0);
         openSimpleMetaData(allIndexesHook(List.of(myIndex)));
         disableAll(List.of(myIndex));
@@ -1281,8 +1377,6 @@ class OnlineIndexerPendingWriteQueueTest extends OnlineIndexerTest {
             IndexingRangeSet.forIndexBuild(recordStore, myIndex).insertRangeAsync(null, null).join();
             context.commit();
         }
-        writeNewRecords(queuedRecNos);
-        assertEquals(queuedRecNos.size(), queueSizeCounter(myIndex).intValue());
     }
 
     private void concurrentWritesWhileBuildingWithQueue(final int numInitialRecords, final int limit, final int maxWriteIterations) throws InterruptedException {

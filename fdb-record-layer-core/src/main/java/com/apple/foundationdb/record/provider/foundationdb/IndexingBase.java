@@ -459,6 +459,8 @@ public abstract class IndexingBase {
                                     LogMessageKeys.CURR_ATTEMPT, maxAttempts - attemptsRemaining + 1,
                                     LogMessageKeys.MAX_ATTEMPTS, maxAttempts));
                         }
+                        // Drain on retry to pick up entries left by another (possibly dead) indexer; concurrent drains
+                        // may cause conflicts, but no inaccurate data.
                         final boolean drainOnRetry = shouldDrain ||
                                 findException(ex, PendingWriteQueueNotEmptyWhileMarkingReadable.class) != null;
                         return markIndexReadableForIndex(index, drainOnRetry, anythingChanged,
