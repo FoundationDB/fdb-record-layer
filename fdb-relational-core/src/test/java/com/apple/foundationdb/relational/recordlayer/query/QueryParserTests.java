@@ -370,6 +370,17 @@ public class QueryParserTests {
                 .hasErrorCode(ErrorCode.SYNTAX_ERROR);
     }
 
+    /**
+     * Tests that a SQL string with one statement is accepted with or without a semicolon after the statement, and that
+     * its type is the type of that statement.
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"SELECT * FROM T1", "SELECT * FROM T1;", "SELECT * FROM T1 ; ", "SELECT * FROM T1; -- end"})
+    void singleStatementWithOrWithoutSemicolonIsAccepted(@Nonnull final String query) throws RelationalException {
+        assertThat(QueryParser.parse(query).getQueryType())
+                .isEqualTo(com.apple.foundationdb.relational.api.ParseTreeInfo.QueryType.SELECT);
+    }
+
     @Test
     void mysqlExecutableCommentIsTreatedAsOrdinaryBlockComment() throws Exception {
         // MySQL '/*! ... */' executable comments carry no special meaning here; they fall through to the ordinary

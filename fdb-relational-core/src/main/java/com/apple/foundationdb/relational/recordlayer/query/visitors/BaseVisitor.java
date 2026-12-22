@@ -312,9 +312,21 @@ public class BaseVisitor extends RelationalParserBaseVisitor<Object> implements 
         return visitChildren(ctx);
     }
 
+    /**
+     * Visits the statements of a SQL string, which must be exactly one. The grammar accepts statements that semicolons
+     * separate, but this visitor would plan each of them and keep only the plan of the last one, see
+     * {@link #aggregateResult}, so the other statements would be ignored without an error. A string with more than one
+     * statement is therefore rejected before any of its statements is planned. A semicolon after the only statement is
+     * valid.
+     *
+     * @param ctx the statements
+     * @return the plan of the statement
+     */
     @Nonnull
     @Override
     public Object visitStatements(@Nonnull RelationalParser.StatementsContext ctx) {
+        Assert.thatUnchecked(ctx.statement().size() == 1, ErrorCode.SYNTAX_ERROR,
+                "a SQL string can hold only one statement");
         return visitChildren(ctx);
     }
 
