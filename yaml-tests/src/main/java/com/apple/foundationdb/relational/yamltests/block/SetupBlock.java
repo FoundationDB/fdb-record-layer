@@ -20,6 +20,7 @@
 
 package com.apple.foundationdb.relational.yamltests.block;
 
+import com.apple.foundationdb.record.RecordMetaDataProto;
 import com.apple.foundationdb.relational.api.Options;
 import com.apple.foundationdb.relational.util.Assert;
 import com.apple.foundationdb.relational.yamltests.CustomYamlConstructor;
@@ -30,6 +31,7 @@ import com.apple.foundationdb.relational.yamltests.YamlConnection;
 import com.apple.foundationdb.relational.yamltests.YamlExecutionContext;
 import com.apple.foundationdb.relational.yamltests.command.Command;
 import com.apple.foundationdb.relational.yamltests.command.QueryCommand;
+import com.apple.foundationdb.relational.yamltests.generated.schemainstance.SchemaInstanceOuterClass;
 import com.apple.foundationdb.relational.yamltests.server.SemanticVersion;
 import com.apple.foundationdb.relational.yamltests.server.SemanticVersionRanges;
 
@@ -41,6 +43,7 @@ import com.google.common.collect.Range;
 import javax.annotation.Nonnull;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -145,6 +148,11 @@ public class SetupBlock extends ConnectedBlock {
         public static final String SCHEMA_TEMPLATE_VARIANT_DEFINITION = "definition";
         public static final String INITIAL_VERSION_AT_LEAST = "initialVersionAtLeast";
         public static final String INITIAL_VERSION_LESS_THAN = "initialVersionLessThan";
+        public static final String FROM_PROTO = "from_proto";
+        public static final String FROM_JSON = "from_json";
+        public static final String SCHEMA_STATE = "schema_state";
+        public static final String SCHEMA_STATE_FORMAT_VERSION = "format_version";
+        public static final String SCHEMA_STATE_INDEX_STATES = "index_states";
 
         @Nonnull
         private List<Block> finalizingBlocks;
@@ -182,36 +190,111 @@ public class SetupBlock extends ConnectedBlock {
                 executables.add(asExecutable("DROP SCHEMA TEMPLATE IF EXISTS " + schemaTemplateName, reference, executionContext));
                 executables.add(asExecutable("DROP DATABASE IF EXISTS " + databasePath, reference, executionContext));
 
-                // Parse the list of variants, depending on which `schema_template` syntax is used.
-                final List<Variant> variants = (document instanceof List)
-                                               ? parseVariantList(document, reference, schemaTemplateName)
-                                               : parseSingleVariant(document, reference, schemaTemplateName);
-
-                // Build the main CREATE SCHEMA TEMPLATE step. This is a special executable that inspects the initial
-                // version of the connection at execution time and chooses the matching CREATE SCHEMA TEMPLATE to run.
-                final List<VariantCommands> variantCommands = variants.stream()
-                        .map(variant -> new VariantCommands(variant.range,
-                                QueryCommand.withQueryString(variant.reference, variant.createSchemaTemplateSql, executionContext)))
-                        .toList();
-                executables.add(connection -> {
-                    final SemanticVersion initialVersion = connection.getInitialVersion();
-                    final VariantCommands chosen = variantCommands.stream()
-                            .filter(v -> v.range.contains(initialVersion))
-                            .findFirst()
-                            .orElseThrow(() -> new IllegalStateException(
-                                    "No schema_template variant matches initial version " + initialVersion + " at " + reference));
-                    chosen.command.execute(connection);
-                });
+                final Map<?, ?> metadataSource = document instanceof Map
+                                                 ? CustomYamlConstructor.LinedObject.unlineKeys(Matchers.map(document, "schema_template"))
+                                                 : null;
+                if (metadataSource != null) {
+                    executables.add(parseMetadataSource(metadataSource, reference, schemaTemplateName, executionContext));
+                } else {
+                    executables.add(parseSqlDefinition(document, reference, schemaTemplateName, executionContext));
+                }
 
                 // Post-steps: Create the database and the schema based on the chosen template.
                 executables.add(asExecutable("CREATE DATABASE " + databasePath, reference, executionContext));
                 executables.add(asExecutable("CREATE SCHEMA " + databasePath + "/" + schemaName + " WITH TEMPLATE " + schemaTemplateName, reference, executionContext));
+
+                if (metadataSource != null && metadataSource.containsKey(SCHEMA_STATE)) {
+                    executables.add(parseSchemaState(metadataSource.get(SCHEMA_STATE), reference, schemaTemplateName, database, executionContext)::execute);
+                }
 
                 executionContext.registerDatabase(reference.getResource(), database);
                 return List.of(new SchemaTemplateBlock(reference, schemaTemplateName, database, executables, executionContext));
             } catch (Exception e) {
                 throw YamlExecutionContext.wrapContext(e, () -> "‼️ Error parsing the schema_template block at " + reference, SCHEMA_TEMPLATE_BLOCK, reference);
             }
+        }
+
+        /**
+         * Build the step that creates the schema template from a {@code CREATE SCHEMA TEMPLATE} body, either a single
+         * string, or a list of variants for different initial versions.
+         * This is a special executable that inspects the initial version of the connection at execution time and
+         * chooses the matching {@code CREATE SCHEMA TEMPLATE} to run.
+         */
+        @Nonnull
+        private static Consumer<YamlConnection> parseSqlDefinition(@Nonnull Object document, @Nonnull YamlReference reference,
+                                                                   @Nonnull String schemaTemplateName,
+                                                                   @Nonnull YamlExecutionContext executionContext) {
+            // Parse the list of variants, depending on which `schema_template` syntax is used.
+            final List<Variant> variants = (document instanceof List)
+                                           ? parseVariantList(document, reference, schemaTemplateName)
+                                           : parseSingleVariant(document, reference, schemaTemplateName);
+            final List<VariantCommands> variantCommands = variants.stream()
+                    .map(variant -> new VariantCommands(variant.range,
+                            QueryCommand.withQueryString(variant.reference, variant.createSchemaTemplateSql, executionContext)))
+                    .toList();
+            return connection -> {
+                final SemanticVersion initialVersion = connection.getInitialVersion();
+                final VariantCommands chosen = variantCommands.stream()
+                        .filter(v -> v.range.contains(initialVersion))
+                        .findFirst()
+                        .orElseThrow(() -> new IllegalStateException(
+                                "No schema_template variant matches initial version " + initialVersion + " at " + reference));
+                chosen.command.execute(connection);
+            };
+        }
+
+        /**
+         * Build the step that saves a schema template that is loaded from existing metadata, instead of being defined
+         * with {@code CREATE SCHEMA TEMPLATE}. The metadata comes from either a generated proto class
+         * ({@code from_proto}) or a metadata json file ({@code from_json}).
+         */
+        @Nonnull
+        private static Consumer<YamlConnection> parseMetadataSource(@Nonnull Map<?, ?> source, @Nonnull YamlReference reference,
+                                                                    @Nonnull String schemaTemplateName,
+                                                                    @Nonnull YamlExecutionContext executionContext) {
+            final boolean hasProto = source.containsKey(FROM_PROTO);
+            final boolean hasJson = source.containsKey(FROM_JSON);
+            Assert.thatUnchecked(hasProto != hasJson,
+                    "schema_template must declare exactly one of '" + FROM_PROTO + "' or '" + FROM_JSON + "' (or be a CREATE SCHEMA TEMPLATE definition)");
+            final var unknownKeys = new HashSet<>(source.keySet());
+            unknownKeys.removeAll(Set.of(FROM_PROTO, FROM_JSON, SCHEMA_STATE));
+            Assert.thatUnchecked(unknownKeys.isEmpty(), "Unknown keys in schema_template: " + unknownKeys);
+            final String metadataSource = Matchers.string(source.get(hasProto ? FROM_PROTO : FROM_JSON), "schema_template metadata source");
+            Assert.thatUnchecked(hasProto || metadataSource.endsWith(".json"), "'" + FROM_JSON + "' must refer to a .json file");
+            return Command.getLoadSchemaTemplateCommand(reference, executionContext, schemaTemplateName + " from " + metadataSource)::execute;
+        }
+
+        /**
+         * Build the step that sets the store state of the schema, after it has been created. This is the declarative
+         * equivalent of the {@code set schema state} command.
+         */
+        @Nonnull
+        private static Command parseSchemaState(@Nonnull Object schemaStateObject, @Nonnull YamlReference reference,
+                                                @Nonnull String schemaTemplateName, @Nonnull DatabaseHandle database,
+                                                @Nonnull YamlExecutionContext executionContext) {
+            final Map<?, ?> schemaState = CustomYamlConstructor.LinedObject.unlineKeys(Matchers.map(schemaStateObject, SCHEMA_STATE));
+            final var unknownKeys = new HashSet<>(schemaState.keySet());
+            unknownKeys.removeAll(Set.of(SCHEMA_STATE_FORMAT_VERSION, SCHEMA_STATE_INDEX_STATES));
+            Assert.thatUnchecked(unknownKeys.isEmpty(), "Unknown keys in " + SCHEMA_STATE + ": " + unknownKeys);
+            // If no format version is given, it is left unset, and the store gets the default format version, as it
+            // does for a schema_template that is defined in SQL.
+            final var storeInfo = RecordMetaDataProto.DataStoreInfo.newBuilder();
+            if (schemaState.containsKey(SCHEMA_STATE_FORMAT_VERSION)) {
+                storeInfo.setFormatVersion(((Number) schemaState.get(SCHEMA_STATE_FORMAT_VERSION)).intValue());
+            }
+            final var schemaInstance = SchemaInstanceOuterClass.SchemaInstance.newBuilder()
+                    .setName(database.getSchemaName())
+                    .setDatabaseId(database.getDatabasePath())
+                    .setTemplateName(schemaTemplateName)
+                    .setStoreInfo(storeInfo);
+            if (schemaState.containsKey(SCHEMA_STATE_INDEX_STATES)) {
+                final Map<?, ?> indexStates = CustomYamlConstructor.LinedObject.unlineKeys(
+                        Matchers.map(schemaState.get(SCHEMA_STATE_INDEX_STATES), SCHEMA_STATE_INDEX_STATES));
+                indexStates.forEach((index, state) -> schemaInstance.putIndexStates(
+                        Matchers.string(index, "index name"),
+                        SchemaInstanceOuterClass.IndexState.valueOf(Matchers.string(state, "index state"))));
+            }
+            return Command.getSetSchemaStateCommand(reference, executionContext, schemaInstance.build());
         }
 
         @Nonnull

@@ -18,18 +18,10 @@
 # limitations under the License.
 
 ---
-setup:
-  connect: "jdbc:embed:/__SYS?schema=CATALOG"
-  steps:
-    - query: drop schema template if exists standard_tests_proto_template
-    - query: drop database if exists /FRL/STANDARD_PROTO_YAML
-    - query: create database /FRL/STANDARD_PROTO_YAML
-    - load schema template: STANDARD_TESTS_PROTO_TEMPLATE from com.apple.foundationdb.relational.yamltests.generated.standardtests.StandardTestsProto
-    - query: create schema /FRL/STANDARD_PROTO_YAML/test with template STANDARD_TESTS_PROTO_TEMPLATE
-    - set schema state: "{\"name\": \"TEST\", \"database_id\": \"/FRL/STANDARD_PROTO_YAML\", \"template_name\": \"STANDARD_TESTS_PROTO_TEMPLATE\", \"store_info\" : {\"formatVersion\": 2}}"
+schema_template:
+  from_proto: com.apple.foundationdb.relational.yamltests.generated.standardtests.StandardTestsProto
 ---
 setup:
-  connect: "jdbc:embed:/FRL/STANDARD_PROTO_YAML?schema=TEST"
   steps:
     - query: INSERT INTO T1
         VALUES (1, 10, 1, (1, 'Albert')),
@@ -47,7 +39,6 @@ setup:
                (13, 20, 13, (13, 'Monica'))
 ---
 test_block:
-  connect: "jdbc:embed:/FRL/STANDARD_PROTO_YAML?schema=TEST"
   tests:
     -
       - query: select id, col1, col2 from (select * from (select * from T1) as x where ID = 5) as y;
@@ -65,10 +56,4 @@ test_block:
       - query: select id, col1, col2 from (select * from (select * from (select * from T1  where ID > 10) as x) as y) as z;
       - explain: "SCAN([[GREATER_THAN promote(@c23 AS LONG)]]) | TFILTER T1 | MAP (_.ID AS ID, _.COL1 AS COL1, _.COL2 AS COL2)"
       - result: [{ID: !l 11, !l 20, !l 11}, {ID: !l 12, !l 20, !l 12}, {ID: !l 13, !l 20, !l 13}]
----
-setup:
-  connect: "jdbc:embed:/__SYS?schema=CATALOG"
-  steps:
-    - query: drop schema template standard_tests_proto_template
-    - query: drop database /FRL/STANDARD_PROTO_YAML
 ...

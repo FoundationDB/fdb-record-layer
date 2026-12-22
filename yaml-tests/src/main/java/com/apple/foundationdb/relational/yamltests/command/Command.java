@@ -153,7 +153,7 @@ public abstract class Command {
     }
 
     @SuppressWarnings({"PMD.CloseResource"}) // We "borrow" from the connection via tryGetEmbedded, but the connection will close it
-    private static Command getLoadSchemaTemplateCommand(@Nonnull final YamlReference reference, @Nonnull final YamlExecutionContext executionContext, @Nonnull String value) {
+    public static Command getLoadSchemaTemplateCommand(@Nonnull final YamlReference reference, @Nonnull final YamlExecutionContext executionContext, @Nonnull String value) {
         return new Command(reference, executionContext) {
             @Override
             public void executeInternal(@Nonnull YamlConnection connection) throws SQLException, RelationalException {
@@ -177,14 +177,29 @@ public abstract class Command {
 
     @SuppressWarnings({"PMD.CloseResource"}) // We "borrow" from the connection via tryGetEmbedded, but the connection will close it
     private static Command getSetSchemaStateCommand(@Nonnull final YamlReference reference, @Nonnull final YamlExecutionContext executionContext, @Nonnull String value) {
+        return getSetSchemaStateCommand(reference, executionContext, CommandUtil.fromJson(value));
+    }
+
+    /**
+     * Create a command that sets the store state of a schema, like the {@code set schema state} step.
+     *
+     * @param reference where the command was declared
+     * @param executionContext the context
+     * @param schemaInstance the schema, and the state to set for its store
+     * @return a command that must be run against the catalog
+     */
+    @SuppressWarnings({"PMD.CloseResource"}) // We "borrow" from the connection via tryGetEmbedded, but the connection will close it
+    public static Command getSetSchemaStateCommand(@Nonnull final YamlReference reference, @Nonnull final YamlExecutionContext executionContext,
+                                                   @Nonnull SchemaInstanceOuterClass.SchemaInstance schemaInstance) {
         return new Command(reference, executionContext) {
             @Override
             public void executeInternal(@Nonnull YamlConnection connection) throws SQLException, RelationalException {
-                logger.debug("⏳ Setting schema state '{}'", value);
-                SchemaInstanceOuterClass.SchemaInstance schemaInstance = CommandUtil.fromJson(value);
+                logger.debug("⏳ Setting schema state '{}'", schemaInstance);
                 RecordLayerConfig rlConfig = new RecordLayerConfig.RecordLayerConfigBuilder()
                         .setIndexStateMap(CommandUtil.fromIndexStateProto(schemaInstance.getIndexStatesMap()))
-                        .setFormatVersion(FormatVersion.getFormatVersion(schemaInstance.getStoreInfo().getFormatVersion()))
+                        .setFormatVersion(schemaInstance.getStoreInfo().hasFormatVersion()
+                                          ? FormatVersion.getFormatVersion(schemaInstance.getStoreInfo().getFormatVersion())
+                                          : FormatVersion.getDefaultFormatVersion())
                         .setUserVersionChecker((oldUserVersion, oldMetaDataVersion, metaData) -> CompletableFuture.completedFuture(schemaInstance.getStoreInfo().getUserVersion()))
                         .build();
                 ApplyState applyState = (RecordLayerMetadataOperationsFactory factory, Transaction txn) -> {

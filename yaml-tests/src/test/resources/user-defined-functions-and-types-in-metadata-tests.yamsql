@@ -21,22 +21,14 @@
 options:
   supported_version: 4.18.4.0
 ---
-setup:
-  connect: "jdbc:embed:/__SYS?schema=CATALOG"
-  steps:
-    - query: drop schema template if exists WITH_USER_DEFINED_FUNCTIONS_AND_TYPES_TEMPLATE
-    - query: drop database if exists /FRL/WITH_USER_DEFINED_FUNCTIONS_AND_TYPES_YAML
-    - query: create database /FRL/WITH_USER_DEFINED_FUNCTIONS_AND_TYPES_YAML
-    - load schema template: WITH_USER_DEFINED_FUNCTIONS_AND_TYPES_TEMPLATE from src/test/resources/user_defined_functions_and_types_metadata.json
-    - query: create schema /FRL/WITH_USER_DEFINED_FUNCTIONS_AND_TYPES_YAML/TEST with template WITH_USER_DEFINED_FUNCTIONS_AND_TYPES_TEMPLATE
+schema_template:
+  from_json: src/test/resources/user_defined_functions_and_types_metadata.json
 ---
 setup:
-  connect: "jdbc:embed:/FRL/WITH_USER_DEFINED_FUNCTIONS_AND_TYPES_YAML?schema=TEST"
   steps:
     - query: INSERT INTO U VALUES (1, ( 5, 'foo') ), (2, ( 4, 'bar') )
 ---
 test_block:
-  connect: "jdbc:embed:/FRL/WITH_USER_DEFINED_FUNCTIONS_AND_TYPES_YAML?schema=TEST"
   name: user-defined-function-in-metadata-tests
   tests:
     -
@@ -88,7 +80,6 @@ test_block:
       - unorderedResult: [{!l 11 }]
 ---
 test_block:
-  connect: "jdbc:embed:/FRL/WITH_USER_DEFINED_FUNCTIONS_AND_TYPES_YAML?schema=TEST"
   name: temporary-functions-with-user-defined-types-tests
   tests:
     -
