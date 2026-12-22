@@ -21,9 +21,14 @@
 package com.apple.foundationdb.record.lucene;
 
 import com.apple.foundationdb.record.RecordCoreInternalException;
+import com.apple.foundationdb.record.RecordCursorContinuation;
+import com.apple.foundationdb.record.RecordCursorStartContinuation;
+import com.apple.foundationdb.record.locking.AsyncLock;
+import com.apple.foundationdb.record.locking.LockIdentifier;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordContext;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStore;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStoreConcurrentTestBase;
+import com.apple.foundationdb.record.provider.foundationdb.FDBStoreTimer;
 import com.apple.foundationdb.record.provider.foundationdb.properties.RecordLayerPropertyStorage;
 import com.apple.foundationdb.tuple.Tuple;
 import com.apple.test.BooleanSource;
@@ -33,9 +38,14 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 
+import javax.annotation.Nonnull;
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 @Tag(Tags.RequiresFDB)
 public class LucenePartitionerTest extends FDBRecordStoreConcurrentTestBase {
@@ -213,6 +223,74 @@ public class LucenePartitionerTest extends FDBRecordStoreConcurrentTestBase {
                 Assertions.assertThat(partitions).anyMatch(partition -> partition.getId() == partitionsWithZeroCount.get(groupingKey));
             });
         }
+    }
+
+    @Test
+    void rebalancePartitionsWithMetadataLockHeldCompletesWithAllCountsUpdated() throws Exception {
+        final int group = 1;
+        final int docCount = 15;
+        final Tuple groupingKey = LuceneIndexTestDataModel.calculateGroupTuple(true, group);
+        final LuceneIndexTestDataModel dataModel = new LuceneIndexTestDataModel.Builder(98234765L, this::getStoreBuilder, pathManager)
+                .setIsGrouped(true)
+                .setIsSynthetic(false)
+                .setPrimaryKeySegmentIndexEnabled(true)
+                .setPartitionHighWatermark(10)
+                .build();
+        final RecordLayerPropertyStorage contextProps = RecordLayerPropertyStorage.newBuilder()
+                .addProp(LuceneRecordContextProperties.LUCENE_MERGE_SEGMENTS_PER_TIER, 2.0)
+                .build();
+
+        // Saves do not rebalance, so this leaves a single partition above the high watermark
+        try (FDBRecordContext context = openContext(contextProps)) {
+            dataModel.saveRecords(docCount, context, group);
+            commit(context);
+        }
+        try (FDBRecordContext context = openContext(contextProps)) {
+            final LucenePartitioner partitioner = getPartitioner(dataModel, context);
+            Assertions.assertThat(partitioner.getAllPartitionMetaInfo(groupingKey).join())
+                    .singleElement()
+                    .extracting(LucenePartitionInfoProto.LucenePartitionInfo::getCount)
+                    .isEqualTo(docCount);
+        }
+
+        try (FDBRecordContext context = openContext(contextProps)) {
+            final LucenePartitioner partitioner = getPartitioner(dataModel, context);
+            final LockIdentifier metadataLock = new LockIdentifier(partitioner.partitionMetadataSubspace(groupingKey));
+            // Holding the metadata write lock stalls every destination count update
+            // Rebalance cannot complete until the lock is released.
+            final AsyncLock heldLock = context.asyncToSync(FDBStoreTimer.Waits.WAIT_ERROR_CHECK,
+                    context.acquireWriteLock(metadataLock).orTimeout(30, TimeUnit.SECONDS));
+            final CompletableFuture<RecordCursorContinuation> rebalanceFuture;
+            try {
+                rebalanceFuture = partitioner.rebalancePartitions(
+                        RecordCursorStartContinuation.START, 5,
+                        new LucenePartitioner.RepartitioningLogMessages(-1, Tuple.from(), 0));
+                // The rebalance waits until Lock released
+                Assertions.assertThat(rebalanceFuture)
+                        .failsWithin(Duration.ofMillis(500))
+                        .withThrowableOfType(TimeoutException.class);
+            } finally {
+                heldLock.release();
+            }
+            // Once the lock is released the rebalance completes, with all counts updated
+            final CompletableFuture<Integer> countSumAtRebalanceCompletion = rebalanceFuture
+                    .thenCompose(ignored -> partitioner.getAllPartitionMetaInfo(groupingKey))
+                    .thenApply(LucenePartitionerTest::sumCounts);
+            Assertions.assertThat(countSumAtRebalanceCompletion)
+                    .succeedsWithin(Duration.ofSeconds(30))
+                    .isEqualTo(docCount);
+        }
+    }
+
+    private static int sumCounts(@Nonnull final List<LucenePartitionInfoProto.LucenePartitionInfo> partitionInfos) {
+        return partitionInfos.stream().mapToInt(LucenePartitionInfoProto.LucenePartitionInfo::getCount).sum();
+    }
+
+    @Nonnull
+    private static LucenePartitioner getPartitioner(@Nonnull final LuceneIndexTestDataModel dataModel,
+                                                    @Nonnull final FDBRecordContext context) {
+        final FDBRecordStore recordStore = dataModel.createOrOpenRecordStore(context);
+        return ((LuceneIndexMaintainer)recordStore.getIndexMaintainer(dataModel.index)).getPartitioner();
     }
 
     private void mergeIndex(final RecordLayerPropertyStorage contextProps, final LuceneIndexTestDataModel dataModel) {
