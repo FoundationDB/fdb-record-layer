@@ -525,7 +525,7 @@ public class LuceneIndexTest extends FDBLuceneTestBase {
 
             final FDBStoreTimer timer = context.getTimer();
             assertEquals(timer.getCount(LuceneEvents.Counts.LUCENE_BLOCK_CACHE_REMOVE), 0);
-            assertTrue(timer.getCount(LuceneEvents.Waits.WAIT_LUCENE_GET_DATA_BLOCK) > 0);
+            assertTrue(timer.getCount(LuceneEvents.Events.LUCENE_FDB_READ_BLOCK) > 0);
         }
     }
 
