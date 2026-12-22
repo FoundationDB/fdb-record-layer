@@ -600,7 +600,7 @@ public class OnlineIndexer implements AutoCloseable {
     }
 
     /**
-     * Mark the index as readable if it is built.
+     * Mark the index as readable if it is built and (if in {@link IndexState#WRITE_ONLY_WITH_QUEUE} index state) has empty pending write queue.
      *
      * @return a future that will complete to <code>true</code> if all the target indexes are readable or marked readable
      * and <code>false</code> otherwise

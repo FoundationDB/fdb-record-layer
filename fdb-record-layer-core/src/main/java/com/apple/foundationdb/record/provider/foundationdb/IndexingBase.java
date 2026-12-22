@@ -389,10 +389,17 @@ public abstract class IndexingBase {
                                 allReadable.set(false);
                                 return AsyncUtil.DONE;
                             }
-                            // Index is built because there is no missing range.
-                            return store.markIndexReadable(index)
-                                    // markIndexReadable will return false if the index was already readable
-                                    .thenApply(vignore2 -> null);
+                            // Index is built because there is no missing range. Unless it still has writes queued: marking
+                            // it readable would erase them, so leave it for an indexer that drains the queue first.
+                            return isPendingWriteQueueEmpty(store, index).thenCompose(isEmpty -> {
+                                if (Boolean.FALSE.equals(isEmpty)) {
+                                    allReadable.set(false);
+                                    return AsyncUtil.DONE;
+                                }
+                                return store.markIndexReadable(index)
+                                        // markIndexReadable will return false if the index was already readable
+                                        .thenApply(vignore2 -> null);
+                            });
                         });
             })
         ).thenApply(ignore -> allReadable.get()), common.indexLogMessageKeyValues("IndexingBase::markReadableIfBuilt"));
@@ -410,7 +417,8 @@ public abstract class IndexingBase {
         // Mark each index readable in its own (retriable, parallel) transaction. If one target fails to become
         // readable, it should not affect the others.
         return forEachTargetIndex(index ->
-                markIndexReadableForIndex(index, anythingChanged, runtimeExceptionAtomicReference, policy.getPendingWriteQueueIndexesMaxDrainAttempts())
+                markIndexReadableForIndex(index, common.getQueuedIndexes().contains(index), anythingChanged,
+                        runtimeExceptionAtomicReference, policy.getPendingWriteQueueIndexesMaxDrainAttempts())
         ).thenApply(ignore -> {
             RuntimeException ex = runtimeExceptionAtomicReference.get();
             if (ex != null) {
@@ -421,13 +429,13 @@ public abstract class IndexingBase {
         });
     }
 
-    private CompletableFuture<Boolean> markIndexReadableForIndex(Index index, AtomicBoolean anythingChanged,
+    private CompletableFuture<Boolean> markIndexReadableForIndex(Index index, boolean shouldDrain, AtomicBoolean anythingChanged,
                                                                  AtomicReference<RuntimeException> runtimeExceptionAtomicReference,
                                                                  long attemptsRemaining) {
-        return drainPendingQueueIfNeeded(index)
+        return (shouldDrain ? drainPendingQueue(index) : AsyncUtil.DONE)
                 .thenCompose(ignore -> getRunner().runAsync(context ->
                         common.getRecordStoreBuilder().copyBuilder().setContext(context).openAsync()
-                                .thenCompose(store -> assertEmptyQueueIfNeeded(store, index).thenCompose(ignoreEmpty -> {
+                                .thenCompose(store -> assertEmptyQueue(store, index).thenCompose(ignoreEmpty -> {
                                     clearHeartbeatForIndex(store, index);
                                     return policy.shouldAllowUniquePendingState(store) ?
                                            store.markIndexReadableOrUniquePending(index) :
@@ -451,7 +459,11 @@ public abstract class IndexingBase {
                                     LogMessageKeys.CURR_ATTEMPT, maxAttempts - attemptsRemaining + 1,
                                     LogMessageKeys.MAX_ATTEMPTS, maxAttempts));
                         }
-                        return markIndexReadableForIndex(index, anythingChanged,
+                        // Drain on retry to pick up entries left by another (possibly dead) indexer; concurrent drains
+                        // may cause conflicts, but no inaccurate data.
+                        final boolean drainOnRetry = shouldDrain ||
+                                findException(ex, PendingWriteQueueNotEmptyWhileMarkingReadable.class) != null;
+                        return markIndexReadableForIndex(index, drainOnRetry, anythingChanged,
                                 runtimeExceptionAtomicReference, attemptsRemaining - 1);
                     }
                     // Note: in case of multiple violations, an arbitrary one is thrown.
@@ -462,22 +474,25 @@ public abstract class IndexingBase {
     }
 
     @Nonnull
-    private CompletableFuture<Void> drainPendingQueueIfNeeded(Index index) {
-        return common.getQueuedIndexes().contains(index) ?
-                getIndexingDrainer(index).drainPendingQueue(store -> updateHeartbeat(store, index)) :
-                AsyncUtil.DONE;
+    private CompletableFuture<Void> drainPendingQueue(Index index) {
+        return getIndexingDrainer(index).drainPendingQueue(store -> updateHeartbeat(store, index));
     }
 
-    private CompletableFuture<Void> assertEmptyQueueIfNeeded(FDBRecordStore store, Index index) {
-        if (common.getQueuedIndexes().contains(index)) {
-            return getIndexingDrainer(index).isQueueEmpty(store).thenApply(isEmpty -> {
-                if (Boolean.FALSE.equals(isEmpty)) {
-                    throw new PendingWriteQueueNotEmptyWhileMarkingReadable(index);
-                }
-                return null;
-            });
+    private CompletableFuture<Void> assertEmptyQueue(FDBRecordStore store, Index index) {
+        return isPendingWriteQueueEmpty(store, index).thenApply(isEmpty -> {
+            if (Boolean.FALSE.equals(isEmpty)) {
+                throw new PendingWriteQueueNotEmptyWhileMarkingReadable(index);
+            }
+            return null;
+        });
+    }
+
+    @Nonnull
+    private CompletableFuture<Boolean> isPendingWriteQueueEmpty(FDBRecordStore store, Index index) {
+        if (store.getIndexState(index).isWriteOnlyWithQueue()) {
+            return getIndexingDrainer(index).isQueueEmpty(store);
         }
-        return AsyncUtil.DONE;
+        return AsyncUtil.READY_TRUE;
     }
 
     public void enforceStampOverwrite() {
