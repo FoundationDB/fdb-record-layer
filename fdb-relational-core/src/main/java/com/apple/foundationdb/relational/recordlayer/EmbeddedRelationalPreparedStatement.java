@@ -223,7 +223,7 @@ public class EmbeddedRelationalPreparedStatement extends AbstractEmbeddedStateme
                 .fromDatabase(conn.getRecordLayerDatabase())
                 .withMetricsCollector(Assert.notNullUnchecked(conn.getMetricCollector()))
                 .withPreparedParameters(PreparedParams.of(parameters, namedParameters))
-                .withSchemaTemplate(conn.getTransaction().getBoundSchemaTemplateMaybe().orElse(conn.getSchemaTemplate()))
+                .withSchemaTemplate(conn.getBoundOrCatalogSchemaTemplate())
                 .build();
     }
 
