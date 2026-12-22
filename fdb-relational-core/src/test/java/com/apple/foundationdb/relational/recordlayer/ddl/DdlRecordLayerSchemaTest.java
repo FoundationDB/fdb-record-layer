@@ -3,7 +3,7 @@
  *
  * This source file is part of the FoundationDB open source project
  *
- * Copyright 2021-2025 Apple Inc. and the FoundationDB project authors
+ * Copyright 2021-2026 Apple Inc. and the FoundationDB project authors
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -102,9 +102,11 @@ public class DdlRecordLayerSchemaTest {
         try (final var conn = DriverManager.getConnection("jdbc:embed:" + db.getDbUri())) {
             conn.setSchema("TEST_SCHEMA");
             try (Statement statement = conn.createStatement()) {
-                //create a schema
                 final String createStatement = "CREATE SCHEMA TEMPLATE FOO CREATE TABLE T(A string, B string, PRIMARY KEY (A))";
                 statement.executeUpdate(createStatement);
+
+                // Clean up again to avoid polluting the FDB cluster.
+                statement.executeUpdate("DROP SCHEMA TEMPLATE FOO");
             }
         }
     }
