@@ -132,25 +132,29 @@ module Streams {
     // A group always has an element, so a new group starts with the partial aggregates of its first element. An empty
     // upstream gives no element, as AggregateCursor does, and onEmpty below gives a default for it.
     //
-    // The state of the loop is the group in progress, and null before the first element. A continuation of the stream
-    // includes the group when the upstream stops, as an AggregateCursorContinuation includes the
-    // PartialAggregationResult. After a group, the continuation is at the place after the yield, and it holds the
-    // first element of the next group. So a resume starts the next group with that element, and then reads the element
-    // after it. AggregateCursor reads the first element of the next group again instead. The consume is not guarded,
-    // because no result follows the yield in the case: the rest of the case only computes the next state.
+    // The var group is the group in progress, and null before the first element. A continuation of the stream holds
+    // the value of the var, as an AggregateCursorContinuation holds the PartialAggregationResult. When an element ends
+    // a group, the case first starts the next group with that element, and then yields the result of the old group.
+    // The yield is the last statement of the case. So a continuation after the yield holds the next group, and not the
+    // element: a resume reads the element after it. AggregateCursor reads the first element of the next group again
+    // instead. The consume is not guarded, because no result follows the yield in the case.
     func aggregate<T, K, P, R>(upstream: stream<T>, key: (T) -> K, partial: (T) -> P, combine: (P, P) -> P,
                                result: (K, P) -> R) -> stream<R> {
         stream {
-            consume upstream with group: record<key: K, state: P>? = null {
+            var group: record<key: K, state: P>? = null
+            consume upstream {
                 case .value(next):
                     let nextKey = key(next)
                     if let current = group {
                         if sameGroup(current.key, nextKey) {
-                            continue (key: current.key, state: combine(current.state, partial(next)))
+                            group = (key: current.key, state: combine(current.state, partial(next)))
+                        } else {
+                            group = (key: nextKey, state: partial(next))
+                            yield result(current.key, current.state)
                         }
-                        yield result(current.key, current.state)
+                    } else {
+                        group = (key: nextKey, state: partial(next))
                     }
-                    continue (key: nextKey, state: partial(next))
                 case .end:
                     if let current = group {
                         yield result(current.key, current.state)
@@ -163,15 +167,17 @@ module Streams {
 
     // The elements of the upstream or, if it has none, the one element that value gives: the
     // RecordQueryDefaultOnEmptyPlan, which RecordCursor.orElse runs. As there, the elements are nullable, so that the
-    // value can be null, as for ON EMPTY NULL, whose NullValue has the type of the elements made nullable. The state of
-    // the loop says whether the upstream had no element so far. The elements of the upstream are not nullable, since T
-    // occurs as T?.
+    // value can be null, as for ON EMPTY NULL, whose NullValue has the type of the elements made nullable. The var
+    // isEmpty says whether the upstream had no element so far. The case changes it before the yield, so the yield is the
+    // last statement of the case, and a continuation does not hold the element. The elements of the upstream are not
+    // nullable, since T occurs as T?.
     func onEmpty<T>(upstream: stream<T>, value: () -> T?) -> stream<T?> {
         stream {
-            consume upstream with isEmpty = true {
+            var isEmpty = true
+            consume upstream {
                 case .value(next):
+                    isEmpty = false
                     yield next
-                    continue false
                 case .end:
                     if isEmpty {
                         yield value()

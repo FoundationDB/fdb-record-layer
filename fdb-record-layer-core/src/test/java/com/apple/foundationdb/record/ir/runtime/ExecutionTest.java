@@ -48,6 +48,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 
 import static com.apple.foundationdb.record.ir.FrlIrParsing.parseProgram;
@@ -1346,6 +1347,106 @@ class ExecutionTest extends FDBRecordStoreTestBase {
         } finally {
             TestExterns.limitTable("stopping prefix rows", null);
         }
+    }
+
+    /**
+     * The counts of the groups of rows with equal values, in the form of the function aggregate of the runtime
+     * library: a var holds the group in progress. An element of another group first starts the next group, and then
+     * the case yields the old group. The yield is the last statement of the case, so a continuation after it holds
+     * the next group in the var, and not the element. The library cannot run aggregate itself yet, since the extern
+     * function sameGroup has no Java side.
+     */
+    private static final String COUNT_GROUPS_WITH_VAR = """
+            let t = stream {
+                var group: record<value: int, count: int>? = null
+                consume table("%s") {
+                    case .value(row):
+                        if let g = group {
+                            if equal(g.value, row.value) {
+                                group = (value: g.value, count: plus(g.count, 1))
+                            } else {
+                                group = (value: row.value, count: 1)
+                                yield pair(g.value, g.count)
+                            }
+                        } else {
+                            group = (value: row.value, count: 1)
+                        }
+                    case .end:
+                        if let g = group {
+                            yield pair(g.value, g.count)
+                        }
+                    case .stopped(reason):
+                        yield break reason
+                }
+            }
+            t""";
+
+    @Test
+    void executeGroupsWithVarResumeAfterEveryResult() throws Exception {
+        TestExterns.putTable("var groups", ImmutableMap.of(1, 7, 2, 7, 3, 8, 4, 8, 5, 9));
+        final ExecutableProgram program = link(EXTERNS + COUNT_GROUPS_WITH_VAR.formatted("var groups"));
+        assertThat(elements(results(program))).containsExactly("7:2", "8:2", "9:1");
+        assertResumesAfterEveryResult(program);
+    }
+
+    @Test
+    void executeResumeAfterGroupWithVarDoesNotGiveGroupAgainAtEnd() throws Exception {
+        // As for the consume with a state: the case of row 3 gives the group of 7. A continuation after the result holds
+        // the group of 8 in the var. Row 3 is then deleted. The resume pulls the result after the old place of row 3,
+        // the end, and the end case gives the group of 8, which still counts row 3.
+        TestExterns.putTable("var groups at end", ImmutableMap.of(1, 7, 2, 7, 3, 8));
+        final ExecutableProgram program = link(EXTERNS + COUNT_GROUPS_WITH_VAR.formatted("var groups at end"));
+        assertThat(elements(results(program))).containsExactly("7:2", "8:1");
+        final byte[] continuation = continuationAfter(program, 0);
+        TestExterns.rows("var groups at end").remove(3);
+        assertThat(elements(results(program, continuation))).containsExactly("8:1");
+    }
+
+    @Test
+    void executeResumeAfterGroupWithVarDoesNotGiveGroupAgainAfterStop() throws Exception {
+        // A continuation after the group of 7 holds the group of 8 in the var. In the transaction of the resume, the
+        // table stops at once, so the continuation of the stop holds the group of 8 too. The next resume continues that
+        // group with row 4.
+        TestExterns.putTable("var groups after stop", ImmutableMap.of(1, 7, 2, 7, 3, 8, 4, 8));
+        final ExecutableProgram program = link(EXTERNS + COUNT_GROUPS_WITH_VAR.formatted("var groups after stop"));
+        final byte[] continuation = continuationAfter(program, 0);
+        TestExterns.limitTable("var groups after stop", 0);
+        final List<RecordCursorResult<QueryResult>> stopped;
+        try {
+            stopped = results(program, continuation);
+        } finally {
+            TestExterns.limitTable("var groups after stop", null);
+        }
+        assertThat(elements(stopped)).isEmpty();
+        assertThat(stopped.get(0).getNoNextReason()).isEqualTo(RecordCursor.NoNextReason.SCAN_LIMIT_REACHED);
+        assertThat(elements(results(program, stopped.get(0).getContinuation().toBytes()))).containsExactly("8:2");
+    }
+
+    @Test
+    void executeOnEmptyOfLibraryResumesAfterEveryResult(@TempDir final Path scripts) throws Exception {
+        // onEmpty of the runtime library gives the elements of its upstream, or its default if the upstream has none.
+        // Its var isEmpty changes before the yield, so a continuation holds the var and not the element.
+        final Path directory = scripts.resolve("test").resolve("TestExterns");
+        Files.createDirectories(directory);
+        final String start = """
+                @java("com.apple.foundationdb.record.ir.runtime") package test.TestExterns
+
+                import com.apple.foundationdb.record.runtime.frlir.Streams.*
+
+                extern func limited(_ count: int, _ limit: int) -> stream<int>
+
+                """;
+        Files.writeString(directory.resolve("someNumbers.frlir"), start + "limited(3, 100).onEmpty { 0 }");
+        Files.writeString(directory.resolve("noNumbers.frlir"), start + "limited(0, 100).onEmpty { 0 }");
+        final Map<Path, IProgramFragment> programs = FrlIrResources.runtimeLibrary().checkScripts(scripts);
+        final ExecutableProgram some = ExecutableProgram.link(Resolution.resolve(Lowering.lower(
+                programs.get(Path.of("test/TestExterns/someNumbers.frlir")))));
+        assertThat(elements(results(some))).containsExactly(1, 2, 3);
+        assertResumesAfterEveryResult(some);
+        final ExecutableProgram none = ExecutableProgram.link(Resolution.resolve(Lowering.lower(
+                programs.get(Path.of("test/TestExterns/noNumbers.frlir")))));
+        assertThat(elements(results(none))).containsExactly(0);
+        assertResumesAfterEveryResult(none);
     }
 
     /**
