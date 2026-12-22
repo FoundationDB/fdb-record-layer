@@ -338,5 +338,10 @@ public class SetupBlock extends ConnectedBlock {
         private DestructTemplateBlock(@Nonnull final YamlReference reference, @Nonnull List<Consumer<YamlConnection>> executables, @Nonnull YamlExecutionContext executionContext) {
             super(reference, executables, executionContext.inferConnectionTarget(reference.getResource(), 0), executionContext);
         }
+
+        @Override
+        public boolean isFinalizing() {
+            return true;
+        }
     }
 }

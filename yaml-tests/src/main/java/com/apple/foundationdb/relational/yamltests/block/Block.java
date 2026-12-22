@@ -132,4 +132,14 @@ public interface Block {
     default List<Block> getAndClearFinalizingBlocks() {
         return List.of();
     }
+
+    /**
+     * Whether this block only cleans up resources created by earlier blocks (see {@link #getAndClearFinalizingBlocks()}).
+     * Finalizing blocks are still executed when an earlier block fails, so that the resources do not leak.
+     *
+     * @return {@code true} if this block is a finalizing block
+     */
+    default boolean isFinalizing() {
+        return false;
+    }
 }
