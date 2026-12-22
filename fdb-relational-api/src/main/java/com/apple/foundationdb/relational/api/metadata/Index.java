@@ -36,14 +36,10 @@ public interface Index extends Metadata {
     @Nonnull
     String getTableName();
 
+    // TODO Return the type as an `enum` instead of an error-prone `String`.
     /**
-     * Returns the type of the index. An index type could be one of the types defined in
+     * {@return the type of the index} An index type could be one of the types defined in
      * {@code com.apple.foundationdb.record.metadata.IndexTypes}.
-     *
-     * @return the type of the index.
-     * @implNote (yhatem) this currently returns the type as a {@code String} which is error-prune.
-     *           instead we should an {@code enum} structure.
-     * TODO (yhatem) return {@code enum} instead.
      */
     @Nonnull
     String getIndexType();

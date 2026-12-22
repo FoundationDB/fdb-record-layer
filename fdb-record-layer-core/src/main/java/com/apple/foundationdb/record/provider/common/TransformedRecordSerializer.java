@@ -117,9 +117,12 @@ public class TransformedRecordSerializer<M extends Message> implements RecordSer
             // Compressed bytes have 5 bytes of prefixed information about the compression state.
             byte[] compressed = new byte[state.getLength()];
 
-            // Actually compress. If we end up filling the buffer, then just
-            // return the uncompressed value because it's pointless to compress
-            // if we actually increase the amount of data.
+            // Actually compress. If we end up filling the buffer, then just return the uncompressed value because it's
+            // pointless to compress if we actually increase the amount of data.
+            //
+            // `Deflater` is `AutoCloseable` as of JDK 25, but the build targets Java 17. So we explicitly call
+            // `end()` in `finally` and suppress `PMD.CloseResource` for the time being.
+            @SuppressWarnings("PMD.CloseResource")
             Deflater compressor = new Deflater(compressionLevel);
             int compressedLength;
             try {
@@ -252,6 +255,9 @@ public class TransformedRecordSerializer<M extends Message> implements RecordSer
         }
         byte[] decompressed = new byte[decompressedLength];
 
+        // `Inflater` is `AutoCloseable` as of JDK 25, but the build targets Java 17. So we explicitly call
+        // `end()` in `finally` and suppress `PMD.CloseResource` for the time being.
+        @SuppressWarnings("PMD.CloseResource")
         Inflater decompressor = new Inflater();
         try {
             decompressor.setInput(state.getData(), state.getOffset() + 5, state.getLength() - 5);

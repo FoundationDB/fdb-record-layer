@@ -206,7 +206,7 @@ subprojects {
 
     java {
         toolchain {
-            languageVersion = JavaLanguageVersion.of(21)
+            languageVersion = JavaLanguageVersion.of(25)
         }
 
         // Pin `sourceCompatibility`/`targetCompatibility` to match the bytecode and API target that we set for

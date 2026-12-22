@@ -36,14 +36,13 @@ public interface StatementBuilderFactory {
     @Nonnull
     UpdateStatement.Builder updateStatementBuilder(@Nonnull String updateQuery);
 
+    // TODO Remove this method once (TODO ([POST] Synonym support in Relational Metadata) is implemented.
     /**
      * Generates an {@link UpdateStatement.Builder} from a given SQL statement using the provided map of column synonyms.
      *
      * @param updateQuery The update query.
      * @param columnSynonyms A map of column synonyms (aliases).
      * @return An update builder that corresponds to the SQL statement.
-     * @apiNote this method should not exist, instead the metadata itself should hold the synonym information.
-     * TODO: remove once (TODO ([POST] Synonym support in Relational Metadata) is implemented.
      */
     @Nonnull
     UpdateStatement.Builder updateStatementBuilder(@Nonnull String updateQuery, @Nonnull Map<String, List<String>> columnSynonyms);
@@ -51,14 +50,13 @@ public interface StatementBuilderFactory {
     @Nonnull
     UpdateStatement.Builder updateStatementBuilder(@Nonnull ParseTreeInfo parseTree);
 
+    // TODO Remove this method once (TODO ([POST] Synonym support in Relational Metadata) is implemented.
     /**
      * Generates an {@link UpdateStatement.Builder} from a given update parse tree using the provided map of column synonyms.
      *
      * @param parseTree The update query parse tree.
      * @param columnSynonyms A map of column synonyms (aliases).
      * @return An update builder that corresponds to the SQL statement.
-     * @apiNote this method should not exist, instead the metadata itself should hold the synonym information.
-     * TODO: remove once (TODO ([POST] Synonym support in Relational Metadata) is implemented.
      */
     @Nonnull
     UpdateStatement.Builder updateStatementBuilder(@Nonnull ParseTreeInfo parseTree, @Nonnull Map<String, List<String>> columnSynonyms);

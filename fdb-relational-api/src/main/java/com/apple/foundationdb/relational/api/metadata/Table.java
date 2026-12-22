@@ -58,8 +58,8 @@ public interface Table extends Metadata {
     /**
      * {@return the {@link DataType} of the {@link Table}}
      *
-     * @apiNote Because of our nested {@link DataType} model, {@link Table}s have a compliant {@link DataType} which
-     * is a {@link DataType.StructType}.
+     * <p><b>Note:</b> Because of our nested {@link DataType} model, {@link Table} objects have a compliant
+     * {@link DataType} which is a {@link DataType.StructType}.
      */
     @Nonnull
     DataType.StructType getDatatype();

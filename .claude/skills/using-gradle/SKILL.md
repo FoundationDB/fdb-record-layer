@@ -57,15 +57,7 @@ Custom seed and iteration count (for reproducing flaky yaml tests):
 
 ## FDB prerequisite
 
-Tests that hit FDB require a running FoundationDB cluster and `fdb-environment.yaml` in the
-repo root.
-
-Example `fdb-environment.yaml`:
-```yaml
-libraryPath: /usr/local/lib/libfdb_c.dylib
-clusterFiles:
-  - /usr/local/etc/foundationdb/fdb.cluster
-```
+Tests that hit FDB require a running FoundationDB cluster that the user has set up; see [Running the tests](../../../docs/sphinx/source/Building.md#running-the-tests). Use the setup that is in place, and do not attempt to install FDB, start a cluster, or edit `fdb-environment.yaml` yourself.
 
 ## Publishing locally (to use in another project)
 
