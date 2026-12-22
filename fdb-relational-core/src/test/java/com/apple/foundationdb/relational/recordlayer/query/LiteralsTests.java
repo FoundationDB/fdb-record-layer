@@ -20,7 +20,12 @@
 
 package com.apple.foundationdb.relational.recordlayer.query;
 
+import com.apple.foundationdb.linear.DoubleRealVector;
+import com.apple.foundationdb.linear.FloatRealVector;
+import com.apple.foundationdb.linear.HalfRealVector;
+import com.apple.foundationdb.linear.RealVector;
 import com.apple.foundationdb.record.EvaluationContext;
+import com.apple.foundationdb.record.PlanHashable;
 import com.apple.foundationdb.record.PlanSerializationContext;
 import com.apple.foundationdb.record.query.plan.cascades.Quantifier;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
@@ -35,6 +40,8 @@ import javax.annotation.Nonnull;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
@@ -56,6 +63,68 @@ public class LiteralsTests {
 
     @Nonnull
     private final Random random = new Random(42L);
+
+    @Test
+    void vectorsWithEqualComponentsButDifferentPrecisionAreNotDeduplicated() {
+        final var components = new double[] {1.5, 2.5, 3.5};
+        final List<Object> vectors = List.of(new HalfRealVector(components), new FloatRealVector(components),
+                new DoubleRealVector(components));
+        final var context = contextWithUnnamedParameters(Map.of(1, vectors.get(0), 2, vectors.get(1), 3, vectors.get(2)));
+
+        final var values = List.of(context.processUnnamedPreparedParam(1), context.processUnnamedPreparedParam(2),
+                context.processUnnamedPreparedParam(3));
+
+        final var evaluationContext = context.getEvaluationContext();
+        for (int i = 0; i < vectors.size(); i++) {
+            assertThat(values.get(i).evalWithoutStore(evaluationContext)).isSameAs(vectors.get(i));
+        }
+    }
+
+    @Test
+    void vectorsWithEqualComponentsAndPrecisionAreDeduplicated() {
+        final var components = new double[] {1.5, 2.5, 3.5};
+        final var first = new FloatRealVector(components);
+        final var context = contextWithUnnamedParameters(Map.of(1, first,
+                2, new HalfRealVector(components), 3, new FloatRealVector(components)));
+
+        context.processUnnamedPreparedParam(1);
+        context.processUnnamedPreparedParam(2);
+        final var duplicate = context.processUnnamedPreparedParam(3);
+
+        assertThat(duplicate.evalWithoutStore(context.getEvaluationContext())).isSameAs(first);
+    }
+
+    @Test
+    void arraysOfVectorsAreDeduplicatedOnlyWithinTheSamePrecision() {
+        final var components = new double[] {1.5, 2.5, 3.5};
+        final var builder = Literals.newBuilder();
+        addVectorArray(builder, new HalfRealVector(components), 16, 1);
+
+        addVectorArray(builder, new FloatRealVector(components), 32, 3);
+        assertThat(builder.getFirstDuplicateOfConstantIdMaybe(builder.constructConstantId(3)))
+                .map(OrderedLiteral::getConstantId)
+                .contains(builder.constructConstantId(3));
+
+        addVectorArray(builder, new HalfRealVector(components), 16, 5);
+        assertThat(builder.getFirstDuplicateOfConstantIdMaybe(builder.constructConstantId(5)))
+                .map(OrderedLiteral::getConstantId)
+                .contains(builder.constructConstantId(1));
+    }
+
+    private static void addVectorArray(@Nonnull final Literals.Builder builder, @Nonnull final RealVector vector,
+                                       final int precision, final int tokenIndex) {
+        builder.startArrayLiteral();
+        builder.addLiteral(Type.Vector.of(false, precision, vector.getNumDimensions()), vector, null, null, 0);
+        builder.finishArrayLiteral(null, null, true, tokenIndex);
+    }
+
+    @Nonnull
+    private static MutablePlanGenerationContext contextWithUnnamedParameters(@Nonnull final Map<Integer, Object> parameters) {
+        final var context = new MutablePlanGenerationContext(PreparedParams.ofUnnamed(parameters),
+                PlanHashable.PlanHashMode.VC1, "", "", 0, QueryEvaluationConstants.empty());
+        context.setUnnamedParameterIndexes(Map.of(1, 1, 2, 2, 3, 3));
+        return context;
+    }
 
     @Test
     void nullLiteralsAreNotExcluded() {

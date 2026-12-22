@@ -20,6 +20,7 @@
 
 package com.apple.foundationdb.relational.recordlayer.query;
 
+import com.apple.foundationdb.linear.RealVector;
 import com.apple.foundationdb.record.EvaluationContext;
 import com.apple.foundationdb.record.metadata.expressions.TupleFieldsHelper;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
@@ -48,6 +49,7 @@ import java.util.Set;
 import java.util.Stack;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 public final class Literals {
 
@@ -214,7 +216,7 @@ public final class Literals {
                         ByteString.copyFrom(((byte[])orderedLiteral.getLiteralObject())),
                         orderedLiteral.getUnnamedParameterIndex(), orderedLiteral.getParameterName(),
                         orderedLiteral.getTokenIndex(), orderedLiteral.getScopeMaybe());
-                literalReverseLookup.putIfAbsent(byteOrderedLiteral.getLiteralObject(), byteOrderedLiteral);
+                literalReverseLookup.putIfAbsent(reverseLookupKey(byteOrderedLiteral.getLiteralObject()), byteOrderedLiteral);
                 currentLiterals.add(byteOrderedLiteral);
             } else {
                 if (verifyNotExists) {
@@ -234,7 +236,7 @@ public final class Literals {
                 if (!orderedLiteral.isValueFree()) {
                     // Not registered for reverse lookup: it would claim the null key and become the dedup target for a
                     // literal genuinely bound to NULL.
-                    literalReverseLookup.putIfAbsent(orderedLiteral.getLiteralObject(), orderedLiteral);
+                    literalReverseLookup.putIfAbsent(reverseLookupKey(orderedLiteral.getLiteralObject()), orderedLiteral);
                 }
                 currentLiterals.add(orderedLiteral);
             }
@@ -286,7 +288,7 @@ public final class Literals {
                 return Optional.empty();
             }
             // ofNullable: a value-free literal is not in the reverse lookup, so there may be no entry at all.
-            return Optional.ofNullable(literalReverseLookup.get(value));
+            return Optional.ofNullable(literalReverseLookup.get(reverseLookupKey(value)));
         }
 
         @Nonnull
@@ -302,7 +304,7 @@ public final class Literals {
                 // A value-free literal has no value, so there is nothing to deduplicate against.
                 return Optional.empty();
             }
-            return Optional.ofNullable(literalReverseLookup.get(literal.getLiteralObject()));
+            return Optional.ofNullable(literalReverseLookup.get(reverseLookupKey(literal.getLiteralObject())));
         }
 
         public void finishArrayLiteral(@Nullable final Integer unnamedParameterIndex,
@@ -329,7 +331,7 @@ public final class Literals {
                     parameterName, tokenIndex, scope);
             if (shouldProcessLiterals) {
                 Verify.verify(!current.peek().contains(orderedLiteral));
-                literalReverseLookup.putIfAbsent(orderedLiteral.getLiteralObject(), orderedLiteral);
+                literalReverseLookup.putIfAbsent(reverseLookupKey(orderedLiteral.getLiteralObject()), orderedLiteral);
                 current.peek().add(orderedLiteral);
             }
             arrayLiteralScopeCount--;
@@ -358,9 +360,20 @@ public final class Literals {
             Verify.verify(tokenIndex >= 0);
             final var orderedLiteral = new OrderedLiteral(type, messageBuilder.build(), unnamedParameterIndex,
                     parameterName, tokenIndex, scope);
-            literalReverseLookup.putIfAbsent(orderedLiteral.getLiteralObject(), orderedLiteral);
+            literalReverseLookup.putIfAbsent(reverseLookupKey(orderedLiteral.getLiteralObject()), orderedLiteral);
             current.peek().add(orderedLiteral);
             structLiteralScopeCount--;
+        }
+
+        @Nullable
+        private static Object reverseLookupKey(@Nullable final Object value) {
+            if (value instanceof RealVector) {
+                return new VectorKey(value.getClass(), (RealVector)value);
+            }
+            if (value instanceof List) {
+                return ((List<?>)value).stream().map(Builder::reverseLookupKey).collect(Collectors.toList());
+            }
+            return value;
         }
 
         private static Object transformFieldValue(@Nonnull Object fieldValue) {
@@ -387,5 +400,8 @@ public final class Literals {
         public String constructConstantId(int tokenIndex) {
             return "c" + scope.orElse("") + tokenIndex;
         }
+    }
+
+    private record VectorKey(@Nonnull Class<?> vectorClass, @Nonnull RealVector vector) {
     }
 }
