@@ -644,4 +644,9 @@ public class YamlIntegrationTests {
     public void selectWithoutFrom(YamlTest.Runner runner) throws Exception {
         runner.runYamsql("select-without-from.yamsql");
     }
+
+    @TestTemplate
+    public void multipleStatements(YamlTest.Runner runner) throws Exception {
+        runner.runYamsql("multiple-statements.yamsql");
+    }
 }
