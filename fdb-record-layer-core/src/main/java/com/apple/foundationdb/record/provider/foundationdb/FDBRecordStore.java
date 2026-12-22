@@ -1806,8 +1806,8 @@ public class FDBRecordStore extends FDBStoreBase implements FDBRecordStoreBase<M
 
     @API(API.Status.INTERNAL)
     public void addIndexUniquenessCommitCheck(@Nonnull Index index, @Nonnull Subspace indexSubspace,
-                                              @Nonnull CompletableFuture<Void> check) {
-        IndexUniquenessCommitCheck commitCheck = new IndexUniquenessCommitCheck(index, indexSubspace, check);
+                                              @Nonnull Tuple valueKey, @Nonnull CompletableFuture<Void> check) {
+        IndexUniquenessCommitCheck commitCheck = new IndexUniquenessCommitCheck(index, indexSubspace, valueKey, check);
         getRecordContext().addCommitCheck(commitCheck);
     }
 
@@ -1821,14 +1821,36 @@ public class FDBRecordStore extends FDBStoreBase implements FDBRecordStoreBase<M
      * @return a future that will complete when all outstanding uniqueness checks for the index have completed
      */
     @Nonnull
-    @VisibleForTesting
-    CompletableFuture<Void> whenAllIndexUniquenessCommitChecks(@Nonnull Index index) {
+    @API(API.Status.INTERNAL)
+    public CompletableFuture<Void> whenAllIndexUniquenessCommitChecks(@Nonnull Index index) {
+        return whenAllIndexUniquenessCommitChecks(index, commitCheck -> true);
+    }
+
+    /**
+     * Return a future that is ready when all uniqueness commit checks for the given value of the given index have
+     * completed. Those are the ones that record the uniqueness violations of that value, so an index maintainer that
+     * changes them needs to wait for them first.
+     *
+     * @param index the index to collect commit checks for
+     * @param valueKey the value of the index to collect commit checks for
+     * @return a future that will complete when all outstanding uniqueness checks for the value have completed
+     */
+    @Nonnull
+    @API(API.Status.INTERNAL)
+    public CompletableFuture<Void> whenAllIndexUniquenessCommitChecks(@Nonnull Index index, @Nonnull Tuple valueKey) {
+        return whenAllIndexUniquenessCommitChecks(index, commitCheck -> commitCheck.getValueKey().equals(valueKey));
+    }
+
+    @Nonnull
+    private CompletableFuture<Void> whenAllIndexUniquenessCommitChecks(@Nonnull Index index,
+                                                                       @Nonnull Predicate<IndexUniquenessCommitCheck> filter) {
         // we need to check based on the index subspace instead of the index, in case there are two stores open in
         // the same context, and one has uniqueness violations, and the other does not
         final Subspace indexSubspace = indexSubspace(index);
         List<FDBRecordContext.CommitCheckAsync> indexUniquenessChecks = getRecordContext().getCommitChecks(commitCheck -> {
             if (commitCheck instanceof IndexUniquenessCommitCheck) {
-                return ((IndexUniquenessCommitCheck)commitCheck).getIndexSubspace().equals(indexSubspace);
+                final IndexUniquenessCommitCheck uniquenessCheck = (IndexUniquenessCommitCheck)commitCheck;
+                return uniquenessCheck.getIndexSubspace().equals(indexSubspace) && filter.test(uniquenessCheck);
             } else {
                 return false;
             }

@@ -776,10 +776,12 @@ public class FDBRecordContext extends FDBTransactionContext implements AutoClose
      * @return all commit checks that pass the given filter
      */
     @API(API.Status.INTERNAL)
-    public synchronized List<CommitCheckAsync> getCommitChecks(@Nonnull Predicate<CommitCheckAsync> filter) {
-        return commitChecks.values().stream()
-                .filter(filter)
-                .collect(Collectors.toList());
+    public List<CommitCheckAsync> getCommitChecks(@Nonnull Predicate<CommitCheckAsync> filter) {
+        synchronized (commitChecks) {
+            return commitChecks.values().stream()
+                    .filter(filter)
+                    .collect(Collectors.toList());
+        }
     }
 
     /**
@@ -796,23 +798,27 @@ public class FDBRecordContext extends FDBTransactionContext implements AutoClose
      * removed from the list of commit checks.
      */
     @API(API.Status.INTERNAL)
-    public synchronized List<CompletableFuture<Void>> removeCommitChecks(
+    public List<CompletableFuture<Void>> removeCommitChecks(
             @Nonnull Function<CommitCheckAsync, Boolean> filter,
             @Nonnull Predicate<Throwable> shouldSwallow) {
-        // we need to extract from the original list, because if the commitCheck is already done, removeCommitCheck
-        // would be called in the same thread, which could cause a ConcurrentModificationException due to removing the
-        // entry from the map while iterating over it.
-        final List<Map.Entry<String, CommitCheckAsync>> toRemove = commitChecks.entrySet().stream()
-                .filter(entry -> filter.apply(entry.getValue()))
-                .collect(Collectors.toList());
-        return toRemove.stream().map(entry ->
-                        MoreAsyncUtil.swallowException(entry.getValue().checkAsync(), shouldSwallow)
-                                .whenComplete((result, err) -> removeCommitCheck(entry.getKey())))
-                .collect(Collectors.toList());
+        synchronized (commitChecks) {
+            // we need to extract from the original list, because if the commitCheck is already done, removeCommitCheck
+            // would be called in the same thread, which could cause a ConcurrentModificationException due to removing
+            // the entry from the map while iterating over it.
+            final List<Map.Entry<String, CommitCheckAsync>> toRemove = commitChecks.entrySet().stream()
+                    .filter(entry -> filter.apply(entry.getValue()))
+                    .collect(Collectors.toList());
+            return toRemove.stream().map(entry ->
+                            MoreAsyncUtil.swallowException(entry.getValue().checkAsync(), shouldSwallow)
+                                    .whenComplete((result, err) -> removeCommitCheck(entry.getKey())))
+                    .collect(Collectors.toList());
+        }
     }
 
-    private synchronized void removeCommitCheck(String key) {
-        commitChecks.remove(key);
+    private void removeCommitCheck(String key) {
+        synchronized (commitChecks) {
+            commitChecks.remove(key);
+        }
     }
 
     /**
@@ -823,7 +829,7 @@ public class FDBRecordContext extends FDBTransactionContext implements AutoClose
      *
      * @param check the check to be performed
      */
-    public synchronized void addCommitCheck(@Nonnull CompletableFuture<Void> check) {
+    public void addCommitCheck(@Nonnull CompletableFuture<Void> check) {
         addCommitCheck(CommitCheckAsync.fromFuture(check));
     }
 
