@@ -23,8 +23,11 @@ package com.apple.foundationdb.record.lucene.directory;
 import com.apple.foundationdb.record.ScanProperties;
 import com.apple.foundationdb.record.lucene.LuceneDocumentFromRecord;
 import com.apple.foundationdb.record.lucene.LuceneIndexExpressions;
+import com.apple.foundationdb.record.lucene.LucenePendingWriteQueueProto;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordContext;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStoreTestBase;
+import com.apple.foundationdb.record.provider.foundationdb.queue.PendingWritesQueue;
+import com.apple.foundationdb.record.provider.foundationdb.queue.PendingWritesQueueEntry;
 import com.apple.foundationdb.subspace.Subspace;
 import com.apple.foundationdb.tuple.Tuple;
 import com.apple.test.Tags;
@@ -62,7 +65,7 @@ class PendingWriteQueueSizeTest extends FDBRecordStoreTestBase {
             queue = getQueue(context, 100);
 
             // Before any operations, counter should be null (uninitialized)
-            Long size = queue.getQueueSize(context).join();
+            Long size = queue.getQueueSizeNoConflict(context).join();
             assertNull(size, "Uninitialized queue size should return null");
 
             // isEmpty should still work correctly
@@ -117,7 +120,7 @@ class PendingWriteQueueSizeTest extends FDBRecordStoreTestBase {
         }
 
         // Get entries
-        List<PendingWriteQueue.QueueEntry> entries;
+        List<PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem>> entries;
         try (FDBRecordContext context = openContext()) {
             entries = queue.getQueueCursor(context, ScanProperties.FORWARD_SCAN, null).asList().join();
             assertEquals(3, entries.size());
@@ -171,12 +174,12 @@ class PendingWriteQueueSizeTest extends FDBRecordStoreTestBase {
 
         // Attempt to enqueue one more item should fail
         try (FDBRecordContext context = openContext()) {
-            PendingWriteQueue.PendingWritesQueueTooLargeException exception = assertThrows(
-                    PendingWriteQueue.PendingWritesQueueTooLargeException.class,
+            PendingWritesQueue.PendingWritesQueueTooLargeException exception = assertThrows(
+                    PendingWritesQueue.PendingWritesQueueTooLargeException.class,
                     () -> queue.enqueueInsert(context, Tuple.from(999), createSingleField(), 0)
             );
             assertNotNull(exception);
-            assertTrue(exception.getMessage().contains("Queue size too large"));
+            assertTrue(exception.getMessage().contains("Pending writes queue is full"));
         }
     }
 
@@ -200,7 +203,7 @@ class PendingWriteQueueSizeTest extends FDBRecordStoreTestBase {
         try (FDBRecordContext context = openContext()) {
             assertQueueSize(queue, context, (long)itemsToEnqueue);
 
-            List<PendingWriteQueue.QueueEntry> entries =
+            List<PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem>> entries =
                     queue.getQueueCursor(context, ScanProperties.FORWARD_SCAN, null).asList().join();
             assertEquals(itemsToEnqueue, entries.size());
         }
@@ -235,7 +238,7 @@ class PendingWriteQueueSizeTest extends FDBRecordStoreTestBase {
         }
 
         // Transaction 3,4: clear 1 item
-        List<PendingWriteQueue.QueueEntry> entries;
+        List<PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem>> entries;
         try (FDBRecordContext context = openContext()) {
             entries = queue.getQueueCursor(context, ScanProperties.FORWARD_SCAN, null).asList().join();
         }
@@ -272,7 +275,7 @@ class PendingWriteQueueSizeTest extends FDBRecordStoreTestBase {
                 queue.enqueueInsert(context, Tuple.from(i), createSingleField(), 0);
             }
 
-            assertThrows(PendingWriteQueue.PendingWritesQueueTooLargeException.class,
+            assertThrows(PendingWritesQueue.PendingWritesQueueTooLargeException.class,
                     () -> queue.enqueueInsert(context, Tuple.from(999), createSingleField(), 0));
             // The index is now in an inconsistent state, do don't commit
         }
@@ -292,10 +295,10 @@ class PendingWriteQueueSizeTest extends FDBRecordStoreTestBase {
     }
 
     private static void assertQueueSize(final PendingWriteQueue queue, final FDBRecordContext context, final long expected) {
-        Long size = queue.getQueueSize(context).join();
+        Long size = queue.getQueueSizeNoConflict(context).join();
         assertNotNull(size);
         assertEquals(expected, size);
-        List<PendingWriteQueue.QueueEntry> entries = queue.getQueueCursor(context, ScanProperties.FORWARD_SCAN, null).asList().join();
+        List<PendingWritesQueueEntry<LucenePendingWriteQueueProto.PendingWriteItem>> entries = queue.getQueueCursor(context, ScanProperties.FORWARD_SCAN, null).asList().join();
         assertEquals(size, entries.size());
     }
 }

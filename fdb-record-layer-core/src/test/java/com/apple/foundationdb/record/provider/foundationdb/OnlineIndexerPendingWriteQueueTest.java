@@ -46,7 +46,6 @@ import com.apple.foundationdb.record.provider.foundationdb.queue.PendingWritesQu
 import com.apple.foundationdb.record.query.expressions.Query;
 import com.apple.foundationdb.tuple.Tuple;
 import com.apple.foundationdb.tuple.TupleHelpers;
-import com.apple.foundationdb.util.CloseException;
 import com.apple.test.SuperSlow;
 import com.google.auto.service.AutoService;
 import com.google.protobuf.Descriptors;
@@ -79,7 +78,6 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -1074,15 +1072,6 @@ class OnlineIndexerPendingWriteQueueTest extends OnlineIndexerTest {
         assertEquals("Pending write queue is not empty while marking index as readable", ex.getMessage());
         assertTrue(ex.getLogInfo().containsValue(index.getName()),
                 "the exception should carry the offending index name in its log info");
-    }
-
-    @Test
-    void testPendingWriteQueueDrainExceptionWrapsCause() {
-        final CloseException cause = new CloseException(new RuntimeException("boom"));
-        final IndexingPendingWriteQueue.PendingWriteQueueDrainException ex =
-                new IndexingPendingWriteQueue.PendingWriteQueueDrainException(cause);
-        assertEquals("Pending write queue drain had failed", ex.getMessage());
-        assertSame(cause, ex.getCause());
     }
 
 

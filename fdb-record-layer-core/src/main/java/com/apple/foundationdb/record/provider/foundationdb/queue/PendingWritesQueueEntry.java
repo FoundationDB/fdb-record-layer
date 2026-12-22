@@ -20,44 +20,36 @@
 
 package com.apple.foundationdb.record.provider.foundationdb.queue;
 
-import com.apple.foundationdb.record.RecordCoreStorageException;
+import com.apple.foundationdb.annotation.API;
 import com.apple.foundationdb.record.ScanProperties;
-import com.apple.foundationdb.record.logging.LogMessageKeys;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordContext;
 import com.apple.foundationdb.tuple.Tuple;
 import com.google.protobuf.Message;
 
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 
 /**
  * A single entry returned by
  * {@link PendingWritesQueue#getQueueCursor(FDBRecordContext, ScanProperties, byte[])}.
- * Wraps the queue key (the {@code (incarnation, versionstamp)} tuple, needed for
- * {@link PendingWritesQueue#clearEntry}) and the already-unpacked, type-checked payload.
+ * Wraps the queue key (needed for {@link PendingWritesQueue#clearEntry}) and the decoded payload.
+ *
+ * <p>The key is {@code (incarnation, versionstamp)}, or {@code (versionstamp)} for a queue that is not keyed by
+ * incarnation.
  *
  * @param <T> the payload message type of the queue that produced this entry
  */
+@API(API.Status.INTERNAL)
 public final class PendingWritesQueueEntry<T extends Message> {
     @Nonnull
     private final Tuple keyTuple;
     @Nonnull
     private final T payload;
-    @Nonnull
-    private final String payloadTypeUrl;
     private final long enqueueTimestamp;
 
-    PendingWritesQueueEntry(@Nonnull Tuple keyTuple,
-                            @Nonnull T payload,
-                            @Nonnull String payloadTypeUrl,
-                            long enqueueTimestamp) {
-        // Sanity-check the key shape — the queue always writes (incarnation, versionstamp).
-        if (keyTuple.size() != 2) {
-            throw new RecordCoreStorageException("Unexpected queue key shape")
-                    .addLogInfo(LogMessageKeys.KEY_TUPLE, keyTuple);
-        }
+    public PendingWritesQueueEntry(@Nonnull Tuple keyTuple, @Nonnull T payload, long enqueueTimestamp) {
         this.keyTuple = keyTuple;
         this.payload = payload;
-        this.payloadTypeUrl = payloadTypeUrl;
         this.enqueueTimestamp = enqueueTimestamp;
     }
 
@@ -66,33 +58,22 @@ public final class PendingWritesQueueEntry<T extends Message> {
         return keyTuple;
     }
 
-    public int getIncarnation() {
-        return (int)keyTuple.getLong(0);
+    /**
+     * Returns the incarnation the entry was enqueued with.
+     *
+     * @return the incarnation, or {@code null} if the queue is not keyed by incarnation
+     */
+    @Nullable
+    public Integer getIncarnation() {
+        return keyTuple.size() == 2 ? (int)keyTuple.getLong(0) : null;
     }
 
     public long getEnqueueTimestamp() {
         return enqueueTimestamp;
     }
 
-    /**
-     * Returns the entry's payload, already unpacked from the on-disk {@code Any} and
-     * type-checked against the queue instance's bound message type.
-     *
-     * @return the unpacked, typed payload
-     */
     @Nonnull
     public T getPayload() {
         return payload;
-    }
-
-    /**
-     * Returns the type URL of the on-disk {@code Any} that held this entry's payload; useful
-     * for diagnostics and logging.
-     *
-     * @return the on-disk {@code Any} type URL
-     */
-    @Nonnull
-    public String getPayloadTypeUrl() {
-        return payloadTypeUrl;
     }
 }

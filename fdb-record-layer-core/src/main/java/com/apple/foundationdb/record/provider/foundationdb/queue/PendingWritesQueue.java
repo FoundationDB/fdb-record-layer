@@ -25,13 +25,13 @@ import com.apple.foundationdb.Range;
 import com.apple.foundationdb.annotation.API;
 import com.apple.foundationdb.record.ExecuteProperties;
 import com.apple.foundationdb.record.IsolationLevel;
-import com.apple.foundationdb.record.PendingWritesQueueProto;
 import com.apple.foundationdb.record.RecordCoreException;
 import com.apple.foundationdb.record.RecordCoreStorageException;
 import com.apple.foundationdb.record.RecordCursor;
 import com.apple.foundationdb.record.ScanProperties;
 import com.apple.foundationdb.record.logging.KeyValueLogMessage;
 import com.apple.foundationdb.record.logging.LogMessageKeys;
+import com.apple.foundationdb.record.provider.common.StoreTimer;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRawRecord;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordContext;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStore;
@@ -41,8 +41,7 @@ import com.apple.foundationdb.record.provider.foundationdb.KeyValueCursor;
 import com.apple.foundationdb.record.provider.foundationdb.SplitHelper;
 import com.apple.foundationdb.subspace.Subspace;
 import com.apple.foundationdb.tuple.Tuple;
-import com.google.protobuf.Any;
-import com.google.protobuf.InvalidProtocolBufferException;
+import com.apple.foundationdb.tuple.Versionstamp;
 import com.google.protobuf.Message;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -66,12 +65,10 @@ import java.util.concurrent.CompletableFuture;
  *
  * <p>Design highlights:
  * <ul>
- *   <li><b>Typed, extensible payload.</b> Each entry's on-disk payload is wrapped in a
- *       {@link com.google.protobuf.Any}. On read, the queue
- *       verifies that the stored type matches the message class bound to this queue
- *       instance, rejecting mismatches with a {@link RecordCoreStorageException}. Callers
- *       receive an already-unpacked {@code T} from
- *       {@link PendingWritesQueueEntry#getPayload()}.</li>
+ *   <li><b>Pluggable value format.</b> A {@link PendingWritesQueueCodec} converts payloads to and from the
+ *       stored bytes. The default, {@link AnyPayloadCodec}, wraps each payload in a versioned
+ *       {@link com.google.protobuf.Any} envelope and verifies its type on read. Callers receive an
+ *       already-decoded {@code T} from {@link PendingWritesQueueEntry#getPayload()}.</li>
  *   <li><b>Conflict-free enqueue.</b> Each entry is keyed by a versionstamp,
  *       written through {@link SplitHelper#saveWithSplit} (which uses
  *       {@link MutationType#SET_VERSIONSTAMPED_KEY}). The size counter is mutated atomically
@@ -81,7 +78,9 @@ import java.util.concurrent.CompletableFuture;
  *   <li><b>Strict ordering.</b> Keys are {@code (incarnation, versionstamp)} tuples, so entries
  *       are ordered first by {@link FDBRecordStore#getIncarnation() incarnation} (older incarnations sort before newer ones) and then
  *       by commit version within an incarnation. The use of incarnation here is meant to support multi-cluster
- *       environments, so for a given store, all incarnations are expected to be the same until they are globally changed.</li>
+ *       environments, so for a given store, all incarnations are expected to be the same until they are globally changed.
+ *       A queue may instead be keyed by the versionstamp alone. The key shape is a property of the queue, as the two
+ *       shapes do not interleave in commit order; reading an entry of the other shape fails.</li>
  *   <li><b>Empty-queue invariant.</b> {@link #isQueueEmpty(FDBRecordContext)}
  *       performs a regular (non-snapshot) range read. FDB therefore installs a read-conflict
  *       range over the queue. A caller that drains the queue, calls
@@ -94,9 +93,6 @@ import java.util.concurrent.CompletableFuture;
  *       Note that the limit is read at {@link IsolationLevel#SNAPSHOT} to prevent conflicts so the actual
  *       capacity can be above the maximum by the number of transactions enqueueing concurrently.
  *       A value of {@code 0} disables the cap.</li>
- *   <li><b>Schema versioning.</b> Each entry carries a {@code version} field on disk. Readers
- *       reject entries with a version newer than {@link #CURRENT_VERSION}, allowing forward
- *       migrations to evolve the payload safely.</li>
  * </ul>
  *
  * <p>Note: The queue does <i>NOT</i> guarantee that an enqueue will fail with a conflict when a previously committed
@@ -110,13 +106,6 @@ import java.util.concurrent.CompletableFuture;
  */
 @API(API.Status.INTERNAL)
 public class PendingWritesQueue<T extends Message> {
-    /**
-     * Current version of the on-disk entry payload. Increment when changing the proto schema in
-     * a way readers must distinguish. Readers reject entries whose stored version exceeds this
-     * constant.
-     */
-    public static final int CURRENT_VERSION = 1;
-
     private static final Logger LOGGER = LoggerFactory.getLogger(PendingWritesQueue.class);
 
     @Nonnull
@@ -125,10 +114,13 @@ public class PendingWritesQueue<T extends Message> {
     private final Subspace queueSizeSubspace;
     private final long maxQueueSize;
     @Nonnull
-    private final Class<T> payloadClass;
+    private final PendingWritesQueueCodec<T> codec;
+    @Nonnull
+    private final Metrics metrics;
+    private final boolean keyedByIncarnation;
 
     /**
-     * Construct a pending writes queue.
+     * Construct a pending writes queue that stores its payloads with an {@link AnyPayloadCodec}.
      *
      * @param queueSubspace subspace under which queue entries live; the caller owns its layout
      * @param queueSizeSubspace subspace under which the atomic size counter lives; must not
@@ -143,24 +135,47 @@ public class PendingWritesQueue<T extends Message> {
                               @Nonnull Subspace queueSizeSubspace,
                               long maxQueueSize,
                               @Nonnull Class<T> payloadClass) {
+        this(queueSubspace, queueSizeSubspace, maxQueueSize, new AnyPayloadCodec<>(payloadClass), Metrics.DEFAULT, true);
+    }
+
+    /**
+     * Construct a pending writes queue with a custom value format, metrics, and key shape.
+     *
+     * @param queueSubspace subspace under which queue entries live; the caller owns its layout
+     * @param queueSizeSubspace subspace under which the atomic size counter lives; must not
+     * overlap with {@code queueSubspace}
+     * @param maxQueueSize maximum number of entries allowed in the queue; pass {@code 0} to disable the cap
+     * @param codec converts payloads to and from the stored bytes
+     * @param metrics the timer events this queue records
+     * @param keyedByIncarnation whether entries are keyed by {@code (incarnation, versionstamp)}; if {@code false},
+     * they are keyed by {@code (versionstamp)} and the incarnation given to {@link #enqueue} is ignored
+     */
+    public PendingWritesQueue(@Nonnull Subspace queueSubspace,
+                              @Nonnull Subspace queueSizeSubspace,
+                              long maxQueueSize,
+                              @Nonnull PendingWritesQueueCodec<T> codec,
+                              @Nonnull Metrics metrics,
+                              boolean keyedByIncarnation) {
         this.queueSubspace = queueSubspace;
         this.queueSizeSubspace = queueSizeSubspace;
         this.maxQueueSize = maxQueueSize;
-        this.payloadClass = payloadClass;
+        this.codec = codec;
+        this.metrics = metrics;
+        this.keyedByIncarnation = keyedByIncarnation;
     }
 
     /**
      * Enqueue a single item in the queue.
      *
-     * <p>The entry is keyed with {@code (incarnation, versionstamp)}, so concurrent enqueues
-     * across transactions get distinct keys without taking any read conflict. Incarnation is
-     * meant to keep the order across FDB clusters, where the {@code versionStamp} ordering is
-     * not sufficient. The capacity check is performed via a snapshot read on the size counter
-     * — so it does not introduce a conflict either.
+     * <p>The entry is keyed with {@code (incarnation, versionstamp)}, or with {@code (versionstamp)} if the queue is
+     * not keyed by incarnation, so concurrent enqueues across transactions get distinct keys without taking any read
+     * conflict. Incarnation is meant to keep the order across FDB clusters, where the {@code versionStamp} ordering
+     * is not sufficient. The capacity check is performed via a snapshot read on the size counter — so it does not
+     * introduce a conflict either.
      *
      * @param context the active record context
      * @param payload the typed payload to enqueue
-     * @param incarnation incarnation prefix
+     * @param incarnation incarnation prefix; ignored if the queue is not keyed by incarnation
      * @return a future that completes once the operation is complete
      * @throws PendingWritesQueueTooLargeException via the returned future if the queue is at
      * or beyond {@code maxQueueSize}
@@ -215,7 +230,10 @@ public class PendingWritesQueue<T extends Message> {
                 context, queueSubspace, inner,
                 false, null, scanProperties)
                 .limitRowsTo(scanProperties.getExecuteProperties().getReturnedRowLimit());
-        return unsplitter.map(rawRecord -> toQueueEntry(rawRecord.getPrimaryKey(), rawRecord.getRawRecord()));
+        return unsplitter.map(rawRecord -> {
+            checkKeyShape(rawRecord.getPrimaryKey());
+            return codec.decode(context, rawRecord.getPrimaryKey(), rawRecord.getRawRecord());
+        });
     }
 
     /**
@@ -245,7 +263,7 @@ public class PendingWritesQueue<T extends Message> {
         context.ensureActive().addReadConflictRange(entryRange.begin, entryRange.end);
         SplitHelper.deleteSplit(context, queueSubspace, key, true, false, false, null);
         mutateQueueSizeCounter(context, -1);
-        context.increment(FDBStoreTimer.Counts.PENDING_WRITES_QUEUE_CLEAR);
+        context.increment(metrics.cleared());
         if (LOGGER.isDebugEnabled()) {
             LOGGER.debug(getLogMessage("Cleared queue entry").toString());
         }
@@ -284,25 +302,18 @@ public class PendingWritesQueue<T extends Message> {
         return context.readTransaction(true).get(queueSizeSubspace.pack())
                 .thenApply(bytes -> {
                     final Long size = bytes == null ? null : decodeQueueSize(bytes);
-                    context.recordSize(FDBStoreTimer.SizeEvents.PENDING_WRITES_QUEUE_SIZE, size == null ? 0 : size);
+                    context.recordSize(metrics.size(), size == null ? 0 : size);
                     return size;
                 });
     }
 
     private void writeEntry(@Nonnull FDBRecordContext context, @Nonnull T payload, int incarnation) {
-        Any packed = Any.pack(payload);
-        PendingWritesQueueProto.PendingWriteItem item =
-                PendingWritesQueueProto.PendingWriteItem.newBuilder()
-                        .setVersion(CURRENT_VERSION)
-                        .setPayload(packed)
-                        .setEnqueueTimestamp(System.currentTimeMillis())
-                        .build();
-        FDBRecordVersion recordVersion = FDBRecordVersion.incomplete(context.claimLocalVersion());
-        Tuple keyTuple = Tuple.from(incarnation, recordVersion.toVersionstamp());
-        byte[] value = item.toByteArray();
+        final Versionstamp versionstamp = FDBRecordVersion.incomplete(context.claimLocalVersion()).toVersionstamp();
+        final Tuple keyTuple = keyedByIncarnation ? Tuple.from(incarnation, versionstamp) : Tuple.from(versionstamp);
+        final byte[] value = codec.encode(context, payload);
         SplitHelper.saveWithSplit(context, queueSubspace, keyTuple, value, null, true, false, false, null, null);
         mutateQueueSizeCounter(context, 1);
-        context.increment(FDBStoreTimer.Counts.PENDING_WRITES_QUEUE_WRITE);
+        context.increment(metrics.enqueued());
         if (LOGGER.isDebugEnabled()) {
             LOGGER.debug(getLogMessage("Enqueued operation")
                     .addKeyAndValue(LogMessageKeys.INCARNATION, incarnation)
@@ -332,40 +343,15 @@ public class PendingWritesQueue<T extends Message> {
         });
     }
 
-    @Nonnull
-    private PendingWritesQueueEntry<T> toQueueEntry(@Nonnull Tuple keyTuple, @Nonnull byte[] valueBytes) {
-        PendingWritesQueueProto.PendingWriteItem item;
-        try {
-            item = PendingWritesQueueProto.PendingWriteItem.parseFrom(valueBytes);
-        } catch (InvalidProtocolBufferException ex) {
-            throw new RecordCoreStorageException("Failed to parse pending writes queue entry", ex)
-                    .addLogInfo(LogMessageKeys.KEY_TUPLE, keyTuple);
-        }
-        if (item.getVersion() > CURRENT_VERSION) {
-            throw new RecordCoreStorageException("Pending writes queue entry version is newer than this reader supports")
-                    .addLogInfo(LogMessageKeys.VERSION, CURRENT_VERSION)
-                    .addLogInfo(LogMessageKeys.STORED_VERSION, item.getVersion())
-                    .addLogInfo(LogMessageKeys.KEY_TUPLE, keyTuple);
-        }
-        Any storedPayload = item.getPayload();
-        // Any#is derives the expected type URL from the bound message class internally and
-        // compares it to the stored URL. If it doesn't match, we surface both URLs for
-        // diagnostics before unpacking would itself throw.
-        if (!storedPayload.is(payloadClass)) {
-            throw new RecordCoreStorageException("Pending writes queue entry payload type does not match the queue's bound type")
+    private void checkKeyShape(@Nonnull Tuple keyTuple) {
+        // A key of the other shape means the queue's key shape was changed while it held entries, so replaying in key
+        // order would not be commit order
+        final int expectedSize = keyedByIncarnation ? 2 : 1;
+        if (keyTuple.size() != expectedSize || !(keyTuple.get(expectedSize - 1) instanceof Versionstamp)) {
+            throw new RecordCoreStorageException("Unexpected queue key shape")
                     .addLogInfo(LogMessageKeys.KEY_TUPLE, keyTuple)
-                    .addLogInfo(LogMessageKeys.EXPECTED_TYPE, payloadClass.getName())
-                    .addLogInfo(LogMessageKeys.ACTUAL_TYPE, storedPayload.getTypeUrl());
+                    .addLogInfo(LogMessageKeys.KEYED_BY_INCARNATION, keyedByIncarnation);
         }
-        T payload;
-        try {
-            payload = storedPayload.unpack(payloadClass);
-        } catch (InvalidProtocolBufferException ex) {
-            throw new RecordCoreStorageException("Failed to unpack pending writes queue entry payload", ex)
-                    .addLogInfo(LogMessageKeys.KEY_TUPLE, keyTuple)
-                    .addLogInfo(LogMessageKeys.EXPECTED_TYPE, payloadClass.getName());
-        }
-        return new PendingWritesQueueEntry<>(keyTuple, payload, storedPayload.getTypeUrl(), item.getEnqueueTimestamp());
     }
 
     private void mutateQueueSizeCounter(@Nonnull FDBRecordContext context, long delta) {
@@ -384,6 +370,25 @@ public class PendingWritesQueue<T extends Message> {
     private KeyValueLogMessage getLogMessage(@Nonnull String staticMsg) {
         return KeyValueLogMessage.build(staticMsg)
                 .addKeyAndValue(LogMessageKeys.SUBSPACE, queueSubspace);
+    }
+
+    /**
+     * The timer events recorded by a queue, letting each kind of queue report under its own names.
+     *
+     * @param enqueued counted once per enqueued entry
+     * @param cleared counted once per cleared entry
+     * @param size records the size counter whenever it is read
+     */
+    public record Metrics(@Nonnull StoreTimer.Count enqueued,
+                          @Nonnull StoreTimer.Count cleared,
+                          @Nonnull StoreTimer.SizeEvent size) {
+        /**
+         * The generic pending writes queue events.
+         */
+        public static final Metrics DEFAULT = new Metrics(
+                FDBStoreTimer.Counts.PENDING_WRITES_QUEUE_WRITE,
+                FDBStoreTimer.Counts.PENDING_WRITES_QUEUE_CLEAR,
+                FDBStoreTimer.SizeEvents.PENDING_WRITES_QUEUE_SIZE);
     }
 
     /**
