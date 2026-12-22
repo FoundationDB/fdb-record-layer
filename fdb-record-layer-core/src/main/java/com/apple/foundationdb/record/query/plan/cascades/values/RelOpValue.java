@@ -790,7 +790,7 @@ public abstract class RelOpValue extends AbstractValue implements BooleanValue {
         }),
         NEQ_SE(Comparisons.Type.NOT_EQUALS, Type.TypeCode.STRING, Type.TypeCode.ENUM, (l, r) -> {
             final var otherValue = PromoteValue.PhysicalOperator.stringToEnumValue(((Descriptors.EnumValueDescriptor) r).getType(), (String) l);
-            return Comparisons.evalComparison(Comparisons.Type.EQUALS, otherValue, r);
+            return Comparisons.evalComparison(Comparisons.Type.NOT_EQUALS, otherValue, r);
         }),
         NEQ_EU(Comparisons.Type.NOT_EQUALS, Type.TypeCode.ENUM, Type.TypeCode.UNKNOWN, (l, r) -> null),
         NEQ_UE(Comparisons.Type.NOT_EQUALS, Type.TypeCode.UNKNOWN, Type.TypeCode.ENUM, (l, r) -> null),
@@ -808,11 +808,11 @@ public abstract class RelOpValue extends AbstractValue implements BooleanValue {
         LTE_EE(Comparisons.Type.LESS_THAN_OR_EQUALS, Type.TypeCode.ENUM, Type.TypeCode.ENUM, (l, r) -> Comparisons.evalComparison(Comparisons.Type.LESS_THAN_OR_EQUALS, l, r)),
         LTE_ES(Comparisons.Type.LESS_THAN_OR_EQUALS, Type.TypeCode.ENUM, Type.TypeCode.STRING, (l, r) -> {
             final var otherValue = PromoteValue.PhysicalOperator.stringToEnumValue(((Descriptors.EnumValueDescriptor) l).getType(), (String) r);
-            return Comparisons.evalComparison(Comparisons.Type.LESS_THAN, l, otherValue);
+            return Comparisons.evalComparison(Comparisons.Type.LESS_THAN_OR_EQUALS, l, otherValue);
         }),
         LTE_SE(Comparisons.Type.LESS_THAN_OR_EQUALS, Type.TypeCode.STRING, Type.TypeCode.ENUM, (l, r) -> {
             final var otherValue = PromoteValue.PhysicalOperator.stringToEnumValue(((Descriptors.EnumValueDescriptor) r).getType(), (String) l);
-            return Comparisons.evalComparison(Comparisons.Type.LESS_THAN, otherValue, r);
+            return Comparisons.evalComparison(Comparisons.Type.LESS_THAN_OR_EQUALS, otherValue, r);
         }),
         LTE_EU(Comparisons.Type.LESS_THAN_OR_EQUALS, Type.TypeCode.ENUM, Type.TypeCode.UNKNOWN, (l, r) -> null),
         LTE_UE(Comparisons.Type.LESS_THAN_OR_EQUALS, Type.TypeCode.UNKNOWN, Type.TypeCode.ENUM, (l, r) -> null),
@@ -1045,7 +1045,7 @@ public abstract class RelOpValue extends AbstractValue implements BooleanValue {
         }),
         IS_DISTINCT_FROM_SE(Comparisons.Type.IS_DISTINCT_FROM, Type.TypeCode.STRING, Type.TypeCode.ENUM, (l, r) -> {
             final var otherValue = PromoteValue.PhysicalOperator.stringToEnumValue(((Descriptors.EnumValueDescriptor) r).getType(), (String) l);
-            return Comparisons.evalComparison(Comparisons.Type.EQUALS, otherValue, r);
+            return Comparisons.evalComparison(Comparisons.Type.IS_DISTINCT_FROM, otherValue, r);
         }),
         IS_DISTINCT_FROM_EN(Comparisons.Type.IS_DISTINCT_FROM, Type.TypeCode.ENUM, Type.TypeCode.NULL, (l, r) -> Objects.nonNull(l)),
         IS_DISTINCT_FROM_NE(Comparisons.Type.IS_DISTINCT_FROM, Type.TypeCode.NULL, Type.TypeCode.ENUM, (l, r) -> Objects.nonNull(r)),
