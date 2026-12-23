@@ -1450,6 +1450,47 @@ class ExecutionTest extends FDBRecordStoreTestBase {
     }
 
     /**
+     * An overloaded function with variants for ints and strings, see {@link TestExterns#eq}, and a template that calls
+     * it on values of its type parameter. The checker checks the body of the template for each list of type arguments
+     * that a reference gives.
+     */
+    private static final String SAME = """
+            overloaded func eq<A, B>(_ a: A, _ b: B)
+            extern variant func eq<int, int>(_ a: int, _ b: int) -> boolean
+            extern variant func eq<string, string>(_ a: string, _ b: string) -> boolean
+            func same<T>(_ a: T, _ b: T) -> boolean {
+                eq(a, b)
+            }
+            """;
+
+    @Test
+    void executeInstancesOfTemplate() throws Exception {
+        // the instances for ints and for strings call the variants for their types
+        assertThat(run(EXTERNS + SAME + "same(4, 4)")).isEqualTo(true);
+        assertThat(run(EXTERNS + SAME + "same(\"a\", \"b\")")).isEqualTo(false);
+    }
+
+    @Test
+    void executeInstanceOfTemplateInStreamResumesAfterEveryResult() throws Exception {
+        // the stream block calls the instance for ints in each value case; a resume runs it again for the rest
+        TestExterns.putTable("same rows", ImmutableMap.of(1, 1, 2, 5, 3, 3, 4, 0));
+        final ExecutableProgram program = link(EXTERNS + SAME + """
+                let t = stream {
+                    consume table("same rows") {
+                        case .value(row):
+                            if same(row.key, row.value) {
+                                yield row.key
+                            }
+                        case .stopped(reason):
+                            yield break reason
+                    }
+                }
+                t""");
+        assertThat(elements(results(program))).containsExactly(1, 3);
+        assertResumesAfterEveryResult(program);
+    }
+
+    /**
      * Runs a program whose value is a stream, and gives the results of a cursor on the stream: the results with an
      * element, and then the result without one.
      */

@@ -31,6 +31,7 @@ import com.apple.foundationdb.record.ir.fragments.ICheckedBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
 import com.apple.foundationdb.record.ir.fragments.IContinueFragment;
+import com.apple.foundationdb.record.ir.fragments.IFunctionTemplateFragment;
 import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
 import com.apple.foundationdb.record.ir.fragments.IBreakFragment;
 import com.apple.foundationdb.record.ir.fragments.IContinueLoopFragment;
@@ -90,6 +91,7 @@ import org.antlr.v4.runtime.tree.ParseTree;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -98,6 +100,7 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * Builds the fragments of an FRL-IR program from its parse tree: {@link #visitProgram} builds the
@@ -143,6 +146,13 @@ import java.util.regex.Pattern;
  */
 @API(API.Status.EXPERIMENTAL)
 public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
+    /**
+     * The probe of the generic body that the checker infers now, or {@code null} if it checks no such body, see
+     * {@link Probe}.
+     */
+    @Nullable
+    private Probe probe;
+
 
     /**
      * The message of the exception if a callee is not a function of the types of the arguments of a call.
@@ -266,6 +276,17 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      */
     private static final String VAR_OF_ENCLOSING_BODY =
             "a closure, a stream block, or a function cannot use a var of the body around it";
+
+    /**
+     * The message of a template that uses a variable of the body around it, see {@link IFunctionTemplateFragment}.
+     */
+    private static final String TEMPLATE_OUTER_VARIABLE = "a generic function with a call that depends on its type "
+            + "parameters cannot use a variable of the body around it, only its parameters, functions, and types";
+
+    /**
+     * The message of a fragment that a probe of a generic body would build, see {@link Probe}.
+     */
+    private static final String PROBE_BUILDS_NOTHING = "a probe of a generic body builds no fragments";
 
     /**
      * The message of the exception if the value of a continue does not have the type of the state of its consume.
@@ -549,6 +570,14 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         return inScope(scope.enterStatement(statementInference), () -> {
             final PendingStatement pending = new StatementInferenceVisitor(expectedValue, true).visit(ctx);
             statementInference.solve();
+            final Probe currentProbe = probe;
+            if (currentProbe != null) {
+                // a probe of a generic body builds nothing, see Probe
+                currentProbe.record(statementInference);
+                return new PendingStatement(() -> {
+                    throw new IllegalStateException(PROBE_BUILDS_NOTHING);
+                }, pending.valueType());
+            }
             final IStatementFragment statement = pending.builder().get();
             return new PendingStatement(() -> statement, pending.valueType());
         });
@@ -560,12 +589,119 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      * closure, and the type parameters of the function stay inside it.
      */
     @Nonnull
-    private IFunctionDefinitionFragment functionDefinition(@Nonnull final FrlIrParser.FunctionDefinitionContext ctx) {
+    private IFunctionFragment functionDefinition(@Nonnull final FrlIrParser.FunctionDefinitionContext ctx) {
         final ImmutableList<IAnnotationFragment> annotations = annotations(ctx.annotation());
-        return function(ctx.functionSignature(), ctx.type(), signature ->
-                new IFunctionDefinitionFragment(signature.name(), signature.typeParameters(), signature.parameters(),
-                        signature.resultType(), functionBody(signature, ctx.block()), annotations, null,
-                        signature.module()));
+        return function(ctx.functionSignature(), ctx.type(), signature -> {
+            if (probe != null) {
+                // a function in a generic body that is probed: its body is probed too, and nothing is built; the
+                // declaration lets the rest of the probe call the function
+                probeBody(signature, ctx.block());
+                return new IFunctionDeclarationFragment(signature.name(), signature.typeParameters(),
+                        signature.parameters(), signature.resultType(), annotations, null, null, signature.module());
+            }
+            if (!signature.typeParameters().isEmpty()) {
+                final Probe result = probe(signature, ctx.block());
+                if (result.isDependent) {
+                    Preconditions.checkArgument(!result.usesOuterVariable, TEMPLATE_OUTER_VARIABLE);
+                    return new IFunctionTemplateFragment(signature.name(), signature.typeParameters(),
+                            signature.parameters(), signature.resultType(), annotations, signature.module(),
+                            instantiator(ctx, annotations, signature, scope.exit()));
+                }
+            }
+            return new IFunctionDefinitionFragment(signature.name(), signature.typeParameters(),
+                    signature.parameters(), signature.resultType(), functionBody(signature, ctx.block()), annotations,
+                    null, signature.module());
+        });
+    }
+
+    /**
+     * Probes the body of a generic function: infers its statements without building fragments, see {@link Probe}. The
+     * probe runs in a scope nested in the scope of the function, so that a later check of the body can declare the
+     * parameters again.
+     *
+     * @return the probe, which tells whether the function is a template
+     */
+    @Nonnull
+    private Probe probe(@Nonnull final Signature signature, @Nonnull final FrlIrParser.BlockContext block) {
+        final Probe started = new Probe(scope);
+        final Probe enclosing = probe;
+        probe = started;
+        try {
+            inScope(scope.enterBlock(), () -> {
+                probeBody(signature, block);
+                return null;
+            });
+        } finally {
+            probe = enclosing;
+        }
+        return started;
+    }
+
+    /**
+     * Infers the body of a function as {@link #functionBody} does, but builds nothing, for a probe, see {@link Probe}.
+     */
+    private void probeBody(@Nonnull final Signature signature, @Nonnull final FrlIrParser.BlockContext block) {
+        signature.parameters()
+                .forEach(parameter -> scope.declareVariable(parameter.name(), TypeInference.known(parameter.type())));
+        final IType resultType = signature.resultType();
+        final Scope.ReturnTarget target = new Scope.ReturnTarget(TypeInference.known(resultType));
+        inScope(scope.enterBody(target), () -> statements(block.statements(),
+                resultType.isVoid() ? null : TypeInference.known(resultType)));
+    }
+
+    /**
+     * Returns the instantiator of a template: it checks the body of the template again for each list of concrete type
+     * arguments, in the scope in which the template is declared, and it keeps each instance, see
+     * {@link IFunctionTemplateFragment}. A body checked for concrete types has no dependent call, so the check builds
+     * an ordinary function definition without type parameters.
+     *
+     * @param declarationScope the scope in which the template is declared
+     */
+    @Nonnull
+    private IFunctionTemplateFragment.Instantiator instantiator(
+            @Nonnull final FrlIrParser.FunctionDefinitionContext ctx,
+            @Nonnull final ImmutableList<IAnnotationFragment> annotations, @Nonnull final Signature signature,
+            @Nonnull final Scope declarationScope) {
+        final Map<List<IType>, IFunctionDefinitionFragment> instances = new HashMap<>();
+        return typeArguments -> {
+            final IFunctionDefinitionFragment known = instances.get(typeArguments);
+            if (known != null) {
+                return known;
+            }
+            final IFunctionDefinitionFragment instance =
+                    instantiate(ctx, annotations, signature, declarationScope, typeArguments);
+            instances.put(typeArguments, instance);
+            return instance;
+        };
+    }
+
+    /**
+     * Checks the body of a template for concrete type arguments, see {@link #instantiator}. The check runs while the
+     * checker builds a reference to the template, so it saves the current scope and probe, and it restores them.
+     */
+    @Nonnull
+    private IFunctionDefinitionFragment instantiate(@Nonnull final FrlIrParser.FunctionDefinitionContext ctx,
+                                                    @Nonnull final ImmutableList<IAnnotationFragment> annotations,
+                                                    @Nonnull final Signature signature,
+                                                    @Nonnull final Scope declarationScope,
+                                                    @Nonnull final List<IType> typeArguments) {
+        final Scope caller = scope;
+        final Probe callerProbe = probe;
+        scope = declarationScope.enterInstance(signature.typeParameters(), typeArguments);
+        probe = null;
+        try {
+            final Signature instance = new Signature(signature.name(), ImmutableList.of(),
+                    parameters(ctx.functionSignature().parameter()),
+                    ctx.type() == null ? voidType() : type(ctx.type()), signature.module());
+            return new IFunctionDefinitionFragment(instance.name(), ImmutableList.of(), instance.parameters(),
+                    instance.resultType(), functionBody(instance, ctx.block()), annotations, null, instance.module());
+        } catch (final IllegalArgumentException e) {
+            throw new IllegalArgumentException(e.getMessage() + " (in the instance of " + signature.name() + " for "
+                    + typeArguments.stream().map(IType::toString).collect(Collectors.joining(", ")) + ")", e);
+        } finally {
+            scope = caller;
+            probe = callerProbe;
+        }
     }
 
     /**
@@ -1441,13 +1577,26 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         final TypeInference.Instantiation instantiation =
                 inference().instantiate(function.typeParameters(), function.type());
         fixTypeArguments(instantiation, typeArguments);
+        if (probe != null && function.function() instanceof IFunctionTemplateFragment) {
+            // a reference to a template in a generic body makes that body a template too, if its type arguments
+            // depend on the type parameters of the body, see Probe
+            probe.templateReferences.add(instantiation.typeArguments());
+        }
         // an instantiated function type resolves to a function type
-        return new Inferred(instantiation.type(), () -> new IFunctionReferenceFragment(function.function(),
-                instantiation.typeArguments()
-                        .stream()
-                        .map(TypeInference::resolve)
-                        .collect(ImmutableList.toImmutableList()),
-                (IFunctionType)TypeInference.resolve(instantiation.type())), function.function().parameters());
+        return new Inferred(instantiation.type(), () -> {
+            final ImmutableList<IType> resolvedArguments = instantiation.typeArguments()
+                    .stream()
+                    .map(TypeInference::resolve)
+                    .collect(ImmutableList.toImmutableList());
+            if (function.function() instanceof IFunctionTemplateFragment template) {
+                // a reference to a template refers to its instance for the type arguments, see
+                // IFunctionTemplateFragment
+                final IFunctionDefinitionFragment instance = template.instantiate(resolvedArguments);
+                return new IFunctionReferenceFragment(instance, ImmutableList.of(), instance.type());
+            }
+            return new IFunctionReferenceFragment(function.function(), resolvedArguments,
+                    (IFunctionType)TypeInference.resolve(instantiation.type()));
+        }, function.function().parameters());
     }
 
     /**
@@ -2685,6 +2834,9 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             if (binding instanceof Scope.VariableBinding variable) {
                 Preconditions.checkArgument(ctx.typeArguments() == null, TYPE_ARGUMENTS);
                 Preconditions.checkArgument(!scope.isVarOfEnclosingBody(name), VAR_OF_ENCLOSING_BODY);
+                if (probe != null && scope.isDeclaredOutside(name, probe.functionScope)) {
+                    probe.usesOuterVariable = true;
+                }
                 final TypeInference.Term type;
                 if (variable.owner() == null || variable.owner() == inference) {
                     type = variable.type();
@@ -3519,6 +3671,56 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     private record Signature(@Nonnull String name, @Nonnull ImmutableList<IGenericType> typeParameters,
                              @Nonnull ImmutableList<IFunctionDefinitionFragment.Parameter> parameters,
                              @Nonnull IType resultType, @Nullable IModuleFragment module) {
+    }
+
+    /**
+     * The probe of the body of a generic function: the checker infers the statements of the body, also of the
+     * functions and closures in it, but builds no fragments. A call of an overloaded function whose argument types
+     * depend on a type parameter is a dependent call, see {@code TypeInference.DEPENDENT}: it has no variant before an
+     * instance, so its fragments cannot be built. A body with such a call, or with a reference to a template whose type
+     * arguments depend on a type parameter, makes the function a template, see {@link IFunctionTemplateFragment}. A
+     * body without one is checked again, and built as before. The probe also notes whether the body uses a variable of
+     * the body around the function, which a template cannot do.
+     */
+    private static final class Probe {
+        /**
+         * The scope of the function whose body is probed. A variable that is declared outside of it is a variable of
+         * the body around the function.
+         */
+        @Nonnull
+        private final Scope functionScope;
+        /**
+         * Whether the body has a dependent call, or a reference to a template whose type arguments depend on a type
+         * parameter.
+         */
+        private boolean isDependent;
+        /**
+         * Whether the body uses a variable of the body around the function.
+         */
+        private boolean usesOuterVariable;
+        /**
+         * The type arguments of the references to templates in the current statement, which are known once the
+         * inference of the statement is solved.
+         */
+        @Nonnull
+        private final List<List<TypeInference.Term>> templateReferences = new ArrayList<>();
+
+        private Probe(@Nonnull final Scope functionScope) {
+            this.functionScope = functionScope;
+        }
+
+        /**
+         * Records what a solved statement of the body says about the function: whether its inference has a dependent
+         * call, and whether a reference to a template in it has type arguments that depend on a type parameter.
+         */
+        private void record(@Nonnull final TypeInference statementInference) {
+            if (statementInference.hasDependentChoices()
+                    || templateReferences.stream().flatMap(List::stream)
+                            .anyMatch(TypeInference::dependsOnTypeParameters)) {
+                isDependent = true;
+            }
+            templateReferences.clear();
+        }
     }
 
     /**

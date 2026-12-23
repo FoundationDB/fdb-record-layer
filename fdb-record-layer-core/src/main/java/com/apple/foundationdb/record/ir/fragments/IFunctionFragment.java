@@ -36,7 +36,7 @@ import java.util.Optional;
  */
 @API(API.Status.EXPERIMENTAL)
 public sealed interface IFunctionFragment extends IStatementFragment
-        permits IFunctionDefinitionFragment, IFunctionDeclarationFragment {
+        permits IFunctionDefinitionFragment, IFunctionDeclarationFragment, IFunctionTemplateFragment {
 
     /**
      * Returns the name of the function.

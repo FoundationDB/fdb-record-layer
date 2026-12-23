@@ -197,6 +197,27 @@ final class TypeInference {
             "no variant of the overloaded function fits the types of the call or the reference";
 
     /**
+     * The name of the dependent type, see {@link #DEPENDENT}. A name between backticks can hold almost any text, so no
+     * name is reserved; the name is one that no program is expected to give a type parameter.
+     */
+    private static final String DEPENDENT_NAME = "the dependent type of a call in a generic body";
+
+    /**
+     * The dependent type: the type of a call of an overloaded function whose argument types depend on a type parameter
+     * of the generic function around the call, as {@code equals(a, b)} with {@code a: T} in
+     * {@code func same<T>(_ a: T, _ b: T)}. No variant can fit such a call before the type parameter has a concrete
+     * type, so the variant of the call, and the type of the call, are known only in an instance of the function, as in a
+     * template of C++. Within the generic body, the dependent type absorbs each requirement that involves it: an
+     * equation or a subtype requirement with it holds, and it binds each open variable of the other term to the
+     * dependent type, so that a value computed from a dependent value is dependent too. A field of a dependent record is
+     * dependent, and a call whose argument types are dependent is a dependent call. The checker checks such a body only
+     * for the parts that do not depend on the type parameters, and it builds no fragments for it, see
+     * {@code FrlIrFragmentVisitor}. The dependent type is a type parameter of its own name, so that it passes from one
+     * statement to the next as a known type.
+     */
+    static final IGenericType DEPENDENT = new IGenericType(DEPENDENT_NAME, false);
+
+    /**
      * The message of the exception if more than one variant of an overloaded function fits a call or a reference of it
      * with the fewest nullability differences, and no such solution is nullable only where each other one is nullable
      * too, see {@link #chooseByNullabilityDifferences()}.
@@ -257,6 +278,135 @@ final class TypeInference {
     @Nonnull
     static Term known(@Nonnull final IType type) {
         return new Known(type);
+    }
+
+    /**
+     * Returns whether a type is the dependent type, see {@link #DEPENDENT}, with either nullability.
+     *
+     * @param type the type
+     * @return {@code true} if the type is the dependent type
+     */
+    static boolean isDependent(@Nonnull final IType type) {
+        return type instanceof IGenericType genericType && DEPENDENT_NAME.equals(genericType.name());
+    }
+
+    /**
+     * Returns whether a term denotes the dependent type, see {@link #DEPENDENT}.
+     */
+    private static boolean isDependent(@Nonnull final Term term) {
+        final Term pruned = prune(term);
+        return pruned instanceof Known known && isDependent(known.type())
+                || pruned instanceof LeafTerm leafTerm && isDependent(leafTerm.type());
+    }
+
+    /**
+     * Returns whether a term denotes a type that contains a type parameter, or the dependent type, see
+     * {@link #DEPENDENT}. An open variable contains none yet. A type parameter occurs only in the body of a generic
+     * function, so a call whose type arguments contain one is a call in such a body.
+     *
+     * @param term the term
+     * @return {@code true} if the type of the term depends on a type parameter
+     */
+    static boolean dependsOnTypeParameters(@Nonnull final Term term) {
+        final Term pruned = prune(term);
+        if (pruned instanceof Known known) {
+            return dependsOnTypeParameters(known.type());
+        }
+        if (pruned instanceof LeafTerm leafTerm) {
+            return leafTerm.type() instanceof IGenericType;
+        }
+        if (pruned instanceof ArrayTerm arrayTerm) {
+            return dependsOnTypeParameters(arrayTerm.elementType());
+        }
+        if (pruned instanceof RecordTerm recordTerm) {
+            return recordTerm.fields().stream().anyMatch(field -> dependsOnTypeParameters(field.type()));
+        }
+        if (pruned instanceof FunctionTerm functionTerm) {
+            return functionTerm.parameterTypes().stream().anyMatch(TypeInference::dependsOnTypeParameters)
+                    || dependsOnTypeParameters(functionTerm.resultType());
+        }
+        if (pruned instanceof StreamTerm streamTerm) {
+            return dependsOnTypeParameters(streamTerm.elementType());
+        }
+        if (pruned instanceof MetaTerm metaTerm) {
+            return dependsOnTypeParameters(metaTerm.type());
+        }
+        return false;
+    }
+
+    /**
+     * Returns whether a type contains a type parameter, or the dependent type, see {@link #DEPENDENT}.
+     *
+     * @param type the type
+     * @return {@code true} if the type depends on a type parameter
+     */
+    static boolean dependsOnTypeParameters(@Nonnull final IType type) {
+        if (type instanceof IGenericType) {
+            return true;
+        }
+        if (type instanceof IArrayType arrayType) {
+            return dependsOnTypeParameters(arrayType.elementType());
+        }
+        if (type instanceof IRecordType recordType) {
+            return recordType.fields().stream().anyMatch(field -> dependsOnTypeParameters(field.type()));
+        }
+        if (type instanceof IFunctionType functionType) {
+            return functionType.parameterTypes().stream().anyMatch(TypeInference::dependsOnTypeParameters)
+                    || dependsOnTypeParameters(functionType.resultType());
+        }
+        if (type instanceof IStreamType streamType) {
+            return dependsOnTypeParameters(streamType.elementType());
+        }
+        if (type instanceof IMetaType metaType) {
+            return dependsOnTypeParameters(metaType.type());
+        }
+        return false;
+    }
+
+    /**
+     * Returns whether this inference has a dependent call: a choice of a variant whose type arguments depend on a type
+     * parameter, see {@link #DEPENDENT}. Such a choice has no variant, so the visitor must not build its fragments.
+     *
+     * @return {@code true} if a choice of this inference is dependent
+     */
+    boolean hasDependentChoices() {
+        return choices.stream().anyMatch(choice -> choice.isDependent);
+    }
+
+    /**
+     * Binds each open variable of a term to the dependent type, see {@link #DEPENDENT}: a requirement between the term
+     * and a dependent term holds, and the parts of the term that the requirement would determine become dependent.
+     */
+    private void absorb(@Nonnull final Term term) {
+        final Term pruned = prune(term);
+        if (pruned instanceof VariableTerm variableTerm) {
+            setBinding(variableTerm.variable(), new Known(DEPENDENT));
+        } else if (pruned instanceof ArrayTerm arrayTerm) {
+            absorb(arrayTerm.elementType());
+        } else if (pruned instanceof RecordTerm recordTerm) {
+            recordTerm.fields().forEach(field -> absorb(field.type()));
+        } else if (pruned instanceof FunctionTerm functionTerm) {
+            functionTerm.parameterTypes().forEach(this::absorb);
+            absorb(functionTerm.resultType());
+        } else if (pruned instanceof StreamTerm streamTerm) {
+            absorb(streamTerm.elementType());
+        } else if (pruned instanceof MetaTerm metaTerm) {
+            absorb(metaTerm.type());
+        }
+    }
+
+    /**
+     * Marks each open choice whose type arguments depend on a type parameter as dependent, see {@link #DEPENDENT}. No
+     * variant can fit such a choice, since the key of a variant is concrete. So the choice gets no variant, and its
+     * result type becomes dependent.
+     */
+    private void markDependentChoices() {
+        for (final Choice choice : choices) {
+            if (choice.isOpen() && choice.typeArguments.stream().anyMatch(TypeInference::dependsOnTypeParameters)) {
+                choice.isDependent = true;
+                absorb(choice.resultType);
+            }
+        }
     }
 
     /**
@@ -575,8 +725,9 @@ final class TypeInference {
         boolean changed = true;
         while (changed) {
             changed = false;
+            markDependentChoices();
             for (final Choice choice : choices) {
-                if (choice.chosen == null) {
+                if (choice.isOpen()) {
                     final List<IFunctionFragment> fitting = fittingVariants(choice, false);
                     if (fitting.isEmpty()) {
                         throw new IllegalArgumentException(NO_FITTING_VARIANT);
@@ -604,7 +755,7 @@ final class TypeInference {
      */
     private boolean chooseByDefaultTypes() {
         for (final Choice choice : choices) {
-            if (choice.chosen == null) {
+            if (choice.isOpen()) {
                 final List<IFunctionFragment> fitting = fittingVariants(choice, true);
                 if (fitting.size() == 1) {
                     commit(choice, fitting.get(0));
@@ -662,8 +813,9 @@ final class TypeInference {
         final List<Choice> encoded = new ArrayList<>();
         final List<Choice> searched = new ArrayList<>();
         final List<List<IFunctionFragment>> candidates = new ArrayList<>();
+        markDependentChoices();
         for (final Choice choice : choices) {
-            if (choice.chosen == null) {
+            if (choice.isOpen()) {
                 // the default types of the literals come first
                 final List<IFunctionFragment> withDefaultTypes = fittingVariants(choice, true);
                 final List<IFunctionFragment> fitting =
@@ -1264,7 +1416,8 @@ final class TypeInference {
      *         has no field of this name
      */
     int fieldOrdinal(@Nonnull final Term record, @Nonnull final String name) {
-        return ordinalOf(recordFields(record), name);
+        // a dependent record has no known fields, see DEPENDENT: its field has no ordinal, and the dependent type
+        return isDependent(record) ? -1 : ordinalOf(recordFields(record), name);
     }
 
     /**
@@ -1278,7 +1431,7 @@ final class TypeInference {
      *         of this name
      */
     int nullableFieldOrdinal(@Nonnull final Term record, @Nonnull final String name) {
-        return ordinalOf(nullableRecordFields(record), name);
+        return isDependent(record) ? -1 : ordinalOf(nullableRecordFields(record), name);
     }
 
     private static int ordinalOf(@Nonnull final List<FieldTerm> fields, @Nonnull final String name) {
@@ -1303,6 +1456,9 @@ final class TypeInference {
      */
     @Nonnull
     Term fieldType(@Nonnull final Term record, final int ordinal) {
+        if (isDependent(record)) {
+            return new Known(DEPENDENT);
+        }
         final List<FieldTerm> fields = recordFields(record);
         Preconditions.checkArgument(ordinal >= 0 && ordinal < fields.size(), NO_SUCH_FIELD);
         return fields.get(ordinal).type();
@@ -1321,6 +1477,9 @@ final class TypeInference {
      */
     @Nonnull
     Term nullableFieldType(@Nonnull final Term record, final int ordinal) {
+        if (isDependent(record)) {
+            return new Known(DEPENDENT);
+        }
         final List<FieldTerm> fields = nullableRecordFields(record);
         Preconditions.checkArgument(ordinal >= 0 && ordinal < fields.size(), NO_SUCH_FIELD);
         return nullable(fields.get(ordinal).type());
@@ -1384,6 +1543,11 @@ final class TypeInference {
     private boolean tryUnify(@Nonnull final Term first, @Nonnull final Term second) {
         final Term a = prune(first);
         final Term b = prune(second);
+        // the dependent type absorbs the equation, see DEPENDENT
+        if (isDependent(a) || isDependent(b)) {
+            absorb(isDependent(a) ? b : a);
+            return true;
+        }
         if (a instanceof VariableTerm variableTerm) {
             return b instanceof VariableTerm other ? link(variableTerm, other) : bind(variableTerm, b);
         }
@@ -1452,6 +1616,11 @@ final class TypeInference {
                                       @Nonnull final String message) {
         final Term source = prune(value);
         final Term target = prune(expected);
+        // the dependent type absorbs the requirement, see DEPENDENT
+        if (isDependent(source) || isDependent(target)) {
+            absorb(isDependent(source) ? target : source);
+            return true;
+        }
         if (source instanceof VariableTerm sourceVariable && target instanceof VariableTerm targetVariable) {
             if (sourceVariable.variable() == targetVariable.variable()) {
                 // T? is a subtype of T only if T is nullable itself; T is a subtype of T and of T?
@@ -2038,6 +2207,11 @@ final class TypeInference {
         private final ImmutableList<IFunctionFragment> variants;
         @Nullable
         private IFunctionFragment chosen;
+        /**
+         * Whether the type arguments of the choice depend on a type parameter, so that the choice has no variant until
+         * an instance of the generic function around it, see {@link TypeInference#DEPENDENT}.
+         */
+        private boolean isDependent;
 
         private Choice(@Nonnull final ImmutableList<Term> typeArguments, @Nonnull final Term resultType,
                        @Nonnull final ImmutableList<IFunctionFragment> variants) {
@@ -2055,11 +2229,20 @@ final class TypeInference {
          */
         @Nonnull
         IFunctionFragment chosen() {
+            Preconditions.checkState(!isDependent, "a dependent call has a variant only in an instance of its generic "
+                    + "function");
             if (chosen == null) {
                 throw new IllegalStateException("the variant of an overloaded function is chosen when its inference "
                         + "is solved");
             }
             return chosen;
+        }
+
+        /**
+         * Returns whether the choice still needs a variant: it has none, and it is not dependent.
+         */
+        private boolean isOpen() {
+            return chosen == null && !isDependent;
         }
 
         /**

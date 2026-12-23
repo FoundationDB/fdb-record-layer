@@ -205,6 +205,14 @@ final class Scope {
     private final boolean isBody;
 
     /**
+     * The type arguments of the instance of a template whose scope this is, by the names of the type parameters of the
+     * template, see {@link #enterInstance}; empty for every other scope. In the scope of an instance, the name of a
+     * type parameter stands for its concrete type, so that the checker checks the body of the template for these types.
+     */
+    @Nonnull
+    private ImmutableMap<String, IType> instanceTypes = ImmutableMap.of();
+
+    /**
      * The extern types and the type aliases declared in this scope, by name, see {@link NamedType}. Like
      * {@link #values}, they are declared while the statements of the scope are inferred. In the scope of a module,
      * they are the types of the module.
@@ -338,6 +346,30 @@ final class Scope {
                 "a type parameter must not have the name of a type parameter of an enclosing function");
         return new Scope(this, Maps.uniqueIndex(newTypeParameters, IGenericType::name), null, false, null, null, null,
                 LoopKind.NONE, true, null);
+    }
+
+    /**
+     * Returns the scope of an instance of a template nested in this one, the scope in which the template was declared,
+     * see {@link com.apple.foundationdb.record.ir.fragments.IFunctionTemplateFragment}. It is the scope of a function
+     * without type parameters: the name of each type parameter of the template stands for its type argument instead, so
+     * the checker checks the body of the template for these concrete types.
+     *
+     * @param typeParameters the type parameters of the template, in order
+     * @param typeArguments one concrete type for each type parameter, in the same order
+     * @return a new scope enclosed by this one
+     */
+    @Nonnull
+    Scope enterInstance(@Nonnull final List<IGenericType> typeParameters, @Nonnull final List<IType> typeArguments) {
+        Preconditions.checkArgument(typeParameters.size() == typeArguments.size(),
+                "an instance needs one type argument for each type parameter");
+        final Scope instance = new Scope(this, ImmutableMap.of(), null, false, null, null, null, LoopKind.NONE, true,
+                null);
+        final ImmutableMap.Builder<String, IType> types = ImmutableMap.builder();
+        for (int i = 0; i < typeParameters.size(); i++) {
+            types.put(typeParameters.get(i).name(), typeArguments.get(i));
+        }
+        instance.instanceTypes = types.build();
+        return instance;
     }
 
     /**
@@ -879,6 +911,26 @@ final class Scope {
     }
 
     /**
+     * Returns whether the newest value of the given name is declared outside of a scope around the current one: in the
+     * scope that encloses the boundary, or further out. A template uses this for its rule that its body uses no
+     * variables of the body around it, see {@link com.apple.foundationdb.record.ir.fragments.IFunctionTemplateFragment}.
+     *
+     * @param name the name of the value
+     * @param boundary a scope around the current one, or the current one itself
+     * @return {@code true} if the scope that declares the value is outside of the boundary
+     */
+    boolean isDeclaredOutside(@Nonnull final String name, @Nonnull final Scope boundary) {
+        boolean passedBoundary = false;
+        for (Scope current = this; current != null; current = current.enclosing) {
+            if (current.values.containsKey(name)) {
+                return passedBoundary;
+            }
+            passedBoundary = passedBoundary || current == boundary;
+        }
+        return false;
+    }
+
+    /**
      * Declares a function in this scope. A function is declared once its definition is built, so that a reference to it
      * can refer to the definition; its body therefore cannot call it.
      *
@@ -1054,6 +1106,11 @@ final class Scope {
      */
     @Nonnull
     Optional<IType> lookupType(@Nonnull final String name, @Nonnull final List<IType> typeArguments) {
+        final IType instanceType = instanceTypes.get(name);
+        if (instanceType != null) {
+            Preconditions.checkArgument(typeArguments.isEmpty(), TYPE_ARGUMENTS_OF_ALIAS_ONLY);
+            return Optional.of(instanceType);
+        }
         final IGenericType typeParameter = typeParameters.get(name);
         if (typeParameter != null) {
             Preconditions.checkArgument(typeArguments.isEmpty(), TYPE_ARGUMENTS_OF_ALIAS_ONLY);
@@ -1112,6 +1169,10 @@ final class Scope {
      */
     @Nonnull
     Optional<IGenericType> lookupTypeParameter(@Nonnull final String name) {
+        if (instanceTypes.containsKey(name)) {
+            // in an instance, the name of a type parameter stands for a concrete type
+            return Optional.empty();
+        }
         final IGenericType typeParameter = typeParameters.get(name);
         if (typeParameter != null) {
             return Optional.of(typeParameter);

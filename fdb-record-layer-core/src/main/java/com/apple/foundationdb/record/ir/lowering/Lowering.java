@@ -32,6 +32,7 @@ import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
 import com.apple.foundationdb.record.ir.fragments.IForFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionDefinitionFragment;
+import com.apple.foundationdb.record.ir.fragments.IFunctionTemplateFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IIfLetFragment;
 import com.apple.foundationdb.record.ir.fragments.IModuleBlockFragment;
@@ -46,6 +47,7 @@ import com.apple.foundationdb.record.ir.fragments.IResolvedStreamBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IVariableReferenceFragment;
 import com.apple.foundationdb.record.ir.resolution.FragmentRewriter;
+import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
 
 import javax.annotation.Nonnull;
@@ -316,6 +318,10 @@ public final class Lowering extends FragmentRewriter {
     @Nonnull
     @Override
     protected IExpressionFragment rewriteFunctionReference(@Nonnull final IFunctionReferenceFragment reference) {
+        // checking replaces each reference to a template with a reference to its instance, see
+        // IFunctionTemplateFragment
+        Preconditions.checkArgument(!(reference.function() instanceof IFunctionTemplateFragment),
+                "a reference to a template must refer to an instance of the template");
         if (!(reference.function() instanceof IFunctionDefinitionFragment definition)) {
             return reference;
         }

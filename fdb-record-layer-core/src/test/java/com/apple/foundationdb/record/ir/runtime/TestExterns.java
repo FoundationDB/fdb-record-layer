@@ -180,6 +180,19 @@ public final class TestExterns {
     }
 
     /**
+     * Gives the call site of each variant of the overloaded test function {@code eq}: whether the two arguments are
+     * equal. The variants differ only in their types, so the call site does not depend on the specialization.
+     *
+     * @param specialization the specialization of the variant
+     * @return the call site
+     */
+    @Nonnull
+    public static CallSite eq(@Nonnull final Specialization specialization) {
+        return (execution, arguments) ->
+                CompletableFuture.completedFuture(Objects.equals(arguments.get(0), arguments.get(1)));
+    }
+
+    /**
      * Gives whether the first argument is greater than the second.
      *
      * @param specialization the specialization
