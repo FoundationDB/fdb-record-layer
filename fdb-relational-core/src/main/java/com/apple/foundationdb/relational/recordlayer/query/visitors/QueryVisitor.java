@@ -525,7 +525,7 @@ public final class QueryVisitor extends DelegatingVisitor<BaseVisitor> {
             // Add the right operator first, so that the ON expression can resolve columns from both the left (already
             // in the fragment) and right tables.
             fragment.addOperator(rightTableSource);
-            final RelationalParser.ExpressionContext expressionCtx = ctx.expression();
+            final RelationalParser.ExpressionContext expressionCtx = ParseHelpers.stripParentheses(ctx.expression());
             final Expression expression = Assert.castUnchecked(expressionCtx.accept(this), Expression.class);
             fragment.addInnerJoinExpression(expression);
         }
@@ -642,7 +642,8 @@ public final class QueryVisitor extends DelegatingVisitor<BaseVisitor> {
             // Add the right operator first, so that the ON expression can resolve columns from both the left (already
             // in the fragment) and right tables.
             fragment.addOperator(rightTableSource);
-            onExpression = Assert.castUnchecked(ctx.expression().accept(this), Expression.class);
+            onExpression = Assert.castUnchecked(ParseHelpers.stripParentheses(ctx.expression()).accept(this),
+                    Expression.class);
         }
 
         final LogicalOperator nullSupplyingOperator =

@@ -1,0 +1,165 @@
+#
+# parenthesized-predicates.yamsql
+#
+# This source file is part of the FoundationDB open source project
+#
+# Copyright 2015-2026 Apple Inc. and the FoundationDB project authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Predicates that are enclosed in parentheses as a whole. The grammar parses `(x)` as a record constructor with a single
+# field, which used to be rejected with "expected boolean expression but got BOOLEAN AS _0".
+---
+options:
+    supported_version: !current_version
+---
+schema_template:
+    create type as struct wrapper(b boolean)
+    create table t(id bigint, proj bigint, flag boolean, primary key(id))
+    create index t_proj as select proj from t
+    create index t_flag as select flag from t
+    create table u(id bigint, t_id bigint, primary key(id))
+    create table d(zone bigint, id bigint, embedding vector(3, half), primary key(zone, id))
+    create view dv as select embedding, zone, id from d
+    create vector index d_embedding using hnsw on dv(embedding) partition by(zone) options (metric = euclidean_metric)
+---
+setup:
+  steps:
+    - query: insert into t values (1, 10, true), (2, 10, false), (3, 20, true), (4, 30, null)
+    - query: insert into u values (100, 1), (101, 3), (102, 3)
+---
+test_block:
+  name: where
+  tests:
+    -
+      - query: select id from t where (id = 1 or id = 3)
+      - unorderedResult: [{ID: 1}, {ID: 3}]
+    -
+      - query: select id from t where (id = 1)
+      - result: [{ID: 1}]
+    -
+      - query: select id from t where (((id = 1 or id = 3)))
+      - unorderedResult: [{ID: 1}, {ID: 3}]
+    -
+      - query: select id from t where ((id = 1) or (id = 3 and (proj = 20)))
+      - unorderedResult: [{ID: 1}, {ID: 3}]
+    -
+      - query: select id from t where (not (id = 1 or id = 3))
+      - unorderedResult: [{ID: 2}, {ID: 4}]
+    -
+      # Expressions that are not a comparison or a logical operator.
+      - query: select id from t where (flag)
+      - unorderedResult: [{ID: 1}, {ID: 3}]
+    -
+      - query: select id from t where (true)
+      - unorderedResult: [{ID: 1}, {ID: 2}, {ID: 3}, {ID: 4}]
+    -
+      - query: select id from t where (null)
+      - result: []
+    -
+      - query: select id from t where (exists (select u.id from u where (u.t_id = t.id)))
+      - unorderedResult: [{ID: 1}, {ID: 3}]
+    -
+      # Not a boolean expression, with or without the parentheses.
+      - query: select id from t where (id)
+      - error: "42804"
+    -
+      # These are records, the parentheses do not merely enclose an expression.
+      - query: select id from t where (flag, flag)
+      - error: "42804"
+    -
+      - query: select id from t where (flag as f)
+      - error: "42804"
+    -
+      - query: select id from t where struct wrapper (flag)
+      - error: "42804"
+---
+test_block:
+  name: join
+  tests:
+    -
+      - query: select t.id, u.id from t join u on (t.id = u.t_id)
+      - unorderedResult: [{1, 100}, {3, 101}, {3, 102}]
+    -
+      - query: select t.id, u.id from t join u on ((t.id = u.t_id and u.id > 100)) where (t.flag)
+      - unorderedResult: [{3, 101}, {3, 102}]
+    -
+      - query: select t.id, u.id from t left join u on (t.id = u.t_id)
+      - unorderedResult: [{1, 100}, {2, !null _}, {3, 101}, {3, 102}, {4, !null _}]
+---
+test_block:
+  name: having
+  tests:
+    -
+      - query: select proj from t group by proj having (count(*) > 1)
+      - result: [{PROJ: 10}]
+    -
+      - query: select proj from t group by proj having ((proj = 20 or proj = 30))
+      - unorderedResult: [{PROJ: 20}, {PROJ: 30}]
+    -
+      - query: select flag from t group by flag having (flag)
+      - result: [{FLAG: true}]
+    -
+      - query: select count(*) from t having (count(*) = 4)
+      - result: [{4}]
+---
+test_block:
+  name: case
+  tests:
+    -
+      - query: select id, case when (id = 1 or id = 3) then 'odd' when ((flag)) then 'flag' else 'other' end from t
+      - unorderedResult: [{1, 'odd'}, {2, 'other'}, {3, 'odd'}, {4, 'other'}]
+---
+test_block:
+  name: qualify
+  preset: single_repetition_ordered
+  options:
+    statement_type: prepared
+  tests:
+    -
+      - query: insert into d values
+                 (1, 1, !! !v16 [1.0, 0.0, 0.0] !!),
+                 (1, 2, !! !v16 [0.9, 0.1, 0.0] !!),
+                 (1, 3, !! !v16 [0.0, 1.0, 0.0] !!)
+      - count: 3
+    -
+      - query: select id from d where (zone = 1)
+               qualify (row_number() over (partition by zone order by euclidean_distance(embedding, !! !v16 [1.0, 0.0, 0.0] !!) asc) <= 2)
+      - unorderedResult: [{ID: 1}, {ID: 2}]
+    -
+      - query: select id from d
+               qualify (zone = 1 and row_number() over (partition by zone order by euclidean_distance(embedding, !! !v16 [1.0, 0.0, 0.0] !!) asc) <= 2)
+      - unorderedResult: [{ID: 1}, {ID: 2}]
+    -
+      # Window functions are still found, and rejected, inside a parenthesized WHERE clause.
+      - query: select id from d
+               where (zone = 1 and row_number() over (partition by zone order by euclidean_distance(embedding, !! !v16 [1.0, 0.0, 0.0] !!) asc) <= 2)
+      - error: "42F21"
+---
+test_block:
+  name: update-delete
+  preset: single_repetition_ordered
+  tests:
+    -
+      - query: update t set proj = 40 where (id = 1 or id = 3)
+      - count: 2
+    -
+      - query: select id from t where (proj = 40)
+      - unorderedResult: [{ID: 1}, {ID: 3}]
+    -
+      - query: delete from t where ((id = 1 or id = 4))
+      - count: 2
+    -
+      - query: select id from t
+      - unorderedResult: [{ID: 2}, {ID: 3}]
+...
