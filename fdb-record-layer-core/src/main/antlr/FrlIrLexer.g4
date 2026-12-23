@@ -98,6 +98,11 @@ VARIANT    : 'variant';
 MODULE     : 'module';
 IMPORT     : 'import';
 AS         : 'as';
+// `each` declares and expands a parameter pack, and `repeat` expands it, as in Swift: `variant<each F>`,
+// `record<repeat each F>`, and `for x in repeat each a`. They are contextual keywords, so they are names elsewhere, see
+// `identifier` in the parser.
+EACH       : 'each';
+REPEAT     : 'repeat';
 
 // Literals that are keywords. `null` is a value of every nullable type, as in SQL: it stands for no value.
 TRUE  : 'true';

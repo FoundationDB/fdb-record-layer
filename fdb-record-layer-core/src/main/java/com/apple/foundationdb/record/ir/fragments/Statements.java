@@ -191,6 +191,10 @@ final class Statements {
             return conditional.elseBlock().isEmpty() || conditional.thenBlock().completesNormally()
                     || conditional.elseBlock().get().completesNormally();
         }
+        if (statement instanceof IBlockStatementFragment blockStatement) {
+            // the block always runs
+            return blockStatement.block().completesNormally();
+        }
         if (statement instanceof IIfLetFragment binding) {
             return binding.elseBlock().isEmpty() || binding.thenBlock().completesNormally()
                     || binding.elseBlock().get().completesNormally();
@@ -275,7 +279,8 @@ final class Statements {
                 return Stream.of(statement);
             }
             if (statement instanceof IIfFragment || statement instanceof IIfLetFragment
-                    || statement instanceof IResolvedIfLetFragment || statement instanceof ISwitchFragment) {
+                    || statement instanceof IResolvedIfLetFragment || statement instanceof ISwitchFragment
+                    || statement instanceof IBlockStatementFragment) {
                 return ((IControlFlowFragment)statement).blocks()
                         .stream()
                         .flatMap(block -> loopControls(block.statements()));

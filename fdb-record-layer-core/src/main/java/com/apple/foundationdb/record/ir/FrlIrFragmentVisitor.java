@@ -41,6 +41,7 @@ import com.apple.foundationdb.record.ir.fragments.IControlFlowFragment;
 import com.apple.foundationdb.record.ir.fragments.IEnumType;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
 import com.apple.foundationdb.record.ir.fragments.IFieldAccessFragment;
+import com.apple.foundationdb.record.ir.fragments.IBlockStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IForFragment;
 import com.apple.foundationdb.record.ir.fragments.IFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionCallFragment;
@@ -280,6 +281,17 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     /**
      * The message of a template that uses a variable of the body around it, see {@link IFunctionTemplateFragment}.
      */
+    private static final String PACK_NOT_TYPE =
+            "a parameter pack is a type only where it is expanded, as in record<repeat each F>";
+    private static final String PACK_NOT_BOUND = "each parameter pack must occur in a parameter, or in the key of a "
+            + "variant, as the only field of a record, as in record<repeat each F>";
+    private static final String PACK_VALUE = "each expands a variable or a parameter whose type is a record";
+    private static final String PACK_LOOP_VARIABLES =
+            "a pack loop has one variable for each record that it expands, with distinct names";
+    private static final String PACK_LOOP_LENGTHS =
+            "the records of a pack loop must have the same number of fields";
+    private static final String PACK_ARGUMENT =
+            "a parameter pack stands for the fields of a record that is not nullable";
     private static final String TEMPLATE_OUTER_VARIABLE = "a generic function with a call that depends on its type "
             + "parameters cannot use a variable of the body around it, only its parameters, functions, and types";
 
@@ -601,7 +613,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             }
             if (!signature.typeParameters().isEmpty()) {
                 final Probe result = probe(signature, ctx.block());
-                if (result.isDependent) {
+                // a body with a pack is checked for each list of fields of the pack, so it is always a template
+                if (result.isDependent || hasPack(signature.typeParameters())) {
                     Preconditions.checkArgument(!result.usesOuterVariable, TEMPLATE_OUTER_VARIABLE);
                     return new IFunctionTemplateFragment(signature.name(), signature.typeParameters(),
                             signature.parameters(), signature.resultType(), annotations, null, signature.module(),
@@ -744,8 +757,13 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         return declaration(ctx.declarationName(), name -> {
             final Scope enclosingScope = scope;
             return inScope(scope.enterFunction(typeParameters), () -> {
-                final F function = builder.apply(new Signature(name, typeParameters, parameters(ctx.parameter()),
-                        resultType == null ? voidType() : type(resultType), enclosingScope.declaringModule()));
+                final Signature signature = new Signature(name, typeParameters, parameters(ctx.parameter()),
+                        resultType == null ? voidType() : type(resultType), enclosingScope.declaringModule());
+                checkPacksAreBound(typeParameters, signature.parameters()
+                        .stream()
+                        .map(IFunctionDefinitionFragment.Parameter::type)
+                        .collect(ImmutableList.toImmutableList()));
+                final F function = builder.apply(signature);
                 declareSymbolicOperators(enclosingScope, function.annotations(),
                         enclosingScope.declareFunction(function), function.parameters().size());
                 return function;
@@ -780,6 +798,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         final ImmutableList<IAnnotationFragment> annotations = annotations(ctx.annotation());
         final FrlIrParser.FunctionSignatureContext signature = ctx.functionSignature();
         final ImmutableList<IGenericType> typeParameters = typeParameters(signature.typeParameters());
+        Preconditions.checkArgument(!hasPack(typeParameters),
+                "an overloaded function cannot have a parameter pack, but a variant of it can");
         return declaration(signature.declarationName(), name -> {
             final Scope enclosingScope = scope;
             return inScope(scope.enterFunction(typeParameters), () -> {
@@ -811,7 +831,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             }
             if (!signature.typeParameters().isEmpty()) {
                 final Probe result = probe(signature, ctx.block());
-                if (result.isDependent) {
+                // a body with a pack is checked for each list of fields of the pack, so it is always a template
+                if (result.isDependent || hasPack(signature.typeParameters())) {
                     Preconditions.checkArgument(!result.usesOuterVariable, TEMPLATE_OUTER_VARIABLE);
                     return new IFunctionTemplateFragment(signature.name(), signature.typeParameters(),
                             signature.parameters(), signature.resultType(), annotations, variant, signature.module(),
@@ -875,6 +896,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             return inScope(scope.enterFunction(typeParameters), () -> {
                 final IOverloadedFunctionFragment.Variant variant = new IOverloadedFunctionFragment.Variant(
                         overloadedFunction.function(), typeParameters, typeArguments(ctx.typeArguments()));
+                checkPacksAreBound(typeParameters, variant.typeArguments());
                 final F function = builder.apply(new Signature(name, typeParameters, parameters(ctx.parameter()),
                         resultType == null ? voidType() : type(resultType), enclosingScope.declaringModule()),
                         variant);
@@ -960,6 +982,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     @Nonnull
     private ITypeAliasFragment typeAlias(@Nonnull final FrlIrParser.TypeAliasContext ctx) {
         final ImmutableList<IGenericType> typeParameters = typeParameters(ctx.typeParameters());
+        Preconditions.checkArgument(!hasPack(typeParameters), "a type alias cannot have a parameter pack");
         return declaration(ctx.declarationName(), name -> {
             final IType type = typeParameters.isEmpty()
                     ? type(ctx.type())
@@ -1204,13 +1227,62 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         }
     }
 
+    /**
+     * Returns the type parameters of a generic function, a variant, or a type alias, with the parameter packs among
+     * them, {@code each F}, see {@code typeParameter} in the grammar.
+     */
     @Nonnull
     private ImmutableList<IGenericType> typeParameters(@Nullable final FrlIrParser.TypeParametersContext ctx) {
         return ctx == null
                 ? ImmutableList.of()
-                : ctx.identifier().stream()
-                        .map(identifier -> new IGenericType(name(identifier), false))
+                : ctx.typeParameter().stream()
+                        .map(typeParameter -> new IGenericType(name(typeParameter.identifier()), false,
+                                typeParameter.pack != null))
                         .collect(ImmutableList.toImmutableList());
+    }
+
+    /**
+     * Returns whether type parameters contain a parameter pack.
+     */
+    private static boolean hasPack(@Nonnull final List<IGenericType> typeParameters) {
+        return typeParameters.stream().anyMatch(IGenericType::isPack);
+    }
+
+    /**
+     * Checks that each parameter pack among type parameters has a binding occurrence in the given types: a record of
+     * which the expansion of the pack is the only field, {@code record<repeat each F>}, nullable or not, also within
+     * another type. A call binds the pack to the fields of the record that its argument gives there.
+     *
+     * @param typeParameters the type parameters of a function or a variant
+     * @param types the types of its parameters, or the key of a variant
+     */
+    private static void checkPacksAreBound(@Nonnull final List<IGenericType> typeParameters,
+                                           @Nonnull final List<IType> types) {
+        for (final IGenericType typeParameter : typeParameters) {
+            if (typeParameter.isPack()) {
+                Preconditions.checkArgument(types.stream().anyMatch(type -> bindsPack(type, typeParameter.name())),
+                        PACK_NOT_BOUND);
+            }
+        }
+    }
+
+    /**
+     * Returns whether a type contains a record of which the expansion of the given pack is the only field.
+     */
+    private static boolean bindsPack(@Nonnull final IType type, @Nonnull final String pack) {
+        if (IGenericType.packOf(type).filter(pack::equals).isPresent()) {
+            return true;
+        }
+        if (type instanceof IArrayType arrayType) {
+            return bindsPack(arrayType.elementType(), pack);
+        }
+        if (type instanceof IRecordType recordType) {
+            return recordType.fields().stream().anyMatch(field -> bindsPack(field.type(), pack));
+        }
+        if (type instanceof IStreamType streamType) {
+            return bindsPack(streamType.elementType(), pack);
+        }
+        return false;
     }
 
     @Nonnull
@@ -1630,6 +1702,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                     .stream()
                     .map(TypeInference::resolve)
                     .collect(ImmutableList.toImmutableList());
+            checkPackArguments(function.typeParameters(), resolvedArguments);
             if (function.function() instanceof IFunctionTemplateFragment template) {
                 // a reference to a template refers to its instance for the type arguments, see
                 // IFunctionTemplateFragment
@@ -1679,6 +1752,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                     .stream()
                     .map(TypeInference::resolve)
                     .collect(ImmutableList.toImmutableList());
+            checkPackArguments(variant.typeParameters(), patternArguments);
             if (variant instanceof IFunctionTemplateFragment template) {
                 final IFunctionDefinitionFragment instance = template.instantiate(patternArguments);
                 return new IFunctionReferenceFragment(instance, ImmutableList.of(), instance.type());
@@ -1686,6 +1760,44 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             return new IFunctionReferenceFragment(variant, patternArguments,
                     (IFunctionType)TypeInference.resolve(instantiation.type()));
         }, function.parameters());
+    }
+
+    /**
+     * Infers the value of {@code each a} in a pack loop or in a record constructor: a variable or a parameter, whose
+     * type is a record. The record is unrolled over its fields, so its type needs a known record structure, see
+     * {@code TypeInference.packFields}, unless the fields are those of a pack, which only an instance knows, see
+     * {@code TypeInference.isPackRecord}.
+     */
+    @Nonnull
+    private Inferred packValue(@Nonnull final FrlIrParser.IdentifierContext ctx) {
+        final String name = name(ctx);
+        final Scope.Binding binding = scope.lookupValue(name)
+                .orElseThrow(() -> new IllegalArgumentException("unknown name"));
+        Preconditions.checkArgument(binding instanceof Scope.VariableBinding, PACK_VALUE);
+        final Scope.VariableBinding variable = (Scope.VariableBinding)binding;
+        Preconditions.checkArgument(!scope.isVarOfEnclosingBody(name), VAR_OF_ENCLOSING_BODY);
+        if (probe != null && scope.isDeclaredOutside(name, probe.functionScope)) {
+            probe.usesOuterVariable = true;
+        }
+        final TypeInference.Term type = variable.owner() == null || variable.owner() == inference()
+                ? variable.type()
+                : TypeInference.known(TypeInference.resolve(variable.type()));
+        return new Inferred(type, () -> new IVariableReferenceFragment(name, TypeInference.resolve(type)));
+    }
+
+    /**
+     * Checks that the type argument of each parameter pack is the record of its fields, which is not nullable, see
+     * {@link IGenericType}. The variable of a pack can bind other types, as a nullable record for an argument of a
+     * nullable record type, which the inference cannot exclude.
+     */
+    private static void checkPackArguments(@Nonnull final List<IGenericType> typeParameters,
+                                           @Nonnull final List<IType> typeArguments) {
+        for (int i = 0; i < typeParameters.size(); i++) {
+            if (typeParameters.get(i).isPack()) {
+                Preconditions.checkArgument(typeArguments.get(i) instanceof IRecordType recordType
+                        && !recordType.isNullable(), PACK_ARGUMENT);
+            }
+        }
     }
 
     /**
@@ -1843,7 +1955,9 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     public IType visitNamedType(@Nonnull final FrlIrParser.NamedTypeContext ctx) {
         final ImmutableList<IType> typeArguments =
                 ctx.typeArguments() == null ? ImmutableList.of() : typeArguments(ctx.typeArguments());
-        return scope.lookupType(qualifiedName(ctx.qualifiedName()), typeArguments)
+        final ImmutableList<String> name = qualifiedName(ctx.qualifiedName());
+        Preconditions.checkArgument(name.size() != 1 || scope.lookupPack(name.get(0)).isEmpty(), PACK_NOT_TYPE);
+        return scope.lookupType(name, typeArguments)
                 .orElseThrow(() -> new IllegalArgumentException("unknown type"));
     }
 
@@ -1920,15 +2034,35 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      */
     @Nonnull
     private IRecordType recordType(@Nonnull final FrlIrParser.RecordTypeArgumentsContext ctx) {
-        return new IRecordType(false, ctx.recordField()
-                .stream()
-                .map(this::visitRecordField)
-                .collect(ImmutableList.toImmutableList()));
+        final ImmutableList.Builder<IRecordType.Field> fields = ImmutableList.builder();
+        boolean isExpanded = false;
+        for (final FrlIrParser.RecordFieldContext field : ctx.recordField()) {
+            if (field.pack == null) {
+                fields.add(visitRecordField(field));
+                continue;
+            }
+            // the expansion of a pack: in an instance, the fields of the record of the pack, and else the pack
+            final IType pack = scope.lookupPack(name(field.pack))
+                    .orElseThrow(() -> new IllegalArgumentException("only a parameter pack can be expanded"));
+            if (pack instanceof IRecordType packFields) {
+                fields.addAll(packFields.fields());
+                isExpanded = true;
+            } else {
+                fields.add(new IRecordType.Field(pack, Optional.empty(), Optional.empty()));
+            }
+        }
+        final ImmutableList<IRecordType.Field> built = fields.build();
+        if (isExpanded) {
+            IGenericType.checkDistinctNumbers(built);
+        }
+        return new IRecordType(false, built);
     }
 
     @Nonnull
     @Override
     public IRecordType.Field visitRecordField(@Nonnull final FrlIrParser.RecordFieldContext ctx) {
+        // a pack expansion can give several fields, so recordType reads it
+        Preconditions.checkState(ctx.pack == null, "a pack expansion is read with its record type");
         final Optional<String> fieldName = Optional.ofNullable(ctx.identifier()).map(FrlIrFragmentVisitor::name);
         final Optional<Integer> fieldNumber = Optional.ofNullable(ctx.INTEGER_LITERAL())
                 .map(number -> Integer.parseInt(number.getText()));
@@ -2425,6 +2559,81 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                 return () -> new ICheckedBlockFragment(ImmutableList.of(elseIf.get()));
             }
             return ctx.elseBlock == null ? null : block(ctx.elseBlock);
+        }
+
+        /**
+         * Infers a pack loop, {@code for x in repeat each a { }}, see {@code packLoop} in the grammar. The loop is
+         * unrolled: the visitor infers the block once for each field of the records, with the variables declared as
+         * the fields at that position, of their types. Each copy becomes a block statement, which runs once, in order,
+         * in a scope of its own, and which first declares the variables as lets of field accesses, see
+         * {@link IBlockStatementFragment}. One more block statement holds all copies, so that the loop is one
+         * statement.
+         *
+         * <p>At the definition of a template, a record of a pack has no known fields, see
+         * {@code TypeInference.isPackRecord}. Then the visitor infers the block once, with the variables of the
+         * dependent type, so that the parts of the block that do not depend on the pack are checked at the
+         * definition; such a statement is never built, see {@link Probe}.</p>
+         */
+        @Nonnull
+        @Override
+        public PendingStatement visitPackLoopStatement(@Nonnull final FrlIrParser.PackLoopStatementContext ctx) {
+            final FrlIrParser.PackLoopContext loop = ctx.packLoop();
+            final ImmutableList<String> variables = loop.variables.stream()
+                    .map(FrlIrFragmentVisitor::name)
+                    .collect(ImmutableList.toImmutableList());
+            Preconditions.checkArgument(variables.size() == loop.values.size()
+                    && variables.stream().distinct().count() == variables.size(), PACK_LOOP_VARIABLES);
+            final ImmutableList<Inferred> values = loop.values.stream()
+                    .map(FrlIrFragmentVisitor.this::packValue)
+                    .collect(ImmutableList.toImmutableList());
+            if (values.stream().anyMatch(value -> TypeInference.isPackRecord(value.type()))) {
+                Preconditions.checkState(probe != null, "only the body of a template has records of packs");
+                inScope(scope.enterPackLoop(!hasOwnInference), () -> {
+                    variables.forEach(variable ->
+                            scope.declareVariable(variable, TypeInference.known(TypeInference.DEPENDENT)));
+                    return block(loop.block());
+                });
+                return new PendingStatement(() -> {
+                    throw new IllegalStateException(PROBE_BUILDS_NOTHING);
+                }, null);
+            }
+            final TypeInference inference = inference();
+            final ImmutableList<List<TypeInference.PackField>> fields = values.stream()
+                    .map(value -> inference.packFields(value.type()))
+                    .collect(ImmutableList.toImmutableList());
+            final int length = fields.get(0).size();
+            Preconditions.checkArgument(fields.stream().allMatch(record -> record.size() == length),
+                    PACK_LOOP_LENGTHS);
+            if (hasOwnInference) {
+                inference.solve();
+            }
+            final ImmutableList.Builder<Supplier<IStatementFragment>> copies = ImmutableList.builder();
+            for (int position = 0; position < length; position++) {
+                final int ordinal = position;
+                final ImmutableList<TypeInference.Term> types = fields.stream()
+                        .map(record -> record.get(ordinal).type())
+                        .map(type -> hasOwnInference ? TypeInference.known(TypeInference.resolve(type)) : type)
+                        .collect(ImmutableList.toImmutableList());
+                final Supplier<IBlockFragment> body = inScope(scope.enterPackLoop(!hasOwnInference), () -> {
+                    for (int i = 0; i < variables.size(); i++) {
+                        scope.declareVariable(variables.get(i), types.get(i));
+                    }
+                    return block(loop.block());
+                });
+                copies.add(() -> {
+                    final ImmutableList.Builder<IStatementFragment> statements = ImmutableList.builder();
+                    for (int i = 0; i < variables.size(); i++) {
+                        statements.add(new ILetFragment(variables.get(i), TypeInference.resolve(types.get(i)),
+                                new IFieldAccessFragment(values.get(i).builder().get(), ordinal)));
+                    }
+                    statements.addAll(body.get().statements());
+                    return new IBlockStatementFragment(new ICheckedBlockFragment(statements.build()));
+                });
+            }
+            final ImmutableList<Supplier<IStatementFragment>> built = copies.build();
+            return new PendingStatement(() -> new IBlockStatementFragment(new ICheckedBlockFragment(built.stream()
+                    .map(Supplier::get)
+                    .collect(ImmutableList.toImmutableList()))), null);
         }
 
         /**
@@ -2952,22 +3161,56 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         public Inferred visitRecordExpression(@Nonnull final FrlIrParser.RecordExpressionContext ctx) {
             final TypeInference inference = inference();
             final FrlIrParser.RecordConstructorContext record = ctx.recordConstructor();
+            // with type arguments, a value that does not fit is wrong with respect to them, not to the context
+            final String valueMismatch =
+                    record.recordTypeArguments() == null ? mismatch : RECORD_CONSTRUCTOR_VALUE_MISMATCH;
             final List<Optional<String>> labels;
-            final List<FrlIrParser.ExpressionContext> values;
+            final List<Function<TypeInference.Term, Inferred>> values;
             if (record.label != null) {
                 // the short form of a record of one field, which has a label
                 labels = ImmutableList.of(fieldName(record.label));
-                values = ImmutableList.of(record.expression());
+                values = ImmutableList.of(valueType -> infer(record.expression(), valueType, mismatch));
             } else {
                 // the short form of two fields or more, or the long form of any number of fields
-                labels = record.recordConstructorField()
-                        .stream()
-                        .map(field -> fieldName(field.label))
-                        .collect(ImmutableList.toImmutableList());
-                values = record.recordConstructorField()
-                        .stream()
-                        .map(FrlIrParser.RecordConstructorFieldContext::expression)
-                        .collect(ImmutableList.toImmutableList());
+                final ImmutableList.Builder<Optional<String>> fieldLabels = ImmutableList.builder();
+                final ImmutableList.Builder<Function<TypeInference.Term, Inferred>> fieldValues =
+                        ImmutableList.builder();
+                for (final FrlIrParser.RecordConstructorFieldContext field : record.recordConstructorField()) {
+                    if (field.packValue == null) {
+                        fieldLabels.add(fieldName(field.label));
+                        fieldValues.add(valueType -> infer(field.expression(), valueType, valueMismatch));
+                        continue;
+                    }
+                    Preconditions.checkArgument(record.recordTypeArguments() == null,
+                            "a record constructor with type arguments cannot expand a record");
+                    final Inferred packed = packValue(field.packValue);
+                    if (TypeInference.isPackRecord(packed.type())) {
+                        // at the definition of a template, the fields of a pack are not known; the other values are
+                        // still checked, and the record has the dependent type, see Probe
+                        Preconditions.checkState(probe != null, "only the body of a template has records of packs");
+                        record.recordConstructorField()
+                                .stream()
+                                .filter(other -> other.packValue == null)
+                                .forEach(other -> infer(other.expression(), inference.unknown(), mismatch));
+                        return new Inferred(TypeInference.known(TypeInference.DEPENDENT), () -> {
+                            throw new IllegalStateException(PROBE_BUILDS_NOTHING);
+                        });
+                    }
+                    // the fields of the record, with their names, each as a field access
+                    final List<TypeInference.PackField> fields = inference.packFields(packed.type());
+                    for (int i = 0; i < fields.size(); i++) {
+                        final int ordinal = i;
+                        final TypeInference.PackField packField = fields.get(i);
+                        fieldLabels.add(packField.name());
+                        fieldValues.add(valueType -> {
+                            inference.requireSubtype(packField.type(), valueType, mismatch);
+                            return new Inferred(packField.type(),
+                                    () -> new IFieldAccessFragment(packed.builder().get(), ordinal));
+                        });
+                    }
+                }
+                labels = fieldLabels.build();
+                values = fieldValues.build();
             }
             final List<String> presentLabels =
                     labels.stream().flatMap(Optional::stream).collect(ImmutableList.toImmutableList());
@@ -3000,11 +3243,9 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             if (expected != null) {
                 inference.unify(type, expected, mismatch);
             }
-            // with type arguments, a value that does not fit is wrong with respect to them, not to the context
-            final String valueMismatch = stated == null ? mismatch : RECORD_CONSTRUCTOR_VALUE_MISMATCH;
             final ImmutableList.Builder<Inferred> inferredValues = ImmutableList.builder();
             for (int i = 0; i < values.size(); i++) {
-                inferredValues.add(infer(values.get(i), fieldTypes.get(i), valueMismatch));
+                inferredValues.add(values.get(i).apply(fieldTypes.get(i)));
             }
             final ImmutableList<Inferred> builtValues = inferredValues.build();
             return new Inferred(type, () -> {

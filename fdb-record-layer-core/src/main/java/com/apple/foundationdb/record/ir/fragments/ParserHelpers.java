@@ -46,7 +46,9 @@ public final class ParserHelpers {
             "record", "array", "stream", "meta", "vector", "enum", "function", "func", "extern", "type", "typealias",
             "package", "in", "let", "var", "yield", "break", "return", "if", "else", "for", "while", "switch", "default", "consume",
             "guarded", "with", "continue", "case", "overloaded", "variant", "module", "import", "as", "true", "false",
-            "null");
+            "null",
+            // contextual keywords, which are names without backticks too, but not in every position
+            "each", "repeat");
 
     @Nonnull
     private static final Pattern IDENTIFIER = Pattern.compile("[a-zA-Z_][a-zA-Z_0-9]*");

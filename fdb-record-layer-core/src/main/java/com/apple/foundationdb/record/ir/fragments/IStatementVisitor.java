@@ -106,6 +106,8 @@ public interface IStatementVisitor<R> {
 
     R visitWhile(@Nonnull IWhileFragment loop);
 
+    R visitBlockStatement(@Nonnull IBlockStatementFragment blockStatement);
+
     /**
      * Visits a consume as checking gives it, with the names that it binds. Resolution replaces each one with a resolved
      * consume.

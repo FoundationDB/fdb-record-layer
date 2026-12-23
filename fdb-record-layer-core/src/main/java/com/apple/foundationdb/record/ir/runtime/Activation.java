@@ -39,6 +39,7 @@ import com.apple.foundationdb.record.ir.fragments.IEnumType;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
 import com.apple.foundationdb.record.ir.fragments.IExpressionVisitor;
 import com.apple.foundationdb.record.ir.fragments.IFieldAccessFragment;
+import com.apple.foundationdb.record.ir.fragments.IBlockStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IForFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionCallFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
@@ -1340,6 +1341,14 @@ final class Activation {
                     anIf.elseBlock().ifPresent(elseBlock -> pushBranch(advanced, elseBlock, 1));
                 }
             });
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Void> visitBlockStatement(@Nonnull final IBlockStatementFragment blockStatement) {
+            // the block runs once, as the block of an if whose condition is true
+            pushBranch(advance(currentEnvironment()), blockStatement.block(), 0);
+            return CompletableFuture.completedFuture(null);
         }
 
         @Nonnull

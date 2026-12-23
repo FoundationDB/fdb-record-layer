@@ -41,6 +41,10 @@ import java.util.Set;
  * for a nullable one. An occurrence {@code T?} stands for the type of {@code T} made nullable, where {@code T} is not
  * nullable. The test checks that no variable stands for a type that contains the variable, so {@code <T, [T]>} and
  * {@code <[U], U>} do not overlap.</p>
+ *
+ * <p>A record that consists of the fields of a pack, {@code record<repeat each F>}, is a variable too, which stands for
+ * a record that is not nullable. Such a variable binds only a record or another variable, so a key
+ * {@code <record<repeat each F>>} can be next to {@code <int>}, but not next to {@code <record<a: int>>}.</p>
  */
 final class VariantKeys {
     /**
@@ -66,14 +70,22 @@ final class VariantKeys {
                            @Nonnull final List<IType> otherKey) {
         final ImmutableMap.Builder<String, IType> renaming = ImmutableMap.builder();
         for (final IGenericType typeParameter : otherTypeParameters) {
-            renaming.put(typeParameter.name(), new IGenericType(RENAMED + typeParameter.name(), false));
+            renaming.put(typeParameter.name(), new IGenericType(RENAMED + typeParameter.name(), false,
+                    typeParameter.isPack()));
         }
         final Map<String, IType> renamed = renaming.build();
         final ImmutableSet<String> variables = ImmutableSet.<String>builder()
                 .addAll(typeParameters.stream().map(IGenericType::name).iterator())
                 .addAll(otherTypeParameters.stream().map(typeParameter -> RENAMED + typeParameter.name()).iterator())
                 .build();
-        final Unification unification = new Unification(variables);
+        final ImmutableSet<String> packs = ImmutableSet.<String>builder()
+                .addAll(typeParameters.stream().filter(IGenericType::isPack).map(IGenericType::name).iterator())
+                .addAll(otherTypeParameters.stream()
+                        .filter(IGenericType::isPack)
+                        .map(typeParameter -> RENAMED + typeParameter.name())
+                        .iterator())
+                .build();
+        final Unification unification = new Unification(variables, packs);
         for (int i = 0; i < key.size(); i++) {
             if (!unification.unify(key.get(i), IGenericType.substitute(renamed, otherKey.get(i)))) {
                 return false;
@@ -88,11 +100,17 @@ final class VariantKeys {
     private static final class Unification {
         @Nonnull
         private final Set<String> variables;
+        /**
+         * The variables that are packs, which stand for records.
+         */
+        @Nonnull
+        private final Set<String> packs;
         @Nonnull
         private final Map<String, IType> bindings = new HashMap<>();
 
-        private Unification(@Nonnull final Set<String> variables) {
+        private Unification(@Nonnull final Set<String> variables, @Nonnull final Set<String> packs) {
             this.variables = variables;
+            this.packs = packs;
         }
 
         /**
@@ -101,8 +119,8 @@ final class VariantKeys {
          * @return whether the two types can denote the same type
          */
         private boolean unify(@Nonnull final IType first, @Nonnull final IType second) {
-            final IType a = walk(first);
-            final IType b = walk(second);
+            final IType a = walk(packVariable(first));
+            final IType b = walk(packVariable(second));
             final IGenericType variableA = variable(a);
             if (variableA != null) {
                 return bind(variableA, b);
@@ -191,6 +209,10 @@ final class VariantKeys {
             if (occurs(name, type)) {
                 return false;
             }
+            if (packs.contains(name) && !(type instanceof IRecordType) && variable(type) == null) {
+                // a pack stands for a record
+                return false;
+            }
             bindings.put(name, type);
             return true;
         }
@@ -237,6 +259,19 @@ final class VariantKeys {
                 variable = variable(current);
             }
             return current;
+        }
+
+        /**
+         * Returns a record that consists of the fields of a pack variable, {@code record<repeat each F>}, as an
+         * occurrence of {@code F}, which stands for that record: {@code F} for the record, and {@code F?} for the
+         * nullable record. Other types stay as they are.
+         */
+        @Nonnull
+        private IType packVariable(@Nonnull final IType type) {
+            return IGenericType.packOf(type)
+                    .filter(variables::contains)
+                    .<IType>map(pack -> new IGenericType(pack, type.isNullable()))
+                    .orElse(type);
         }
 
         /**

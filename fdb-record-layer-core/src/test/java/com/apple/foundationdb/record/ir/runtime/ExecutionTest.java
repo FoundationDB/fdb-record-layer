@@ -1493,6 +1493,61 @@ class ExecutionTest extends FDBRecordStoreTestBase {
         assertThat(run(EXTERNS + SAME_FIRST + "eq([[4]], [[5]])")).isEqualTo(false);
     }
 
+    /**
+     * The variants of {@link #SAME}, with a variant for any two records of the same fields, which compares their fields
+     * pair by pair with a pack loop, also nested records.
+     */
+    private static final String SAME_RECORDS = """
+            overloaded func eq<A, B>(_ a: A, _ b: B)
+            extern variant func eq<int, int>(_ a: int, _ b: int) -> boolean
+            extern variant func eq<string, string>(_ a: string, _ b: string) -> boolean
+            variant<each F> func eq<record<repeat each F>, record<repeat each F>>(
+                    _ a: record<repeat each F>, _ b: record<repeat each F>) -> boolean {
+                for (x, y) in repeat (each a, each b) {
+                    if eq(x, y) {
+                    } else {
+                        return false
+                    }
+                }
+                return true
+            }
+            """;
+
+    @Test
+    void executeRecordVariantWithPackLoop() throws Exception {
+        assertThat(run(EXTERNS + SAME_RECORDS + "eq((a: 1, b: \"x\"), (a: 1, b: \"x\"))")).isEqualTo(true);
+        assertThat(run(EXTERNS + SAME_RECORDS + "eq((a: 1, b: \"x\"), (a: 1, b: \"y\"))")).isEqualTo(false);
+        assertThat(run(EXTERNS + SAME_RECORDS + "eq((a: 1, b: (c: 2, d: \"z\")), (a: 1, b: (c: 2, d: \"z\")))"))
+                .isEqualTo(true);
+        assertThat(run(EXTERNS + SAME_RECORDS + "eq((a: 1, b: (c: 2, d: \"z\")), (a: 1, b: (c: 3, d: \"z\")))"))
+                .isEqualTo(false);
+    }
+
+    @Test
+    void executePackLoopAssignsVar() throws Exception {
+        // each copy of the block adds the value of its field
+        assertThat(run(EXTERNS + """
+                func sum<each F>(_ r: record<repeat each F>) -> int {
+                    var total = 0
+                    for x in repeat each r {
+                        total = plus(total, x)
+                    }
+                    return total
+                }
+                sum((a: 1, b: 20, c: 300))""")).isEqualTo(321);
+    }
+
+    @Test
+    void executeConcatenationOfPacks() throws Exception {
+        assertThat(run(EXTERNS + """
+                func concat<each A, each B>(_ a: record<repeat each A>, _ b: record<repeat each B>)
+                        -> record<repeat each A, repeat each B> {
+                    #record(repeat each a, repeat each b)
+                }
+                let r = concat((x: 1, y: 2), (z: 3))
+                plus(r.x, plus(r.y, r.z))""")).isEqualTo(6);
+    }
+
     @Test
     void executeInstanceOfTemplateInStreamResumesAfterEveryResult() throws Exception {
         // the stream block calls the instance for ints in each value case; a resume runs it again for the rest

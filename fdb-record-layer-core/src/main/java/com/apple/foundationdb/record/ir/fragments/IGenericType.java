@@ -30,13 +30,20 @@ import javax.annotation.Nonnull;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Supplier;
 
 /**
  * A type parameter of a generic function, e.g. {@code T} in {@code func id<T>(x: T) -> T}, or of a generic type alias,
  * e.g. {@code T} in {@code typealias pair<T> = record<first: T, second: T>}. The type it stands for is known only where
  * the function or the alias is used. Only a scope that declares the type parameter gives the name a meaning. Equality
- * compares the name and the nullability, so the type parameters {@code T} of two different functions are equal.
+ * compares the name, the nullability, and whether the type parameter is a pack, so the type parameters {@code T} of
+ * two different functions are equal.
+ *
+ * <p>A parameter pack, {@code each F}, stands for the fields of a record that is not nullable. It occurs only as the
+ * type of a field of a record type without a name and a field number, which stands for the fields of the pack there:
+ * {@code record<repeat each F>} is an {@link IRecordType} with one such field. Its type argument is the record of its
+ * fields, see {@link #substitute}.</p>
  */
 @API(API.Status.EXPERIMENTAL)
 public final class IGenericType implements IType {
@@ -47,6 +54,7 @@ public final class IGenericType implements IType {
     @Nonnull
     private final String name;
     private final boolean isNullable;
+    private final boolean isPack;
     @Nonnull
     private final Supplier<Integer> hashCodeSupplier = Suppliers.memoize(this::computeHashCode);
 
@@ -57,9 +65,62 @@ public final class IGenericType implements IType {
      * @param isNullable whether values of this type can be null
      */
     public IGenericType(@Nonnull final String name, final boolean isNullable) {
+        this(name, isNullable, false);
+    }
+
+    /**
+     * Creates a type parameter or a parameter pack.
+     *
+     * @param name the name of the type parameter
+     * @param isNullable whether values of this type can be null; a pack is never nullable
+     * @param isPack whether the type parameter is a parameter pack, {@code each F}
+     */
+    public IGenericType(@Nonnull final String name, final boolean isNullable, final boolean isPack) {
         this.name = Objects.requireNonNull(name);
         this.isNullable = isNullable;
+        this.isPack = isPack;
         ParserHelpers.checkWritableName(name);
+        Preconditions.checkArgument(!isPack || !isNullable, "a parameter pack is not nullable");
+    }
+
+    /**
+     * Returns the field type of a record type that stands for the fields of a pack, {@code repeat each F}.
+     *
+     * @param name the name of the pack
+     * @return the type parameter of the pack
+     */
+    @Nonnull
+    public static IGenericType pack(@Nonnull final String name) {
+        return new IGenericType(name, false, true);
+    }
+
+    /**
+     * Returns the name of the pack whose fields a record type consists of, if its only field stands for the fields of
+     * a pack, as in {@code record<repeat each F>}. Such a record binds the pack, see
+     * {@link #substitute}.
+     *
+     * @param type a type
+     * @return the name of the pack, or empty if the type is not such a record
+     */
+    @Nonnull
+    public static Optional<String> packOf(@Nonnull final IType type) {
+        if (type instanceof IRecordType recordType && recordType.fields().size() == 1
+                && recordType.fields().get(0).type() instanceof IGenericType genericType && genericType.isPack()) {
+            return Optional.of(genericType.name());
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * Returns whether a record type has a field that stands for the fields of a pack.
+     *
+     * @param recordType a record type
+     * @return whether a field of it is a pack expansion
+     */
+    public static boolean hasPack(@Nonnull final IRecordType recordType) {
+        return recordType.fields()
+                .stream()
+                .anyMatch(field -> field.type() instanceof IGenericType genericType && genericType.isPack());
     }
 
     /**
@@ -75,10 +136,18 @@ public final class IGenericType implements IType {
         return isNullable;
     }
 
+    /**
+     * {@return whether the type parameter is a parameter pack, {@code each F}}
+     */
+    public boolean isPack() {
+        return isPack;
+    }
+
     @Nonnull
     @Override
     public IGenericType withNullability(final boolean isNullable) {
-        return new IGenericType(name, isNullable);
+        Preconditions.checkArgument(!isPack || !isNullable, "a parameter pack is not nullable");
+        return new IGenericType(name, isNullable, isPack);
     }
 
     @Override
@@ -91,7 +160,8 @@ public final class IGenericType implements IType {
         if (this == other) {
             return true;
         }
-        return other instanceof IGenericType that && name.equals(that.name) && isNullable == that.isNullable;
+        return other instanceof IGenericType that && name.equals(that.name) && isNullable == that.isNullable
+                && isPack == that.isPack;
     }
 
     @Override
@@ -100,13 +170,16 @@ public final class IGenericType implements IType {
     }
 
     private int computeHashCode() {
-        return Objects.hash("generic type", name, isNullable);
+        // a type parameter that is not a pack keeps the hash code that it had before packs
+        return isPack ? Objects.hash("parameter pack", name) : Objects.hash("generic type", name, isNullable);
     }
 
     @Nonnull
     @Override
     public String toString() {
-        return ParserHelpers.writeName(name) + ParserHelpers.nullableSuffix(isNullable);
+        return isPack
+                ? "repeat each " + ParserHelpers.writeName(name)
+                : ParserHelpers.writeName(name) + ParserHelpers.nullableSuffix(isNullable);
     }
 
     /**
@@ -160,6 +233,10 @@ public final class IGenericType implements IType {
      * becomes the nullable type of its argument, so the caller checks first that such an argument is not nullable, see
      * {@link #checkNotNullableTwice}. A type parameter without an argument stays as it is. A part of the type that
      * contains no type parameter of the arguments stays the same object, so a rewriting can tell that nothing changed.
+     * The type argument of a pack is the record of its fields: a record field that stands for the fields of the pack
+     * becomes these fields, so {@code record<id: int, repeat each F>} with {@code F := record<a: int, b: string>} becomes
+     * {@code record<id: int, a: int, b: string>}. The caller checks that the fields of the result have distinct names and
+     * numbers, see {@link IRecordType}.
      *
      * @param arguments the type argument of each type parameter, by the name of the type parameter
      * @param type the type, in terms of the type parameters
@@ -182,15 +259,25 @@ public final class IGenericType implements IType {
             return elementType == arrayType.elementType() ? type : new IArrayType(arrayType.isNullable(), elementType);
         }
         if (type instanceof IRecordType recordType) {
-            final ImmutableList<IRecordType.Field> fields = recordType.fields()
-                    .stream()
-                    .map(field -> {
-                        final IType fieldType = substitute(arguments, field.type());
-                        return fieldType == field.type()
-                                ? field
-                                : new IRecordType.Field(fieldType, field.name(), field.number());
-                    })
-                    .collect(ImmutableList.toImmutableList());
+            final ImmutableList.Builder<IRecordType.Field> builder = ImmutableList.builder();
+            boolean isExpanded = false;
+            for (final IRecordType.Field field : recordType.fields()) {
+                if (field.type() instanceof IGenericType genericType && genericType.isPack()
+                        && arguments.get(genericType.name()) instanceof IRecordType packArgument) {
+                    // the fields of a pack are the fields of the record that is its type argument
+                    builder.addAll(packArgument.fields());
+                    isExpanded = true;
+                } else {
+                    final IType fieldType = substitute(arguments, field.type());
+                    builder.add(fieldType == field.type()
+                            ? field
+                            : new IRecordType.Field(fieldType, field.name(), field.number()));
+                }
+            }
+            final ImmutableList<IRecordType.Field> fields = builder.build();
+            if (isExpanded) {
+                checkDistinctNumbers(fields);
+            }
             return sameObjects(fields, recordType.fields()) ? type : new IRecordType(recordType.isNullable(), fields);
         }
         if (type instanceof IFunctionType functionType) {
@@ -213,6 +300,22 @@ public final class IGenericType implements IType {
         }
         // a primitive type, a vector type, an enum type, and an extern type have no type parameters
         return type;
+    }
+
+    /**
+     * Checks that the fields of a record that expands packs have distinct field numbers. The record type itself checks
+     * that they have distinct names.
+     *
+     * @param fields the fields of the record
+     * @throws IllegalArgumentException if two fields have the same field number
+     */
+    public static void checkDistinctNumbers(@Nonnull final List<IRecordType.Field> fields) {
+        final List<Integer> numbers = fields.stream()
+                .map(IRecordType.Field::number)
+                .flatMap(Optional::stream)
+                .collect(ImmutableList.toImmutableList());
+        Preconditions.checkArgument(numbers.stream().distinct().count() == numbers.size(),
+                "the fields of a record must have distinct field numbers");
     }
 
     /**

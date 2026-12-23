@@ -27,6 +27,7 @@ import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
 import com.apple.foundationdb.record.ir.fragments.IContinueFragment;
 import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.IBlockStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IBreakFragment;
 import com.apple.foundationdb.record.ir.fragments.IContinueLoopFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedAssignmentFragment;
@@ -354,6 +355,11 @@ public final class FrlIrPrinter {
         @Override
         public String visitWhile(@Nonnull final IWhileFragment loop) {
             return "while " + expression(loop.condition()) + " " + block(loop.body(), 0);
+        }
+
+        @Override
+        public String visitBlockStatement(@Nonnull final IBlockStatementFragment blockStatement) {
+            return "do " + block(blockStatement.block(), 0);
         }
 
         @Override

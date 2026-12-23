@@ -121,6 +121,8 @@ recordTypeArguments
 
 recordField
     : (identifier (NL* LPAREN NL* INTEGER_LITERAL NL* RPAREN)? NL* COLON NL*)? type
+    // the fields of a parameter pack, see `typeParameter`
+    | REPEAT NL* EACH NL* pack=identifier
     ;
 
 // `[int]` is shorthand for `array<int>`, as in Swift.
@@ -424,7 +426,22 @@ annotationArgument
 // functions nested in it, a type parameter is a type: `T`, `[T]`, `T?`. The type parameters of an alias are types in
 // the type of the alias only.
 typeParameters
-    : LT NL* identifier (NL* COMMA NL* identifier)* NL* GT
+    : LT NL* typeParameter (NL* COMMA NL* typeParameter)* NL* GT
+    ;
+
+// A type parameter, or a parameter pack, `each F`, as in Swift. A pack stands for the fields of a record that is not
+// nullable: a list of fields, each with its name, its field number, and its type, any of which the record can lack. It
+// is a type only where it is expanded, as in `record<repeat each F>`, and the fields of the pack are the fields there.
+// A generic function, a variant, and an extern function can have packs, a type alias cannot. Each pack must occur in a
+// parameter, or in the key of a variant, in a record of which its expansion is the only field, `record<repeat each F>`
+// or `record<repeat each F>?`, so that a call binds it to the fields of the record of its argument. Other records can
+// expand it together with other fields and packs, as the result type in
+// `func concat<each A, each B>(_ a: record<repeat each A>, _ b: record<repeat each B>) -> record<repeat each A,
+// repeat each B>`. The fields of such a record must have distinct names and field numbers for each list of fields that
+// the packs stand for. A function or a variant with a pack and a body is a template, whose body the checker checks
+// again for each list of types that a call binds, see `packLoop`.
+typeParameter
+    : (pack=EACH NL*)? identifier
     ;
 
 // The type arguments of a generic or an overloaded function, one type for each type parameter: in a variant,
@@ -521,6 +538,7 @@ statement
     | continueValue                    # continueStatement
     | BREAK                            # breakStatement
     | conditional                      # ifStatement
+    | packLoop                         # packLoopStatement
     | forLoop                          # forStatement
     | whileLoop                        # whileStatement
     | enumSwitch                       # switchStatement
@@ -631,6 +649,21 @@ forLoop
 // if.
 whileLoop
     : WHILE NL* conditionExpression NL* block
+    ;
+
+// `for x in repeat each a { }` runs its block once for each field of the record `a`, in order, with `x` as the value of
+// the field, as a loop over a pack in Swift. `for (x, y) in repeat (each a, each b) { }` runs it once for each pair of
+// fields at the same position of `a` and `b`, which must have the same number of fields. A cross product needs nested
+// loops. The type of `x` can differ from field to field, so the checker checks the block once for each field: the loop
+// is unrolled into one block statement for each field, which runs once, in order, in a scope of its own. In a template, the records have the fields of packs,
+// which an instance knows. Outside of a template, each record must have a known record type. The block cannot contain
+// a break or a continue of the loop, but it can return.
+packLoop
+    : FOR NL* (variables+=identifier | LPAREN NL* variables+=identifier (NL* COMMA NL* variables+=identifier)+ NL* RPAREN)
+        NL* IN NL* REPEAT NL*
+        (EACH NL* values+=identifier | LPAREN NL* EACH NL* values+=identifier (NL* COMMA NL* EACH NL* values+=identifier)+
+            NL* RPAREN)
+        NL* block
     ;
 
 // `consume s { case .value(x): … case .end: … case .stopped(r): … }` pulls the elements of the stream `s` in a loop,
@@ -826,8 +859,12 @@ recordConstructor
         (recordConstructorField (NL* COMMA NL* recordConstructorField)* NL*)? RPAREN
     ;
 
+// `repeat each a` in a record constructor gives the fields of the record `a`, with their names, in order: in a
+// template, `#record(repeat each a, repeat each b)` concatenates the records of two packs. The names of all fields of
+// the record must be distinct.
 recordConstructorField
     : (label=identifier NL* COLON NL*)? expression
+    | REPEAT NL* EACH NL* packValue=identifier
     ;
 
 // `[1, 2, 3]` constructs an array, as in Swift: an array of the values of its elements, in order. Each element is of
@@ -991,6 +1028,9 @@ literal
 identifier
     : IDENTIFIER
     | ESCAPED_IDENTIFIER
+    // contextual keywords, which are names wherever they do not expand a pack, as in Swift
+    | EACH
+    | REPEAT
     ;
 
 // The name after a dot: a name, or a keyword without backticks, as in Swift. The dot says that a name follows, so a

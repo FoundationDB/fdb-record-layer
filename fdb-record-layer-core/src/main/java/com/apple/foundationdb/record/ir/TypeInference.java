@@ -224,6 +224,12 @@ final class TypeInference {
      * too, see {@link #chooseByNullabilityDifferences()}.
      */
     @Nonnull
+    private static final String CONCATENATION_FIELDS =
+            "the fields of a record that expands packs must have distinct names and field numbers";
+    private static final String CONCATENATION_MISMATCH =
+            "the record that expands packs does not fit the type that its context requires";
+    private static final String CONCATENATION_OPEN =
+            "the fields of a pack must be known by the end of the statement";
     private static final String AMBIGUOUS_VARIANT = "more than one variant of the overloaded function fits the call or "
             + "the reference with the fewest nullability differences, and these variants differ in their shapes, or "
             + "each of them is nullable where another one is not; type arguments select one";
@@ -248,6 +254,12 @@ final class TypeInference {
      */
     @Nonnull
     private final List<DeferredSubtypeRequirement> deferredRequirements = new ArrayList<>();
+    /**
+     * The records that expand packs together with other fields, whose packs have no record structures yet, see
+     * {@link #concatenation}.
+     */
+    @Nonnull
+    private final List<DeferredConcatenation> deferredConcatenations = new ArrayList<>();
 
     /**
      * The nullabilities of the terms of this inference, and their equalities and constraints.
@@ -669,7 +681,9 @@ final class TypeInference {
     private Map<String, Variable> substitution(@Nonnull final List<IGenericType> typeParameters) {
         final ImmutableMap.Builder<String, Variable> substitution = ImmutableMap.builder();
         for (final IGenericType typeParameter : typeParameters) {
-            substitution.put(typeParameter.name(), newVariable(Constraint.ANY));
+            // the variable of a pack stands for the record of the fields of the pack
+            substitution.put(typeParameter.name(),
+                    newVariable(typeParameter.isPack() ? Constraint.RECORD : Constraint.ANY));
         }
         return substitution.build();
     }
@@ -1444,6 +1458,7 @@ final class TypeInference {
                 checkDeferredRequirementsOrThrow();
             }
         }
+        Preconditions.checkArgument(deferredConcatenations.isEmpty(), CONCATENATION_OPEN);
         nullabilities.decide();
         commitByNullabilities(encoded);
     }
@@ -1549,6 +1564,46 @@ final class TypeInference {
         final List<FieldTerm> fields = recordFields(record);
         Preconditions.checkArgument(ordinal >= 0 && ordinal < fields.size(), NO_SUCH_FIELD);
         return fields.get(ordinal).type();
+    }
+
+    /**
+     * Returns the fields of the record that a term denotes, for a pack loop or a pack expansion in a record
+     * constructor, which unroll over them. The record must be one that is not nullable, with a known record structure,
+     * as for a field access.
+     *
+     * @param record the term of the record
+     * @return the fields, in order, each with its name, its field number, and the term of its type
+     * @throws IllegalArgumentException if the term does not denote a record that is not nullable, or if its record
+     *         structure is not known
+     */
+    @Nonnull
+    List<PackField> packFields(@Nonnull final Term record) {
+        return recordFields(record)
+                .stream()
+                .map(field -> new PackField(field.name(), field.number(), field.type()))
+                .collect(ImmutableList.toImmutableList());
+    }
+
+    /**
+     * Returns whether a term denotes a record whose fields are not known before an instance: the dependent type, or a
+     * record type with a field that stands for the fields of a pack, as a parameter {@code a: record<repeat each F>} has
+     * in the body of a template, see {@link IGenericType}.
+     *
+     * @param term the term
+     * @return whether the fields of the record are known only in an instance
+     */
+    static boolean isPackRecord(@Nonnull final Term term) {
+        final Term pruned = prune(term);
+        if (isDependent(pruned)) {
+            return true;
+        }
+        if (pruned instanceof Known known) {
+            return known.type() instanceof IRecordType recordType && IGenericType.hasPack(recordType);
+        }
+        return pruned instanceof RecordTerm recordTerm && recordTerm.fields()
+                .stream()
+                .anyMatch(field -> prune(field.type()) instanceof Known known
+                        && known.type() instanceof IGenericType genericType && genericType.isPack());
     }
 
     /**
@@ -1957,6 +2012,29 @@ final class TypeInference {
      */
     @Nullable
     private DeferredSubtypeRequirement checkDeferredRequirements() {
+        while (true) {
+            final DeferredSubtypeRequirement failed = checkDeferredSubtypeRequirements();
+            if (failed != null) {
+                return failed;
+            }
+            // a concatenation can bind variables, which can make deferred subtype requirements checkable
+            final Optional<String> concatenated = checkDeferredConcatenations();
+            if (concatenated == null) {
+                return null;
+            }
+            if (concatenated.isPresent()) {
+                return new DeferredSubtypeRequirement(new Known(DEPENDENT), new Known(DEPENDENT), concatenated.get());
+            }
+        }
+    }
+
+    /**
+     * Checks the deferred subtype requirements, see {@link #checkDeferredRequirements}.
+     *
+     * @return the requirement that fails, or {@code null} if none does
+     */
+    @Nullable
+    private DeferredSubtypeRequirement checkDeferredSubtypeRequirements() {
         int index = 0;
         while (index < deferredRequirements.size()) {
             final DeferredSubtypeRequirement requirement = deferredRequirements.get(index);
@@ -1986,9 +2064,12 @@ final class TypeInference {
 
     /**
      * Returns whether a constraint allows a term that is not a variable term, as far as its kinds go: a constraint
-     * with kinds allows only a primitive type of one of them.
+     * with kinds allows only a primitive type of one of them, and a constraint of a record only a record type.
      */
     private static boolean allowsKinds(@Nonnull final Constraint constraint, @Nonnull final Term term) {
+        if (constraint.isRecord() && !(decompose(term) instanceof RecordTerm)) {
+            return false;
+        }
         final ImmutableSet<IPrimitiveType.Kind> kinds = constraint.kinds();
         if (kinds == null) {
             return true;
@@ -2191,9 +2272,16 @@ final class TypeInference {
 
     /**
      * Returns the term for a type in which the type parameters of the substitution are inference variables.
+     *
+     * <p>The variable of a parameter pack stands for the record of the fields of the pack, see {@link IGenericType}.
+     * So a record whose only field is the expansion of a pack, {@code record<repeat each F>}, is the variable of
+     * {@code F}, made nullable for {@code record<repeat each F>?}. A call binds it to the record of its argument. Each
+     * other record that expands a pack of the substitution, such as {@code record<repeat each A, repeat each B>}, is a
+     * new variable, which a deferred concatenation binds once the variables of its packs have record structures, see
+     * {@link #checkDeferredConcatenations}.</p>
      */
     @Nonnull
-    private static Term toTerm(@Nonnull final IType type, @Nonnull final Map<String, Variable> substitution) {
+    private Term toTerm(@Nonnull final IType type, @Nonnull final Map<String, Variable> substitution) {
         if (substitution.isEmpty()) {
             return new Known(type);
         }
@@ -2206,6 +2294,14 @@ final class TypeInference {
             return new ArrayTerm(nullability, toTerm(arrayType.elementType(), substitution));
         }
         if (type instanceof IRecordType recordType) {
+            final Optional<String> pack = IGenericType.packOf(recordType);
+            if (pack.isPresent() && substitution.containsKey(pack.get())) {
+                return new VariableTerm(substitution.get(pack.get()), recordType.isNullable());
+            }
+            if (IGenericType.hasPack(recordType) && recordType.fields().stream().anyMatch(field ->
+                    field.type() instanceof IGenericType genericType && substitution.containsKey(genericType.name()))) {
+                return concatenation(recordType, nullability, substitution);
+            }
             return new RecordTerm(nullability, recordType.fields()
                     .stream()
                     .map(field -> new FieldTerm(toTerm(field.type(), substitution), field.name(), field.number()))
@@ -2224,6 +2320,92 @@ final class TypeInference {
             return new MetaTerm(toTerm(metaType.type(), substitution));
         }
         return new Known(type);
+    }
+
+    /**
+     * Returns a new variable for a record that expands packs of a substitution together with other fields or other
+     * packs, and defers its binding until the variables of the packs have record structures, see
+     * {@link #checkDeferredConcatenations}.
+     *
+     * <p>Example: for {@code record<id: int, repeat each F>} and {@code vF}, the method returns {@code vR}. Once
+     * {@code vF} is {@code record<a: vA>}, the concatenation binds {@code vR := record<id: int, a: vA>}.</p>
+     */
+    @Nonnull
+    private Term concatenation(@Nonnull final IRecordType recordType, @Nonnull final Nullability nullability,
+                               @Nonnull final Map<String, Variable> substitution) {
+        final ImmutableList.Builder<ConcatenationPart> parts = ImmutableList.builder();
+        for (final IRecordType.Field field : recordType.fields()) {
+            if (field.type() instanceof IGenericType genericType && genericType.isPack()
+                    && substitution.containsKey(genericType.name())) {
+                parts.add(new ConcatenationPart(null, new VariableTerm(substitution.get(genericType.name()), false)));
+            } else {
+                parts.add(new ConcatenationPart(
+                        new FieldTerm(toTerm(field.type(), substitution), field.name(), field.number()), null));
+            }
+        }
+        final Variable result = newVariable(Constraint.ANY);
+        deferredConcatenations.add(new DeferredConcatenation(result, nullability, parts.build()));
+        remember(() -> deferredConcatenations.remove(deferredConcatenations.size() - 1));
+        return new VariableTerm(result, false);
+    }
+
+    /**
+     * Binds the variable of the first deferred concatenation whose packs have record structures now, see
+     * {@link #concatenation}: the record of its fields, in which the fields of each pack are the fields of the record
+     * of the pack.
+     *
+     * @return {@code null} if no concatenation is ready, the empty optional if one was bound, or the message of the
+     *         failure if the fields have names or field numbers that are not distinct, or if the binding fails
+     */
+    @Nullable
+    @SuppressWarnings("PMD.AvoidReturningNull")
+    private Optional<String> checkDeferredConcatenations() {
+        for (int index = 0; index < deferredConcatenations.size(); index++) {
+            final DeferredConcatenation concatenation = deferredConcatenations.get(index);
+            final List<FieldTerm> fields = concatenatedFields(concatenation);
+            if (fields != null) {
+                final int removedIndex = index;
+                deferredConcatenations.remove(removedIndex);
+                remember(() -> deferredConcatenations.add(removedIndex, concatenation));
+                if (!hasDistinctNamesAndNumbers(fields)) {
+                    return Optional.of(CONCATENATION_FIELDS);
+                }
+                return tryUnify(new VariableTerm(concatenation.result(), false),
+                        new RecordTerm(concatenation.nullability(), ImmutableList.copyOf(fields)))
+                        ? Optional.empty()
+                        : Optional.of(CONCATENATION_MISMATCH);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Returns the fields of a deferred concatenation, or {@code null} if a pack of it has no record structure yet.
+     */
+    @Nullable
+    private static List<FieldTerm> concatenatedFields(@Nonnull final DeferredConcatenation concatenation) {
+        final List<FieldTerm> fields = new ArrayList<>();
+        for (final ConcatenationPart part : concatenation.parts()) {
+            if (part.field() != null) {
+                fields.add(part.field());
+            } else {
+                final Term pack = decompose(prune(Objects.requireNonNull(part.pack())));
+                if (!(pack instanceof RecordTerm recordTerm)) {
+                    return null;
+                }
+                fields.addAll(recordTerm.fields());
+            }
+        }
+        return fields;
+    }
+
+    private static boolean hasDistinctNamesAndNumbers(@Nonnull final List<FieldTerm> fields) {
+        final List<String> names = fields.stream().map(FieldTerm::name).flatMap(Optional::stream)
+                .collect(ImmutableList.toImmutableList());
+        final List<Integer> numbers = fields.stream().map(FieldTerm::number).flatMap(Optional::stream)
+                .collect(ImmutableList.toImmutableList());
+        return names.stream().distinct().count() == names.size()
+                && numbers.stream().distinct().count() == numbers.size();
     }
 
     /**
@@ -2400,6 +2582,37 @@ final class TypeInference {
     }
 
     /**
+     * A field of a record that a pack loop or a pack expansion unrolls over, see {@link TypeInference#packFields}.
+     *
+     * @param name the name of the field, if it has one
+     * @param number the field number, if the field states one
+     * @param type the term of the type of the field
+     */
+    record PackField(@Nonnull Optional<String> name, @Nonnull Optional<Integer> number, @Nonnull Term type) {
+    }
+
+    /**
+     * A record that expands packs together with other fields, whose variable a concatenation binds once its packs have
+     * record structures, see {@link TypeInference#concatenation}.
+     *
+     * @param result the variable of the record
+     * @param nullability the nullability of the record
+     * @param parts the fields and the packs of the record, in order
+     */
+    private record DeferredConcatenation(@Nonnull Variable result, @Nonnull Nullability nullability,
+                                         @Nonnull ImmutableList<ConcatenationPart> parts) {
+    }
+
+    /**
+     * A part of a deferred concatenation: a field, or the term of a pack, which stands for the record of its fields.
+     *
+     * @param field the field, or {@code null} for a pack
+     * @param pack the term of the pack, or {@code null} for a field
+     */
+    private record ConcatenationPart(@Nullable FieldTerm field, @Nullable Term pack) {
+    }
+
+    /**
      * The terms of a variant with a pattern key for one choice, see {@link TypeInference#patternInstance}.
      *
      * @param terms the terms of the key and of the result type, in the order of {@link Choice#terms()}
@@ -2480,16 +2693,25 @@ final class TypeInference {
 
     /**
      * What an inference variable requires of its type: a primitive type of one of the given kinds, or any type if there
-     * are no kinds; and a nullable type if {@code isNullable}.
+     * are no kinds; a nullable type if {@code isNullable}; and a record type if {@code isRecord}, as for the variable
+     * of a parameter pack, which stands for the record of the fields of the pack, see {@link #toTerm}.
      *
      * @param kinds the kinds of primitive types allowed, or {@code null} for any type
      * @param isNullable whether the type must be nullable
+     * @param isRecord whether the type must be a record type
      */
-    private record Constraint(@Nullable ImmutableSet<IPrimitiveType.Kind> kinds, boolean isNullable) {
+    private record Constraint(@Nullable ImmutableSet<IPrimitiveType.Kind> kinds, boolean isNullable,
+                              boolean isRecord) {
         @Nonnull
         private static final Constraint ANY = new Constraint(null, false);
         @Nonnull
         private static final Constraint NULLABLE = new Constraint(null, true);
+        @Nonnull
+        private static final Constraint RECORD = new Constraint(null, false, true);
+
+        private Constraint(@Nullable final ImmutableSet<IPrimitiveType.Kind> kinds, final boolean isNullable) {
+            this(kinds, isNullable, false);
+        }
 
         /**
          * Returns the constraint of a type that satisfies both this constraint and the other one, or empty if no type
@@ -2505,15 +2727,17 @@ final class TypeInference {
             } else {
                 commonKinds = Sets.intersection(kinds, other.kinds).immutableCopy();
             }
-            if (commonKinds != null && commonKinds.isEmpty()) {
+            final boolean commonIsRecord = isRecord || other.isRecord;
+            if (commonKinds != null && (commonKinds.isEmpty() || commonIsRecord)) {
+                // no primitive type is a record type
                 return Optional.empty();
             }
-            return Optional.of(new Constraint(commonKinds, isNullable || other.isNullable));
+            return Optional.of(new Constraint(commonKinds, isNullable || other.isNullable, commonIsRecord));
         }
 
         @Nonnull
         private Constraint withoutNullability() {
-            return new Constraint(kinds, false);
+            return new Constraint(kinds, false, isRecord);
         }
 
         /**

@@ -68,6 +68,7 @@ class IFragmentTest {
             .put(ILetFragment.class, "visitLet")
             .put(IResolvedLetFragment.class, "visitResolvedLet")
             .put(IIfFragment.class, "visitIf")
+            .put(IBlockStatementFragment.class, "visitBlockStatement")
             .put(IIfLetFragment.class, "visitIfLet")
             .put(IResolvedIfLetFragment.class, "visitResolvedIfLet")
             .put(ISwitchFragment.class, "visitSwitch")
@@ -154,6 +155,12 @@ class IFragmentTest {
         @Override
         public String visitIf(@Nonnull final IIfFragment anIf) {
             return "visitIf";
+        }
+
+        @Nonnull
+        @Override
+        public String visitBlockStatement(@Nonnull final IBlockStatementFragment blockStatement) {
+            return "visitBlockStatement";
         }
 
         @Override
@@ -410,6 +417,7 @@ class IFragmentTest {
                 pinned(() -> new IWhileFragment(new ILiteralFragment(true, booleanType()),
                         new ICheckedBlockFragment(ImmutableList.of(new IBreakFragment()))), 472965764),
                 pinned(IBreakFragment::new, 94001407),
+                pinned(() -> new IBlockStatementFragment(emptyBlock()), -492633478),
                 pinned(IContinueLoopFragment::new, -1936106883),
                 pinned(() -> new IConsumeFragment.State("n", literal42()), 23481722),
                 pinned(() -> new IConsumeFragment(new IVariableReferenceFragment("s", new IStreamType(intType())),

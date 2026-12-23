@@ -26,7 +26,8 @@ import javax.annotation.Nonnull;
 import java.util.List;
 
 /**
- * A statement of control flow, an if, an if let, a for, a while, a switch, or a consume: a statement with blocks that run as
+ * A statement of control flow, an if, an if let, a for, a while, a switch, a consume, or a block statement: a statement
+ * with blocks that run as
  * part of the block that the statement is in. The blocks of a function, a closure, or a stream block run when the
  * function or closure is called, or as the stream is consumed, so they are not of this kind. A yield in the blocks of a
  * control-flow statement therefore belongs to the stream block that the statement is in, see
@@ -37,7 +38,7 @@ import java.util.List;
 @API(API.Status.EXPERIMENTAL)
 public sealed interface IControlFlowFragment extends IStatementFragment
         permits IIfFragment, IIfLetFragment, IResolvedIfLetFragment, IForFragment, IResolvedForFragment, IWhileFragment,
-                ISwitchFragment, IConsumeFragment, IResolvedConsumeFragment {
+                ISwitchFragment, IConsumeFragment, IResolvedConsumeFragment, IBlockStatementFragment {
 
     /**
      * Returns the blocks of the statement, in the order in which they appear in it.

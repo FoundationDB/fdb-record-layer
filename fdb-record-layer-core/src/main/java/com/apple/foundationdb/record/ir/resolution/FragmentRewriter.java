@@ -37,6 +37,7 @@ import com.apple.foundationdb.record.ir.fragments.IContinueFragment;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
 import com.apple.foundationdb.record.ir.fragments.IExpressionVisitor;
 import com.apple.foundationdb.record.ir.fragments.IFieldAccessFragment;
+import com.apple.foundationdb.record.ir.fragments.IBlockStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IForFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionCallFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
@@ -157,6 +158,12 @@ public class FragmentRewriter {
         @Override
         public IStatementFragment visitIf(@Nonnull final IIfFragment anIf) {
             return rewriteIf(anIf);
+        }
+
+        @Nonnull
+        @Override
+        public IStatementFragment visitBlockStatement(@Nonnull final IBlockStatementFragment blockStatement) {
+            return rewriteBlockStatement(blockStatement);
         }
 
         @Nonnull
@@ -500,6 +507,12 @@ public class FragmentRewriter {
         final IBlockFragment thenBlock = rewriteBlock(anIf.thenBlock());
         final IBlockFragment elseBlock = anIf.elseBlock().map(this::rewriteBlock).orElse(null);
         return rebuildIf(anIf, condition, thenBlock, elseBlock);
+    }
+
+    @Nonnull
+    protected IStatementFragment rewriteBlockStatement(@Nonnull final IBlockStatementFragment blockStatement) {
+        final IBlockFragment block = rewriteBlock(blockStatement.block());
+        return block == blockStatement.block() ? blockStatement : new IBlockStatementFragment(block);
     }
 
     @Nonnull

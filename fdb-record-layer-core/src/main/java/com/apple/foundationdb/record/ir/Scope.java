@@ -211,6 +211,12 @@ final class Scope {
      */
     @Nonnull
     private ImmutableMap<String, IType> instanceTypes = ImmutableMap.of();
+    /**
+     * The names of the packs among the type parameters of an instance, whose types in {@link #instanceTypes} are the
+     * records of their fields.
+     */
+    @Nonnull
+    private ImmutableSet<String> instancePacks = ImmutableSet.of();
 
     /**
      * The extern types and the type aliases declared in this scope, by name, see {@link NamedType}. Like
@@ -369,7 +375,30 @@ final class Scope {
             types.put(typeParameters.get(i).name(), typeArguments.get(i));
         }
         instance.instanceTypes = types.build();
+        instance.instancePacks = typeParameters.stream()
+                .filter(IGenericType::isPack)
+                .map(IGenericType::name)
+                .collect(ImmutableSet.toImmutableSet());
         return instance;
+    }
+
+    /**
+     * Returns what the name of a parameter pack stands for, where it is expanded, as in {@code record<repeat each F>}:
+     * in an instance of a template, the record of the fields of the pack, and elsewhere the pack itself.
+     *
+     * @param name the name of the pack
+     * @return the record of the fields or the pack, or empty if the name is not a pack in this scope
+     */
+    @Nonnull
+    Optional<IType> lookupPack(@Nonnull final String name) {
+        if (instanceTypes.containsKey(name)) {
+            return instancePacks.contains(name) ? Optional.of(instanceTypes.get(name)) : Optional.empty();
+        }
+        final IGenericType typeParameter = typeParameters.get(name);
+        if (typeParameter != null) {
+            return typeParameter.isPack() ? Optional.of(typeParameter) : Optional.empty();
+        }
+        return enclosing == null ? Optional.empty() : enclosing.lookupPack(name);
     }
 
     /**
@@ -445,6 +474,21 @@ final class Scope {
     Scope enterWhileLoop(final boolean withInference) {
         return new Scope(this, ImmutableMap.of(), withInference ? inference : null, false, yieldElementType,
                 returnTarget, null, LoopKind.WHILE, false, null);
+    }
+
+    /**
+     * Returns the scope of one copy of the block of a pack loop nested in this one, see {@code packLoop} in the grammar.
+     * It has the element type of yields and the target of returns of this scope, but no kind of loop and no state of
+     * continues: the checker unrolls the loop, so no break or continue can belong to it, and one that would leave a
+     * loop around it would skip the remaining copies, which a reader of the loop would not expect.
+     *
+     * @param withInference whether the scope has the inference of this scope, or none, see {@link #enterForLoop}
+     * @return a new scope enclosed by this one
+     */
+    @Nonnull
+    Scope enterPackLoop(final boolean withInference) {
+        return new Scope(this, ImmutableMap.of(), withInference ? inference : null, false, yieldElementType,
+                returnTarget, null, LoopKind.NONE, false, null);
     }
 
     /**
