@@ -171,7 +171,7 @@ public class MutablePlanGenerationContext implements QueryExecutionContext {
     @Nonnull
     private Optional<OrderedLiteral> getFirstDuplicate(@Nullable Object literal, int requestedTokenIndex,
                                                        @Nonnull Type type) {
-        final var orderedLiteralMaybe = literalsBuilder.getFirstValueDuplicateMaybe(literal);
+        final var orderedLiteralMaybe = literalsBuilder.getFirstValueDuplicateMaybe(type, literal);
         if (orderedLiteralMaybe.isEmpty()) {
             return Optional.empty();
         }
@@ -528,7 +528,7 @@ public class MutablePlanGenerationContext implements QueryExecutionContext {
                 continue;
             }
             final var literalValue = new LiteralValue<>(literal.getLiteralObject());
-            final var duplicateLiteralMaybe = literalsBuilder.getFirstValueDuplicateMaybe(literal.getLiteralObject());
+            final var duplicateLiteralMaybe = literalsBuilder.getFirstValueDuplicateMaybe(literal.getType(), literal.getLiteralObject());
             duplicateLiteralMaybe.ifPresent(prev -> addEqualityConstraint(prev.getConstantId(), literal.getConstantId(), literalValue.getResultType()));
             constantObjectValues.add(ConstantObjectValue.of(Quantifier.constant(), literal.getConstantId(), literalValue.getResultType()));
         }

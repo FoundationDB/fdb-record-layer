@@ -24,6 +24,7 @@ import com.apple.foundationdb.record.EvaluationContext;
 import com.apple.foundationdb.record.metadata.expressions.TupleFieldsHelper;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
 import com.apple.foundationdb.record.query.plan.cascades.typing.TypeRepository;
+import com.apple.foundationdb.record.util.pair.Pair;
 import com.apple.foundationdb.relational.api.exceptions.ErrorCode;
 import com.apple.foundationdb.relational.util.Assert;
 import com.google.common.base.Suppliers;
@@ -159,7 +160,7 @@ public final class Literals {
         private final Stack<Multiset<OrderedLiteral>> current;
 
         @Nonnull
-        private final Map<Object, OrderedLiteral> literalReverseLookup; // allowing null keys.
+        private final Map<Pair<Type, Object>, OrderedLiteral> literalReverseLookup; // allowing null literal objects.
 
         @Nonnull
         private Optional<String> scope;
@@ -214,7 +215,7 @@ public final class Literals {
                         ByteString.copyFrom(((byte[])orderedLiteral.getLiteralObject())),
                         orderedLiteral.getUnnamedParameterIndex(), orderedLiteral.getParameterName(),
                         orderedLiteral.getTokenIndex(), orderedLiteral.getScopeMaybe());
-                literalReverseLookup.putIfAbsent(byteOrderedLiteral.getLiteralObject(), byteOrderedLiteral);
+                literalReverseLookup.putIfAbsent(reverseLookupKey(byteOrderedLiteral), byteOrderedLiteral);
                 currentLiterals.add(byteOrderedLiteral);
             } else {
                 if (verifyNotExists) {
@@ -234,7 +235,7 @@ public final class Literals {
                 if (!orderedLiteral.isValueFree()) {
                     // Not registered for reverse lookup: it would claim the null key and become the dedup target for a
                     // literal genuinely bound to NULL.
-                    literalReverseLookup.putIfAbsent(orderedLiteral.getLiteralObject(), orderedLiteral);
+                    literalReverseLookup.putIfAbsent(reverseLookupKey(orderedLiteral), orderedLiteral);
                 }
                 currentLiterals.add(orderedLiteral);
             }
@@ -279,14 +280,14 @@ public final class Literals {
 
 
         @Nonnull
-        public Optional<OrderedLiteral> getFirstValueDuplicateMaybe(@Nullable Object value) {
+        public Optional<OrderedLiteral> getFirstValueDuplicateMaybe(@Nonnull Type type, @Nullable Object value) {
             // if this is called while building a complex literal, bail out, since we do not support
             // non-linear reference graphs at the moment.
             if (current.size() > 1) {
                 return Optional.empty();
             }
             // ofNullable: a value-free literal is not in the reverse lookup, so there may be no entry at all.
-            return Optional.ofNullable(literalReverseLookup.get(value));
+            return Optional.ofNullable(literalReverseLookup.get(Pair.of(type, value)));
         }
 
         @Nonnull
@@ -302,7 +303,7 @@ public final class Literals {
                 // A value-free literal has no value, so there is nothing to deduplicate against.
                 return Optional.empty();
             }
-            return Optional.ofNullable(literalReverseLookup.get(literal.getLiteralObject()));
+            return Optional.ofNullable(literalReverseLookup.get(reverseLookupKey(literal)));
         }
 
         public void finishArrayLiteral(@Nullable final Integer unnamedParameterIndex,
@@ -329,7 +330,7 @@ public final class Literals {
                     parameterName, tokenIndex, scope);
             if (shouldProcessLiterals) {
                 Verify.verify(!current.peek().contains(orderedLiteral));
-                literalReverseLookup.putIfAbsent(orderedLiteral.getLiteralObject(), orderedLiteral);
+                literalReverseLookup.putIfAbsent(reverseLookupKey(orderedLiteral), orderedLiteral);
                 current.peek().add(orderedLiteral);
             }
             arrayLiteralScopeCount--;
@@ -358,9 +359,14 @@ public final class Literals {
             Verify.verify(tokenIndex >= 0);
             final var orderedLiteral = new OrderedLiteral(type, messageBuilder.build(), unnamedParameterIndex,
                     parameterName, tokenIndex, scope);
-            literalReverseLookup.putIfAbsent(orderedLiteral.getLiteralObject(), orderedLiteral);
+            literalReverseLookup.putIfAbsent(reverseLookupKey(orderedLiteral), orderedLiteral);
             current.peek().add(orderedLiteral);
             structLiteralScopeCount--;
+        }
+
+        @Nonnull
+        private static Pair<Type, Object> reverseLookupKey(@Nonnull final OrderedLiteral literal) {
+            return Pair.of(literal.getType(), literal.getLiteralObject());
         }
 
         private static Object transformFieldValue(@Nonnull Object fieldValue) {
