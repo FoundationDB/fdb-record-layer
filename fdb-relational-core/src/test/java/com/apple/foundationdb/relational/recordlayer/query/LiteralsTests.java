@@ -111,6 +111,21 @@ public class LiteralsTests {
                 .contains(builder.constructConstantId(1));
     }
 
+    @Test
+    void equalValuesOfDifferentTypesAreNotDeduplicated() {
+        final var longs = new Type.Array(LONG_TYPE);
+        final var strings = new Type.Array(STRING_TYPE);
+        final var builder = Literals.newBuilder();
+        final var firstLongs = builder.addLiteral(longs, List.of(), null, null, 1);
+        final var firstStrings = builder.addLiteral(strings, List.of(), null, null, 3);
+        builder.addLiteral(longs, List.of(), null, null, 5);
+
+        assertThat(builder.getFirstValueDuplicateMaybe(longs, List.of())).containsSame(firstLongs);
+        assertThat(builder.getFirstValueDuplicateMaybe(strings, List.of())).containsSame(firstStrings);
+        assertThat(builder.getFirstDuplicateOfConstantIdMaybe(builder.constructConstantId(5))).containsSame(firstLongs);
+        assertThat(builder.getFirstValueDuplicateMaybe(new Type.Array(Type.any()), List.of())).isEmpty();
+    }
+
     private static void addVectorArray(@Nonnull final Literals.Builder builder, @Nonnull final RealVector vector,
                                        final int precision, final int tokenIndex) {
         builder.startArrayLiteral();
@@ -265,7 +280,7 @@ public class LiteralsTests {
         final var boundToNull = builder.addLiteral(LONG_TYPE, null, null, "param_b", 2);
 
         // Never registered for reverse lookup, so it cannot become the dedup target for a literal bound to NULL.
-        assertThat(builder.getFirstValueDuplicateMaybe(null)).contains(boundToNull);
+        assertThat(builder.getFirstValueDuplicateMaybe(LONG_TYPE, null)).contains(boundToNull);
     }
 
     @Test

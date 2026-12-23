@@ -182,7 +182,7 @@ public class OrderedLiteral {
 
     /**
      * Returns whether this literal is the identical literal to {@code other}: the same constant id filled the same way.
-     * Not a comparison of values for deduplication, which is keyed on the literal object — see
+     * Not a comparison of values for deduplication, which is keyed on the type and the literal object — see
      * {@link Literals.Builder#getFirstValueDuplicateMaybe}. A value-free literal and one bound to {@code NULL} are not
      * identical, even though both have a null literal object.
      *
