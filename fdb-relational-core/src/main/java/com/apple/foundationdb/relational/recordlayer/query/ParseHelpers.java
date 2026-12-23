@@ -276,6 +276,31 @@ public final class ParseHelpers {
     }
 
     /**
+     * Strips the parentheses that enclose an expression as a whole, e.g. {@code ((a OR b))} becomes {@code a OR b}.
+     * The grammar has no rule for a parenthesized expression, it parses one as a record constructor with a single
+     * field. A clause that takes a predicate cannot take a record, so there the parentheses only denote grouping.
+     * Record constructors that are spelled out, i.e. that have a type name, a field name or a star, are left as is.
+     *
+     * @param expression the expression to strip the parentheses from
+     * @return the innermost expression that is not merely enclosed in parentheses
+     */
+    @Nonnull
+    public static RelationalParser.ExpressionContext stripParentheses(@Nonnull final RelationalParser.ExpressionContext expression) {
+        var result = expression;
+        while (result instanceof final RelationalParser.PredicatedExpressionContext predicated
+                && predicated.predicate() == null
+                && predicated.expressionAtom() instanceof final RelationalParser.RecordConstructorExpressionAtomContext atom) {
+            final var recordConstructor = atom.recordConstructor();
+            final var fields = recordConstructor.expressionWithOptionalName();
+            if (recordConstructor.ofTypeClause() != null || fields.size() != 1 || fields.get(0).AS() != null) {
+                break;
+            }
+            result = fields.get(0).expression();
+        }
+        return result;
+    }
+
+    /**
      * Computes the indexes of the unnamed prepared statement parameters ({@code ?}) of a statement. JDBC numbers
      * unnamed parameters by the order in which they appear in the statement, so the index of a parameter is the rank
      * of its token among all the {@code ?} tokens of the statement.

@@ -511,7 +511,7 @@ public final class ExpressionVisitor extends DelegatingVisitor<BaseVisitor> {
         final ImmutableList.Builder<Value> implications = ImmutableList.builder();
         final ImmutableList.Builder<Expression> pickerValues = ImmutableList.builder();
         for (final var caseAlternative : ctx.caseFuncAlternative()) {
-            final var condition = visitFunctionArg(caseAlternative.condition);
+            final var condition = visitCondition(caseAlternative.condition.expression());
             Assert.thatUnchecked(condition.getDataType().getCode() == DataType.Code.BOOLEAN, ErrorCode.DATATYPE_MISMATCH,
                     "argument of case when must be of boolean type");
             final var consequent = visitFunctionArg(caseAlternative.consequent);
@@ -607,7 +607,7 @@ public final class ExpressionVisitor extends DelegatingVisitor<BaseVisitor> {
     @Nonnull
     @Override
     public Expression visitHavingClause(@Nonnull RelationalParser.HavingClauseContext havingClauseContext) {
-        return Assert.castUnchecked(havingClauseContext.expression().accept(this), Expression.class);
+        return visitCondition(havingClauseContext.expression());
     }
 
     @Nonnull
@@ -823,7 +823,7 @@ public final class ExpressionVisitor extends DelegatingVisitor<BaseVisitor> {
     @Nonnull
     @Override
     public Expression visitWhereExpr(@Nonnull RelationalParser.WhereExprContext ctx) {
-        final var expression = parseChild(ctx);
+        final var expression = visitCondition(ctx.expression());
         // verify no window functions
         Assert.thatUnchecked(expression.getUnderlying().preOrderStream().noneMatch(v -> v instanceof WindowedValue),
                 ErrorCode.WINDOWING_ERROR, "window functions are not allowed in WHERE");
@@ -833,7 +833,15 @@ public final class ExpressionVisitor extends DelegatingVisitor<BaseVisitor> {
     @Nonnull
     @Override
     public Expression visitQualifyClause(final RelationalParser.QualifyClauseContext ctx) {
-        return parseChild(ctx);
+        return visitCondition(ctx.expression());
+    }
+
+    /**
+     * Visits an expression that a clause uses as a predicate, ignoring any parentheses around it.
+     */
+    @Nonnull
+    private Expression visitCondition(@Nonnull final RelationalParser.ExpressionContext ctx) {
+        return Assert.castUnchecked(ParseHelpers.stripParentheses(ctx).accept(this), Expression.class);
     }
 
     @Nonnull

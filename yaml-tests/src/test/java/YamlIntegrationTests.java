@@ -379,6 +379,11 @@ public class YamlIntegrationTests {
     }
 
     @TestTemplate
+    public void parenthesizedPredicates(YamlTest.Runner runner) throws Exception {
+        runner.runYamsql("parenthesized-predicates.yamsql");
+    }
+
+    @TestTemplate
     public void prepared(YamlTest.Runner runner) throws Exception {
         runner.runYamsql("prepared.yamsql");
     }
