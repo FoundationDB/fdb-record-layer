@@ -41,6 +41,7 @@ import com.google.common.collect.Sets;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -704,10 +705,35 @@ final class TypeInference {
     @Nonnull
     Choice choose(@Nonnull final List<Term> typeArguments, @Nonnull final Term resultType,
                   @Nonnull final List<IFunctionFragment> variants) {
-        final Choice choice =
-                new Choice(ImmutableList.copyOf(typeArguments), resultType, ImmutableList.copyOf(variants));
+        final ImmutableMap.Builder<IFunctionFragment, PatternInstance> patterns = ImmutableMap.builder();
+        for (final IFunctionFragment variant : variants) {
+            if (!variant.typeParameters().isEmpty()) {
+                patterns.put(variant, patternInstance(variant));
+            }
+        }
+        final Choice choice = new Choice(ImmutableList.copyOf(typeArguments), resultType,
+                ImmutableList.copyOf(variants), patterns.build());
         choices.add(choice);
         return choice;
+    }
+
+    /**
+     * Returns the terms of a variant with a pattern key for one choice: a new variable for each type parameter of the
+     * variant, and the key and the result type with these variables in place of the type parameters, as for a
+     * reference to a generic function, see {@link #instantiate}. A choice that takes the variant binds the variables.
+     *
+     * <p>Example: for {@code variant<T> func compare<[T], [T]>(…) -> int}, the method makes {@code vT}, and the terms
+     * are {@code [vT]}, {@code [vT]}, and {@code int}.</p>
+     */
+    @Nonnull
+    private PatternInstance patternInstance(@Nonnull final IFunctionFragment variant) {
+        final List<IGenericType> typeParameters = variant.typeParameters();
+        final Map<String, Variable> substitution = substitution(typeParameters);
+        final ImmutableList<Term> terms = variantTypes(variant)
+                .stream()
+                .map(type -> toTerm(type, substitution))
+                .collect(ImmutableList.toImmutableList());
+        return new PatternInstance(terms, typeArguments(typeParameters, substitution));
     }
 
     /**
@@ -774,7 +800,7 @@ final class TypeInference {
     @Nonnull
     private List<IFunctionFragment> fittingVariants(@Nonnull final Choice choice, final boolean withDefaultTypes) {
         return choice.variants.stream()
-                .filter(variant -> wouldUnify(choice.terms(), variantTerms(variant), withDefaultTypes))
+                .filter(variant -> wouldUnify(choice.terms(), variantTerms(choice, variant), withDefaultTypes))
                 .collect(ImmutableList.toImmutableList());
     }
 
@@ -860,6 +886,11 @@ final class TypeInference {
      * @return whether the requirements permit exactly the combinations of nullabilities of the candidates
      */
     private boolean encode(@Nonnull final Choice choice, @Nonnull final List<IFunctionFragment> candidates) {
+        if (candidates.stream().anyMatch(candidate -> !candidate.typeParameters().isEmpty())) {
+            // the nullabilities of a pattern key are not fixed values: those in the types that its type parameters
+            // stand for are open nullabilities of the choice, so only the search can choose
+            return false;
+        }
         final List<IType> firstTypes = variantTypes(candidates.get(0));
         final List<IType> shape = shapesOf(firstTypes);
         if (!candidates.stream().allMatch(candidate -> shapesOf(variantTypes(candidate)).equals(shape))) {
@@ -1057,9 +1088,9 @@ final class TypeInference {
         if (cheapest.solutions.isEmpty()) {
             throw new IllegalArgumentException(NO_FITTING_VARIANT);
         }
-        for (final List<IFunctionFragment> solution : cheapest.solutions) {
+        for (final Solution solution : cheapest.solutions) {
             if (cheapest.solutions.stream().allMatch(other -> isNullableOnlyWhere(solution, other))) {
-                return solution;
+                return solution.variants();
             }
         }
         throw new IllegalArgumentException(AMBIGUOUS_VARIANT);
@@ -1087,14 +1118,14 @@ final class TypeInference {
                 cheapest.cost = lowerBound;
                 cheapest.solutions.clear();
             }
-            cheapest.solutions.add(ImmutableList.copyOf(current));
+            cheapest.solutions.add(new Solution(ImmutableList.copyOf(current), solutionTypes(searched, current)));
             return;
         }
         final Choice choice = searched.get(index);
         for (final IFunctionFragment variant : candidates.get(index)) {
             final int mark = startTrial();
             try {
-                if (unifyAll(choice.terms(), variantTerms(variant)) && checkDeferredRequirements() == null) {
+                if (unifyAll(choice.terms(), variantTerms(choice, variant)) && checkDeferredRequirements() == null) {
                     current[index] = variant;
                     search(searched, candidates, index + 1, current, cheapest);
                 }
@@ -1108,11 +1139,14 @@ final class TypeInference {
      * Returns whether each variant of one combination has the shape of the variant of another combination for the same
      * choice, and is nullable only where that variant is nullable, part by part.
      */
-    private static boolean isNullableOnlyWhere(@Nonnull final List<IFunctionFragment> variants,
-                                               @Nonnull final List<IFunctionFragment> others) {
-        for (int i = 0; i < variants.size(); i++) {
-            final List<IType> types = variantTypes(variants.get(i));
-            final List<IType> otherTypes = variantTypes(others.get(i));
+    private static boolean isNullableOnlyWhere(@Nonnull final Solution solution, @Nonnull final Solution other) {
+        for (int i = 0; i < solution.types().size(); i++) {
+            final List<IType> types = solution.types().get(i);
+            final List<IType> otherTypes = other.types().get(i);
+            if (types == null || otherTypes == null) {
+                // a type that the search cannot resolve is not comparable
+                return false;
+            }
             if (!shapesOf(types).equals(shapesOf(otherTypes))) {
                 return false;
             }
@@ -1125,6 +1159,53 @@ final class TypeInference {
             }
         }
         return true;
+    }
+
+    /**
+     * Returns the types of the key and of the result type of each searched choice in a complete combination of
+     * variants of the search, for the comparison of {@link #isNullableOnlyWhere}. For a concrete key, these are the
+     * types of the variant. For a pattern key, they are the types that the terms of the choice resolve to, once the
+     * literals have their default types and the minimum cut has decided the open nullabilities, as at the end of
+     * {@link #solve()}. The method does both on trial, so it changes nothing.
+     *
+     * @param searched the searched choices, in order
+     * @param variants the variant of each of these choices, in the same order
+     * @return the types of each choice, in the same order, or {@code null} for a choice whose terms do not resolve
+     */
+    @Nonnull
+    private List<List<IType>> solutionTypes(@Nonnull final List<Choice> searched,
+                                            @Nonnull final IFunctionFragment[] variants) {
+        final List<List<IType>> types = new ArrayList<>(searched.size());
+        final boolean hasPattern = Arrays.stream(variants).anyMatch(variant -> !variant.typeParameters().isEmpty());
+        if (!hasPattern) {
+            Arrays.stream(variants).forEach(variant -> types.add(variantTypes(variant)));
+            return types;
+        }
+        final int mark = startTrial();
+        try {
+            searched.forEach(choice -> choice.terms().forEach(this::bindDefaultTypes));
+            nullabilities.decide();
+            for (int i = 0; i < searched.size(); i++) {
+                types.add(variants[i].typeParameters().isEmpty()
+                        ? variantTypes(variants[i])
+                        : resolvedOrNull(searched.get(i).terms()));
+            }
+        } finally {
+            undoTrial(mark);
+        }
+        return types;
+    }
+
+    /**
+     * Returns the types that terms resolve to, or {@code null} if one of them has an open variable.
+     */
+    @Nullable
+    private static List<IType> resolvedOrNull(@Nonnull final List<Term> terms) {
+        try {
+            return terms.stream().map(TypeInference::resolve).collect(ImmutableList.toImmutableList());
+        } catch (final IllegalArgumentException e) {
+            return null;
+        }
     }
 
     /**
@@ -1152,7 +1233,7 @@ final class TypeInference {
      */
     private void commit(@Nonnull final Choice choice, @Nonnull final IFunctionFragment variant) {
         final List<Term> terms = choice.terms();
-        final List<Term> types = variantTerms(variant);
+        final List<Term> types = variantTerms(choice, variant);
         for (int i = 0; i < terms.size(); i++) {
             // the trial unification of the same terms succeeded
             unify(terms.get(i), types.get(i), NO_FITTING_VARIANT);
@@ -1161,10 +1242,16 @@ final class TypeInference {
     }
 
     /**
-     * Returns the terms of the key and of the result type of a variant, in the order of {@link Choice#terms()}.
+     * Returns the terms of the key and of the result type of a variant for a choice, in the order of
+     * {@link Choice#terms()}. For a concrete key, these are the types of the variant. For a pattern key, they contain
+     * the variables that the choice has for the type parameters of the variant, see {@link #patternInstance}.
      */
     @Nonnull
-    private static List<Term> variantTerms(@Nonnull final IFunctionFragment variant) {
+    private static List<Term> variantTerms(@Nonnull final Choice choice, @Nonnull final IFunctionFragment variant) {
+        final PatternInstance pattern = choice.patterns.get(variant);
+        if (pattern != null) {
+            return pattern.terms();
+        }
         return variantTypes(variant).stream().<Term>map(Known::new).collect(ImmutableList.toImmutableList());
     }
 
@@ -2205,6 +2292,11 @@ final class TypeInference {
         private final Term resultType;
         @Nonnull
         private final ImmutableList<IFunctionFragment> variants;
+        /**
+         * The terms of each variant with a pattern key, see {@link TypeInference#patternInstance}.
+         */
+        @Nonnull
+        private final ImmutableMap<IFunctionFragment, PatternInstance> patterns;
         @Nullable
         private IFunctionFragment chosen;
         /**
@@ -2214,10 +2306,26 @@ final class TypeInference {
         private boolean isDependent;
 
         private Choice(@Nonnull final ImmutableList<Term> typeArguments, @Nonnull final Term resultType,
-                       @Nonnull final ImmutableList<IFunctionFragment> variants) {
+                       @Nonnull final ImmutableList<IFunctionFragment> variants,
+                       @Nonnull final ImmutableMap<IFunctionFragment, PatternInstance> patterns) {
             this.typeArguments = typeArguments;
             this.resultType = resultType;
             this.variants = variants;
+            this.patterns = patterns;
+        }
+
+        /**
+         * Returns the terms of the types that the type parameters of the chosen variant stand for: the variables that
+         * the choice bound, see {@link TypeInference#patternInstance}. The reference to a variant with a pattern key
+         * has these types as its type arguments.
+         *
+         * @return one term for each type parameter of the chosen variant, in order, and none for a concrete key
+         * @throws IllegalStateException if the variant is not chosen yet, see {@link #chosen()}
+         */
+        @Nonnull
+        List<Term> patternArguments() {
+            final PatternInstance pattern = patterns.get(chosen());
+            return pattern == null ? ImmutableList.of() : pattern.typeArguments();
         }
 
         /**
@@ -2278,7 +2386,27 @@ final class TypeInference {
          * choice, in order.
          */
         @Nonnull
-        private final List<List<IFunctionFragment>> solutions = new ArrayList<>();
+        private final List<Solution> solutions = new ArrayList<>();
+    }
+
+    /**
+     * A complete combination of variants of the search, see {@link TypeInference#search}.
+     *
+     * @param variants one variant for each searched choice, in order
+     * @param types the types of the key and of the result type of each searched choice, in the same order, see
+     *        {@link TypeInference#solutionTypes}; an element is {@code null} if the types do not resolve
+     */
+    private record Solution(@Nonnull List<IFunctionFragment> variants, @Nonnull List<List<IType>> types) {
+    }
+
+    /**
+     * The terms of a variant with a pattern key for one choice, see {@link TypeInference#patternInstance}.
+     *
+     * @param terms the terms of the key and of the result type, in the order of {@link Choice#terms()}
+     * @param typeArguments the variables of the type parameters of the variant, in order, which become the type
+     *        arguments of the reference once the choice takes the variant
+     */
+    private record PatternInstance(@Nonnull ImmutableList<Term> terms, @Nonnull ImmutableList<Term> typeArguments) {
     }
 
     /**

@@ -57,6 +57,8 @@ public final class IFunctionTemplateFragment implements IFunctionFragment {
     @Nonnull
     private final ImmutableList<IAnnotationFragment> annotations;
     @Nullable
+    private final IOverloadedFunctionFragment.Variant variant;
+    @Nullable
     private final IModuleFragment module;
     @Nonnull
     private final Instantiator instantiator;
@@ -90,6 +92,8 @@ public final class IFunctionTemplateFragment implements IFunctionFragment {
      * @param parameters the parameters in order, with distinct names
      * @param resultType the result type, which is {@code void} if the template does not state one
      * @param annotations the annotations of the function
+     * @param variant the overloaded function that the template is a variant of, with its pattern key, or
+     *        {@code null} if the template is not a variant; the type parameters of the template are those of the key
      * @param module the module that the function is a member of, or {@code null} if it is none
      * @param instantiator gives the instance for concrete type arguments
      */
@@ -97,6 +101,7 @@ public final class IFunctionTemplateFragment implements IFunctionFragment {
                                      @Nonnull final List<IFunctionDefinitionFragment.Parameter> parameters,
                                      @Nonnull final IType resultType,
                                      @Nonnull final List<IAnnotationFragment> annotations,
+                                     @Nullable final IOverloadedFunctionFragment.Variant variant,
                                      @Nullable final IModuleFragment module,
                                      @Nonnull final Instantiator instantiator) {
         this.name = Objects.requireNonNull(name);
@@ -104,9 +109,14 @@ public final class IFunctionTemplateFragment implements IFunctionFragment {
         this.parameters = ImmutableList.copyOf(parameters);
         this.resultType = Objects.requireNonNull(resultType);
         this.annotations = ImmutableList.copyOf(annotations);
+        this.variant = variant;
         this.module = module;
         this.instantiator = Objects.requireNonNull(instantiator);
         Preconditions.checkArgument(!this.typeParameters.isEmpty(), "a template has type parameters");
+        if (variant != null) {
+            variant.checkSignature(name, this.typeParameters, this.parameters);
+            variant.checkModule(module);
+        }
     }
 
     /**
@@ -155,12 +165,13 @@ public final class IFunctionTemplateFragment implements IFunctionFragment {
     }
 
     /**
-     * {@return empty: a template is not a variant}
+     * {@return the overloaded function that the template is a variant of, with its pattern key, or empty if it is not
+     * a variant; its instances are variants with concrete keys, see {@link IOverloadedFunctionFragment.Variant#instance}}
      */
     @Nonnull
     @Override
     public Optional<IOverloadedFunctionFragment.Variant> variant() {
-        return Optional.empty();
+        return Optional.ofNullable(variant);
     }
 
     @Nonnull
@@ -185,7 +196,7 @@ public final class IFunctionTemplateFragment implements IFunctionFragment {
     }
 
     private int computeHashCode() {
-        return Objects.hash("function template", name, typeParameters, parameters, resultType, annotations);
+        return Objects.hash("function template", name, typeParameters, parameters, resultType, annotations, variant);
     }
 
     @Nonnull

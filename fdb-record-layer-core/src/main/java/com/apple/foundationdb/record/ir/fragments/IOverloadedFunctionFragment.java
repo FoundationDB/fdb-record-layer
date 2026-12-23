@@ -25,6 +25,7 @@ import com.google.common.base.Preconditions;
 import com.google.common.base.Suppliers;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import com.google.common.collect.ImmutableSet;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
@@ -32,6 +33,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
 
 /**
@@ -208,27 +210,30 @@ public final class IOverloadedFunctionFragment implements IStatementFragment {
     }
 
     /**
-     * Returns whether a type contains a type parameter.
+     * Returns whether a type contains a type parameter that is not one of the given ones. The given ones are the type
+     * parameters of a variant, which can occur in its key, see {@link Variant}.
      */
-    private static boolean hasTypeParameter(@Nonnull final IType type) {
-        if (type instanceof IGenericType) {
-            return true;
+    private static boolean hasTypeParameterOtherThan(@Nonnull final IType type, @Nonnull final Set<String> names) {
+        if (type instanceof IGenericType genericType) {
+            return !names.contains(genericType.name());
         }
         if (type instanceof IArrayType arrayType) {
-            return hasTypeParameter(arrayType.elementType());
+            return hasTypeParameterOtherThan(arrayType.elementType(), names);
         }
         if (type instanceof IRecordType recordType) {
-            return recordType.fields().stream().anyMatch(field -> hasTypeParameter(field.type()));
+            return recordType.fields().stream().anyMatch(field -> hasTypeParameterOtherThan(field.type(), names));
         }
         if (type instanceof IFunctionType functionType) {
-            return functionType.parameterTypes().stream().anyMatch(IOverloadedFunctionFragment::hasTypeParameter)
-                    || hasTypeParameter(functionType.resultType());
+            return functionType.parameterTypes()
+                    .stream()
+                    .anyMatch(parameterType -> hasTypeParameterOtherThan(parameterType, names))
+                    || hasTypeParameterOtherThan(functionType.resultType(), names);
         }
         if (type instanceof IStreamType streamType) {
-            return hasTypeParameter(streamType.elementType());
+            return hasTypeParameterOtherThan(streamType.elementType(), names);
         }
         if (type instanceof IMetaType metaType) {
-            return hasTypeParameter(metaType.type());
+            return hasTypeParameterOtherThan(metaType.type(), names);
         }
         return false;
     }
@@ -266,26 +271,36 @@ public final class IOverloadedFunctionFragment implements IStatementFragment {
 
     /**
      * What makes a function a variant of an overloaded function: the overloaded function, and the type arguments that
-     * select the variant, its key. A variant is an {@link IFunctionDefinitionFragment} or an
-     * {@link IFunctionDeclarationFragment} that holds such a part, see {@link IFunctionFragment#variant()}. The type
-     * arguments are concrete types: they contain no type parameters, and none of them is {@code void}. The function
-     * has no type parameters of its own, and its parameters are those of the overloaded function for its type
-     * arguments, see {@link IOverloadedFunctionFragment#parametersOfVariant}. The result type and the implementation
-     * belong to the function.
+     * select the variant, its key. A variant is an {@link IFunctionDefinitionFragment}, an
+     * {@link IFunctionDeclarationFragment}, or an {@link IFunctionTemplateFragment} that holds such a part, see
+     * {@link IFunctionFragment#variant()}. None of the type arguments is {@code void}. The function has the type
+     * parameters of the variant, and its parameters are those of the overloaded function for its type arguments, see
+     * {@link IOverloadedFunctionFragment#parametersOfVariant}. The result type and the implementation belong to the
+     * function.
      *
      * <p>Example: {@code variant func add<int, bigint>(a: int, b: bigint) -> bigint { … }} is the variant with the
      * key {@code <int, bigint>} of {@code overloaded func add<A, B>(a: A, b: B)}.</p>
+     *
+     * <p>A variant with type parameters has a pattern key: the key contains the type parameters of the variant, and
+     * no other type parameters. A call fits the key if the type parameters of the variant can stand for types that make
+     * the key the type arguments of the call. Example: {@code variant<T> func compare<[T], [T]>(_ a: [T], _ b: [T])}
+     * is the variant for two arrays of the same element type, and a call with two {@code [string?]} arrays binds
+     * {@code T} to {@code string?}. Each type parameter of the variant must occur in the key, so that the key of a call
+     * binds it. A variant without type parameters has a concrete key. No list of type arguments fits the keys of two
+     * variants of one overloaded function, see {@link #overlaps}.</p>
      */
     public static final class Variant implements IFragment {
         @Nonnull
         private final IOverloadedFunctionFragment overloadedFunction;
+        @Nonnull
+        private final ImmutableList<IGenericType> typeParameters;
         @Nonnull
         private final ImmutableList<IType> typeArguments;
         @Nonnull
         private final Supplier<Integer> hashCodeSupplier = Suppliers.memoize(this::computeHashCode);
 
         /**
-         * Creates the variant part of a function.
+         * Creates the variant part of a function with a concrete key.
          *
          * @param overloadedFunction the overloaded function that the function is a variant of
          * @param typeArguments the key of the variant: one concrete type for each type parameter of the overloaded
@@ -294,13 +309,43 @@ public final class IOverloadedFunctionFragment implements IStatementFragment {
          */
         public Variant(@Nonnull final IOverloadedFunctionFragment overloadedFunction,
                        @Nonnull final List<IType> typeArguments) {
+            this(overloadedFunction, ImmutableList.of(), typeArguments);
+        }
+
+        /**
+         * Creates the variant part of a function.
+         *
+         * @param overloadedFunction the overloaded function that the function is a variant of
+         * @param typeParameters the type parameters of the variant, which are the type parameters of the function, with
+         *        distinct names; empty for a concrete key
+         * @param typeArguments the key of the variant: one type for each type parameter of the overloaded function, in
+         *        order, which contains no type parameters other than those of the variant; each type parameter of the
+         *        variant must occur in it; a type parameter that occurs as {@code A?} in the parameters of the
+         *        overloaded function cannot have a nullable one, see {@link IGenericType#checkNotNullableTwice}
+         */
+        public Variant(@Nonnull final IOverloadedFunctionFragment overloadedFunction,
+                       @Nonnull final List<IGenericType> typeParameters, @Nonnull final List<IType> typeArguments) {
             this.overloadedFunction = Objects.requireNonNull(overloadedFunction);
+            this.typeParameters = ImmutableList.copyOf(typeParameters);
             this.typeArguments = ImmutableList.copyOf(typeArguments);
             Preconditions.checkArgument(this.typeArguments.size() == overloadedFunction.typeParameters().size(),
                     "a variant has one type argument for each type parameter of its overloaded function");
+            final ImmutableSet<String> names = this.typeParameters.stream()
+                    .map(IGenericType::name)
+                    .collect(ImmutableSet.toImmutableSet());
+            Preconditions.checkArgument(names.size() == this.typeParameters.size(),
+                    "the type parameters of a function must have distinct names");
             Preconditions.checkArgument(this.typeArguments.stream()
-                            .noneMatch(typeArgument -> typeArgument.isVoid() || hasTypeParameter(typeArgument)),
-                    "the type arguments of a variant are concrete types that are not void");
+                            .noneMatch(typeArgument -> typeArgument.isVoid()
+                                    || hasTypeParameterOtherThan(typeArgument, names)),
+                    this.typeParameters.isEmpty()
+                            ? "the type arguments of a variant are concrete types that are not void"
+                            : "the type arguments of a variant are not void, and they contain no type parameters "
+                                    + "other than those of the variant");
+            Preconditions.checkArgument(names.stream()
+                            .allMatch(name -> this.typeArguments.stream()
+                                    .anyMatch(typeArgument -> IGenericType.occursIn(name, typeArgument))),
+                    "each type parameter of a variant must occur in its type arguments");
             IGenericType.checkNotNullableTwice(overloadedFunction.typeParameters(), this.typeArguments,
                     overloadedFunction.parameters()
                             .stream()
@@ -325,9 +370,55 @@ public final class IOverloadedFunctionFragment implements IStatementFragment {
         }
 
         /**
+         * {@return the type parameters of the variant, which its key contains, and which are empty for a concrete key}
+         */
+        @Nonnull
+        public List<IGenericType> typeParameters() {
+            return typeParameters;
+        }
+
+        /**
+         * Returns the variant part of an instance of this variant: the key with the given types in place of the type
+         * parameters of the variant, which is a concrete key.
+         *
+         * <p>Example: for the key {@code <[T], [T]>} and {@code T := int}, the instance has the key
+         * {@code <[int], [int]>}.</p>
+         *
+         * @param typeArguments one concrete type for each type parameter of the variant, in order
+         * @return the variant part with the concrete key
+         */
+        @Nonnull
+        public Variant instance(@Nonnull final List<IType> typeArguments) {
+            Preconditions.checkArgument(typeArguments.size() == typeParameters.size(),
+                    "an instance of a variant needs one type for each type parameter of the variant");
+            final ImmutableMap.Builder<String, IType> substitution = ImmutableMap.builder();
+            for (int i = 0; i < typeParameters.size(); i++) {
+                substitution.put(typeParameters.get(i).name(), typeArguments.get(i));
+            }
+            final Map<String, IType> arguments = substitution.build();
+            return new Variant(overloadedFunction, this.typeArguments.stream()
+                    .map(typeArgument -> IGenericType.substitute(arguments, typeArgument))
+                    .collect(ImmutableList.toImmutableList()));
+        }
+
+        /**
+         * Returns whether one list of type arguments fits the keys of this variant and of another variant. A type
+         * parameter of a variant can stand for each type, also a nullable one; every other part of the two keys must
+         * be the same, also in its nullability. So {@code <[T]>} and {@code <[int]>} overlap, with {@code T := int},
+         * but {@code <[T]>} and {@code <[T]?>} do not, since a type argument is either a nullable array or not. Two
+         * concrete keys overlap if they are equal.
+         *
+         * @param other the other variant, of the same overloaded function
+         * @return whether the two keys overlap
+         */
+        public boolean overlaps(@Nonnull final Variant other) {
+            return VariantKeys.overlap(typeParameters, typeArguments, other.typeParameters, other.typeArguments);
+        }
+
+        /**
          * Checks that a function with the given signature can be this variant. The function must have the name of
-         * the overloaded function, no type parameters of its own, and the parameters of the overloaded function for
-         * the type arguments of this variant, with the same names and labels.
+         * the overloaded function, the type parameters of this variant, and the parameters of the overloaded function
+         * for the type arguments of this variant, with the same names and labels.
          *
          * @param name the name of the function
          * @param typeParameters the type parameters of the function
@@ -335,8 +426,11 @@ public final class IOverloadedFunctionFragment implements IStatementFragment {
          */
         void checkSignature(@Nonnull final String name, @Nonnull final List<IGenericType> typeParameters,
                             @Nonnull final List<IFunctionDefinitionFragment.Parameter> parameters) {
-            Preconditions.checkArgument(name.equals(overloadedFunction.name()) && typeParameters.isEmpty(),
-                    "a variant has the name of its overloaded function and no type parameters of its own");
+            Preconditions.checkArgument(name.equals(overloadedFunction.name())
+                            && typeParameters.equals(this.typeParameters),
+                    this.typeParameters.isEmpty()
+                            ? "a variant has the name of its overloaded function and no type parameters of its own"
+                            : "a variant has the name of its overloaded function and the type parameters of its key");
             Preconditions.checkArgument(parameters.equals(overloadedFunction.parametersOfVariant(typeArguments)),
                     "a variant has the parameters of its overloaded function, with its type arguments in place of the "
                             + "type parameters");
@@ -359,7 +453,7 @@ public final class IOverloadedFunctionFragment implements IStatementFragment {
                 return true;
             }
             return other instanceof Variant that && overloadedFunction.equals(that.overloadedFunction)
-                    && typeArguments.equals(that.typeArguments);
+                    && typeParameters.equals(that.typeParameters) && typeArguments.equals(that.typeArguments);
         }
 
         @Override
@@ -368,13 +462,18 @@ public final class IOverloadedFunctionFragment implements IStatementFragment {
         }
 
         private int computeHashCode() {
-            return Objects.hash("variant", overloadedFunction, typeArguments);
+            // a concrete key keeps the hash code that it had before variants had type parameters, so that stable hash
+            // codes of programs without pattern keys stay the same
+            return typeParameters.isEmpty()
+                    ? Objects.hash("variant", overloadedFunction, typeArguments)
+                    : Objects.hash("variant", overloadedFunction, typeParameters, typeArguments);
         }
 
         @Nonnull
         @Override
         public String toString() {
-            return "Variant[overloadedFunction=" + overloadedFunction.name() + ", typeArguments=" + typeArguments + "]";
+            return "Variant[overloadedFunction=" + overloadedFunction.name() + ", typeParameters=" + typeParameters
+                    + ", typeArguments=" + typeArguments + "]";
         }
     }
 }

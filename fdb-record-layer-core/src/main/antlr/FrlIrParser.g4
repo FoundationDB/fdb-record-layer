@@ -271,8 +271,9 @@ overloadedFunctionDeclaration
 
 // `variant func add<bigint, bigint>(a: bigint, b: bigint) -> bigint { … }` defines a variant of the overloaded function
 // `add`, and `extern variant func add<int, int>(a: int, b: int) -> int` declares a variant that the runtime provides.
-// The type arguments are the key of the variant: one concrete type for each type parameter of the overloaded function,
-// without type parameters, and no two variants of a function have the same key. The variant repeats the parameters of
+// The type arguments are the key of the variant: one type for each type parameter of the overloaded function. The key is
+// concrete, without type parameters, unless the variant has type parameters of its own, see below. No two variants of
+// a function have the same key. The variant repeats the parameters of
 // the overloaded function with its type arguments in place of the type parameters, with the same names and labels, so
 // a parameter that has no type parameter in its type is the same in every variant. A variant adds its result type and
 // its implementation. Because the key identifies a variant, a type parameter that no parameter uses lets the result
@@ -280,12 +281,22 @@ overloadedFunctionDeclaration
 // `convert<int, float>` take the same argument, and the context selects one of them. A type parameter that occurs as
 // `A?` in the parameters of the overloaded function cannot have a nullable type in the key, see `typeArguments`: after
 // `overloaded func pick<A>(_ v: A?)`, the key of `variant func pick<int?>(…)` would make `v` nullable twice.
+//
+// A variant can have type parameters of its own, after the keyword: `variant<T> func compare<[T], [T]>(…)`. Its key is
+// then a pattern, which contains these type parameters and no others, and each of them must occur in it. A call fits
+// the key if the type parameters can stand for types that make the key the type arguments of the call; a type
+// parameter can stand for a nullable type too, as in a generic function. So the key `<[T], [T]>` fits a call with two
+// arrays of the same element type, and a call with two `[string?]` arrays binds `T` to `string?`. The variant is a
+// generic function: a call of it has the types that its type parameters stand for as its type arguments. A body with a
+// call that depends on the type parameters makes the variant a template, as it makes a generic function one: the
+// checker checks the body again for each list of types that a call binds. No list of type arguments can fit the keys of two variants of one function: `<[T]>` cannot be
+// next to `<[int]>`, but it can be next to `<[T]?>` and to `<int>`.
 variantDefinition
-    : (annotation NL*)* VARIANT NL* variantSignature (NL* ARROW NL* type)? NL* block
+    : (annotation NL*)* VARIANT NL* (typeParameters NL*)? variantSignature (NL* ARROW NL* type)? NL* block
     ;
 
 variantDeclaration
-    : (annotation NL*)* EXTERN NL* VARIANT NL* variantSignature (NL* ARROW NL* type)?
+    : (annotation NL*)* EXTERN NL* VARIANT NL* (typeParameters NL*)? variantSignature (NL* ARROW NL* type)?
     ;
 
 variantSignature

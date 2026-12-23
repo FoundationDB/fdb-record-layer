@@ -604,8 +604,15 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                 if (result.isDependent) {
                     Preconditions.checkArgument(!result.usesOuterVariable, TEMPLATE_OUTER_VARIABLE);
                     return new IFunctionTemplateFragment(signature.name(), signature.typeParameters(),
-                            signature.parameters(), signature.resultType(), annotations, signature.module(),
-                            instantiator(ctx, annotations, signature, scope.exit()));
+                            signature.parameters(), signature.resultType(), annotations, null, signature.module(),
+                            instantiator(signature, scope.exit(), typeArguments -> {
+                                final Signature instance = new Signature(signature.name(), ImmutableList.of(),
+                                        parameters(ctx.functionSignature().parameter()),
+                                        ctx.type() == null ? voidType() : type(ctx.type()), signature.module());
+                                return new IFunctionDefinitionFragment(instance.name(), ImmutableList.of(),
+                                        instance.parameters(), instance.resultType(),
+                                        functionBody(instance, ctx.block()), annotations, null, instance.module());
+                            }));
                 }
             }
             return new IFunctionDefinitionFragment(signature.name(), signature.typeParameters(),
@@ -655,13 +662,15 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      * {@link IFunctionTemplateFragment}. A body checked for concrete types has no dependent call, so the check builds
      * an ordinary function definition without type parameters.
      *
+     * @param signature the signature of the template
      * @param declarationScope the scope in which the template is declared
+     * @param build reads the signature and the body again and builds the instance, in the scope of the instance, see
+     *        {@link #instantiate}
      */
     @Nonnull
     private IFunctionTemplateFragment.Instantiator instantiator(
-            @Nonnull final FrlIrParser.FunctionDefinitionContext ctx,
-            @Nonnull final ImmutableList<IAnnotationFragment> annotations, @Nonnull final Signature signature,
-            @Nonnull final Scope declarationScope) {
+            @Nonnull final Signature signature, @Nonnull final Scope declarationScope,
+            @Nonnull final Function<List<IType>, IFunctionDefinitionFragment> build) {
         final Map<List<IType>, IFunctionDefinitionFragment> instances = new HashMap<>();
         return typeArguments -> {
             final IFunctionDefinitionFragment known = instances.get(typeArguments);
@@ -669,7 +678,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                 return known;
             }
             final IFunctionDefinitionFragment instance =
-                    instantiate(ctx, annotations, signature, declarationScope, typeArguments);
+                    instantiate(signature, declarationScope, typeArguments, build);
             instances.put(typeArguments, instance);
             return instance;
         };
@@ -677,24 +686,23 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
 
     /**
      * Checks the body of a template for concrete type arguments, see {@link #instantiator}. The check runs while the
-     * checker builds a reference to the template, so it saves the current scope and probe, and it restores them.
+     * checker builds a reference to the template, so it saves the current scope and probe, and it restores them. In
+     * the scope of the instance, the names of the type parameters are the concrete types.
      */
     @Nonnull
-    private IFunctionDefinitionFragment instantiate(@Nonnull final FrlIrParser.FunctionDefinitionContext ctx,
-                                                    @Nonnull final ImmutableList<IAnnotationFragment> annotations,
-                                                    @Nonnull final Signature signature,
+    // the builder reads the scope and the probe that the method sets, which PMD does not see
+    @SuppressWarnings("PMD.UnusedAssignment")
+    private IFunctionDefinitionFragment instantiate(@Nonnull final Signature signature,
                                                     @Nonnull final Scope declarationScope,
-                                                    @Nonnull final List<IType> typeArguments) {
+                                                    @Nonnull final List<IType> typeArguments,
+                                                    @Nonnull final Function<List<IType>,
+                                                            IFunctionDefinitionFragment> build) {
         final Scope caller = scope;
         final Probe callerProbe = probe;
         scope = declarationScope.enterInstance(signature.typeParameters(), typeArguments);
         probe = null;
         try {
-            final Signature instance = new Signature(signature.name(), ImmutableList.of(),
-                    parameters(ctx.functionSignature().parameter()),
-                    ctx.type() == null ? voidType() : type(ctx.type()), signature.module());
-            return new IFunctionDefinitionFragment(instance.name(), ImmutableList.of(), instance.parameters(),
-                    instance.resultType(), functionBody(instance, ctx.block()), annotations, null, instance.module());
+            return build.apply(typeArguments);
         } catch (final IllegalArgumentException e) {
             throw new IllegalArgumentException(e.getMessage() + " (in the instance of " + signature.name() + " for "
                     + typeArguments.stream().map(IType::toString).collect(Collectors.joining(", ")) + ")", e);
@@ -785,36 +793,68 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     }
 
     /**
-     * Builds a variant definition, which implements a variant with a body, as a function definition does.
+     * Builds a variant definition, which implements a variant with a body, as a function definition does. A variant
+     * with type parameters is a generic function, so its body is probed first, as the body of a generic function is,
+     * see {@link #functionDefinition}: a dependent call in it makes the variant a template, whose instances are
+     * variants with the concrete keys that calls bind, see {@link IOverloadedFunctionFragment.Variant#instance}.
      */
     @Nonnull
-    private IFunctionDefinitionFragment variantDefinition(@Nonnull final FrlIrParser.VariantDefinitionContext ctx) {
+    private IFunctionFragment variantDefinition(@Nonnull final FrlIrParser.VariantDefinitionContext ctx) {
         final ImmutableList<IAnnotationFragment> annotations = annotations(ctx.annotation());
-        return variant(ctx.variantSignature(), ctx.type(), annotations, (signature, variant) ->
-                new IFunctionDefinitionFragment(signature.name(), signature.typeParameters(), signature.parameters(),
-                        signature.resultType(), functionBody(signature, ctx.block()), annotations, variant,
-                        signature.module()));
+        return variant(ctx.typeParameters(), ctx.variantSignature(), ctx.type(), annotations, (signature, variant) -> {
+            if (probe != null) {
+                // a variant in a generic body that is probed: as for a function, see functionDefinition
+                probeBody(signature, ctx.block());
+                return new IFunctionDeclarationFragment(signature.name(), signature.typeParameters(),
+                        signature.parameters(), signature.resultType(), annotations, null, variant,
+                        signature.module());
+            }
+            if (!signature.typeParameters().isEmpty()) {
+                final Probe result = probe(signature, ctx.block());
+                if (result.isDependent) {
+                    Preconditions.checkArgument(!result.usesOuterVariable, TEMPLATE_OUTER_VARIABLE);
+                    return new IFunctionTemplateFragment(signature.name(), signature.typeParameters(),
+                            signature.parameters(), signature.resultType(), annotations, variant, signature.module(),
+                            instantiator(signature, scope.exit(), typeArguments -> {
+                                final Signature instance = new Signature(signature.name(), ImmutableList.of(),
+                                        parameters(ctx.variantSignature().parameter()),
+                                        ctx.type() == null ? voidType() : type(ctx.type()), signature.module());
+                                return new IFunctionDefinitionFragment(instance.name(), ImmutableList.of(),
+                                        instance.parameters(), instance.resultType(),
+                                        functionBody(instance, ctx.block()), annotations,
+                                        variant.instance(typeArguments), instance.module());
+                            }));
+                }
+            }
+            return new IFunctionDefinitionFragment(signature.name(), signature.typeParameters(),
+                    signature.parameters(), signature.resultType(), functionBody(signature, ctx.block()), annotations,
+                    variant, signature.module());
+        });
     }
 
     /**
      * Builds a variant declaration, a variant that the runtime provides. Like a function declaration, it records the
-     * package of the program.
+     * package of the program. A variant declaration with type parameters is a generic extern function, whose call
+     * sites get the types that a call binds as type arguments.
      */
     @Nonnull
     private IFunctionDeclarationFragment variantDeclaration(@Nonnull final FrlIrParser.VariantDeclarationContext ctx) {
         final ImmutableList<IAnnotationFragment> annotations = annotations(ctx.annotation());
-        return variant(ctx.variantSignature(), ctx.type(), annotations, (signature, variant) ->
+        return variant(ctx.typeParameters(), ctx.variantSignature(), ctx.type(), annotations, (signature, variant) ->
                 new IFunctionDeclarationFragment(signature.name(), signature.typeParameters(), signature.parameters(),
                         signature.resultType(), annotations, scope.packageStatement(), variant, signature.module()));
     }
 
     /**
      * Builds a variant of an overloaded function. The overloaded function must be declared in the current scope, before
-     * the variant. The variant has no type parameters of its own, so its scope declares none, and the fragment checks
-     * that its signature is that of the overloaded function for its type arguments. The variant is added to the
-     * overloaded function once it is built, so that its body cannot call it. A variant of a member of a module is
-     * declared in the scope of the module, so it is a member of the same module.
+     * the variant. The scope of the variant declares the type parameters of the variant, if it has any, and its key,
+     * its parameters, and its result type are read in that scope. The fragment checks that its signature is that of
+     * the overloaded function for its type arguments. The variant is added to the overloaded function once it is
+     * built, so that its body cannot call it, unless the body is checked again for an instance, see
+     * {@link #variantDefinition}. A variant of a member of a module is declared in the scope of the module, so it is a
+     * member of the same module.
      *
+     * @param typeParametersCtx the type parameters of the variant, or {@code null} if it has none
      * @param resultType the result type of the variant, or {@code null} if it returns {@code void}
      * @param annotations the annotations of the variant, which cannot make it the function of an operator: the
      *        operator of the overloaded function calls its variants
@@ -822,18 +862,20 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      */
     @Nonnull
     private <F extends IFunctionFragment> F variant(
+            @Nullable final FrlIrParser.TypeParametersContext typeParametersCtx,
             @Nonnull final FrlIrParser.VariantSignatureContext ctx, @Nullable final FrlIrParser.TypeContext resultType,
             @Nonnull final List<IAnnotationFragment> annotations,
             @Nonnull final BiFunction<Signature, IOverloadedFunctionFragment.Variant, F> builder) {
         checkNoSymbolicOperator(annotations);
+        final ImmutableList<IGenericType> typeParameters = typeParameters(typeParametersCtx);
         return declaration(ctx.declarationName(), name -> {
             final Scope.OverloadedFunctionBinding overloadedFunction = scope.overloadedFunction(name)
                     .orElseThrow(() -> new IllegalArgumentException(Scope.VARIANT_PLACE));
-            final IOverloadedFunctionFragment.Variant variant = new IOverloadedFunctionFragment.Variant(
-                    overloadedFunction.function(), typeArguments(ctx.typeArguments()));
             final Scope enclosingScope = scope;
-            return inScope(scope.enterFunction(ImmutableList.of()), () -> {
-                final F function = builder.apply(new Signature(name, ImmutableList.of(), parameters(ctx.parameter()),
+            return inScope(scope.enterFunction(typeParameters), () -> {
+                final IOverloadedFunctionFragment.Variant variant = new IOverloadedFunctionFragment.Variant(
+                        overloadedFunction.function(), typeParameters, typeArguments(ctx.typeArguments()));
+                final F function = builder.apply(new Signature(name, typeParameters, parameters(ctx.parameter()),
                         resultType == null ? voidType() : type(resultType), enclosingScope.declaringModule()),
                         variant);
                 enclosingScope.declareVariant(function);
@@ -1629,7 +1671,20 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                 inference.choose(instantiation.typeArguments(), resultType, binding.variants());
         return new Inferred(instantiation.type(), () -> {
             final IFunctionFragment variant = choice.chosen();
-            return new IFunctionReferenceFragment(variant, ImmutableList.of(), variant.type());
+            if (variant.typeParameters().isEmpty()) {
+                return new IFunctionReferenceFragment(variant, ImmutableList.of(), variant.type());
+            }
+            // a variant with a pattern key: the types that the call binds are the type arguments of the reference
+            final ImmutableList<IType> patternArguments = choice.patternArguments()
+                    .stream()
+                    .map(TypeInference::resolve)
+                    .collect(ImmutableList.toImmutableList());
+            if (variant instanceof IFunctionTemplateFragment template) {
+                final IFunctionDefinitionFragment instance = template.instantiate(patternArguments);
+                return new IFunctionReferenceFragment(instance, ImmutableList.of(), instance.type());
+            }
+            return new IFunctionReferenceFragment(variant, patternArguments,
+                    (IFunctionType)TypeInference.resolve(instantiation.type()));
         }, function.parameters());
     }
 

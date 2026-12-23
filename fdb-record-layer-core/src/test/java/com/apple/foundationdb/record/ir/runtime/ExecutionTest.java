@@ -1470,6 +1470,29 @@ class ExecutionTest extends FDBRecordStoreTestBase {
         assertThat(run(EXTERNS + SAME + "same(\"a\", \"b\")")).isEqualTo(false);
     }
 
+    /**
+     * The variants of {@link #SAME}, with a variant for two arrays of the same element type that compares their first
+     * elements. Its call of {@code eq} depends on its type parameter, so the variant is a template.
+     */
+    private static final String SAME_FIRST = """
+            overloaded func eq<A, B>(_ a: A, _ b: B)
+            extern variant func eq<int, int>(_ a: int, _ b: int) -> boolean
+            extern variant func eq<string, string>(_ a: string, _ b: string) -> boolean
+            variant<T> func eq<[T], [T]>(_ a: [T], _ b: [T]) -> boolean {
+                eq(a[0], b[0])
+            }
+            """;
+
+    @Test
+    void executeInstancesOfPatternVariant() throws Exception {
+        // each element type has its instance, which calls the variant for that type
+        assertThat(run(EXTERNS + SAME_FIRST + "eq([1, 2], [1, 3])")).isEqualTo(true);
+        assertThat(run(EXTERNS + SAME_FIRST + "eq([\"a\"], [\"b\"])")).isEqualTo(false);
+        // the instance for arrays of arrays calls the instance for arrays of ints
+        assertThat(run(EXTERNS + SAME_FIRST + "eq([[4, 1]], [[4, 2]])")).isEqualTo(true);
+        assertThat(run(EXTERNS + SAME_FIRST + "eq([[4]], [[5]])")).isEqualTo(false);
+    }
+
     @Test
     void executeInstanceOfTemplateInStreamResumesAfterEveryResult() throws Exception {
         // the stream block calls the instance for ints in each value case; a resume runs it again for the rest

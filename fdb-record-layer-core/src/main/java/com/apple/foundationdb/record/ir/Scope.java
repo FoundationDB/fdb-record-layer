@@ -1325,20 +1325,30 @@ final class Scope {
         }
 
         /**
-         * Adds a variant. No two variants of a function have the same key, so a call with type arguments selects one
-         * variant at most.
+         * Adds a variant. No list of type arguments fits the keys of two variants of a function, see
+         * {@link IOverloadedFunctionFragment.Variant#overlaps}, so a call with type arguments selects one variant at
+         * most. For two concrete keys, this means that they are not equal. A pattern key such as {@code <[T]>} cannot
+         * be next to a key such as {@code <[int]>}, which it fits too.
          */
         private void addVariant(@Nonnull final IFunctionFragment variant) {
-            final List<IType> key = typeArguments(variant);
-            Preconditions.checkArgument(variants.stream().noneMatch(other -> typeArguments(other).equals(key)),
-                    "two variants of an overloaded function cannot have the same type arguments");
+            final IOverloadedFunctionFragment.Variant key = variantPart(variant);
+            for (final IFunctionFragment other : variants) {
+                final IOverloadedFunctionFragment.Variant otherKey = variantPart(other);
+                if (key.typeParameters().isEmpty() && otherKey.typeParameters().isEmpty()) {
+                    Preconditions.checkArgument(!key.typeArguments().equals(otherKey.typeArguments()),
+                            "two variants of an overloaded function cannot have the same type arguments");
+                } else {
+                    Preconditions.checkArgument(!key.overlaps(otherKey),
+                            "no list of type arguments can fit the keys of two variants of an overloaded function");
+                }
+            }
             variants.add(variant);
         }
 
         @Nonnull
-        private static List<IType> typeArguments(@Nonnull final IFunctionFragment variant) {
+        private static IOverloadedFunctionFragment.Variant variantPart(@Nonnull final IFunctionFragment variant) {
             // only variants are added
-            return variant.variant().orElseThrow().typeArguments();
+            return variant.variant().orElseThrow();
         }
     }
 
