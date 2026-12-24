@@ -1,0 +1,60 @@
+#
+# filtered-index-or-predicates.yamsql
+#
+# This source file is part of the FoundationDB open source project
+#
+# Copyright 2015-2026 Apple Inc. and the FoundationDB project authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Indexes that are filtered by an OR over different columns. The branches used to be matched as if they were ANDed, so a
+# query asking for all of them returned rows that satisfy only one of them.
+---
+options:
+    supported_version: !current_version
+---
+schema_template:
+    create table t1(id bigint, a bigint, b bigint, c bigint, primary key(id))
+    create index t1_c as select c from t1 where a < 5 or b > 3
+    create table t2(id bigint, a bigint, b bigint, c bigint, g bigint, primary key(id))
+    create index t2_g as select g from t2
+    create index t2_sum as select sum(c) from t2 where a < 5 or b > 3 group by g
+---
+setup:
+  steps:
+    - query: insert into t1 values (1, 1, 1, 10), (2, 1, 9, 20), (3, 9, 9, 30), (4, 9, 1, 40), (5, null, 9, 50)
+    - query: insert into t2 values (1, 1, 1, 10, 1), (2, 1, 9, 20, 1), (3, 9, 9, 30, 1), (4, 9, 1, 40, 2), (5, 2, 8, 50, 2)
+---
+test_block:
+  name: value-index
+  tests:
+    -
+      - query: select c from t1 where a < 5 and b > 3
+      - unorderedResult: [{C: 20}]
+    -
+      - query: select c from t1 where a < 5 or b > 3
+      - unorderedResult: [{C: 10}, {C: 20}, {C: 30}, {C: 50}]
+    -
+      - query: select c from t1 where a < 5
+      - unorderedResult: [{C: 10}, {C: 20}]
+---
+test_block:
+  name: aggregate-index
+  tests:
+    -
+      - query: select g, sum(c) as s from t2 where a < 5 and b > 3 group by g
+      - unorderedResult: [{G: 1, S: 20}, {G: 2, S: 50}]
+    -
+      - query: select g, sum(c) as s from t2 where a < 5 or b > 3 group by g
+      - unorderedResult: [{G: 1, S: 60}, {G: 2, S: 50}]
+...

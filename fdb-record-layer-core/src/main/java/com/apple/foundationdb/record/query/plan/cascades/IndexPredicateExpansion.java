@@ -42,11 +42,15 @@ public class IndexPredicateExpansion {
      * Verifies that a given predicate is in a disjunctive normal form (DNF) and groups it into a mapping from a {@link Value}
      * and list of corresponding {@link RangeConstraints}.
      *
-     * <p>For example: {@code OR(AND(v1, <3), AND(v2 >4), AND(v1<4))} will be transformed to the following:
-     * {@code v1 -> [(-∞,3), (-∞, 4)], v2 -> [(4, +∞)]}.
+     * <p>For example: {@code OR(AND(v1 <3), AND(v1 >4, v1 <6))} will be transformed to the following:
+     * {@code v1 -> [(-∞, 3), (4, 6)]}.
+     *
+     * <p>All groups of the predicate have to constrain the same {@link Value}. The consumers turn each entry of the
+     * mapping into a predicate of its own, and these are ANDed, so {@code OR(v1 <3, v2 >4)} cannot be represented.
      *
      * @param predicate The predicate to transform.
-     * @return A mapping from a {@link Value} and list of corresponding {@link RangeConstraints}.
+     * @return A mapping from a {@link Value} and list of corresponding {@link RangeConstraints}, or an empty
+     * {@link Optional} if the predicate cannot be represented that way.
      */
     @Nonnull
     public static Optional<Multimap<Value, RangeConstraints>> dnfPredicateToRanges(@Nonnull final QueryPredicate predicate) {
@@ -65,7 +69,8 @@ public class IndexPredicateExpansion {
                 }
             }
         }
-        return Optional.of(result.build());
+        final var ranges = result.build();
+        return ranges.keySet().size() > 1 ? Optional.empty() : Optional.of(ranges);
     }
 
     private static boolean conjunctionToRange(final @Nonnull QueryPredicate predicate, final ImmutableMultimap.Builder<Value, RangeConstraints> result, final QueryPredicate group) {
