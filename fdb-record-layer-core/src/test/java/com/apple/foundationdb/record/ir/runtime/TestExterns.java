@@ -437,6 +437,30 @@ public final class TestExterns {
         };
     }
 
+    /**
+     * Returns the call site of {@code doubleNaN}, which gives {@link Double#NaN}: FRL-IR has no literal for it.
+     */
+    @Nonnull
+    public static CallSite doubleNaN(@Nonnull final Specialization specialization) {
+        return (execution, arguments) -> CompletableFuture.completedFuture(Double.NaN);
+    }
+
+    /**
+     * Returns the call site of {@code floatNaN}, which gives {@link Float#NaN}.
+     */
+    @Nonnull
+    public static CallSite floatNaN(@Nonnull final Specialization specialization) {
+        return (execution, arguments) -> CompletableFuture.completedFuture(Float.NaN);
+    }
+
+    /**
+     * Returns the call site of {@code doubleInfinity}, which gives {@link Double#POSITIVE_INFINITY}.
+     */
+    @Nonnull
+    public static CallSite doubleInfinity(@Nonnull final Specialization specialization) {
+        return (execution, arguments) -> CompletableFuture.completedFuture(Double.POSITIVE_INFINITY);
+    }
+
     @Nonnull
     public static CallSite touch(@Nonnull final Specialization specialization) {
         return (execution, arguments) -> CompletableFuture.completedFuture(null);

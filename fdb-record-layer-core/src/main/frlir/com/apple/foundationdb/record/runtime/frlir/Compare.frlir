@@ -28,7 +28,8 @@ import com.apple.foundationdb.record.runtime.frlir.Logic.*
 // null is equal to null and less than every other value, as in an ordering by a key with nulls first.
 //
 // The order is built from four kinds of variants of compare:
-// - one variant for each primitive type that is not nullable, which uses the operators of Logic;
+// - one variant for each primitive type that is not nullable, which uses the operators of Logic, or for float and
+//   double the order of Java, see floatOrder below;
 // - one variant with the pattern key <T?, T?> for every nullable type, which orders null first and compares two values
 //   that are not null with the variant of their type;
 // - one variant with the pattern key <record<repeat each F>, record<repeat each F>> for two records of the same fields,
@@ -39,8 +40,10 @@ import com.apple.foundationdb.record.runtime.frlir.Logic.*
 // they are templates: the checker checks them again for each list of types that a call binds, and a nested record or a
 // nullable field calls another instance. The functions equal to greaterOrEqual are templates too.
 module Compare {
-    // The result of compare.
-    typealias ordering = enum<LESS = 0, EQUAL = 1, GREATER = 2>
+    // The result of compare. The numbers of the values are those of a comparison in Java, whose compare and compareTo
+    // return -1, 0, or 1 for less, equal, and greater, and of Foundation's ComparisonResult in Swift and of Ordering in
+    // Rust, which are enums with these numbers.
+    typealias ordering = enum<LESS = -1, EQUAL = 0, GREATER = 1>
 
     overloaded func compare<A, B>(_ a: A, _ b: B)
 
@@ -75,21 +78,31 @@ module Compare {
         return .EQUAL
     }
 
+    // The order of floating point numbers of Java: the sign of Float.compare and of Double.compare, -1, 0, or 1. The
+    // operators < and > of Logic are false for NaN, so they would make NaN equal to every value, and they do not tell
+    // -0.0 from 0.0. In this order, -0.0 is less than 0.0, NaN equals NaN, and NaN is greater than every other value,
+    // also than the positive infinity. Float.equals and Double.equals agree with it, as the grouping of a streaming
+    // aggregation does.
+    extern func floatOrder(_ a: float, _ b: float) -> int
+    extern func doubleOrder(_ a: double, _ b: double) -> int
+
     variant func compare<float, float>(_ a: float, _ b: float) -> ordering {
-        if a < b {
+        let sign = floatOrder(a, b)
+        if sign < 0 {
             return .LESS
         }
-        if a > b {
+        if sign > 0 {
             return .GREATER
         }
         return .EQUAL
     }
 
     variant func compare<double, double>(_ a: double, _ b: double) -> ordering {
-        if a < b {
+        let sign = doubleOrder(a, b)
+        if sign < 0 {
             return .LESS
         }
-        if a > b {
+        if sign > 0 {
             return .GREATER
         }
         return .EQUAL

@@ -36,6 +36,7 @@ import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStoreTestBas
 import com.apple.foundationdb.record.provider.foundationdb.FDBStoreTimer;
 import com.apple.test.Tags;
 import com.google.common.collect.ImmutableList;
+import com.google.protobuf.Descriptors;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -170,18 +171,87 @@ class CompareLibraryTest extends FDBRecordStoreTestBase {
                 true);
     }
 
+    @Test
+    void compareGivesOrderingWithNumbersOfJava(@TempDir final Path scripts) throws Exception {
+        // the values of ordering have the numbers -1, 0, and 1, as the result of a comparison in Java
+        final ExecutableProgram program = link(scripts, "orderings", START + """
+                stream {
+                    yield compare(1, 2)
+                    yield compare("a", "a")
+                    yield compare((x: 2, y: "b"), (x: 2, y: "a"))
+                }""");
+        assertThat(elements(program))
+                .extracting(element -> ((Descriptors.EnumValueDescriptor)element).getNumber())
+                .containsExactly(-1, 0, 1);
+    }
+
+    @Test
+    void compareFloatingPointNumbersInTheOrderOfJava(@TempDir final Path scripts) throws Exception {
+        // NaN equals NaN and is greater than every other value, and -0.0 is less than 0.0, as with Double.compare; the
+        // operators of Logic would make NaN equal to every value and -0.0 equal to 0.0
+        final ExecutableProgram program = link(scripts, "test/TestExterns", "floats", """
+                @java("com.apple.foundationdb.record.ir.runtime") package test.TestExterns
+
+                import com.apple.foundationdb.record.runtime.frlir.Compare.*
+
+                extern func doubleNaN() -> double
+                extern func floatNaN() -> float
+                extern func doubleInfinity() -> double
+
+                let nan = doubleNaN()
+                let infinity = doubleInfinity()
+                let negativeZero: double = -0.0
+                let zero: double = 0.0
+                let one: double = 1.0
+                let floatNan = floatNaN()
+                let floatNegativeZero: float = -0.0
+                let floatZero: float = 0.0
+                let floatOne: float = 1.0
+                let maybeNan: double? = nan
+                let noDouble: double? = null
+                stream {
+                    yield equal(nan, nan)
+                    yield greater(nan, infinity)
+                    yield greater(nan, one)
+                    yield less(one, nan)
+                    yield notEqual(nan, one)
+                    yield less(negativeZero, zero)
+                    yield notEqual(negativeZero, zero)
+                    yield equal(zero, zero)
+                    yield equal(floatNan, floatNan)
+                    yield greater(floatNan, floatOne)
+                    yield less(floatNegativeZero, floatZero)
+                    yield less(noDouble, maybeNan)
+                    yield equal((x: nan, y: negativeZero), (x: nan, y: negativeZero))
+                    yield less((x: nan, y: negativeZero), (x: nan, y: zero))
+                }""");
+        assertThat(elements(program)).containsExactly(true, true, true, true, true, true, true, true, true, true, true,
+                true, true, true);
+    }
+
     /**
      * Checks a script with the runtime library, lowers and resolves it, prints both forms, and links it.
      */
     @Nonnull
     private static ExecutableProgram link(@Nonnull final Path scripts, @Nonnull final String name,
                                           @Nonnull final String text) throws Exception {
-        final Path script = scripts.resolve("test").resolve("compare").resolve(name + ".frlir");
+        return link(scripts, "test/compare", name, text);
+    }
+
+    /**
+     * Checks a script in the directory of its package, see {@link #link(Path, String, String)}.
+     *
+     * @param directory the directory of the package of the script, relative to the root of the scripts
+     */
+    @Nonnull
+    private static ExecutableProgram link(@Nonnull final Path scripts, @Nonnull final String directory,
+                                          @Nonnull final String name, @Nonnull final String text) throws Exception {
+        final Path script = scripts.resolve(directory).resolve(name + ".frlir");
         Files.createDirectories(script.getParent());
         Files.writeString(script, text);
         final IProgramFragment checked = FrlIrResources.runtimeLibrary()
                 .checkScripts(scripts)
-                .get(Path.of("test/compare/" + name + ".frlir"));
+                .get(Path.of(directory, name + ".frlir"));
         final IProgramFragment lowered = Lowering.lower(checked);
         final IResolvedProgramFragment resolved = Resolution.resolve(lowered);
         System.out.println("// ---- lowered program of " + name + " ----");
