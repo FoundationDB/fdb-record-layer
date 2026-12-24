@@ -641,6 +641,11 @@ public class YamlIntegrationTests {
     }
 
     @TestTemplate
+    public void filteredIndexOrPredicates(YamlTest.Runner runner) throws Exception {
+        runner.runYamsql("filtered-index-or-predicates.yamsql");
+    }
+
+    @TestTemplate
     public void selectWithoutFrom(YamlTest.Runner runner) throws Exception {
         runner.runYamsql("select-without-from.yamsql");
     }
