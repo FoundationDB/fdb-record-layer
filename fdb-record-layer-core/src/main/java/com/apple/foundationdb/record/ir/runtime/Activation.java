@@ -664,16 +664,19 @@ final class Activation {
     }
 
     /**
-     * The vars of one block on the path of a continuation: the values of the vars that the block declared before its
-     * position, and the inputs of the statements before its position that read vars, see {@link #record}. The byte form
+     * The vars of one block on the path of a continuation: the values of the live vars that the block declared before
+     * its position, and the inputs of the statements before its position that the replay computes again and that read
+     * vars, see {@link #record} and {@link Liveness}. The byte form
      * is a tuple of two tuples: the tuple forms of the values in the order of the slots, and for each statement with
      * inputs, its index and the tuple forms of its inputs in the order of {@link #varReads}.
      *
      * @param next the index of the next statement of the block in the continuation: the vars before it have values
      * @param values the values of the vars, in the order of their slots
      * @param inputs the inputs of the statements, by the index of the statement
+     * @param liveness what the continuation of the block needs at its position
      */
-    private record VarData(int next, @Nonnull List<Object> values, @Nonnull Map<Integer, Object[]> inputs) {
+    private record VarData(int next, @Nonnull List<Object> values, @Nonnull Map<Integer, Object[]> inputs,
+                           @Nonnull Liveness liveness) {
         /**
          * The tuple of a block without vars and without inputs, which a new run of a block has.
          */
@@ -681,25 +684,36 @@ final class Activation {
         static final Tuple NONE = Tuple.from(Tuple.from(), Tuple.from());
 
         /**
+         * Returns the liveness of a block at a position, which the encoding and the decoding compute alike.
+         */
+        @Nonnull
+        private static Liveness liveness(@Nonnull final Environment environment, final int next,
+                                         final boolean isLast) {
+            return Liveness.of(environment.statements, environment.firstLetSlot, next, isLast);
+        }
+
+        /**
          * Returns the tuple form of the vars of a block at a position, with the values that the continuation copied.
          *
          * @param environment the environment of the block
          * @param next the index of the next statement of the block in the continuation
+         * @param isLast whether the block is the last one of the path, see {@link Liveness#of}
          * @param values the values of the vars of the block when the continuation was created, by slot
          */
         @Nonnull
-        static Tuple encode(@Nonnull final Environment environment, final int next, @Nonnull final Object[] values,
-                            @Nonnull final ExecutableProgram program) {
+        static Tuple encode(@Nonnull final Environment environment, final int next, final boolean isLast,
+                            @Nonnull final Object[] values, @Nonnull final ExecutableProgram program) {
+            final Liveness liveness = liveness(environment, next, isLast);
             final List<Object> encodedValues = new ArrayList<>();
             for (final VarSlot varSlot : varSlots(environment.statements, environment.firstLetSlot)) {
-                if (varSlot.statementIndex() < next) {
+                if (varSlot.statementIndex() < next && liveness.isLiveVar(varSlot.slot())) {
                     encodedValues.add(TupleValues.encode(varSlot.type(), values[varSlot.slot()], program));
                 }
             }
             final List<Object> encodedInputs = new ArrayList<>();
             for (int i = 0; i < Math.min(next, environment.inputs.length); i++) {
                 final Object[] inputs = environment.inputs[i];
-                if (inputs != null) {
+                if (inputs != null && liveness.keepsInputs(i)) {
                     final List<IResolvedLocalReferenceFragment> reads = varReads(environment, i);
                     final List<Object> encoded = new ArrayList<>(inputs.length);
                     for (int j = 0; j < inputs.length; j++) {
@@ -716,16 +730,18 @@ final class Activation {
          *
          * @param environment the environment of the block, which the replay has just created
          * @param next the index of the next statement of the block in the continuation
+         * @param isLast whether the block is the last one of the path, see {@link Liveness#of}
          */
         @Nonnull
         static VarData decode(@Nonnull final Activation activation, @Nonnull final Environment environment,
-                              final int next, @Nonnull final Tuple vars) {
+                              final int next, final boolean isLast, @Nonnull final Tuple vars) {
             final ExecutableProgram program = activation.execution.program();
+            final Liveness liveness = liveness(environment, next, isLast);
             final Tuple encodedValues = vars.getNestedTuple(0);
             final List<Object> values = new ArrayList<>();
             int position = 0;
             for (final VarSlot varSlot : varSlots(environment.statements, environment.firstLetSlot)) {
-                if (varSlot.statementIndex() < next) {
+                if (varSlot.statementIndex() < next && liveness.isLiveVar(varSlot.slot())) {
                     values.add(TupleValues.decode(varSlot.type(), encodedValues.get(position++), program));
                 }
             }
@@ -743,7 +759,7 @@ final class Activation {
                 }
                 inputs.put(index, decoded);
             }
-            return new VarData(next, values, inputs);
+            return new VarData(next, values, inputs, liveness);
         }
 
         /**
@@ -766,12 +782,13 @@ final class Activation {
         }
 
         /**
-         * Writes the values of the vars of the block to their slots.
+         * Writes the values of the live vars of the block to their slots. A dead var keeps no value, since nothing
+         * reads it after the position, see {@link Liveness}.
          */
         void restoreValues(@Nonnull final Environment environment) {
             int position = 0;
             for (final VarSlot varSlot : varSlots(environment.statements, environment.firstLetSlot)) {
-                if (varSlot.statementIndex() < next) {
+                if (varSlot.statementIndex() < next && liveness.isLiveVar(varSlot.slot())) {
                     environment.slots[varSlot.slot()] = values.get(position++);
                 }
             }
@@ -824,10 +841,10 @@ final class Activation {
     private CompletableFuture<Void> replay(@Nonnull final Environment environment, final int next,
                                            @Nonnull final Tuple vars, @Nonnull final Tuple continuation,
                                            final int position, @Nonnull final List<Runnable> varValues) {
-        final VarData data = VarData.decode(this, environment, next, vars);
-        varValues.add(() -> data.restoreValues(environment));
         // before the last block of the path, the statement before the next one started the next block of the path
         final boolean isLast = position == continuation.size();
+        final VarData data = VarData.decode(this, environment, next, isLast, vars);
+        varValues.add(() -> data.restoreValues(environment));
         return computeLets(environment, isLast ? next : next - 1, data).thenCompose(atStatement -> {
             if (isLast) {
                 top = atStatement;
@@ -845,7 +862,8 @@ final class Activation {
     /**
      * Computes the {@code let}s of a block again, up to a statement, and skips the other statements. A {@code let}
      * that read vars is computed with the values that the vars had then, see {@link #record}. A var is not computed
-     * again: its slot gets the value from the continuation at the end of the replay.
+     * again: its slot gets the value from the continuation at the end of the replay. A {@code let} that nothing after
+     * the position reads is not computed either, see {@link Liveness}: its slot stays empty.
      *
      * @param data the values of the vars of the block and the inputs of its statements
      * @return a future of the environment of the block at the statement
@@ -856,7 +874,10 @@ final class Activation {
         Environment current = environment;
         while (current.next < limit) {
             final IStatementFragment statement = current.statements.get(current.next);
-            if (statement instanceof IResolvedLetFragment let) {
+            if (statement instanceof IResolvedLetFragment && !data.liveness().isReplayedLet(current.next)) {
+                // nothing after the position reads the let, see Liveness
+                current = current.advanceAfterLet();
+            } else if (statement instanceof IResolvedLetFragment let) {
                 top = current;
                 data.restoreInputs(current, current.next);
                 final CompletableFuture<Object> value = evaluate(let.expression());
@@ -1881,12 +1902,14 @@ final class Activation {
             final List<Object> items = new ArrayList<>(path.size() + 2);
             items.add(streamBlockHash);
             items.add(nexts[0]);
-            items.add(vars(0, nexts[0]));
+            // the run continues at the position of the last block, unless a frame of a new run of a block replaces it
+            final int lastBlock = lastFrame == null ? last : -1;
+            items.add(vars(0, nexts[0], lastBlock == 0));
             for (int i = 1; i < last; i++) {
-                items.add(frame(i, nexts[i]));
+                items.add(frame(i, nexts[i], false));
             }
             if (last > 0) {
-                items.add(lastFrame == null ? frame(last, nexts[last]) : lastFrame);
+                items.add(lastFrame == null ? frame(last, nexts[last], true) : lastFrame);
             }
             return ByteString.copyFrom(Tuple.fromList(items).pack());
         }
@@ -1895,17 +1918,17 @@ final class Activation {
          * Returns the tuple of the vars of a block on the path, see {@link VarData}.
          */
         @Nonnull
-        private Tuple vars(final int index, final int next) {
-            return VarData.encode(path.get(index), next, slots.get(index), program);
+        private Tuple vars(final int index, final int next, final boolean isLast) {
+            return VarData.encode(path.get(index), next, isLast, slots.get(index), program);
         }
 
         /**
          * Returns the nested tuple of a block on the path that the run is in, which ends with the tuple of its vars.
          */
         @Nonnull
-        private Tuple frame(final int index, final int next) {
+        private Tuple frame(final int index, final int next, final boolean isLast) {
             final Environment environment = path.get(index);
-            final Tuple vars = vars(index, next);
+            final Tuple vars = vars(index, next, isLast);
             final Owner owner = environment.owner;
             if (owner instanceof Branch branch) {
                 return Tuple.from(FrameKind.BRANCH.ordinal(), next, branch.blockIndex(), vars);

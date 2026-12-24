@@ -1545,6 +1545,25 @@ class ExecutionTest extends FDBRecordStoreTestBase {
     }
 
     @Test
+    void executeResumeComputesLiveLetWithOldValueOfDeadVar() throws Exception {
+        // after the first yield, nothing reads v, so the continuation does not store it; a reads v, and the second
+        // yield reads a, so a resume computes a again, with the value that v had when a read it, not with 100
+        final ExecutableProgram program = link(EXTERNS + """
+                let t = stream {
+                    var v = plus(1, 2)
+                    let a = v
+                    v = 100
+                    let b = plus(3, 4)
+                    yield b
+                    yield a
+                    yield plus(a, 1)
+                }
+                t""");
+        assertThat(elements(results(program))).containsExactly(7, 3, 4);
+        assertResumesAfterEveryResult(program);
+    }
+
+    @Test
     void executePackLoopAssignsVar() throws Exception {
         // each copy of the block adds the value of its field
         assertThat(run(EXTERNS + """
