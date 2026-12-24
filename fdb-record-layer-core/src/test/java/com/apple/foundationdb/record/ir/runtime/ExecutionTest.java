@@ -1524,6 +1524,27 @@ class ExecutionTest extends FDBRecordStoreTestBase {
     }
 
     @Test
+    void executeSharedClosureInStreamResumesAfterEveryResult() throws Exception {
+        // the record variant returns early, so its calls stay calls of the closure of one let of the program, which
+        // the stream block uses in each value case; a resume runs the call again for the rest
+        TestExterns.putTable("record rows", ImmutableMap.of(1, 1, 2, 5, 3, 3, 4, 0));
+        final ExecutableProgram program = link(EXTERNS + SAME_RECORDS + """
+                let t = stream {
+                    consume table("record rows") {
+                        case .value(row):
+                            if eq((k: row.key), (k: row.value)) {
+                                yield row.key
+                            }
+                        case .stopped(reason):
+                            yield break reason
+                    }
+                }
+                t""");
+        assertThat(elements(results(program))).containsExactly(1, 3);
+        assertResumesAfterEveryResult(program);
+    }
+
+    @Test
     void executePackLoopAssignsVar() throws Exception {
         // each copy of the block adds the value of its field
         assertThat(run(EXTERNS + """
@@ -1535,6 +1556,17 @@ class ExecutionTest extends FDBRecordStoreTestBase {
                     return total
                 }
                 sum((a: 1, b: 20, c: 300))""")).isEqualTo(321);
+    }
+
+    @Test
+    void executePackLoopWhoseBodyAlwaysReturns() throws Exception {
+        assertThat(run(EXTERNS + """
+                func first<each F>(_ r: record<repeat each F>) -> int {
+                    for x in repeat each r {
+                        return x
+                    }
+                }
+                first((a: 7, b: 8))""")).isEqualTo(7);
     }
 
     @Test

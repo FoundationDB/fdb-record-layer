@@ -2567,7 +2567,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
          * the fields at that position, of their types. Each copy becomes a block statement, which runs once, in order,
          * in a scope of its own, and which first declares the variables as lets of field accesses, see
          * {@link IBlockStatementFragment}. One more block statement holds all copies, so that the loop is one
-         * statement.
+         * statement. The copies after a copy that cannot complete normally, because it always returns, can never run,
+         * so the loop has no such copies.
          *
          * <p>At the definition of a template, a record of a pack has no known fields, see
          * {@code TypeInference.isPackRecord}. Then the visitor infers the block once, with the variables of the
@@ -2631,9 +2632,19 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                 });
             }
             final ImmutableList<Supplier<IStatementFragment>> built = copies.build();
-            return new PendingStatement(() -> new IBlockStatementFragment(new ICheckedBlockFragment(built.stream()
-                    .map(Supplier::get)
-                    .collect(ImmutableList.toImmutableList()))), null);
+            return new PendingStatement(() -> {
+                final ImmutableList.Builder<IStatementFragment> statements = ImmutableList.builder();
+                for (final Supplier<IStatementFragment> copy : built) {
+                    final IStatementFragment statement = copy.get();
+                    statements.add(statement);
+                    if (!((IBlockStatementFragment)statement).block().completesNormally()) {
+                        // a copy that always returns ends the loop, so the copies after it can never run, and a
+                        // block has no statement after one that cannot complete normally
+                        break;
+                    }
+                }
+                return new IBlockStatementFragment(new ICheckedBlockFragment(statements.build()));
+            }, null);
         }
 
         /**

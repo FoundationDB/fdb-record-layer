@@ -39,8 +39,10 @@ import java.util.function.Supplier;
  * the type of its field.
  *
  * <p>A block statement is a statement of control flow. A return, a yield, a break, and a continue in its block belong
- * to the function, the stream block, or the loop around it, as those in the block of an if do. Resolution resolves its
- * block as the block of an if, and the runtime runs it as the block of an if whose condition is true.</p>
+ * to the function, the stream block, or the loop around it, as those in the block of an if do. Its block needs a scope
+ * of its own only before lowering, which gives each variable a name that no other variable has. So lowering puts the
+ * statements of its block in its place, see {@code Linearization}, and a lowered program has no block statements.
+ * Resolution and the runtime still accept one, as the block of an if whose condition is true.</p>
  */
 @API(API.Status.EXPERIMENTAL)
 public final class IBlockStatementFragment implements IControlFlowFragment {

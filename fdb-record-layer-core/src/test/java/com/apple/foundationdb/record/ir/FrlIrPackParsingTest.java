@@ -125,6 +125,21 @@ class FrlIrPackParsingTest {
     }
 
     @Test
+    void parseProgramPackLoopWhoseBodyAlwaysReturnsHasOneCopy() {
+        // the copies after the first one could never run, and no statement can follow a return
+        final IProgramFragment program = parseProgram("""
+                func first<each F>(_ r: record<repeat each F>) -> int {
+                    for x in repeat each r {
+                        return x
+                    }
+                }
+                let f = first((a: 7, b: 8))""");
+        final IBlockStatementFragment loop =
+                (IBlockStatementFragment)calledFunction(program, "f").body().statements().get(0);
+        assertThat(loop.block().statements()).hasSize(1);
+    }
+
+    @Test
     void parseProgramPackLoopOverRecordWithoutFields() {
         final IProgramFragment program = parseProgram(COUNT + "let c = count(#record())");
         final IBlockStatementFragment loop =

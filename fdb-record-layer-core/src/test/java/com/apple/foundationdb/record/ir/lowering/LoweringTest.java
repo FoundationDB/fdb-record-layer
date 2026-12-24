@@ -28,6 +28,7 @@ import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
 import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
 import com.apple.foundationdb.record.ir.fragments.IContinueFragment;
 import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
+import com.apple.foundationdb.record.ir.fragments.IBlockStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IBreakFragment;
 import com.apple.foundationdb.record.ir.fragments.IVarFragment;
 import com.apple.foundationdb.record.ir.fragments.IWhileFragment;
@@ -59,6 +60,7 @@ import org.junit.jupiter.api.Test;
 
 import javax.annotation.Nonnull;
 import java.util.List;
+import java.util.regex.Pattern;
 
 import static com.apple.foundationdb.record.ir.FrlIrParsing.parseProgram;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -136,10 +138,9 @@ class LoweringTest {
         final IProgramFragment program = Lowering.replaceFunctions(checked);
         // the definition does not run, so it stays as it is
         assertThat(program.statements().get(1)).isSameAs(checked.statements().get(1));
-        final IFunctionCallFragment call =
-                (IFunctionCallFragment)((ILetFragment)program.statements().get(2)).expression();
+        final IFunctionCallFragment call = (IFunctionCallFragment)let(program, "y").expression();
         assertThat(call.arguments()).containsExactly(literal(5));
-        final IClosureFragment closure = (IClosureFragment)call.callee();
+        final IClosureFragment closure = hoistedClosure(program, call.callee());
         assertThat(closure.parameters()).containsExactly(new IClosureFragment.Parameter("x#1", INT));
         assertThat(closure.resultType()).isEqualTo(INT);
         final List<IStatementFragment> body = closure.body().statements();
@@ -156,10 +157,10 @@ class LoweringTest {
                 func id<T>(x: T) -> T { x }
                 let a = id(x: 5)
                 let b = id(x: "b")"""));
-        assertThat(callee(program.statements().get(1))).isEqualTo(new IClosureFragment(
+        assertThat(hoistedClosure(program, callee(let(program, "a")))).isEqualTo(new IClosureFragment(
                 ImmutableList.of(new IClosureFragment.Parameter("x#1", INT)), INT,
                 new ICheckedBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x#1", INT)))));
-        assertThat(callee(program.statements().get(2))).isEqualTo(new IClosureFragment(
+        assertThat(hoistedClosure(program, callee(let(program, "b")))).isEqualTo(new IClosureFragment(
                 ImmutableList.of(new IClosureFragment.Parameter("x#1", STRING)), STRING,
                 new ICheckedBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x#1", STRING)))));
     }
@@ -170,7 +171,7 @@ class LoweringTest {
                 func id<T>(x: T) -> T { x }
                 func pair<U>(y: U) -> [U] { [id(x: y), id(x: y)] }
                 let z = pair(y: 7)"""));
-        final IClosureFragment pair = (IClosureFragment)callee(program.statements().get(2));
+        final IClosureFragment pair = hoistedClosure(program, callee(let(program, "z")));
         assertThat(pair.type()).isEqualTo(new IFunctionType(false, ImmutableList.of(INT), new IArrayType(false, INT)));
         // each call of id in the copy of pair calls a copy of id for int
         final IArrayConstructorFragment array = (IArrayConstructorFragment)pair.body().statements().get(0);
@@ -270,11 +271,10 @@ class LoweringTest {
                 func twice(x: int) -> int { plus(x, x) }
                 let g = twice
                 let y = g(2)"""));
-        final IClosureFragment closure =
-                (IClosureFragment)((ILetFragment)program.statements().get(2)).expression();
+        final IClosureFragment closure = hoistedClosure(program, let(program, "g").expression());
         assertThat(closure.parameters()).containsExactly(new IClosureFragment.Parameter("x#1", INT));
         // a call of the variable stays a call of the variable
-        assertThat(callee(program.statements().get(3))).isEqualTo(new IVariableReferenceFragment("g#1", INT_TO_INT));
+        assertThat(callee(let(program, "y"))).isEqualTo(new IVariableReferenceFragment("g#1", INT_TO_INT));
     }
 
     @Test
@@ -293,15 +293,15 @@ class LoweringTest {
                     }
                 }
                 let s = mapAll(upstream: ints(), result: { x in plus(x, 1) })"""));
-        final IClosureFragment mapAll = (IClosureFragment)callee(program.statements().get(3));
+        final IClosureFragment mapAll = hoistedClosure(program, callee(let(program, "s")));
         final IStreamBlockFragment streamBlock = (IStreamBlockFragment)mapAll.body().statements().get(0);
         assertThat(streamBlock.elementType()).isEqualTo(INT);
         final IConsumeFragment consume = (IConsumeFragment)streamBlock.body().statements().get(0);
         assertThat(consume.stream()).isEqualTo(new IVariableReferenceFragment("upstream#1", new IStreamType(INT)));
         assertThat(consume.valueCase().binding()).contains("next#1");
         // the closure argument is a closure of the program, so its parameter gets a new name as well
-        final IClosureFragment result = (IClosureFragment)((IFunctionCallFragment)((ILetFragment)program
-                .statements().get(3)).expression()).arguments().get(1);
+        final IClosureFragment result =
+                (IClosureFragment)((IFunctionCallFragment)let(program, "s").expression()).arguments().get(1);
         assertThat(result.parameters()).containsExactly(new IClosureFragment.Parameter("x#1", INT));
     }
 
@@ -391,8 +391,114 @@ class LoweringTest {
                     return b
                 }
                 let p = pick(c: true, a: 1, b: 2)"""));
-        // the return in the if cannot leave the block of the call, so the call stays a call of the closure
-        assertThat(callee(program.statements().get(1))).isInstanceOf(IClosureFragment.class);
+        // the return in the if cannot leave the block of the call, so the call stays a call of the variable of the
+        // let of the closure, which therefore stays
+        assertThat(hoistedClosure(program, callee(let(program, "p")))).isInstanceOf(IClosureFragment.class);
+    }
+
+    @Test
+    void lowerSharesClosureOfFunctionThatReturnsEarly() {
+        final IProgramFragment program = Lowering.lower(parseProgram("""
+                func pick(c: boolean, a: int, b: int) -> int {
+                    if c {
+                        return a
+                    }
+                    return b
+                }
+                let p = pick(c: true, a: 1, b: 2)
+                let q = pick(c: false, a: 3, b: 4)"""));
+        // both calls call the variable of one let, which comes before the first call
+        assertThat(callee(let(program, "q"))).isEqualTo(callee(let(program, "p")));
+        assertThat(hoistedLets(program)).hasSize(1);
+        assertThat(program.statements().indexOf(hoistedLets(program).get(0)))
+                .isLessThan(program.statements().indexOf(let(program, "p")));
+    }
+
+    @Test
+    void lowerSharesInstancesOfTemplateForNestedRecords() {
+        // the instance for record<l: P, r: P> calls the instance for P twice; both return early, so both calls stay
+        // calls of one shared closure each, and the body of P is not copied into the outer instance
+        final IProgramFragment program = Lowering.lower(parseProgram("""
+                overloaded func eq<A, B>(_ a: A, _ b: B)
+                extern variant func eq<int, int>(_ a: int, _ b: int) -> boolean
+                variant<each F> func eq<record<repeat each F>, record<repeat each F>>(
+                        _ a: record<repeat each F>, _ b: record<repeat each F>) -> boolean {
+                    for (x, y) in repeat (each a, each b) {
+                        if eq(x, y) {
+                        } else {
+                            return false
+                        }
+                    }
+                    return true
+                }
+                let p = (x: 1, y: 2)
+                let same = eq((l: p, r: p), (l: p, r: p))"""));
+        final List<ILetFragment> lets = hoistedLets(program);
+        assertThat(lets).hasSize(2);
+        // the let of the instance for P comes first, since the closure of the outer instance names its variable
+        assertThat(lets.get(1).expression().toString()).contains(lets.get(0).name());
+    }
+
+    @Test
+    void lowerPutsStatementsOfBlockStatementsInEnclosingBlock() {
+        // the checker unrolls the pack loop into block statements, which lowering flattens, since the names of their
+        // variables are unique after the first step
+        final IProgramFragment program = Lowering.lowerWithoutInlining(parseProgram("""
+                extern func plus(_ a: int, _ b: int) -> int
+                func sum<each F>(_ r: record<repeat each F>) -> int {
+                    var total = 0
+                    for x in repeat each r {
+                        let y = plus(total, x)
+                        total = y
+                    }
+                    return total
+                }
+                let s = sum((a: 1, b: 2, c: 3))"""));
+        final List<IStatementFragment> body = hoistedClosure(program, callee(let(program, "s"))).body().statements();
+        assertThat(body).noneMatch(IBlockStatementFragment.class::isInstance);
+        // the var, then a let of the field, a let of the sum, and an assignment for each of the three fields, and the
+        // return
+        assertThat(body).hasSize(1 + 3 * 3 + 1);
+        assertThat(body.subList(1, 4)).extracting(statement -> statement.getClass().getSimpleName())
+                .containsExactly("ILetFragment", "ILetFragment", "IAssignmentFragment");
+    }
+
+    @Test
+    void lowerDropsLetOfFunctionWhoseCallsAreInlined() {
+        final IProgramFragment program = Lowering.lower(parseProgram("""
+                extern func plus(_ a: int, _ b: int) -> int
+                func addOne(x: int) -> int { plus(x, 1) }
+                let y = addOne(x: 5)
+                let z = addOne(x: 6)"""));
+        assertThat(hoistedLets(program)).isEmpty();
+    }
+
+    @Test
+    void lowerGivesLetOfFunctionTheSameNameEachTime() {
+        final String text = """
+                func pick(c: boolean, a: int, b: int) -> int {
+                    if c {
+                        return a
+                    }
+                    return b
+                }
+                let p = pick(c: true, a: 1, b: 2)""";
+        assertThat(hoistedLets(Lowering.lower(parseProgram(text))).get(0).name())
+                .isEqualTo(hoistedLets(Lowering.lower(parseProgram(text))).get(0).name())
+                .startsWith("pick#fn");
+    }
+
+    @Test
+    void lowerCopiesFunctionThatUsesVariableOfProgram() {
+        // the closure of near uses the variable limit of the program, so it cannot be the value of a let before the
+        // statement of its first reference; each reference gets a copy, as before
+        final IProgramFragment program = Lowering.replaceFunctions(parseProgram("""
+                extern func greater(_ a: int, _ b: int) -> boolean
+                let limit = 3
+                func near(x: int) -> boolean { greater(limit, x) }
+                let n = near(x: 2)"""));
+        assertThat(callee(let(program, "n"))).isInstanceOf(IClosureFragment.class);
+        assertThat(hoistedLets(program)).isEmpty();
     }
 
     @Test
@@ -596,6 +702,49 @@ class LoweringTest {
     @Nonnull
     private static IExpressionFragment callee(@Nonnull final IStatementFragment let) {
         return ((IFunctionCallFragment)((ILetFragment)let).expression()).callee();
+    }
+
+    /**
+     * Returns the let of the program whose variable has the given written name: lowering names it with the written
+     * name, {@code #}, and a number.
+     */
+    @Nonnull
+    private static ILetFragment let(@Nonnull final IProgramFragment program, @Nonnull final String writtenName) {
+        return program.statements()
+                .stream()
+                .filter(ILetFragment.class::isInstance)
+                .map(ILetFragment.class::cast)
+                .filter(let -> let.name().matches(Pattern.quote(writtenName) + "#[0-9]+"))
+                .findFirst()
+                .orElseThrow();
+    }
+
+    /**
+     * Returns the lets of the program that lowering puts for functions, whose variables have names with {@code #fn}.
+     */
+    @Nonnull
+    private static List<ILetFragment> hoistedLets(@Nonnull final IProgramFragment program) {
+        return program.statements()
+                .stream()
+                .filter(ILetFragment.class::isInstance)
+                .map(ILetFragment.class::cast)
+                .filter(let -> let.name().contains("#fn"))
+                .collect(ImmutableList.toImmutableList());
+    }
+
+    /**
+     * Returns the closure of the let of a function that a reference to its variable names.
+     */
+    @Nonnull
+    private static IClosureFragment hoistedClosure(@Nonnull final IProgramFragment program,
+                                                   @Nonnull final IExpressionFragment reference) {
+        final String name = ((IVariableReferenceFragment)reference).name();
+        return (IClosureFragment)hoistedLets(program)
+                .stream()
+                .filter(let -> let.name().equals(name))
+                .findFirst()
+                .orElseThrow()
+                .expression();
     }
 
     @Nonnull

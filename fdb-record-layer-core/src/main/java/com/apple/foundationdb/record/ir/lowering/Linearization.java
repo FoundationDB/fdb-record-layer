@@ -24,6 +24,7 @@ import com.apple.foundationdb.record.ir.fragments.ILetFragment;
 import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
 import com.apple.foundationdb.record.ir.fragments.IBreakFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
+import com.apple.foundationdb.record.ir.fragments.IBlockStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IIfFragment;
 import com.apple.foundationdb.record.ir.fragments.ILiteralFragment;
 import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
@@ -94,6 +95,15 @@ final class Linearization extends FragmentRewriter {
         return rebuildProgram(program, linearization.rewriteStatements(program.statements()));
     }
 
+    /**
+     * Linearizes statements. A block statement gives the statements of its block in its place, see
+     * {@link IBlockStatementFragment}: its block is a scope of its own only so that the checker can declare the same
+     * written names in each copy of the body of a pack loop, and the first step of lowering gives each variable a name
+     * that no other variable has. So the statements mean the same in the enclosing block, and they run once, in
+     * order, as in the block statement. The blocks of the block statements inside are flattened first, so none remains.
+     * A block in which each statement but the last can complete normally keeps that property, so the enclosing block
+     * stays a valid block.
+     */
     @Nonnull
     @Override
     protected List<IStatementFragment> rewriteStatements(@Nonnull final List<IStatementFragment> statements) {
@@ -103,7 +113,11 @@ final class Linearization extends FragmentRewriter {
             moved = new ArrayList<>();
             final IStatementFragment linearized = rewriteStatement(statement);
             rewritten.addAll(moved);
-            rewritten.add(linearized);
+            if (linearized instanceof IBlockStatementFragment blockStatement) {
+                rewritten.addAll(blockStatement.block().statements());
+            } else {
+                rewritten.add(linearized);
+            }
             moved = enclosing;
         }
         return rewritten.build();

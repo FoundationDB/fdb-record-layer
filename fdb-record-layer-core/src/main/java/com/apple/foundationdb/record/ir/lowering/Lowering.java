@@ -46,6 +46,13 @@ import com.apple.foundationdb.record.ir.fragments.IResolvedReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedStreamBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IVariableReferenceFragment;
+import com.apple.foundationdb.record.ir.fragments.IArrayType;
+import com.apple.foundationdb.record.ir.fragments.IFunctionType;
+import com.apple.foundationdb.record.ir.fragments.IGenericType;
+import com.apple.foundationdb.record.ir.fragments.IMetaType;
+import com.apple.foundationdb.record.ir.fragments.IRecordType;
+import com.apple.foundationdb.record.ir.fragments.IStreamType;
+import com.apple.foundationdb.record.ir.fragments.IType;
 import com.apple.foundationdb.record.ir.resolution.FragmentRewriter;
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
@@ -53,11 +60,15 @@ import com.google.common.collect.ImmutableList;
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 
 /**
  * Lowering, the phase of compilation after checking and loading. It replaces each reference to a function that FRL-IR
@@ -80,9 +91,13 @@ import java.util.Map;
  *     <li>At a function definition, it lowers the body of the function in the scope of the definition. So a reference
  *     in the body to a variable outside of the function gets the new name of that variable. The result is a closure
  *     with the parameters, the result type, and the lowered body of the function, which the pass keeps.</li>
- *     <li>At a reference to the function, it puts a copy of the kept closure, with the type arguments of the
- *     reference in place of the type parameters of the function, see {@link TypeSubstitution}. So a call of the
- *     function becomes a call of the closure, and a reference that is a value becomes the closure.</li>
+ *     <li>At a reference to the function, it puts the kept closure, with the type arguments of the reference in place
+ *     of the type parameters of the function, see {@link TypeSubstitution}. So a call of the function becomes a call
+ *     of the closure, and a reference that is a value becomes the closure. If the closure is closed, it uses no
+ *     variable outside of it, and if the type arguments contain no type parameter, the closure is the value of a
+ *     {@code let} before the statement of the program that refers to the function with these type arguments first,
+ *     and each such reference becomes a reference to the variable of the {@code let}, see
+ *     {@link #hoistedReference}. Otherwise, the reference becomes a copy of the closure.</li>
  * </ol>
  * FRL-IR has no forward references, so the pass reaches every definition before its references. A function of the
  * library is not in the program, so the pass lowers it at its first reference. A file of the library has only
@@ -111,6 +126,36 @@ public final class Lowering extends FragmentRewriter {
      */
     @Nonnull
     private final Map<IFunctionDefinitionFragment, IClosureFragment> closures = new IdentityHashMap<>();
+    /**
+     * Whether the closure of each function definition that the pass has lowered is closed: it uses no variable outside
+     * of it, see {@link FunctionFrame}. Only a closed closure can be the value of a {@code let} at the top of the
+     * program, see {@link #hoistedReference}.
+     */
+    @Nonnull
+    private final Map<IFunctionDefinitionFragment, Boolean> closed = new IdentityHashMap<>();
+    /**
+     * The functions whose bodies the pass is lowering, the innermost first.
+     */
+    @Nonnull
+    private Deque<FunctionFrame> frames = new ArrayDeque<>();
+    /**
+     * The reference to the variable of the {@code let} of each closed function definition, by the definition and the
+     * type arguments, see {@link #hoistedReference}.
+     */
+    @Nonnull
+    private final Map<IFunctionDefinitionFragment, Map<List<IType>, IVariableReferenceFragment>> hoisted =
+            new IdentityHashMap<>();
+    /**
+     * The names of the variables of these {@code let}s.
+     */
+    @Nonnull
+    private final Set<String> hoistedNames = new HashSet<>();
+    /**
+     * The {@code let}s of closed functions that the current statement of the program needs and that no statement
+     * before it has, in the order in which the pass made them, see {@link #lowerProgram}.
+     */
+    @Nonnull
+    private final List<IStatementFragment> pendingLets = new ArrayList<>();
 
     private Lowering() {
     }
@@ -156,12 +201,23 @@ public final class Lowering extends FragmentRewriter {
         return new Lowering().lowerProgram(program);
     }
 
+    /**
+     * Lowers the statements of a program. Before each statement, it puts the {@code let}s of the closed functions that
+     * the statement refers to for the first time, see {@link #hoistedReference}. A closure of such a {@code let} can
+     * refer to the variables of other such {@code let}s; the pass makes these first, so they come before it.
+     */
     @Nonnull
     private IProgramFragment lowerProgram(@Nonnull final IProgramFragment program) {
         enterScope();
-        final List<IStatementFragment> statements = rewriteStatements(program.statements());
+        final ImmutableList.Builder<IStatementFragment> statements = ImmutableList.builder();
+        for (final IStatementFragment statement : program.statements()) {
+            final IStatementFragment lowered = rewriteStatement(statement);
+            statements.addAll(pendingLets);
+            pendingLets.clear();
+            statements.add(lowered);
+        }
         exitScope();
-        return rebuildProgram(program, statements);
+        return rebuildProgram(program, statements.build());
     }
 
     /**
@@ -325,8 +381,81 @@ public final class Lowering extends FragmentRewriter {
         if (!(reference.function() instanceof IFunctionDefinitionFragment definition)) {
             return reference;
         }
-        return TypeSubstitution.of(definition.typeParameters(), reference.typeArguments())
-                .rewriteExpression(closureOf(definition));
+        final IClosureFragment closure = closureOf(definition);
+        final boolean isClosed = Objects.requireNonNull(closed.get(definition));
+        if (isClosed && reference.typeArguments().stream().noneMatch(Lowering::hasTypeParameter)) {
+            return hoistedReference(definition, reference.typeArguments(), closure);
+        }
+        if (!isClosed) {
+            // the copy uses variables outside of each function around the reference
+            frames.forEach(frame -> frame.isClosed = false);
+        }
+        return TypeSubstitution.of(definition.typeParameters(), reference.typeArguments()).rewriteExpression(closure);
+    }
+
+    /**
+     * Returns the reference to the variable of the {@code let} of a closed function with concrete type arguments. The
+     * value of the {@code let} is the closure of the function with the type arguments in place of the type
+     * parameters. The pass makes one such {@code let} for each function and list of type arguments, and puts it before
+     * the statement of the program that refers to them first, see {@link #lowerProgram}. The closure uses no variable
+     * of the program, so the {@code let} is in scope at each reference. Inlining then copies the closure into each
+     * call that it can inline, see {@link Inlining}, and {@link UnusedLets} drops the {@code let} if no reference
+     * remains. The calls that stay, such as a call of a closure that returns before its last statement, share the one
+     * closure.
+     *
+     * <p>The name of the variable is the name of the function, {@code #fn}, and a hash of the function and the type
+     * arguments in hexadecimal, so the same program gets the same names. Lowering gives other variables the name,
+     * {@code #}, and a decimal number, and a written name has no {@code #}, so no other variable has such a name.</p>
+     */
+    @Nonnull
+    private IVariableReferenceFragment hoistedReference(@Nonnull final IFunctionDefinitionFragment definition,
+                                                        @Nonnull final List<IType> typeArguments,
+                                                        @Nonnull final IClosureFragment closure) {
+        final Map<List<IType>, IVariableReferenceFragment> byTypeArguments =
+                hoisted.computeIfAbsent(definition, ignored -> new HashMap<>());
+        final IVariableReferenceFragment known = byTypeArguments.get(typeArguments);
+        if (known != null) {
+            return known;
+        }
+        final IExpressionFragment value =
+                TypeSubstitution.of(definition.typeParameters(), typeArguments).rewriteExpression(closure);
+        final String hash = Integer.toHexString(Objects.hash(definition, typeArguments));
+        String name = definition.name() + "#fn" + hash;
+        for (int index = 2; hoistedNames.contains(name); index++) {
+            // equal hashes of different functions or type arguments
+            name = definition.name() + "#fn" + hash + "x" + index;
+        }
+        hoistedNames.add(name);
+        pendingLets.add(new ILetFragment(name, value.type(), value));
+        final IVariableReferenceFragment variable = new IVariableReferenceFragment(name, value.type());
+        byTypeArguments.put(ImmutableList.copyOf(typeArguments), variable);
+        return variable;
+    }
+
+    /**
+     * Returns whether a type contains a type parameter, as the type arguments of a reference in a generic body can.
+     */
+    private static boolean hasTypeParameter(@Nonnull final IType type) {
+        if (type instanceof IGenericType) {
+            return true;
+        }
+        if (type instanceof IArrayType arrayType) {
+            return hasTypeParameter(arrayType.elementType());
+        }
+        if (type instanceof IRecordType recordType) {
+            return recordType.fields().stream().anyMatch(field -> hasTypeParameter(field.type()));
+        }
+        if (type instanceof IFunctionType functionType) {
+            return functionType.parameterTypes().stream().anyMatch(Lowering::hasTypeParameter)
+                    || hasTypeParameter(functionType.resultType());
+        }
+        if (type instanceof IStreamType streamType) {
+            return hasTypeParameter(streamType.elementType());
+        }
+        if (type instanceof IMetaType metaType) {
+            return hasTypeParameter(metaType.type());
+        }
+        return false;
     }
 
     @Nonnull
@@ -383,9 +512,12 @@ public final class Lowering extends FragmentRewriter {
             return closure;
         }
         final Deque<Map<String, String>> programScopes = scopes;
+        final Deque<FunctionFrame> programFrames = frames;
         scopes = new ArrayDeque<>();
+        frames = new ArrayDeque<>();
         final IClosureFragment lowered = lowerFunction(definition);
         scopes = programScopes;
+        frames = programFrames;
         return lowered;
     }
 
@@ -395,6 +527,8 @@ public final class Lowering extends FragmentRewriter {
      */
     @Nonnull
     private IClosureFragment lowerFunction(@Nonnull final IFunctionDefinitionFragment definition) {
+        final FunctionFrame frame = new FunctionFrame(scopes.size());
+        frames.push(frame);
         enterScope();
         final ImmutableList.Builder<IClosureFragment.Parameter> parameters = ImmutableList.builder();
         for (final IFunctionDefinitionFragment.Parameter parameter : definition.parameters()) {
@@ -402,8 +536,10 @@ public final class Lowering extends FragmentRewriter {
         }
         final IBlockFragment body = lowerBlock(definition.body());
         exitScope();
+        frames.pop();
         final IClosureFragment closure = new IClosureFragment(parameters.build(), definition.resultType(), body);
         closures.put(definition, closure);
+        closed.put(definition, frame.isClosed);
         return closure;
     }
 
@@ -457,12 +593,38 @@ public final class Lowering extends FragmentRewriter {
      */
     @Nonnull
     private String newNameOf(@Nonnull final String name) {
+        int depth = scopes.size();
         for (final Map<String, String> scope : scopes) {
+            depth--;
             final String newName = scope.get(name);
             if (newName != null) {
+                // a variable of a scope outside of a function makes the closure of that function not closed
+                for (final FunctionFrame frame : frames) {
+                    if (depth < frame.entryDepth) {
+                        frame.isClosed = false;
+                    }
+                }
                 return newName;
             }
         }
         throw new IllegalArgumentException("a reference must name a variable in scope");
+    }
+
+    /**
+     * A function whose body the pass is lowering. Its closure is closed if each name in it names a variable of the
+     * function, of the scopes of its parameters and its body, or the variable of the {@code let} of a closed function,
+     * see {@link #hoistedReference}. A name of a variable in a scope outside of it, and a copy of the closure of a
+     * function that is not closed, make it not closed.
+     */
+    private static final class FunctionFrame {
+        /**
+         * The number of scopes outside of the function: the scopes of the function are at this depth or deeper.
+         */
+        private final int entryDepth;
+        private boolean isClosed = true;
+
+        private FunctionFrame(final int entryDepth) {
+            this.entryDepth = entryDepth;
+        }
     }
 }
