@@ -43,8 +43,9 @@ import java.util.Set;
  * {@code <[U], U>} do not overlap.</p>
  *
  * <p>A record that consists of the fields of a pack, {@code record<repeat each F>}, is a variable too, which stands for
- * a record that is not nullable. Such a variable binds only a record or another variable, so a key
- * {@code <record<repeat each F>>} can be next to {@code <int>}, but not next to {@code <record<a: int>>}.</p>
+ * a record that is not nullable. Such a variable binds only a record that is not nullable, or an occurrence of another
+ * variable without the {@code ?}, so a key {@code <record<repeat each F>>} can be next to {@code <int>} and to
+ * {@code <T?>}, but not next to {@code <record<a: int>>}.</p>
  */
 final class VariantKeys {
     /**
@@ -209,8 +210,10 @@ final class VariantKeys {
             if (occurs(name, type)) {
                 return false;
             }
-            if (packs.contains(name) && !(type instanceof IRecordType) && variable(type) == null) {
-                // a pack stands for a record
+            if (packs.contains(name) && (type.isNullable()
+                    || (!(type instanceof IRecordType) && variable(type) == null))) {
+                // a pack stands for a record that is not nullable, so neither a nullable type nor an occurrence T? of
+                // a variable, which stands for a nullable type, fits it
                 return false;
             }
             bindings.put(name, type);
