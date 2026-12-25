@@ -143,14 +143,20 @@ vectorElementType
     | DOUBLE    # doubleVectorElementType
     ;
 
-// Every value states its number, `enum<RED = 0, GREEN = 1>`, because the numbers are part of how enum values are
-// stored and need not follow the order of the values.
+// `enum<RED = 0, GREEN = 1>`: each value has a name and a number. A value can leave out its number, as in C and Java:
+// it then has the number of the value before it plus 1, and the first value has 0. So `enum<RED, GREEN, BLUE>` is
+// `enum<RED = 0, GREEN = 1, BLUE = 2>`, and `enum<A = -1, B, C>` is `enum<A = -1, B = 0, C = 1>`. The names of the
+// values are distinct. Two values can have the same number, as aliases in protobuf with allow_alias, but only if their
+// numbers are written: such values are one value, since comparisons and the stored form use the number. The numbers
+// are part of how enum values are stored, also in continuations, which store the number of a value. So a new value
+// goes at the end of an enum whose numbers are left out, or its values state their numbers: a value in the middle
+// would change the numbers of the values after it.
 enumType
     : ENUM NL* LT NL* enumValue (NL* COMMA NL* enumValue)* NL* GT
     ;
 
 enumValue
-    : identifier NL* EQUAL NL* integer
+    : identifier (NL* EQUAL NL* integer)?
     ;
 
 // `function<int, string, bigint>` lists the parameter types followed by the result type; `(int, string) -> bigint`

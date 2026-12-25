@@ -2110,19 +2110,23 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         return new IPrimitiveType(IPrimitiveType.Kind.DOUBLE, false);
     }
 
+    /**
+     * Builds an enum type. A value without a number gets the number of the value before it plus 1, and the first value
+     * without a number before it gets 0, see {@code enumType} in the grammar.
+     */
     @Nonnull
     @Override
     public IEnumType visitEnumType(@Nonnull final FrlIrParser.EnumTypeContext ctx) {
-        return new IEnumType(false, ctx.enumValue()
-                .stream()
-                .map(this::visitEnumValue)
-                .collect(ImmutableList.toImmutableList()));
-    }
-
-    @Nonnull
-    @Override
-    public IEnumType.Value visitEnumValue(@Nonnull final FrlIrParser.EnumValueContext ctx) {
-        return new IEnumType.Value(name(ctx.identifier()), Integer.parseInt(ctx.integer().getText()));
+        final ImmutableList.Builder<IEnumType.Value> values = ImmutableList.builder();
+        long next = 0;
+        for (final FrlIrParser.EnumValueContext value : ctx.enumValue()) {
+            final long number = value.integer() == null ? next : Integer.parseInt(value.integer().getText());
+            Preconditions.checkArgument(number <= Integer.MAX_VALUE,
+                    "the number of an enum value that leaves out its number must fit in an int");
+            values.add(new IEnumType.Value(name(value.identifier()), (int)number));
+            next = number + 1;
+        }
+        return new IEnumType(false, values.build());
     }
 
     /**

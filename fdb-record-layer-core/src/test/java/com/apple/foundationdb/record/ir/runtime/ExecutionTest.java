@@ -38,6 +38,7 @@ import com.apple.foundationdb.tuple.Tuple;
 import com.apple.test.Tags;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import com.google.protobuf.Descriptors;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -1561,6 +1562,40 @@ class ExecutionTest extends FDBRecordStoreTestBase {
                 t""");
         assertThat(elements(results(program))).containsExactly(7, 3, 4);
         assertResumesAfterEveryResult(program);
+    }
+
+    @Test
+    void executeEnumValuesWithoutNumbersHaveNumbersFromZero() throws Exception {
+        final ExecutableProgram program = link("""
+                let t = stream {
+                    let r: enum<RED, GREEN, BLUE> = .RED
+                    let b: enum<RED, GREEN, BLUE> = .BLUE
+                    yield r
+                    yield b
+                }
+                t""");
+        assertThat(elements(results(program)))
+                .extracting(element -> ((Descriptors.EnumValueDescriptor)element).getNumber())
+                .containsExactly(0, 2);
+        assertResumesAfterEveryResult(program);
+    }
+
+    @Test
+    void executeResumeOfProgramWithChangedEnumIsRejected() throws Exception {
+        // YELLOW in the middle changes the number of BLUE from 2 to 3, so a continuation of the first program must not
+        // resume the second one: the stream block of the second program has another hash
+        final String program = """
+                let t = stream {
+                    let r: enum<%1$s> = .RED
+                    let b: enum<%1$s> = .BLUE
+                    yield r
+                    yield b
+                }
+                t""";
+        final byte[] continuation = continuationAfter(link(program.formatted("RED, GREEN, BLUE")), 0);
+        final ExecutableProgram changed = link(program.formatted("RED, YELLOW, GREEN, BLUE"));
+        assertThatThrownBy(() -> results(changed, continuation))
+                .hasStackTraceContaining("a continuation of a stream block can resume only that stream block");
     }
 
     @Test

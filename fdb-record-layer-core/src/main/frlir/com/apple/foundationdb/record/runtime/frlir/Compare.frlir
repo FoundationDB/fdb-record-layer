@@ -43,7 +43,7 @@ module Compare {
     // The result of compare. The numbers of the values are those of a comparison in Java, whose compare and compareTo
     // return -1, 0, or 1 for less, equal, and greater, and of Foundation's ComparisonResult in Swift and of Ordering in
     // Rust, which are enums with these numbers.
-    typealias ordering = enum<LESS = -1, EQUAL = 0, GREATER = 1>
+    typealias ordering = enum<LESS = -1, EQUAL, GREATER>
 
     overloaded func compare<A, B>(_ a: A, _ b: B)
 

@@ -32,8 +32,12 @@ import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /**
- * An enum type, {@code enum<RED = 0, GREEN = 1>}. Every value states its number, because the numbers are part of how
- * enum values are stored and need not follow the order of the values. Enum types have no name of their own.
+ * An enum type, {@code enum<RED = 0, GREEN = 1>}. Every value has a name and a number, because the numbers are part of
+ * how enum values are stored and need not follow the order of the values. The text of a program can leave out the
+ * numbers, see {@code enumType} in the grammar, but the fragment always holds them, so {@code enum<RED, GREEN>} and
+ * {@code enum<RED = 0, GREEN = 1>} are the same type. The names of the values are distinct. Two values can have the same
+ * number, as aliases: comparisons and the stored form use the number, so such values are one value. Enum types have no
+ * name of their own.
  */
 @API(API.Status.EXPERIMENTAL)
 public final class IEnumType implements IType {
@@ -47,12 +51,14 @@ public final class IEnumType implements IType {
      * Creates an enum type.
      *
      * @param isNullable whether values of this type can be null
-     * @param values the values in order; there is at least one
+     * @param values the values in order, with distinct names; there is at least one
      */
     public IEnumType(final boolean isNullable, @Nonnull final List<Value> values) {
         this.isNullable = isNullable;
         this.values = ImmutableList.copyOf(values);
         Preconditions.checkArgument(!values.isEmpty(), "an enum type needs at least one value");
+        Preconditions.checkArgument(this.values.stream().map(Value::name).distinct().count() == this.values.size(),
+                "the values of an enum type must have distinct names");
     }
 
     @Override

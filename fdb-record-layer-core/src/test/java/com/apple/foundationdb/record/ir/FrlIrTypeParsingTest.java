@@ -160,6 +160,13 @@ class FrlIrTypeParsingTest {
             "function<()>                         | () -> void",
             "record<`ID`(1): bigint>              | record<ID(1): bigint>",
             "enum<`RED` = 0>                      | enum<RED = 0>",
+            // a value without a number has the number of the value before it plus 1, and the first value has 0
+            "enum<RED>                            | enum<RED = 0>",
+            "enum<RED, GREEN, BLUE>               | enum<RED = 0, GREEN = 1, BLUE = 2>",
+            "enum<A = 5, B, C = 1, D>             | enum<A = 5, B = 6, C = 1, D = 2>",
+            "enum<A = -1, B, C>?                  | enum<A = -1, B = 0, C = 1>?",
+            // two values with a written number can be aliases
+            "enum<A = 1, B = 1>                   | enum<A = 1, B = 1>",
     })
     void parseTypeEquivalentSpellingsCreateEqualTypes(@Nonnull final String text, @Nonnull final String canonical) {
         assertThat(parseType(text)).isEqualTo(parseType(canonical));
@@ -240,7 +247,9 @@ class FrlIrTypeParsingTest {
             // malformed vectors
             "vector<int, 3>", "vector<float>", "vector<3, float>", "vector<float, -3>",
             // malformed enums
-            "enum<>", "enum<RED>", "enum<RED = x>", "enum E<RED = 0>",
+            "enum<>", "enum<RED = x>", "enum E<RED = 0>",
+            // the names of the values are distinct, and an implicit number must fit in an int
+            "enum<RED, RED>", "enum<RED = 0, `RED` = 1>", "enum<A = 2147483647, B>",
             // malformed functions
             "function<>", "(int) ->", "(int,) -> int", "int -> int",
             // void is only a result type, and it is never nullable
