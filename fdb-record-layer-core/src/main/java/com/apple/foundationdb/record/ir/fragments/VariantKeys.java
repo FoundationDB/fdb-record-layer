@@ -150,7 +150,12 @@ final class VariantKeys {
             if (a instanceof IMetaType metaA) {
                 return b instanceof IMetaType metaB && unify(metaA.type(), metaB.type());
             }
-            // a primitive, a vector, an enum, or an extern type, or a type parameter that is not a variable
+            if (a instanceof ITagType || a instanceof ITagsType) {
+                // the parts of two token types of the same kind unify one by one
+                return a.getClass().equals(b.getClass()) && unifyAll(IGenericType.parts(a), IGenericType.parts(b));
+            }
+            // a primitive, a vector, an enum, or an extern type, a union, or a type parameter that is not a variable;
+            // a union with type parameters is not supported yet, so two unions are the same type or not
             return a.equals(b);
         }
 
@@ -244,6 +249,9 @@ final class VariantKeys {
             }
             if (walked instanceof IMetaType metaType) {
                 return occurs(name, metaType.type());
+            }
+            if (walked instanceof IUnionType || walked instanceof ITagType || walked instanceof ITagsType) {
+                return IGenericType.parts(walked).stream().anyMatch(part -> occurs(name, part));
             }
             return false;
         }

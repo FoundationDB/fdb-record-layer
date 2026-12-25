@@ -206,6 +206,9 @@ public final class IOverloadedFunctionFragment implements IStatementFragment {
         if (type instanceof IMetaType metaType) {
             return new IMetaType(substitute(metaType.type(), typeArguments));
         }
+        if (type instanceof IUnionType || type instanceof ITagType || type instanceof ITagsType) {
+            return IGenericType.substitute(typeArguments, type);
+        }
         return type;
     }
 
@@ -234,6 +237,9 @@ public final class IOverloadedFunctionFragment implements IStatementFragment {
         }
         if (type instanceof IMetaType metaType) {
             return hasTypeParameterOtherThan(metaType.type(), names);
+        }
+        if (type instanceof IUnionType || type instanceof ITagType || type instanceof ITagsType) {
+            return IGenericType.parts(type).stream().anyMatch(part -> hasTypeParameterOtherThan(part, names));
         }
         return false;
     }

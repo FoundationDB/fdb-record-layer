@@ -22,6 +22,9 @@ package com.apple.foundationdb.record.ir.cascades;
 
 import com.apple.foundationdb.annotation.API;
 import com.apple.foundationdb.record.RecordCoreException;
+import com.apple.foundationdb.record.ir.fragments.IUnionType;
+import com.apple.foundationdb.record.ir.fragments.ITagType;
+import com.apple.foundationdb.record.ir.fragments.ITagsType;
 import com.apple.foundationdb.record.ir.fragments.IArrayType;
 import com.apple.foundationdb.record.ir.fragments.IEnumType;
 import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
@@ -112,6 +115,9 @@ public final class CascadesTypeConverter {
             return Type.Enum.fromValues(enumType.isNullable(), values);
         } else if (irType instanceof IStreamType streamType) {
             return new Type.Relation(toCascades(streamType.elementType()));
+        } else if (irType instanceof IUnionType || irType instanceof ITagType || irType instanceof ITagsType) {
+            throw new RecordCoreException("union types and the token types of unions are not Cascades types")
+                    .addLogInfo(LogMessageKeys.ACTUAL_TYPE, irType);
         }
         throw new RecordCoreException("FRL-IR type has no Cascades counterpart")
                 .addLogInfo(LogMessageKeys.ACTUAL_TYPE, irType);

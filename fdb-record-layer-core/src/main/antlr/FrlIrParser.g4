@@ -70,8 +70,16 @@ program
 // nullable type of a value where no context gives it, see `nullableConstructor`.
 //
 
+//
+// A regular union type, `int | string`, has the types between the bars as its members, see `unionType`. A member is not
+// nullable: the union states its nullability itself, `(int | string)?`, so `int? | string` is an error. In a function
+// type, a bar binds tighter than the arrow: `(int) -> int | string` returns an `int | string`, and a member that is a
+// function type needs parentheses, `((int) -> int) | string`. The token types `tag<…>` and `tags<…>` come before the
+// value types, so that `tag<U, T>` is the token type and not a named type with two type arguments.
 type
-    : valueType
+    : tagType
+    | tagsType
+    | valueType (BAR NL* valueType)*
     | streamType
     | metaType
     ;
@@ -84,6 +92,7 @@ valueType
 
 baseType
     : primitiveType
+    | unionType
     | recordType
     | arrayType
     | vectorType
@@ -123,6 +132,37 @@ recordField
     : (identifier (NL* LPAREN NL* INTEGER_LITERAL NL* RPAREN)? NL* COLON NL*)? type
     // the fields of a parameter pack, see `typeParameter`
     | REPEAT NL* EACH NL* pack=identifier
+    ;
+
+// A union type: a value of it is a value of one of its member types, with the tag of that member. A tagged union has an
+// enum type as its discriminator, and each member has a value of that enum as its tag, written as an enum literal:
+// `union<storeType> { .Restaurant: restaurantType, .Review: reviewType }`, where `storeType` is an enum such as
+// `enum<Restaurant, Review>`. The tags are distinct, also in their numbers. Two tags can have the same member type. A
+// regular union, `int | string`, has its member types as its tags, see `type`. The members are a set, so their order
+// does not matter, and a union of one member stays a union. A member type is not nullable, void, a stream type, a meta
+// type, or a token type, and a union that is a member of another union stays a member. A union is a subtype of another
+// one as a record is: a tagged union with the same discriminator and the same tags, whose member types are subtypes of
+// the member types of the same tags, and a regular union with the same member types. Union types are not Cascades
+// types. After the result type of a function, the braces of a union come before the braces of the body:
+// `func f() -> union<D> { .A: int } { … }`.
+unionType
+    : UNION NL* LT NL* type NL* GT NL* LBRACE NL* unionMember (NL* COMMA NL* unionMember)* NL* RBRACE
+    ;
+
+unionMember
+    : DOT NL* nameAfterDot NL* COLON NL* type
+    ;
+
+// `tag<U, T>` is the type of a token for one member of the union `U`, whose member type is `T`, and `tags<U, S>` the type
+// of a token for several members, whose sub-union is `S`. A function that takes a token learns the union and the member
+// type from it: `typeFilter<U, T>(_ records: stream<U>, _ member: tag<U, T>) -> stream<T>`. A token type is never
+// nullable.
+tagType
+    : TAG NL* LT NL* type NL* COMMA NL* type NL* GT
+    ;
+
+tagsType
+    : TAGS NL* LT NL* type NL* COMMA NL* type NL* GT
     ;
 
 // `[int]` is shorthand for `array<int>`, as in Swift.
@@ -1034,9 +1074,12 @@ literal
 identifier
     : IDENTIFIER
     | ESCAPED_IDENTIFIER
-    // contextual keywords, which are names wherever they do not expand a pack, as in Swift
+    // contextual keywords, which are names wherever they do not expand a pack, as in Swift, or write a union type
     | EACH
     | REPEAT
+    | UNION
+    | TAG
+    | TAGS
     ;
 
 // The name after a dot: a name, or a keyword without backticks, as in Swift. The dot says that a name follows, so a

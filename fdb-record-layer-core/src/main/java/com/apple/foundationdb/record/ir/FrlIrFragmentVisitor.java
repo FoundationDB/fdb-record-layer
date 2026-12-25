@@ -74,6 +74,9 @@ import com.apple.foundationdb.record.ir.fragments.IStreamType;
 import com.apple.foundationdb.record.ir.fragments.ISubscriptFragment;
 import com.apple.foundationdb.record.ir.fragments.ISwitchFragment;
 import com.apple.foundationdb.record.ir.fragments.IType;
+import com.apple.foundationdb.record.ir.fragments.ITagsType;
+import com.apple.foundationdb.record.ir.fragments.ITagType;
+import com.apple.foundationdb.record.ir.fragments.IUnionType;
 import com.apple.foundationdb.record.ir.fragments.ITypeAliasFragment;
 import com.apple.foundationdb.record.ir.fragments.ITypeDeclarationFragment;
 import com.apple.foundationdb.record.ir.fragments.IVariableReferenceFragment;
@@ -281,6 +284,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     /**
      * The message of a template that uses a variable of the body around it, see {@link IFunctionTemplateFragment}.
      */
+    private static final String NULLABLE_UNION_MEMBER =
+            "a member of a union is not nullable; the union states its nullability itself, as in (int | string)?";
     private static final String PACK_NOT_TYPE =
             "a parameter pack is a type only where it is expanded, as in record<repeat each F>";
     private static final String PACK_NOT_BOUND = "each parameter pack must occur in a parameter, or in the key of a "
@@ -1929,6 +1934,61 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         }
         Preconditions.checkArgument(!type.isNullable(), "a type can be made nullable only once");
         return type.withNullability(true);
+    }
+
+    /**
+     * Builds a type. Two or more value types between bars are the members of a regular union, which are not nullable:
+     * the union states its nullability itself, see {@code type} in the grammar.
+     */
+    @Nonnull
+    @Override
+    public IType visitType(@Nonnull final FrlIrParser.TypeContext ctx) {
+        if (ctx.valueType().size() < 2) {
+            return (IType)visit(ctx.getChild(0));
+        }
+        final ImmutableList.Builder<IType> members = ImmutableList.builder();
+        for (final FrlIrParser.ValueTypeContext member : ctx.valueType()) {
+            Preconditions.checkArgument(member.QUESTION() == null, NULLABLE_UNION_MEMBER);
+            members.add(visitValueType(member));
+        }
+        return IUnionType.regular(false, members.build());
+    }
+
+    /**
+     * Builds a tagged union type. The discriminator is an enum type, and each tag is a value of it, see
+     * {@code unionType} in the grammar.
+     */
+    @Nonnull
+    @Override
+    public IUnionType visitUnionType(@Nonnull final FrlIrParser.UnionTypeContext ctx) {
+        final IType discriminator = type(ctx.type());
+        Preconditions.checkArgument(discriminator instanceof IEnumType && !discriminator.isNullable(),
+                "the discriminator of a union is an enum type that is not nullable");
+        final IEnumType enumType = (IEnumType)discriminator;
+        final ImmutableList.Builder<IUnionType.Member> members = ImmutableList.builder();
+        for (final FrlIrParser.UnionMemberContext member : ctx.unionMember()) {
+            final String name = name(member.nameAfterDot());
+            final IEnumType.Value tag = enumType.values()
+                    .stream()
+                    .filter(value -> value.name().equals(name))
+                    .findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException(
+                            "the tag of a member of a union must be a value of the discriminator of the union"));
+            members.add(new IUnionType.Member(tag, type(member.type())));
+        }
+        return IUnionType.tagged(false, enumType, members.build());
+    }
+
+    @Nonnull
+    @Override
+    public ITagType visitTagType(@Nonnull final FrlIrParser.TagTypeContext ctx) {
+        return new ITagType(type(ctx.type(0)), type(ctx.type(1)));
+    }
+
+    @Nonnull
+    @Override
+    public ITagsType visitTagsType(@Nonnull final FrlIrParser.TagsTypeContext ctx) {
+        return new ITagsType(type(ctx.type(0)), type(ctx.type(1)));
     }
 
     @Nonnull

@@ -455,7 +455,7 @@ public final class Lowering extends FragmentRewriter {
         if (type instanceof IMetaType metaType) {
             return hasTypeParameter(metaType.type());
         }
-        return false;
+        return IGenericType.hasTypeParameter(type);
     }
 
     @Nonnull

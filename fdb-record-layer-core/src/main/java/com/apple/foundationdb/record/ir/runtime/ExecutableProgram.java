@@ -28,6 +28,9 @@ import com.apple.foundationdb.record.RecordCursor;
 import com.apple.foundationdb.record.cursors.LazyCursor;
 import com.apple.foundationdb.record.ir.JavaCoordinates;
 import com.apple.foundationdb.record.ir.cascades.CascadesTypeConverter;
+import com.apple.foundationdb.record.ir.fragments.IUnionType;
+import com.apple.foundationdb.record.ir.fragments.ITagType;
+import com.apple.foundationdb.record.ir.fragments.ITagsType;
 import com.apple.foundationdb.record.ir.fragments.IArrayType;
 import com.apple.foundationdb.record.ir.fragments.ILetFragment;
 import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
@@ -437,6 +440,8 @@ public final class ExecutableProgram {
         } else if (type instanceof IGenericType) {
             throw new FrlIrLinkingException("the code of a program cannot have type parameters, since lowering "
                     + "replaces the functions that FRL-IR defines");
+        } else if (type instanceof IUnionType || type instanceof ITagType || type instanceof ITagsType) {
+            throw new FrlIrLinkingException("union values and tokens of unions are not supported yet at run time");
         }
         // a vector and an extern type need no descriptor
     }

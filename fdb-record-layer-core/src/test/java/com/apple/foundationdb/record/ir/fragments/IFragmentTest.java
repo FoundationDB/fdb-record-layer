@@ -337,6 +337,15 @@ class IFragmentTest {
                 pinned(() -> new IFunctionType(false, ImmutableList.of(intType(), typeParameter("T")),
                         typeParameter("T").withNullability(true)), -2116708027),
                 pinned(() -> new IStreamType(intType()), -943587233),
+                pinned(() -> IUnionType.regular(false, ImmutableList.of(intType(), booleanType())), 683458924),
+                pinned(() -> IUnionType.regular(true, ImmutableList.of(booleanType(), intType())), 683280178),
+                pinned(() -> IUnionType.tagged(false, abEnum(), ImmutableList.of(
+                        new IUnionType.Member(new IEnumType.Value("A", 0), intType()),
+                        new IUnionType.Member(new IEnumType.Value("B", 1), intType()))), 196046361),
+                pinned(() -> new ITagType(IUnionType.regular(false, ImmutableList.of(intType(), booleanType())),
+                        intType()), 2001809835),
+                pinned(() -> new ITagsType(IUnionType.regular(false, ImmutableList.of(intType(), booleanType())),
+                        IUnionType.regular(false, ImmutableList.of(intType()))), -287060895),
                 pinned(() -> new IMetaType(intType()), 1355812644),
                 pinned(() -> new IFunctionDefinitionFragment.Parameter("x", typeParameter("T")), -1553751008),
                 pinned(() -> new IFunctionDefinitionFragment.Parameter(null, "x", intType()), -494753699),
@@ -2292,6 +2301,14 @@ class IFragmentTest {
     @Nonnull
     private static Arguments pinned(@Nonnull final Supplier<IFragment> builder, final int expectedHashCode) {
         return Arguments.of(builder.get(), builder.get(), expectedHashCode);
+    }
+
+    /**
+     * Returns the enum type {@code enum<A = 0, B = 1>}.
+     */
+    @Nonnull
+    private static IEnumType abEnum() {
+        return new IEnumType(false, ImmutableList.of(new IEnumType.Value("A", 0), new IEnumType.Value("B", 1)));
     }
 
     @Nonnull

@@ -37,7 +37,7 @@ import javax.annotation.Nonnull;
  */
 @API(API.Status.EXPERIMENTAL)
 public sealed interface IType extends IFragment permits IPrimitiveType, IRecordType, IArrayType, IVectorType, IEnumType,
-        IFunctionType, IStreamType, IMetaType, IGenericType, IExternType {
+        IFunctionType, IStreamType, IMetaType, IGenericType, IExternType, IUnionType, ITagType, ITagsType {
 
     /**
      * Returns whether values of this type can be null.
@@ -71,6 +71,9 @@ public sealed interface IType extends IFragment permits IPrimitiveType, IRecordT
      *     of the parameter type of this function, and the result type is a subtype of the other result type. So a
      *     function of this type takes each argument that a function of the other type takes.</li>
      *     <li>A meta type: the same type, because a token names exactly one type.</li>
+     *     <li>A tagged union: the same discriminator and the same tags, and each member type is a subtype of the other
+     *     member type of the same tag. A regular union: the same member types, since a member type is its tag.</li>
+     *     <li>A token type of a union, {@code tag<U, T>} or {@code tags<U, S>}: the same type.</li>
      * </ul>
      *
      * @param other the type that is expected

@@ -21,6 +21,9 @@
 package com.apple.foundationdb.record.ir;
 
 import com.apple.foundationdb.record.ir.Nullabilities.Nullability;
+import com.apple.foundationdb.record.ir.fragments.IUnionType;
+import com.apple.foundationdb.record.ir.fragments.ITagType;
+import com.apple.foundationdb.record.ir.fragments.ITagsType;
 import com.apple.foundationdb.record.ir.fragments.IArrayType;
 import com.apple.foundationdb.record.ir.fragments.IEnumType;
 import com.apple.foundationdb.record.ir.fragments.IFunctionFragment;
@@ -372,6 +375,9 @@ final class TypeInference {
         }
         if (type instanceof IMetaType metaType) {
             return dependsOnTypeParameters(metaType.type());
+        }
+        if (type instanceof IUnionType || type instanceof ITagType || type instanceof ITagsType) {
+            return IGenericType.parts(type).stream().anyMatch(TypeInference::dependsOnTypeParameters);
         }
         return false;
     }

@@ -298,6 +298,20 @@ public final class IGenericType implements IType {
             final IType typeArgument = substitute(arguments, metaType.type());
             return typeArgument == metaType.type() ? type : new IMetaType(typeArgument);
         }
+        if (type instanceof IUnionType unionType) {
+            return unionType.withMemberTypes(memberType -> substitute(arguments, memberType));
+        }
+        if (type instanceof ITagType tagType) {
+            final IType union = substitute(arguments, tagType.union());
+            final IType member = substitute(arguments, tagType.member());
+            return union == tagType.union() && member == tagType.member() ? type : new ITagType(union, member);
+        }
+        if (type instanceof ITagsType tagsType) {
+            final IType union = substitute(arguments, tagsType.union());
+            final IType subUnion = substitute(arguments, tagsType.subUnion());
+            final boolean isSame = union == tagsType.union() && subUnion == tagsType.subUnion();
+            return isSame ? type : new ITagsType(union, subUnion);
+        }
         // a primitive type, a vector type, an enum type, and an extern type have no type parameters
         return type;
     }
@@ -346,8 +360,64 @@ public final class IGenericType implements IType {
         if (type instanceof IMetaType metaType) {
             return occursIn(name, metaType.type());
         }
+        if (type instanceof IUnionType || type instanceof ITagType || type instanceof ITagsType) {
+            return parts(type).stream().anyMatch(part -> occursIn(name, part));
+        }
         // a primitive, an enum, an extern, or a vector type, which contains no type parameter
         return false;
+    }
+
+    /**
+     * Returns whether a type contains a type parameter, with or without the {@code ?}, also in one of its parts.
+     *
+     * @param type the type
+     * @return {@code true} if the type contains a type parameter
+     */
+    public static boolean hasTypeParameter(@Nonnull final IType type) {
+        if (type instanceof IGenericType) {
+            return true;
+        }
+        if (type instanceof IArrayType arrayType) {
+            return hasTypeParameter(arrayType.elementType());
+        }
+        if (type instanceof IRecordType recordType) {
+            return recordType.fields().stream().anyMatch(field -> hasTypeParameter(field.type()));
+        }
+        if (type instanceof IFunctionType functionType) {
+            return functionType.parameterTypes().stream().anyMatch(IGenericType::hasTypeParameter)
+                    || hasTypeParameter(functionType.resultType());
+        }
+        if (type instanceof IStreamType streamType) {
+            return hasTypeParameter(streamType.elementType());
+        }
+        if (type instanceof IMetaType metaType) {
+            return hasTypeParameter(metaType.type());
+        }
+        if (type instanceof IUnionType || type instanceof ITagType || type instanceof ITagsType) {
+            return parts(type).stream().anyMatch(IGenericType::hasTypeParameter);
+        }
+        return false;
+    }
+
+    /**
+     * Returns the types that a union type or a token type consists of: the member types of a union, and the two types
+     * of a token type.
+     *
+     * @param type a union type, a {@code tag} type, or a {@code tags} type
+     * @return its parts
+     */
+    @Nonnull
+    public static List<IType> parts(@Nonnull final IType type) {
+        if (type instanceof IUnionType unionType) {
+            return ImmutableList.copyOf(unionType.memberTypes());
+        }
+        if (type instanceof ITagType tagType) {
+            return ImmutableList.of(tagType.union(), tagType.member());
+        }
+        if (type instanceof ITagsType tagsType) {
+            return ImmutableList.of(tagsType.union(), tagsType.subUnion());
+        }
+        return ImmutableList.of();
     }
 
     /**
@@ -390,6 +460,9 @@ public final class IGenericType implements IType {
         }
         if (type instanceof IMetaType metaType) {
             return occursAsNullable(metaType.type(), names);
+        }
+        if (type instanceof IUnionType || type instanceof ITagType || type instanceof ITagsType) {
+            return parts(type).stream().anyMatch(part -> occursAsNullable(part, names));
         }
         // a primitive, an enum, an extern, or a vector type, which contains no type parameter
         return false;

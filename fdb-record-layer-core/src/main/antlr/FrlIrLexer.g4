@@ -103,6 +103,12 @@ AS         : 'as';
 // `identifier` in the parser.
 EACH       : 'each';
 REPEAT     : 'repeat';
+// `union` writes a tagged union type, `union<storeType> { .Restaurant: restaurantType }`, and `tag` and `tags` the types
+// of the tokens of its members, `tag<U, T>` and `tags<U, S>`. They are contextual keywords too: `union` is also the
+// name of a function of the library.
+UNION      : 'union';
+TAG        : 'tag';
+TAGS       : 'tags';
 
 // Literals that are keywords. `null` is a value of every nullable type, as in SQL: it stands for no value.
 TRUE  : 'true';
@@ -128,6 +134,8 @@ ARROW    : '->';
 MINUS    : '-';
 AT       : '@';
 DOT      : '.';
+// `|` separates the member types of a regular union type, `int | string`, see `type` in FrlIrParser.
+BAR      : '|';
 
 // The symbolic operators besides `<`, `>`, and `-`. A symbolic operator is a call of the function that an `@infix` or
 // a `@prefix` annotation gives it, see `expression` in FrlIrParser. `>=` is one token, so a generic type right before

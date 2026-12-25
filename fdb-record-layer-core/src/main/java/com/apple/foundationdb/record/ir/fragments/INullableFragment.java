@@ -65,7 +65,8 @@ public final class INullableFragment implements IExpressionFragment {
         final IType expressionType = expression.type();
         Preconditions.checkArgument(!expressionType.isNullable(), NULLABLE_VALUE);
         Preconditions.checkArgument(!expressionType.isVoid() && !(expressionType instanceof IStreamType)
-                && !(expressionType instanceof IMetaType), NON_NULLABLE_TYPE);
+                && !(expressionType instanceof IMetaType) && !(expressionType instanceof ITagType)
+                && !(expressionType instanceof ITagsType), NON_NULLABLE_TYPE);
         this.type = expressionType.withNullability(true);
     }
 

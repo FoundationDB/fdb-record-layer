@@ -64,7 +64,8 @@ public final class INullableFieldAccessFragment implements IExpressionFragment {
                 "a field access needs the ordinal of a field of the record");
         final IType fieldType = field().type();
         Preconditions.checkArgument(!fieldType.isVoid() && !(fieldType instanceof IStreamType)
-                        && !(fieldType instanceof IMetaType),
+                        && !(fieldType instanceof IMetaType) && !(fieldType instanceof ITagType)
+                        && !(fieldType instanceof ITagsType),
                 "a nullable field access needs a field whose type can be nullable");
         this.type = fieldType.withNullability(true);
     }
