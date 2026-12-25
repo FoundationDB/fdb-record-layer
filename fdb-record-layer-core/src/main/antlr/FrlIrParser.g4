@@ -337,8 +337,8 @@ overloadedFunctionDeclaration
 // arrays of the same element type, and a call with two `[string?]` arrays binds `T` to `string?`. The variant is a
 // generic function: a call of it has the types that its type parameters stand for as its type arguments. A body with a
 // call that depends on the type parameters makes the variant a template, as it makes a generic function one: the
-// checker checks the body again for each list of types that a call binds. No list of type arguments can fit the keys of two variants of one function: `<[T]>` cannot be
-// next to `<[int]>`, but it can be next to `<[T]?>` and to `<int>`.
+// checker checks the body again for each list of types that a call binds. No list of type arguments can fit the keys
+// of two variants of one function: `<[T]>` cannot be next to `<[int]>`, but it can be next to `<[T]?>` and to `<int>`.
 variantDefinition
     : (annotation NL*)* VARIANT NL* (typeParameters NL*)? variantSignature (NL* ARROW NL* type)? NL* block
     ;
@@ -701,9 +701,9 @@ whileLoop
 // the field, as a loop over a pack in Swift. `for (x, y) in repeat (each a, each b) { }` runs it once for each pair of
 // fields at the same position of `a` and `b`, which must have the same number of fields. A cross product needs nested
 // loops. The type of `x` can differ from field to field, so the checker checks the block once for each field: the loop
-// is unrolled into one block statement for each field, which runs once, in order, in a scope of its own. In a template, the records have the fields of packs,
-// which an instance knows. Outside of a template, each record must have a known record type. The block cannot contain
-// a break or a continue of the loop, but it can return.
+// is unrolled into one block statement for each field, which runs once, in order, in a scope of its own. In a
+// template, the records have the fields of packs, which an instance knows. Outside of a template, each record must
+// have a known record type. The block cannot contain a break or a continue of the loop, but it can return.
 packLoop
     : FOR NL* (variables+=identifier | LPAREN NL* variables+=identifier (NL* COMMA NL* variables+=identifier)+ NL* RPAREN)
         NL* IN NL* REPEAT NL*
