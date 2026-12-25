@@ -3575,7 +3575,11 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             }
             final List<TypeInference.Term> parts = TypeInference.tokenParts(token.type())
                     .orElseThrow(() -> new IllegalArgumentException(NARROWING_TOKEN));
-            inference.requireSubtype(value.type(), TypeInference.nullable(parts.get(0)), NARROWING_VALUE);
+            // the value is of the union or of its nullable version: the two types made nullable are equal, which
+            // leaves the nullability of the value as it is; a subtype requirement of the nullable union would make an
+            // open nullability of the value nullable, since that gives no nullability difference
+            inference.unify(TypeInference.nullable(value.type()), TypeInference.nullable(parts.get(0)),
+                    NARROWING_VALUE);
             return requireSubtypeOfExpected(new Inferred(TypeInference.nullable(parts.get(1)),
                     () -> new INarrowingFragment(value.builder().get(), token.builder().get())));
         }

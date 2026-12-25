@@ -1698,9 +1698,9 @@ class ExecutionTest extends FDBRecordStoreTestBase {
     }
 
     @Test
-    void linkStreamWhoseContinuationStoresUnionValueFailsUntilSupported() {
-        // the var is read after the yield, so a continuation must store it, and a union value has no tuple form yet
-        assertThatThrownBy(() -> link("""
+    void executeVarOfUnionTypeResumes() throws Exception {
+        // the var is read after the yield, so a continuation stores the union value in its tuple form
+        final ExecutableProgram program = link("""
                 let t = stream {
                     var v = #union<int | string, int>(5)
                     yield 1
@@ -1708,9 +1708,58 @@ class ExecutionTest extends FDBRecordStoreTestBase {
                         yield i
                     }
                 }
-                t"""))
-                .isInstanceOf(FrlIrLinkingException.class)
-                .hasMessageStartingWith("the type of a var must have a tuple form");
+                t""");
+        assertThat(elements(results(program))).containsExactly(1, 5);
+        assertResumesAfterEveryResult(program);
+    }
+
+    @Test
+    void executeConsumeWithStateOfUnionTypeResumes() throws Exception {
+        // the state of the consume is a union value, which a continuation stores
+        final ExecutableProgram program = link(EXTERNS + """
+                let t = stream {
+                    consume limited(3, 100) with last: (int | string)? = null {
+                        case .value(x):
+                            yield x
+                            continue #union<int | string, int>(x)
+                        case .end:
+                            if let l = last {
+                                if let i = l as int {
+                                    yield plus(i, 100)
+                                }
+                            }
+                        case .stopped(reason):
+                            yield break reason
+                    }
+                }
+                t""");
+        assertThat(elements(results(program))).containsExactly(1, 2, 3, 103);
+        assertResumesAfterEveryResult(program);
+    }
+
+    @Test
+    void executeGuardedConsumeOfUnionValuesResumes() throws Exception {
+        // the value case can yield before its end, so the continuation holds the element of a guarded consume
+        final ExecutableProgram program = link("""
+                let mixed = stream {
+                    yield #union<int | string, int>(1)
+                    yield #union<int | string, string>("a")
+                    yield #union<int | string, int>(2)
+                }
+                let t = stream {
+                    guarded consume mixed {
+                        case .value(u):
+                            yield 0
+                            if let i = u as int {
+                                yield i
+                            }
+                        case .stopped(reason):
+                            yield break reason
+                    }
+                }
+                t""");
+        assertThat(elements(results(program))).containsExactly(0, 1, 0, 0, 2);
+        assertResumesAfterEveryResult(program);
     }
 
     @Test

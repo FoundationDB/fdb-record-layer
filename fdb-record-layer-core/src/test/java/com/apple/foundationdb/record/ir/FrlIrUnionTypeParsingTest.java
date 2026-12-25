@@ -128,7 +128,6 @@ class FrlIrUnionTypeParsingTest {
             "union<enum<A = -1, B, C>> { .A: int, .C: int }?",
             "union<enum<`enum`>> { .`enum`: string }",
             "[int | string]",
-            "record<x: int | string, y: (bigint | double)?>",
             "tag<int | string, int>",
     })
     void parseTypeTextOfTypeGivesTheSameType(@Nonnull final String text) {
@@ -159,6 +158,11 @@ class FrlIrUnionTypeParsingTest {
             "union<enum<A>> { .A: meta<int> }",
             "int | stream<int>",
             "() | int",
+            // a field of a record is not of a union type or a token type, so that every record type is a Cascades type
+            "record<x: int | string>",
+            "record<x: (int | string)?>",
+            "record<x: [int | string]>",
+            "record<t: tag<int | string, int>>",
     })
     void parseTypeInvalidUnionFails(@Nonnull final String text) {
         assertThatThrownBy(() -> parseType(text)).isInstanceOf(IllegalArgumentException.class);
@@ -247,12 +251,11 @@ class FrlIrUnionTypeParsingTest {
     }
 
     @Test
-    void linkProgramWithRecordOfUnionFieldFailsUntilSupported() {
-        // a record is a protobuf message, and a union has no protobuf form yet
-        assertThatThrownBy(() -> ExecutableProgram.link(Resolution.resolve(Lowering.lower(
-                parseProgram("let p = (name: \"x\", item: #union<int | string, int>(5))")))))
-                .hasMessage("a record with a field of a union type or of a token type of a union is not supported yet "
-                        + "at run time");
+    void parseProgramRecordWithUnionFieldFails() {
+        // every record type is a Cascades type, and a union type is not one
+        assertThatThrownBy(() -> parseProgram("let p = (name: \"x\", item: #union<int | string, int>(5))"))
+                .hasMessage("a field of a record cannot be of a union type or of a token type of a union, also not as "
+                        + "the element type of an array, so that every record type is a Cascades type");
     }
 
     @Nonnull

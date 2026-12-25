@@ -28,6 +28,7 @@ import com.apple.foundationdb.record.ir.lowering.Lowering;
 import com.apple.foundationdb.record.ir.resolution.Resolution;
 import com.apple.foundationdb.tuple.Tuple;
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSet;
 import com.google.protobuf.ByteString;
 import com.google.protobuf.Message;
 import org.junit.jupiter.api.Test;
@@ -51,7 +52,8 @@ class TupleValuesTest {
             parseProgram("""
                     typealias color = enum<RED = 0, GREEN = 1>
                     let c: color = .GREEN
-                    let r = (id: 1, name: "a", tags: ["x", "y"], inner: (count: 2), missing: #nullable(3))"""))));
+                    let r = (id: 1, name: "a", tags: ["x", "y"], inner: (count: 2), missing: #nullable(3))
+                    let u = #union<union<enum<A, B>> { .A: record<id: int>, .B: string }>(.A, (id: 7))"""))));
 
     @Test
     void decodeOfEncodedValueGivesValueAgain() {
@@ -78,6 +80,26 @@ class TupleValuesTest {
     }
 
     @Test
+    void decodeOfEncodedUnionValueGivesValueAgain() {
+        // a union value is its tag and its member value; the tag tells the member type when the value is decoded
+        final IType tagged = parseType("union<enum<A, B>> { .A: int, .B: string }");
+        assertRoundTrip(tagged, new UnionValue(0, 5));
+        assertRoundTrip(tagged, new UnionValue(1, "s"));
+        assertRoundTrip(tagged.withNullability(true), null);
+        final IType regular = parseType("int | string");
+        assertRoundTrip(regular, new UnionValue(PROGRAM.typeIdentity(parseType("string")), "x"));
+        assertRoundTrip(parseType("[int | string]"), Arrays.asList(
+                new UnionValue(PROGRAM.typeIdentity(parseType("int")), 3), null));
+        // a member that is a record
+        final IRecordType member = (IRecordType)parseType("record<id: int>");
+        assertRoundTrip(valueType(2), new UnionValue(0, MessageValues.record(PROGRAM.typeRepository(),
+                PROGRAM.cascadesRecordType(member), ImmutableList.of(7))));
+        // a token of one member is its tag, and a token of several members the tuple of its tags
+        assertRoundTrip(parseType("tag<int | string, int>"), new TagToken(PROGRAM.typeIdentity(parseType("int"))));
+        assertRoundTrip(parseType("tags<" + tagged + ", " + tagged + ">"), new TagsToken(ImmutableSet.of(0L, 1L)));
+    }
+
+    @Test
     void hasTupleFormIsFalseForTypesWithoutValueToSave() {
         assertThat(TupleValues.hasTupleForm(valueType(1))).isTrue();
         assertThat(TupleValues.hasTupleForm(parseType("[record<a: int, b: [string?]>?]"))).isTrue();
@@ -88,6 +110,10 @@ class TupleValuesTest {
         assertThat(TupleValues.hasTupleForm(parseType("record<a: int, f: (int) -> int>"))).isFalse();
         assertThat(TupleValues.hasTupleForm(parseType("half"))).isFalse();
         assertThat(TupleValues.hasTupleForm(parseType("meta<int>"))).isFalse();
+        // a union value has a tuple form if each of its member values has one
+        assertThat(TupleValues.hasTupleForm(parseType("int | record<a: [string]>"))).isTrue();
+        assertThat(TupleValues.hasTupleForm(parseType("int | ((int) -> int)"))).isFalse();
+        assertThat(TupleValues.hasTupleForm(parseType("tag<int | string, int>"))).isTrue();
     }
 
     /**

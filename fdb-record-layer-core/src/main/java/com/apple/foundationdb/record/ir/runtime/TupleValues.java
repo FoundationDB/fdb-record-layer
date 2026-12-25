@@ -25,11 +25,16 @@ import com.apple.foundationdb.record.ir.fragments.IEnumType;
 import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
 import com.apple.foundationdb.record.ir.fragments.IRecordType;
 import com.apple.foundationdb.record.ir.fragments.IType;
+import com.apple.foundationdb.record.ir.fragments.ITagsType;
+import com.apple.foundationdb.record.ir.fragments.ITagType;
+import com.apple.foundationdb.record.ir.fragments.IUnionType;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordVersion;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
 import com.apple.foundationdb.tuple.Tuple;
 import com.apple.foundationdb.tuple.Versionstamp;
 import com.google.common.base.Preconditions;
+import com.google.common.collect.ImmutableSet;
+import com.google.common.collect.ImmutableList;
 import com.google.protobuf.ByteString;
 import com.google.protobuf.Descriptors;
 import com.google.protobuf.Message;
@@ -39,6 +44,8 @@ import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
+import java.util.Map;
 
 /**
  * The tuple form of the values of FRL-IR: an element of an FDB tuple for each value, chosen by the type of the value.
@@ -50,6 +57,10 @@ import java.util.List;
  *     <li>An enum value is its number.</li>
  *     <li>An array is a nested tuple of its elements, and a record is a nested tuple of its fields, in the order of the
  *     fields.</li>
+ *     <li>A union value is a nested tuple of its tag and of the tuple form of its member value, see
+ *     {@link UnionValue}. The tag tells the member type when the value is decoded: the enum value of that number for a
+ *     tagged union, and the member type of that identity for a regular union, see {@link TypeIdentities}.</li>
+ *     <li>A token of one member of a union is its tag, and a token of several members a nested tuple of its tags.</li>
  *     <li>{@code null} is {@code null}.</li>
  * </ul>
  * The other types have no tuple form: {@code half} and {@code void}, vectors, streams, functions, meta types, extern
@@ -79,7 +90,10 @@ final class TupleValues {
         if (type instanceof IRecordType recordType) {
             return recordType.fields().stream().allMatch(field -> hasTupleForm(field.type()));
         }
-        return false;
+        if (type instanceof IUnionType unionType) {
+            return unionType.memberTypes().stream().allMatch(TupleValues::hasTupleForm);
+        }
+        return type instanceof ITagType || type instanceof ITagsType;
     }
 
     /**
@@ -132,7 +146,40 @@ final class TupleValues {
             }
             return Tuple.fromList(encoded);
         }
+        if (type instanceof IUnionType unionType) {
+            final UnionValue union = (UnionValue)Objects.requireNonNull(RecordValues.datum(value));
+            return Tuple.from(union.tag(), encode(memberType(unionType, union.tag(), program), union.value(), program));
+        }
+        if (type instanceof ITagType) {
+            return ((TagToken)value).tag();
+        }
+        if (type instanceof ITagsType) {
+            return Tuple.fromList(ImmutableList.copyOf(((TagsToken)value).tags()));
+        }
         throw new IllegalArgumentException("only a value of a type with a tuple form has a tuple form");
+    }
+
+    /**
+     * Returns the member type of the tag of a union value: the member type of the enum value with the number of the
+     * tag in a tagged union, and the member type whose identity is the tag in a regular union.
+     */
+    @Nonnull
+    private static IType memberType(@Nonnull final IUnionType union, final long tag,
+                                    @Nonnull final ExecutableProgram program) {
+        if (union.isRegular()) {
+            return union.memberTypes()
+                    .stream()
+                    .filter(member -> program.typeIdentity(member) == tag)
+                    .findFirst()
+                    .orElseThrow(() -> new IllegalArgumentException("the tag of a union value is a tag of its union"));
+        }
+        return union.taggedMembers()
+                .entrySet()
+                .stream()
+                .filter(entry -> entry.getKey().number() == tag)
+                .map(Map.Entry::getValue)
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("the tag of a union value is a tag of its union"));
     }
 
     /**
@@ -194,6 +241,22 @@ final class TupleValues {
             }
             return MessageValues.record(program.typeRepository(), program.cascadesRecordType(recordType),
                     fieldValues);
+        }
+        if (type instanceof IUnionType unionType) {
+            final List<?> items = items(element);
+            Preconditions.checkArgument(items.size() == 2,
+                    "the tuple form of a union value has its tag and its member value");
+            final long tag = ((Number)Objects.requireNonNull(items.get(0))).longValue();
+            return new UnionValue(tag, decode(memberType(unionType, tag, program), items.get(1), program));
+        }
+        if (type instanceof ITagType) {
+            return new TagToken(((Number)element).longValue());
+        }
+        if (type instanceof ITagsType) {
+            return new TagsToken(items(element)
+                    .stream()
+                    .map(tag -> ((Number)Objects.requireNonNull(tag)).longValue())
+                    .collect(ImmutableSet.toImmutableSet()));
         }
         throw new IllegalArgumentException("only a value of a type with a tuple form has a tuple form");
     }

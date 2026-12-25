@@ -409,17 +409,6 @@ public final class ExecutableProgram {
     }
 
     /**
-     * Returns whether a type is a union type or a token type of a union, also as the element type of an array, which
-     * have no protobuf form yet.
-     */
-    private static boolean holdsUnion(@Nonnull final IType type) {
-        if (type instanceof IArrayType array) {
-            return holdsUnion(array.elementType());
-        }
-        return type instanceof IUnionType || type instanceof ITagType || type instanceof ITagsType;
-    }
-
-    /**
      * Returns the identity of a type, see {@link TypeIdentities}, which the program computes once for each type: the
      * tag of a member of a regular union.
      *
@@ -445,11 +434,6 @@ public final class ExecutableProgram {
             }
         } else if (type instanceof IRecordType record) {
             for (final IRecordType.Field field : record.fields()) {
-                if (holdsUnion(field.type())) {
-                    // a record is a protobuf message, and a union has no protobuf form yet
-                    throw new FrlIrLinkingException("a record with a field of a union type or of a token type of a "
-                            + "union is not supported yet at run time");
-                }
                 addTypes(field.type(), builder, cascadesTypes, seen);
             }
             final Type cascadesType = cascadesType(record);

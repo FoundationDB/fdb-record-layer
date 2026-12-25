@@ -223,6 +223,23 @@ class FrlIrUnionValueParsingTest {
     }
 
     @Test
+    void parseProgramNarrowingLeavesNullabilityOfValueAsItIs() {
+        // in a stream block, the statements share one inference, so the nullability of l is open at the narrowing;
+        // the narrowing must not make it nullable, since the if let gives l a type that is not nullable
+        final IProgramFragment program = parseProgram(STORE + """
+                extern func plus(_ a: int, _ b: int) -> int
+                let t = stream {
+                    let last: (int | string)? = #union<int | string, int>(3)
+                    if let l = last {
+                        if let i = l as int {
+                            yield plus(i, 100)
+                        }
+                    }
+                }""");
+        assertThat(Resolution.resolve(Lowering.lower(program)).statements()).isNotEmpty();
+    }
+
+    @Test
     void parseProgramInvalidTokensFail() {
         assertThatThrownBy(() -> parseProgram(STORE + "let t = #tag<storeRecord>(.Chef)"))
                 .hasMessage("a tag of a token must be a tag of its union, which is a tagged union");

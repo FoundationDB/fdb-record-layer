@@ -49,7 +49,8 @@ public final class IRecordType implements IType {
      * Creates a record type.
      *
      * @param isNullable whether values of this type can be null
-     * @param fields the fields in order; the named fields must have distinct names
+     * @param fields the fields in order; the named fields must have distinct names, and no field is of a union type or
+     *        of a token type of a union, also not as the element type of an array
      */
     public IRecordType(final boolean isNullable, @Nonnull final List<Field> fields) {
         this.isNullable = isNullable;
@@ -60,6 +61,19 @@ public final class IRecordType implements IType {
                 .collect(ImmutableList.toImmutableList());
         Preconditions.checkArgument(names.stream().distinct().count() == names.size(),
                 "the fields of a record must have distinct names");
+        Preconditions.checkArgument(this.fields.stream().noneMatch(field -> holdsUnion(field.type())),
+                "a field of a record cannot be of a union type or of a token type of a union, also not as the element "
+                        + "type of an array, so that every record type is a Cascades type");
+    }
+
+    /**
+     * Returns whether a type is a union type or a token type of a union, also as the element type of an array.
+     */
+    private static boolean holdsUnion(@Nonnull final IType type) {
+        if (type instanceof IArrayType arrayType) {
+            return holdsUnion(arrayType.elementType());
+        }
+        return type instanceof IUnionType || type instanceof ITagType || type instanceof ITagsType;
     }
 
     @Override
