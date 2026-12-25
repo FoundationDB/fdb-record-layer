@@ -231,6 +231,10 @@ final class TypeInference {
             "the fields of a record that expands packs must have distinct names and field numbers";
     private static final String CONCATENATION_MISMATCH =
             "the record that expands packs does not fit the type that its context requires";
+    private static final String TAG_OF_UNION = "a tag of a token must be a tag of its union, which is a tagged union";
+    private static final String TAG_MISMATCH = "the token does not fit the type that its context requires";
+    private static final String TAG_UNION_OPEN =
+            "the union of a token without type arguments must be known from its context by the end of the statement";
     private static final String CONCATENATION_OPEN =
             "the fields of a pack must be known by the end of the statement";
     private static final String AMBIGUOUS_VARIANT = "more than one variant of the overloaded function fits the call or "
@@ -263,6 +267,11 @@ final class TypeInference {
      */
     @Nonnull
     private final List<DeferredConcatenation> deferredConcatenations = new ArrayList<>();
+    /**
+     * The tokens of tags whose union comes from their context and is not known yet, see {@link #contextTag}.
+     */
+    @Nonnull
+    private final List<DeferredTag> deferredTags = new ArrayList<>();
 
     /**
      * The nullabilities of the terms of this inference, and their equalities and constraints.
@@ -347,6 +356,9 @@ final class TypeInference {
         if (pruned instanceof MetaTerm metaTerm) {
             return dependsOnTypeParameters(metaTerm.type());
         }
+        if (pruned instanceof TagTerm tagTerm) {
+            return dependsOnTypeParameters(tagTerm.union()) || dependsOnTypeParameters(tagTerm.member());
+        }
         return false;
     }
 
@@ -411,6 +423,9 @@ final class TypeInference {
             absorb(streamTerm.elementType());
         } else if (pruned instanceof MetaTerm metaTerm) {
             absorb(metaTerm.type());
+        } else if (pruned instanceof TagTerm tagTerm) {
+            absorb(tagTerm.union());
+            absorb(tagTerm.member());
         }
     }
 
@@ -460,6 +475,9 @@ final class TypeInference {
         }
         if (pruned instanceof MetaTerm metaTerm) {
             return isResolved(metaTerm.type());
+        }
+        if (pruned instanceof TagTerm tagTerm) {
+            return isResolved(tagTerm.union()) && isResolved(tagTerm.member());
         }
         // an open variable
         return false;
@@ -624,6 +642,78 @@ final class TypeInference {
     @Nonnull
     Term meta(@Nonnull final Term type) {
         return new MetaTerm(type);
+    }
+
+    /**
+     * Returns the term of the token of tags of a union whose union comes from the context of the token, as in
+     * {@code typeFilter(all, #tag(.Restaurant))}: {@code tag<vU, vT>}, or {@code tags<vU, vS>} for several tags. Once
+     * {@code vU} is a tagged union, a deferred requirement binds {@code vT} to the member type of the tag, or
+     * {@code vS} to the sub-union of the tags, see {@link #checkDeferredTags}. The union must be known by the end of
+     * the statement.
+     *
+     * @param tagNames the names of the tags, at least one, which are distinct
+     * @param isTags whether the token is for several members, {@code #tags}
+     * @return the term of the token
+     */
+    @Nonnull
+    Term contextTag(@Nonnull final List<String> tagNames, final boolean isTags) {
+        final Variable union = newVariable(Constraint.ANY);
+        final Variable member = newVariable(Constraint.ANY);
+        final DeferredTag tag = new DeferredTag(new VariableTerm(union, false), ImmutableList.copyOf(tagNames),
+                new VariableTerm(member, false), isTags);
+        deferredTags.add(tag);
+        remember(() -> deferredTags.remove(deferredTags.size() - 1));
+        return new TagTerm(isTags, tag.union(), tag.member());
+    }
+
+    /**
+     * Returns the term of the union that the token type of a term names, if the term denotes a token type whose union
+     * is known: the union of {@code tag<U, T>} or {@code tags<U, S>}.
+     *
+     * @param term the term
+     * @return the union, or empty if the term is not of a token type, or if its union is not known
+     */
+    @Nonnull
+    static Optional<IUnionType> tokenUnion(@Nonnull final Term term) {
+        return decompose(prune(term)) instanceof TagTerm tagTerm ? knownUnion(tagTerm.union()) : Optional.empty();
+    }
+
+    /**
+     * Returns the union type that a term denotes, without its nullability, if its structure is known, as for the value
+     * of a narrowing with a tag literal, {@code u by .X}, whose union must be known where the narrowing is written.
+     *
+     * @param term the term
+     * @return the union, not nullable, or empty if the term does not denote a known union
+     */
+    @Nonnull
+    static Optional<IUnionType> unionOf(@Nonnull final Term term) {
+        return knownUnion(term).map(union -> union.withNullability(false));
+    }
+
+    /**
+     * Returns the terms of the union and of the member type of a term of a token type: those of {@code U} and
+     * {@code T} for {@code tag<U, T>}, and of {@code U} and {@code S} for {@code tags<U, S>}.
+     *
+     * @param token the term of the token
+     * @return the two terms, the union first, or empty if the term does not denote a token type
+     */
+    @Nonnull
+    static Optional<List<Term>> tokenParts(@Nonnull final Term token) {
+        return decompose(prune(token)) instanceof TagTerm tagTerm
+                ? Optional.of(ImmutableList.of(tagTerm.union(), tagTerm.member()))
+                : Optional.empty();
+    }
+
+    /**
+     * Returns the union type that a term denotes, if its structure is known: a known union type, or a leaf of a union
+     * type, whose nullability can still be open.
+     */
+    @Nonnull
+    private static Optional<IUnionType> knownUnion(@Nonnull final Term term) {
+        final Term decomposed = decompose(prune(term));
+        return decomposed instanceof LeafTerm leafTerm && leafTerm.type() instanceof IUnionType union
+                ? Optional.of(union)
+                : Optional.empty();
     }
 
     /**
@@ -1009,6 +1099,12 @@ final class TypeInference {
             return decomposed instanceof MetaTerm metaTerm
                     && collectNullabilities(metaTerm.type(), metaType.type(), parts);
         }
+        if (shape instanceof ITagType || shape instanceof ITagsType) {
+            final List<IType> shapeParts = IGenericType.parts(shape);
+            return decomposed instanceof TagTerm tagTerm && tagTerm.isTags() == (shape instanceof ITagsType)
+                    && collectNullabilities(tagTerm.union(), shapeParts.get(0), parts)
+                    && collectNullabilities(tagTerm.member(), shapeParts.get(1), parts);
+        }
         if (!(decomposed instanceof LeafTerm leafTerm)) {
             return false;
         }
@@ -1046,6 +1142,9 @@ final class TypeInference {
             addNullabilityValues(streamType.elementType(), values);
         } else if (type instanceof IMetaType metaType) {
             addNullabilityValues(metaType.type(), values);
+        } else if (type instanceof ITagType || type instanceof ITagsType) {
+            // a token type has no nullability of its own, as a meta type
+            IGenericType.parts(type).forEach(part -> addNullabilityValues(part, values));
         } else {
             values.add(type.isNullable());
         }
@@ -1082,6 +1181,12 @@ final class TypeInference {
         }
         if (type instanceof IMetaType metaType) {
             return new IMetaType(shapeOf(metaType.type()));
+        }
+        if (type instanceof ITagType tagType) {
+            return new ITagType(shapeOf(tagType.union()), shapeOf(tagType.member()));
+        }
+        if (type instanceof ITagsType tagsType) {
+            return new ITagsType(shapeOf(tagsType.union()), shapeOf(tagsType.subUnion()));
         }
         return type.withNullability(false);
     }
@@ -1366,6 +1471,9 @@ final class TypeInference {
             bindDefaultTypes(streamTerm.elementType());
         } else if (pruned instanceof MetaTerm metaTerm) {
             bindDefaultTypes(metaTerm.type());
+        } else if (pruned instanceof TagTerm tagTerm) {
+            bindDefaultTypes(tagTerm.union());
+            bindDefaultTypes(tagTerm.member());
         }
     }
 
@@ -1465,6 +1573,7 @@ final class TypeInference {
             }
         }
         Preconditions.checkArgument(deferredConcatenations.isEmpty(), CONCATENATION_OPEN);
+        Preconditions.checkArgument(deferredTags.isEmpty(), TAG_UNION_OPEN);
         nullabilities.decide();
         commitByNullabilities(encoded);
     }
@@ -1508,6 +1617,11 @@ final class TypeInference {
         }
         if (pruned instanceof MetaTerm metaTerm) {
             return new IMetaType(resolve(metaTerm.type()));
+        }
+        if (pruned instanceof TagTerm tagTerm) {
+            return tagTerm.isTags()
+                    ? new ITagsType(resolve(tagTerm.union()), resolve(tagTerm.member()))
+                    : new ITagType(resolve(tagTerm.union()), resolve(tagTerm.member()));
         }
         // an open variable: no requirement of the statement determines it, and it has no default
         throw new IllegalArgumentException("the type cannot be inferred");
@@ -1752,6 +1866,10 @@ final class TypeInference {
         if (a instanceof MetaTerm metaA && b instanceof MetaTerm metaB) {
             return tryUnify(metaA.type(), metaB.type());
         }
+        if (a instanceof TagTerm tagA && b instanceof TagTerm tagB) {
+            return tagA.isTags() == tagB.isTags() && tryUnify(tagA.union(), tagB.union())
+                    && tryUnify(tagA.member(), tagB.member());
+        }
         return false;
     }
 
@@ -1839,6 +1957,11 @@ final class TypeInference {
         if (a instanceof MetaTerm metaA && b instanceof MetaTerm metaB) {
             // a token names exactly one type, so a meta type has no subtypes
             return tryUnify(metaA.type(), metaB.type());
+        }
+        if (a instanceof TagTerm tagA && b instanceof TagTerm tagB) {
+            // a token of a union has no subtypes either
+            return tagA.isTags() == tagB.isTags() && tryUnify(tagA.union(), tagB.union())
+                    && tryUnify(tagA.member(), tagB.member());
         }
         return false;
     }
@@ -2024,7 +2147,11 @@ final class TypeInference {
                 return failed;
             }
             // a concatenation can bind variables, which can make deferred subtype requirements checkable
-            final Optional<String> concatenated = checkDeferredConcatenations();
+            Optional<String> concatenated = checkDeferredConcatenations();
+            if (concatenated == null) {
+                // a token can bind its member type once its union is known
+                concatenated = checkDeferredTags();
+            }
             if (concatenated == null) {
                 return null;
             }
@@ -2089,7 +2216,7 @@ final class TypeInference {
      * Void, a stream type, and a meta type have none, see {@link #nullable}.
      */
     private static boolean canBeNullable(@Nonnull final Term decomposed) {
-        return !(decomposed instanceof StreamTerm || decomposed instanceof MetaTerm
+        return !(decomposed instanceof StreamTerm || decomposed instanceof MetaTerm || decomposed instanceof TagTerm
                 || (decomposed instanceof LeafTerm leafTerm && leafTerm.type().isVoid()));
     }
 
@@ -2185,6 +2312,9 @@ final class TypeInference {
         if (pruned instanceof MetaTerm metaTerm) {
             return occursAny(variables, metaTerm.type());
         }
+        if (pruned instanceof TagTerm tagTerm) {
+            return occursAny(variables, tagTerm.union()) || occursAny(variables, tagTerm.member());
+        }
         return false;
     }
 
@@ -2273,6 +2403,10 @@ final class TypeInference {
         if (type instanceof IMetaType metaType) {
             return new MetaTerm(new Known(metaType.type()));
         }
+        if (type instanceof ITagType || type instanceof ITagsType) {
+            final List<IType> parts = IGenericType.parts(type);
+            return new TagTerm(type instanceof ITagsType, new Known(parts.get(0)), new Known(parts.get(1)));
+        }
         return new LeafTerm(type.withNullability(false), nullability);
     }
 
@@ -2324,6 +2458,11 @@ final class TypeInference {
         }
         if (type instanceof IMetaType metaType) {
             return new MetaTerm(toTerm(metaType.type(), substitution));
+        }
+        if (type instanceof ITagType || type instanceof ITagsType) {
+            final List<IType> parts = IGenericType.parts(type);
+            return new TagTerm(type instanceof ITagsType, toTerm(parts.get(0), substitution),
+                    toTerm(parts.get(1), substitution));
         }
         return new Known(type);
     }
@@ -2405,6 +2544,66 @@ final class TypeInference {
         return fields;
     }
 
+    /**
+     * Binds the member type of the first token of tags whose union is known now, see {@link #contextTag}: the member
+     * type of the tag, or the sub-union of the tags.
+     *
+     * @return {@code null} if no token is ready, the empty optional if one was bound, or the message of the failure
+     */
+    @Nullable
+    @SuppressWarnings("PMD.AvoidReturningNull")
+    private Optional<String> checkDeferredTags() {
+        for (int index = 0; index < deferredTags.size(); index++) {
+            final DeferredTag tag = deferredTags.get(index);
+            final Optional<IUnionType> union = knownUnion(tag.union());
+            if (union.isPresent()) {
+                final int removedIndex = index;
+                deferredTags.remove(removedIndex);
+                remember(() -> deferredTags.add(removedIndex, tag));
+                final Optional<IType> member = tagMember(union.get(), tag.tagNames(), tag.isTags());
+                if (member.isEmpty()) {
+                    return Optional.of(TAG_OF_UNION);
+                }
+                return tryUnify(tag.member(), new Known(member.get())) ? Optional.empty() : Optional.of(TAG_MISMATCH);
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Returns the member type of a tag of a tagged union, or the sub-union of several tags of it.
+     *
+     * @param union the union
+     * @param tagNames the names of the tags, which are distinct
+     * @param isTags whether the result is the sub-union of the tags, and not the member type of one tag
+     * @return the member type or the sub-union, or empty if the union is not tagged, or if a name is not one of its
+     *         tags
+     */
+    @Nonnull
+    static Optional<IType> tagMember(@Nonnull final IUnionType union, @Nonnull final List<String> tagNames,
+                                     final boolean isTags) {
+        final Optional<IEnumType> discriminator = union.discriminator();
+        if (discriminator.isEmpty() || (!isTags && tagNames.size() != 1)) {
+            return Optional.empty();
+        }
+        final ImmutableList.Builder<IUnionType.Member> members = ImmutableList.builder();
+        for (final String name : tagNames) {
+            final Optional<IEnumType.Value> tag = discriminator.get().values()
+                    .stream()
+                    .filter(value -> value.name().equals(name))
+                    .findFirst();
+            final Optional<IType> member = tag.flatMap(union::memberType);
+            if (member.isEmpty()) {
+                return Optional.empty();
+            }
+            if (!isTags) {
+                return member;
+            }
+            members.add(new IUnionType.Member(tag.get(), member.get()));
+        }
+        return Optional.of(IUnionType.tagged(false, discriminator.get(), members.build()));
+    }
+
     private static boolean hasDistinctNamesAndNumbers(@Nonnull final List<FieldTerm> fields) {
         final List<String> names = fields.stream().map(FieldTerm::name).flatMap(Optional::stream)
                 .collect(ImmutableList.toImmutableList());
@@ -2446,9 +2645,10 @@ final class TypeInference {
      * <p>A {@code Known} term contains a type without variables, whose nullabilities are fixed. A {@code VariableTerm}
      * refers to a variable. A {@code LeafTerm} contains a type without parts and its nullability, which can be open.
      * Each type that contains other types has a compound term kind, with a term for each part: {@code ArrayTerm},
-     * {@code RecordTerm}, {@code FunctionTerm}, {@code StreamTerm}, and {@code MetaTerm}; the first three also have a
-     * nullability. Each part of a term can be a {@code VariableTerm}. So a term can describe a type with unknown
-     * parts, for example {@code [vT]}, an array of an unknown element type. The interface is sealed, and these eight
+     * {@code RecordTerm}, {@code FunctionTerm}, {@code StreamTerm}, {@code MetaTerm}, and {@code TagTerm} for the token
+     * types of unions; the first three also have a nullability. A union type is a leaf: unions with type parameters are
+     * not supported yet. Each part of a term can be a {@code VariableTerm}. So a term can describe a type with unknown
+     * parts, for example {@code [vT]}, an array of an unknown element type. The interface is sealed, and these nine
      * records in this file are its only implementations.</p>
      *
      * <p>All terms are immutable records. But a {@code VariableTerm} refers to a {@link Variable}, and a term refers to
@@ -2610,6 +2810,18 @@ final class TypeInference {
     }
 
     /**
+     * A token of tags whose union comes from its context, see {@link TypeInference#contextTag}.
+     *
+     * @param union the term of the union
+     * @param tagNames the names of the tags
+     * @param member the term of the member type of the tag, or of the sub-union of the tags
+     * @param isTags whether the token is for several members
+     */
+    private record DeferredTag(@Nonnull Term union, @Nonnull ImmutableList<String> tagNames, @Nonnull Term member,
+                               boolean isTags) {
+    }
+
+    /**
      * A part of a deferred concatenation: a field, or the term of a pack, which stands for the record of its fields.
      *
      * @param field the field, or {@code null} for a pack
@@ -2670,6 +2882,17 @@ final class TypeInference {
     }
 
     private record MetaTerm(@Nonnull Term type) implements Term {
+    }
+
+    /**
+     * The term of a token type of a union: {@code tag<U, T>}, or {@code tags<U, S>} if {@code isTags}. The token type has
+     * no nullability of its own, as a meta type.
+     *
+     * @param isTags whether the term is of a token for several members
+     * @param union the term of the union
+     * @param member the term of the member type, or of the sub-union for several members
+     */
+    private record TagTerm(boolean isTags, @Nonnull Term union, @Nonnull Term member) implements Term {
     }
 
     /**

@@ -818,7 +818,16 @@ expression
     | prefixOperator expression                           # prefixExpression
     | expression multiplicativeOperator NL* expression    # multiplicativeExpression
     | expression additiveOperator NL* expression          # additiveExpression
+    | expression AS NL* type                              # asExpression
+    | expression BY NL* narrowingTarget                   # byExpression
     | expression comparisonOperator NL* expression        # comparisonExpression
+    ;
+
+// The target of a narrowing with `by`: a tag of a tagged union, `.Restaurant`, or an expression whose value is a token,
+// `members`. A tag comes first, so `.Restaurant` is a tag and not an enum literal.
+narrowingTarget
+    : DOT nameAfterDot                                    # tagNarrowingTarget
+    | primaryExpression postfix*                          # tokenNarrowingTarget
     ;
 
 comparisonOperator
@@ -861,6 +870,9 @@ primaryExpression
     | arrayConstructor                       # arrayExpression
     | metaConstructor                        # metaExpression
     | nullableConstructor                    # nullableExpression
+    | tagConstructor                         # tagExpression
+    | tagsConstructor                        # tagsExpression
+    | unionConstructor                       # unionExpression
     ;
 
 // `stream { yield 1; yield 2 }` is a stream block, an expression of type `stream<T>` whose elements are the values that
@@ -935,6 +947,35 @@ arrayConstructor
 // specializes a function before it runs it. As in a call, no line break comes before the `<` or the `(`.
 metaConstructor
     : HASH_META typeArguments? LPAREN NL* RPAREN
+    ;
+
+// `#tag<storeRecord>(.Restaurant)` makes the token of the member with the tag `.Restaurant` of the tagged union
+// `storeRecord`, a value of type `tag<storeRecord, restaurantType>`, and `#tag<int | string, int>()` the token of the
+// member type `int` of the regular union `int | string`, whose tags are its member types. A tag is always an enum
+// literal, so the checker knows the member type. Without type arguments, `#tag(.Restaurant)` takes its union from its
+// context, as an enum literal takes its enum: in `typeFilter(all, #tag(.Restaurant))`, the stream `all` gives the
+// union. The union must be known by the end of the statement. `#tags<storeRecord>(.Restaurant, .Review)` makes a token
+// of several members, of type `tags<storeRecord, S>`, where `S` is the sub-union of these members, and
+// `#tags<int | string | bigint, int | string>()` the token of the members of a sub-union of a regular union.
+// `#tags(.Restaurant, .Review)` takes its union from its context. A token has no subtypes. A function that takes a
+// token learns the union and the member type from its type, and the tag from its value at run time.
+tagConstructor
+    : HASH_TAG typeArguments? LPAREN NL* (DOT nameAfterDot NL*)? RPAREN
+    ;
+
+tagsConstructor
+    : HASH_TAGS typeArguments? LPAREN NL* (DOT nameAfterDot (NL* COMMA NL* DOT nameAfterDot)* NL*)? RPAREN
+    ;
+
+// `#union<storeRecord>(.Restaurant, r)` makes a union value of the member value `r` with the tag `.Restaurant`, and
+// `#union<int | string, int>(5)` one of the member type `int` of a regular union. The value is of the member type of
+// the tag or of a subtype of it, and the union value is not nullable. To get the member value back, a narrowing tests
+// the tag: `u by .Restaurant` for a tagged union, `u as int` for a regular union, and `u by m` for a token `m` of either
+// kind. A narrowing has the member type made nullable, and its value is null if `u` has another tag or is null, so
+// `if let r = u by .Restaurant { … }` runs its block with the member value. A token of several members narrows to the
+// sub-union. In an expression, a narrowing binds less tightly than `+` and more tightly than `==`, as a cast in Swift.
+unionConstructor
+    : HASH_UNION typeArguments LPAREN NL* (DOT nameAfterDot NL* COMMA NL*)? expression NL* RPAREN
     ;
 
 // `#nullable(x)` is the value of `x`, and its type is the type of `x` made nullable: with `x: int`, it is an `int?`.
@@ -1029,7 +1070,14 @@ conditionExpression
     | prefixOperator conditionExpression                                   # conditionPrefixExpression
     | conditionExpression multiplicativeOperator NL* conditionExpression   # conditionMultiplicativeExpression
     | conditionExpression additiveOperator NL* conditionExpression         # conditionAdditiveExpression
+    | conditionExpression AS NL* type                                      # conditionAsExpression
+    | conditionExpression BY NL* conditionNarrowingTarget                  # conditionByExpression
     | conditionExpression comparisonOperator NL* conditionExpression       # conditionComparisonExpression
+    ;
+
+conditionNarrowingTarget
+    : DOT nameAfterDot                                                     # conditionTagNarrowingTarget
+    | primaryExpression conditionPostfix*                                  # conditionTokenNarrowingTarget
     ;
 
 conditionPostfix
@@ -1080,6 +1128,7 @@ identifier
     | UNION
     | TAG
     | TAGS
+    | BY
     ;
 
 // The name after a dot: a name, or a keyword without backticks, as in Swift. The dot says that a name follows, so a

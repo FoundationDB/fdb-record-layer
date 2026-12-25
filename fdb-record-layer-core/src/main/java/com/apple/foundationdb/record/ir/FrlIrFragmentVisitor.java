@@ -74,6 +74,10 @@ import com.apple.foundationdb.record.ir.fragments.IStreamType;
 import com.apple.foundationdb.record.ir.fragments.ISubscriptFragment;
 import com.apple.foundationdb.record.ir.fragments.ISwitchFragment;
 import com.apple.foundationdb.record.ir.fragments.IType;
+import com.apple.foundationdb.record.ir.fragments.INarrowingFragment;
+import com.apple.foundationdb.record.ir.fragments.IUnionConstructorFragment;
+import com.apple.foundationdb.record.ir.fragments.ITagsConstructorFragment;
+import com.apple.foundationdb.record.ir.fragments.ITagConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.ITagsType;
 import com.apple.foundationdb.record.ir.fragments.ITagType;
 import com.apple.foundationdb.record.ir.fragments.IUnionType;
@@ -284,6 +288,23 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     /**
      * The message of a template that uses a variable of the body around it, see {@link IFunctionTemplateFragment}.
      */
+    private static final String TAG_OF_UNION = "a tag of a token must be a tag of its union, which is a tagged union";
+    private static final String TOKEN_FROM_CONTEXT =
+            "a token without type arguments names the tags of a tagged union, whose union comes from its context";
+    private static final String TAGGED_TOKEN = "a token with one type argument names tags of a tagged union that is "
+            + "not nullable, as #tag<U>(.X)";
+    private static final String REGULAR_TOKEN = "a token with two type arguments names a member type or a sub-union "
+            + "of a regular union that is not nullable, and no tags, as #tag<U, T>()";
+    private static final String UNION_VALUE_MISMATCH =
+            "the value of a union value must be of the member type of its tag or of a subtype of it";
+    private static final String NARROWING_VALUE = "the value of a narrowing must be of the union of its token";
+    private static final String NARROWING_TOKEN = "a narrowing with by needs a tag or a token of a union";
+    private static final String NARROWING_UNION_UNKNOWN =
+            "a narrowing by a tag or a type needs a value whose union type is known where the narrowing is written";
+    private static final String AS_NEEDS_REGULAR_UNION =
+            "a narrowing with as names a member type of a regular union; a tagged union takes by and a tag";
+    private static final String BY_TAG_NEEDS_TAGGED_UNION =
+            "a narrowing by a tag needs a tagged union; a regular union takes as and a member type";
     private static final String NULLABLE_UNION_MEMBER =
             "a member of a union is not nullable; the union states its nullability itself, as in (int | string)?";
     private static final String PACK_NOT_TYPE =
@@ -1765,6 +1786,69 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             return new IFunctionReferenceFragment(variant, patternArguments,
                     (IFunctionType)TypeInference.resolve(instantiation.type()));
         }, function.parameters());
+    }
+
+    /**
+     * Infers a token of one member or of several members of a union, see {@code tagConstructor} in the grammar: with one
+     * type argument, the tagged union, and the names of its tags; with two, a regular union and its member type or
+     * sub-union, and no names; without type arguments, the names of tags of a tagged union that the context gives.
+     *
+     * @param typeArgumentsCtx the type arguments, or {@code null} if the token takes its union from its context
+     * @param names the names of the tags, distinct
+     * @param isTags whether the token is for several members
+     */
+    @Nonnull
+    private Inferred token(@Nullable final FrlIrParser.TypeArgumentsContext typeArgumentsCtx,
+                           @Nonnull final List<String> names, final boolean isTags) {
+        Preconditions.checkArgument(isTags || names.size() <= 1, "a token for one member names at most one tag");
+        if (typeArgumentsCtx == null) {
+            Preconditions.checkArgument(!names.isEmpty(), TOKEN_FROM_CONTEXT);
+            final TypeInference.Term term = inference().contextTag(names, isTags);
+            return new Inferred(term, () -> tokenFragment(TypeInference.resolve(term), names, isTags));
+        }
+        final List<IType> types = typeArguments(typeArgumentsCtx);
+        final IType type;
+        if (types.size() == 1) {
+            Preconditions.checkArgument(types.get(0) instanceof IUnionType union && !union.isRegular()
+                    && !union.isNullable() && !names.isEmpty(), TAGGED_TOKEN);
+            final IUnionType union = (IUnionType)types.get(0);
+            final IType member = TypeInference.tagMember(union, names, isTags)
+                    .orElseThrow(() -> new IllegalArgumentException(TAG_OF_UNION));
+            type = isTags ? new ITagsType(union, member) : new ITagType(union, member);
+        } else {
+            Preconditions.checkArgument(types.size() == 2 && types.get(0) instanceof IUnionType union
+                    && union.isRegular() && !union.isNullable() && names.isEmpty(), REGULAR_TOKEN);
+            type = isTags ? new ITagsType(types.get(0), types.get(1)) : new ITagType(types.get(0), types.get(1));
+        }
+        return new Inferred(TypeInference.known(type), () -> tokenFragment(type, names, isTags));
+    }
+
+    /**
+     * Builds the fragment of a token of a resolved token type, with the tags of the given names.
+     */
+    @Nonnull
+    private static IExpressionFragment tokenFragment(@Nonnull final IType type, @Nonnull final List<String> names,
+                                                     final boolean isTags) {
+        final IUnionType union = (IUnionType)IGenericType.parts(type).get(0);
+        final ImmutableList<IEnumType.Value> tags = names.stream()
+                .map(name -> tagValue(union, name))
+                .collect(ImmutableList.toImmutableList());
+        return isTags
+                ? new ITagsConstructorFragment((ITagsType)type, tags)
+                : new ITagConstructorFragment((ITagType)type, tags.isEmpty() ? null : tags.get(0));
+    }
+
+    /**
+     * Returns the tag of the given name of a tagged union.
+     */
+    @Nonnull
+    private static IEnumType.Value tagValue(@Nonnull final IUnionType union, @Nonnull final String name) {
+        return union.discriminator()
+                .flatMap(discriminator -> discriminator.values()
+                        .stream()
+                        .filter(value -> value.name().equals(name))
+                        .findFirst())
+                .orElseThrow(() -> new IllegalArgumentException(TAG_OF_UNION));
     }
 
     /**
@@ -3360,6 +3444,140 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                     builtElements.stream()
                             .map(element -> element.builder().get())
                             .collect(ImmutableList.toImmutableList())));
+        }
+
+        /**
+         * Infers a token for one member of a union, {@code #tag<U>(.X)} or {@code #tag<U, T>()}, or without type
+         * arguments, {@code #tag(.X)}, with the union from the context, see {@code tagConstructor} in the grammar. A
+         * token has no subtypes, so its type must be the type that the context requires.
+         */
+        @Nonnull
+        @Override
+        public Inferred visitTagExpression(@Nonnull final FrlIrParser.TagExpressionContext ctx) {
+            final FrlIrParser.TagConstructorContext tag = ctx.tagConstructor();
+            final ImmutableList<String> names = tag.nameAfterDot() == null
+                    ? ImmutableList.of()
+                    : ImmutableList.of(name(tag.nameAfterDot()));
+            return fit(token(tag.typeArguments(), names, false));
+        }
+
+        /**
+         * Infers a token for several members of a union, {@code #tags<U>(.X, .Y)} or {@code #tags<U, S>()}, or
+         * without type arguments, {@code #tags(.X, .Y)}, see {@code tagConstructor} in the grammar.
+         */
+        @Nonnull
+        @Override
+        public Inferred visitTagsExpression(@Nonnull final FrlIrParser.TagsExpressionContext ctx) {
+            final FrlIrParser.TagsConstructorContext tags = ctx.tagsConstructor();
+            final ImmutableList<String> names = tags.nameAfterDot()
+                    .stream()
+                    .map(FrlIrFragmentVisitor::name)
+                    .collect(ImmutableList.toImmutableList());
+            return fit(token(tags.typeArguments(), names, true));
+        }
+
+        /**
+         * Infers a union value, {@code #union<U>(.X, v)} or {@code #union<U, T>(v)}: the value has the member type of
+         * the tag as its context, and the union value, which is not nullable, can be of a subtype of the type that the
+         * context requires, see {@code unionConstructor} in the grammar.
+         */
+        @Nonnull
+        @Override
+        public Inferred visitUnionExpression(@Nonnull final FrlIrParser.UnionExpressionContext ctx) {
+            final FrlIrParser.UnionConstructorContext union = ctx.unionConstructor();
+            final ImmutableList<String> names = union.nameAfterDot() == null
+                    ? ImmutableList.of()
+                    : ImmutableList.of(name(union.nameAfterDot()));
+            final Inferred token = token(union.typeArguments(), names, false);
+            final ITagType tokenType = (ITagType)TypeInference.resolve(token.type());
+            final Inferred value = infer(union.expression(), TypeInference.known(tokenType.member()),
+                    UNION_VALUE_MISMATCH);
+            final IType type = tokenType.union().withNullability(false);
+            return requireSubtypeOfExpected(new Inferred(TypeInference.known(type),
+                    () -> new IUnionConstructorFragment(token.builder().get(), value.builder().get())));
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitAsExpression(@Nonnull final FrlIrParser.AsExpressionContext ctx) {
+            return narrowing(ctx.expression(), ctx.type(), null, null, ImmutableList.of());
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitByExpression(@Nonnull final FrlIrParser.ByExpressionContext ctx) {
+            if (ctx.narrowingTarget() instanceof FrlIrParser.TagNarrowingTargetContext tag) {
+                return narrowing(ctx.expression(), null, name(tag.nameAfterDot()), null, ImmutableList.of());
+            }
+            final FrlIrParser.TokenNarrowingTargetContext token =
+                    (FrlIrParser.TokenNarrowingTargetContext)ctx.narrowingTarget();
+            return narrowing(ctx.expression(), null, null, token.primaryExpression(), token.postfix());
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitConditionAsExpression(@Nonnull final FrlIrParser.ConditionAsExpressionContext ctx) {
+            return narrowing(ctx.conditionExpression(), ctx.type(), null, null, ImmutableList.of());
+        }
+
+        @Nonnull
+        @Override
+        public Inferred visitConditionByExpression(@Nonnull final FrlIrParser.ConditionByExpressionContext ctx) {
+            if (ctx.conditionNarrowingTarget() instanceof FrlIrParser.ConditionTagNarrowingTargetContext tag) {
+                return narrowing(ctx.conditionExpression(), null, name(tag.nameAfterDot()), null, ImmutableList.of());
+            }
+            final FrlIrParser.ConditionTokenNarrowingTargetContext token =
+                    (FrlIrParser.ConditionTokenNarrowingTargetContext)ctx.conditionNarrowingTarget();
+            return narrowing(ctx.conditionExpression(), null, null, token.primaryExpression(),
+                    token.conditionPostfix());
+        }
+
+        /**
+         * Infers a narrowing of a union value: by a member type of a regular union, {@code u as T}, by a tag of a
+         * tagged union, {@code u by .X}, or by a token, {@code u by m}. The first two forms need the union of the value
+         * where the narrowing is written, and the checker reads them as the narrowing by the token of that member. The
+         * value is of the union of the token, or of its nullable version, and the narrowing has the member type of the
+         * token made nullable, see {@code unionConstructor} in the grammar.
+         *
+         * @param valueCtx the union value, an expression or an expression in front of a block
+         * @param asType the member type of {@code u as T}, or {@code null}
+         * @param tagName the name of the tag of {@code u by .X}, or {@code null}
+         * @param tokenPrimary the primary expression of the token of {@code u by m}, or {@code null}
+         * @param tokenPostfixes the postfixes of that token
+         */
+        @Nonnull
+        private Inferred narrowing(@Nonnull final ParseTree valueCtx, @Nullable final FrlIrParser.TypeContext asType,
+                                   @Nullable final String tagName,
+                                   @Nullable final FrlIrParser.PrimaryExpressionContext tokenPrimary,
+                                   @Nonnull final List<? extends ParseTree> tokenPostfixes) {
+            final TypeInference inference = inference();
+            final Inferred value = new ExpressionInferenceVisitor(null, NARROWING_VALUE).visit(valueCtx);
+            final Inferred token;
+            if (tokenPrimary != null) {
+                token = infer(tokenPrimary, tokenPostfixes, null, NARROWING_TOKEN);
+            } else {
+                final IUnionType union = TypeInference.unionOf(value.type())
+                        .orElseThrow(() -> new IllegalArgumentException(NARROWING_UNION_UNKNOWN));
+                final ITagType tokenType;
+                final IEnumType.Value tag;
+                if (asType != null) {
+                    Preconditions.checkArgument(union.isRegular(), AS_NEEDS_REGULAR_UNION);
+                    tokenType = new ITagType(union, type(asType));
+                    tag = null;
+                } else {
+                    Preconditions.checkArgument(!union.isRegular(), BY_TAG_NEEDS_TAGGED_UNION);
+                    final IType member = TypeInference.tagMember(union, ImmutableList.of(Objects.requireNonNull(tagName)),
+                            false).orElseThrow(() -> new IllegalArgumentException(TAG_OF_UNION));
+                    tokenType = new ITagType(union, member);
+                    tag = tagValue(union, tagName);
+                }
+                token = new Inferred(TypeInference.known(tokenType), () -> new ITagConstructorFragment(tokenType, tag));
+            }
+            final List<TypeInference.Term> parts = TypeInference.tokenParts(token.type())
+                    .orElseThrow(() -> new IllegalArgumentException(NARROWING_TOKEN));
+            inference.requireSubtype(value.type(), TypeInference.nullable(parts.get(0)), NARROWING_VALUE);
+            return requireSubtypeOfExpected(new Inferred(TypeInference.nullable(parts.get(1)),
+                    () -> new INarrowingFragment(value.builder().get(), token.builder().get())));
         }
 
         /**

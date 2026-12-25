@@ -49,6 +49,10 @@ import com.apple.foundationdb.record.ir.fragments.IIfLetFragment;
 import com.apple.foundationdb.record.ir.fragments.IImportFragment;
 import com.apple.foundationdb.record.ir.fragments.ILiteralFragment;
 import com.apple.foundationdb.record.ir.fragments.IMetaConstructorFragment;
+import com.apple.foundationdb.record.ir.fragments.INarrowingFragment;
+import com.apple.foundationdb.record.ir.fragments.IUnionConstructorFragment;
+import com.apple.foundationdb.record.ir.fragments.ITagsConstructorFragment;
+import com.apple.foundationdb.record.ir.fragments.ITagConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.INullableFieldAccessFragment;
 import com.apple.foundationdb.record.ir.fragments.INullableFragment;
 import com.apple.foundationdb.record.ir.fragments.IPackageStatementFragment;
@@ -549,6 +553,33 @@ public final class FrlIrPrinter {
         @Override
         public String visitMetaConstructor(@Nonnull final IMetaConstructorFragment constructor) {
             return "#meta<" + constructor.typeArgument() + ">()";
+        }
+
+        @Override
+        public String visitTagConstructor(@Nonnull final ITagConstructorFragment constructor) {
+            return constructor.tag()
+                    .map(tag -> "#tag<" + constructor.type().union() + ">(." + tag.name() + ")")
+                    .orElse("#tag<" + constructor.type().union() + ", " + constructor.type().member() + ">()");
+        }
+
+        @Override
+        public String visitTagsConstructor(@Nonnull final ITagsConstructorFragment constructor) {
+            return constructor.tags().isEmpty()
+                    ? "#tags<" + constructor.type().union() + ", " + constructor.type().subUnion() + ">()"
+                    : "#tags<" + constructor.type().union() + ">(" + constructor.tags()
+                           .stream()
+                           .map(tag -> "." + tag.name())
+                           .collect(Collectors.joining(", ")) + ")";
+        }
+
+        @Override
+        public String visitUnionConstructor(@Nonnull final IUnionConstructorFragment constructor) {
+            return "#union(" + expression(constructor.token()) + ", " + expression(constructor.value()) + ")";
+        }
+
+        @Override
+        public String visitNarrowing(@Nonnull final INarrowingFragment narrowing) {
+            return expression(narrowing.value()) + " by " + expression(narrowing.token());
         }
 
         @Override

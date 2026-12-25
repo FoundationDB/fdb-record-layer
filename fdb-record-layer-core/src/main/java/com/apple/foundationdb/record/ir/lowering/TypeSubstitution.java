@@ -34,6 +34,10 @@ import com.apple.foundationdb.record.ir.fragments.IFunctionType;
 import com.apple.foundationdb.record.ir.fragments.IGenericType;
 import com.apple.foundationdb.record.ir.fragments.ILiteralFragment;
 import com.apple.foundationdb.record.ir.fragments.IMetaConstructorFragment;
+import com.apple.foundationdb.record.ir.fragments.ITagsType;
+import com.apple.foundationdb.record.ir.fragments.ITagType;
+import com.apple.foundationdb.record.ir.fragments.ITagsConstructorFragment;
+import com.apple.foundationdb.record.ir.fragments.ITagConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.IRecordConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.IRecordType;
 import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
@@ -133,6 +137,22 @@ final class TypeSubstitution extends FragmentRewriter {
     protected IExpressionFragment rewriteMetaConstructor(@Nonnull final IMetaConstructorFragment constructor) {
         final IType typeArgument = substitute(constructor.typeArgument());
         return typeArgument == constructor.typeArgument() ? constructor : new IMetaConstructorFragment(typeArgument);
+    }
+
+    @Nonnull
+    @Override
+    protected IExpressionFragment rewriteTagConstructor(@Nonnull final ITagConstructorFragment constructor) {
+        final IType type = substitute(constructor.type());
+        return type == constructor.type()
+                ? constructor
+                : new ITagConstructorFragment((ITagType)type, constructor.tag().orElse(null));
+    }
+
+    @Nonnull
+    @Override
+    protected IExpressionFragment rewriteTagsConstructor(@Nonnull final ITagsConstructorFragment constructor) {
+        final IType type = substitute(constructor.type());
+        return type == constructor.type() ? constructor : new ITagsConstructorFragment((ITagsType)type, constructor.tags());
     }
 
     @Nonnull

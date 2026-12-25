@@ -64,6 +64,14 @@ public interface IExpressionVisitor<R> {
 
     R visitMetaConstructor(@Nonnull IMetaConstructorFragment constructor);
 
+    R visitTagConstructor(@Nonnull ITagConstructorFragment constructor);
+
+    R visitTagsConstructor(@Nonnull ITagsConstructorFragment constructor);
+
+    R visitUnionConstructor(@Nonnull IUnionConstructorFragment constructor);
+
+    R visitNarrowing(@Nonnull INarrowingFragment narrowing);
+
     R visitNullable(@Nonnull INullableFragment nullable);
 
     /**

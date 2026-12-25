@@ -47,6 +47,10 @@ import com.apple.foundationdb.record.ir.fragments.ILiteralFragment;
 import com.apple.foundationdb.record.ir.fragments.IMetaConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.INullableFieldAccessFragment;
 import com.apple.foundationdb.record.ir.fragments.INullableFragment;
+import com.apple.foundationdb.record.ir.fragments.INarrowingFragment;
+import com.apple.foundationdb.record.ir.fragments.IUnionConstructorFragment;
+import com.apple.foundationdb.record.ir.fragments.ITagsConstructorFragment;
+import com.apple.foundationdb.record.ir.fragments.ITagConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IRecordConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedLetFragment;
@@ -334,6 +338,30 @@ public class FragmentRewriter {
         @Override
         public IExpressionFragment visitNullable(@Nonnull final INullableFragment nullable) {
             return rewriteNullable(nullable);
+        }
+
+        @Nonnull
+        @Override
+        public IExpressionFragment visitTagConstructor(@Nonnull final ITagConstructorFragment constructor) {
+            return rewriteTagConstructor(constructor);
+        }
+
+        @Nonnull
+        @Override
+        public IExpressionFragment visitTagsConstructor(@Nonnull final ITagsConstructorFragment constructor) {
+            return rewriteTagsConstructor(constructor);
+        }
+
+        @Nonnull
+        @Override
+        public IExpressionFragment visitUnionConstructor(@Nonnull final IUnionConstructorFragment constructor) {
+            return rewriteUnionConstructor(constructor);
+        }
+
+        @Nonnull
+        @Override
+        public IExpressionFragment visitNarrowing(@Nonnull final INarrowingFragment narrowing) {
+            return rewriteNarrowing(narrowing);
         }
 
         @Nonnull
@@ -709,6 +737,34 @@ public class FragmentRewriter {
     @Nonnull
     protected IExpressionFragment rewriteNullable(@Nonnull final INullableFragment nullable) {
         return rebuildNullable(nullable, rewriteExpression(nullable.expression()));
+    }
+
+    @Nonnull
+    protected IExpressionFragment rewriteTagConstructor(@Nonnull final ITagConstructorFragment constructor) {
+        return constructor;
+    }
+
+    @Nonnull
+    protected IExpressionFragment rewriteTagsConstructor(@Nonnull final ITagsConstructorFragment constructor) {
+        return constructor;
+    }
+
+    @Nonnull
+    protected IExpressionFragment rewriteUnionConstructor(@Nonnull final IUnionConstructorFragment constructor) {
+        final IExpressionFragment token = rewriteExpression(constructor.token());
+        final IExpressionFragment value = rewriteExpression(constructor.value());
+        return token == constructor.token() && value == constructor.value()
+                ? constructor
+                : new IUnionConstructorFragment(token, value);
+    }
+
+    @Nonnull
+    protected IExpressionFragment rewriteNarrowing(@Nonnull final INarrowingFragment narrowing) {
+        final IExpressionFragment value = rewriteExpression(narrowing.value());
+        final IExpressionFragment token = rewriteExpression(narrowing.token());
+        return value == narrowing.value() && token == narrowing.token()
+                ? narrowing
+                : new INarrowingFragment(value, token);
     }
 
     @Nonnull

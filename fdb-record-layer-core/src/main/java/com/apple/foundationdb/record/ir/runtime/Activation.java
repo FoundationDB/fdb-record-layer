@@ -55,6 +55,10 @@ import com.apple.foundationdb.record.ir.resolution.FragmentRewriter;
 import com.apple.foundationdb.record.ir.fragments.IIfLetFragment;
 import com.apple.foundationdb.record.ir.fragments.ILiteralFragment;
 import com.apple.foundationdb.record.ir.fragments.IMetaConstructorFragment;
+import com.apple.foundationdb.record.ir.fragments.INarrowingFragment;
+import com.apple.foundationdb.record.ir.fragments.IUnionConstructorFragment;
+import com.apple.foundationdb.record.ir.fragments.ITagsConstructorFragment;
+import com.apple.foundationdb.record.ir.fragments.ITagConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.INullableFieldAccessFragment;
 import com.apple.foundationdb.record.ir.fragments.INullableFragment;
 import com.apple.foundationdb.record.ir.fragments.IRecordConstructorFragment;
@@ -152,6 +156,13 @@ import java.util.function.Supplier;
  * {@code let} that reads another {@code let} gets its value right, since the replay computed the other one first.</p>
  */
 final class Activation {
+    /**
+     * The message of the fragments of unions, which the runtime does not run yet: linking rejects a program with union
+     * types before it runs.
+     */
+    @Nonnull
+    private static final String UNIONS_AT_RUN_TIME = "union values and tokens of unions are not supported yet at run time";
+
     @Nonnull
     private final Execution execution;
     /**
@@ -1615,6 +1626,30 @@ final class Activation {
         @Override
         public CompletableFuture<Object> visitMetaConstructor(@Nonnull final IMetaConstructorFragment constructor) {
             return CompletableFuture.completedFuture(constructor.typeArgument());
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Object> visitTagConstructor(@Nonnull final ITagConstructorFragment constructor) {
+            throw new IllegalStateException(UNIONS_AT_RUN_TIME);
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Object> visitTagsConstructor(@Nonnull final ITagsConstructorFragment constructor) {
+            throw new IllegalStateException(UNIONS_AT_RUN_TIME);
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Object> visitUnionConstructor(@Nonnull final IUnionConstructorFragment constructor) {
+            throw new IllegalStateException(UNIONS_AT_RUN_TIME);
+        }
+
+        @Nonnull
+        @Override
+        public CompletableFuture<Object> visitNarrowing(@Nonnull final INarrowingFragment narrowing) {
+            throw new IllegalStateException(UNIONS_AT_RUN_TIME);
         }
 
         @Nonnull

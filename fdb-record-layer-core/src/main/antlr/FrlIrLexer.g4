@@ -61,6 +61,9 @@ FUNCTION : 'function';
 HASH_RECORD   : '#record';
 HASH_META     : '#meta';
 HASH_NULLABLE : '#nullable';
+HASH_TAG      : '#tag';
+HASH_TAGS     : '#tags';
+HASH_UNION    : '#union';
 
 // Definitions and statements. `extern` declares a function or a type that the runtime provides, `typealias` names
 // a type, `package` names the package that a program belongs to, and `yield` adds a value to the stream of a stream
@@ -109,6 +112,8 @@ REPEAT     : 'repeat';
 UNION      : 'union';
 TAG        : 'tag';
 TAGS       : 'tags';
+// `by` narrows a union value by a tag or a token, `u by .Restaurant`, see `expression` in the parser.
+BY         : 'by';
 
 // Literals that are keywords. `null` is a value of every nullable type, as in SQL: it stands for no value.
 TRUE  : 'true';

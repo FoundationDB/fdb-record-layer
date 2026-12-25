@@ -60,6 +60,10 @@ class IFragmentTest {
             .put(IRecordConstructorFragment.class, "visitRecordConstructor")
             .put(IArrayConstructorFragment.class, "visitArrayConstructor")
             .put(IMetaConstructorFragment.class, "visitMetaConstructor")
+            .put(ITagConstructorFragment.class, "visitTagConstructor")
+            .put(ITagsConstructorFragment.class, "visitTagsConstructor")
+            .put(IUnionConstructorFragment.class, "visitUnionConstructor")
+            .put(INarrowingFragment.class, "visitNarrowing")
             .put(INullableFragment.class, "visitNullable")
             .put(IClosureFragment.class, "visitClosure")
             .put(IResolvedClosureFragment.class, "visitResolvedClosure")
@@ -289,6 +293,26 @@ class IFragmentTest {
         }
 
         @Override
+        public String visitTagConstructor(@Nonnull final ITagConstructorFragment constructor) {
+            return "visitTagConstructor";
+        }
+
+        @Override
+        public String visitTagsConstructor(@Nonnull final ITagsConstructorFragment constructor) {
+            return "visitTagsConstructor";
+        }
+
+        @Override
+        public String visitUnionConstructor(@Nonnull final IUnionConstructorFragment constructor) {
+            return "visitUnionConstructor";
+        }
+
+        @Override
+        public String visitNarrowing(@Nonnull final INarrowingFragment narrowing) {
+            return "visitNarrowing";
+        }
+
+        @Override
         public String visitNullable(@Nonnull final INullableFragment nullable) {
             return "visitNullable";
         }
@@ -396,6 +420,17 @@ class IFragmentTest {
                 pinned(IFragmentTest::recordConstructor, -272755463),
                 pinned(() -> new IRecordConstructorFragment(false, ImmutableList.of()), -1464006122),
                 pinned(() -> new IMetaConstructorFragment(intType()), 1892578938),
+                pinned(() -> new ITagConstructorFragment(intOrBooleanTag(), null), 1930483592),
+                pinned(() -> new ITagConstructorFragment(new ITagType(abUnion(), intType()),
+                        new IEnumType.Value("A", 0)), 156704182),
+                pinned(() -> new ITagsConstructorFragment(new ITagsType(abUnion(), IUnionType.tagged(false, abEnum(),
+                        ImmutableList.of(new IUnionType.Member(new IEnumType.Value("B", 1), booleanType())))),
+                        ImmutableList.of(new IEnumType.Value("B", 1))), -2068744727),
+                pinned(() -> new IUnionConstructorFragment(new ITagConstructorFragment(intOrBooleanTag(), null),
+                        literal42()), -1290404),
+                pinned(() -> new INarrowingFragment(new IVariableReferenceFragment("u",
+                        IUnionType.regular(false, ImmutableList.of(intType(), booleanType()))),
+                        new ITagConstructorFragment(intOrBooleanTag(), null)), 1609402001),
                 pinned(() -> new INullableFragment(literal42()), -1172091192),
                 pinned(() -> new INullableFragment(new IVariableReferenceFragment("x", intType())), 1851188274),
                 pinned(() -> new IYieldFragment(literal42()), 467444080),
@@ -2301,6 +2336,24 @@ class IFragmentTest {
     @Nonnull
     private static Arguments pinned(@Nonnull final Supplier<IFragment> builder, final int expectedHashCode) {
         return Arguments.of(builder.get(), builder.get(), expectedHashCode);
+    }
+
+    /**
+     * Returns the token type of the member {@code int} of the regular union {@code int | boolean}.
+     */
+    @Nonnull
+    private static ITagType intOrBooleanTag() {
+        return new ITagType(IUnionType.regular(false, ImmutableList.of(intType(), booleanType())), intType());
+    }
+
+    /**
+     * Returns the tagged union {@code union<enum<A = 0, B = 1>> { .A: int, .B: boolean }}.
+     */
+    @Nonnull
+    private static IUnionType abUnion() {
+        return IUnionType.tagged(false, abEnum(), ImmutableList.of(
+                new IUnionType.Member(new IEnumType.Value("A", 0), intType()),
+                new IUnionType.Member(new IEnumType.Value("B", 1), booleanType())));
     }
 
     /**

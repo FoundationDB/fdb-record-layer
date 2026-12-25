@@ -38,7 +38,8 @@ public sealed interface IExpressionFragment extends IStatementFragment
         permits ILiteralFragment, IVariableReferenceFragment, IResolvedReferenceFragment, IFunctionReferenceFragment,
                 IFunctionCallFragment, IFieldAccessFragment, INullableFieldAccessFragment, ISubscriptFragment,
                 IRecordConstructorFragment, IArrayConstructorFragment, IMetaConstructorFragment, INullableFragment,
-                IClosureFragment, IResolvedClosureFragment, IStreamBlockFragment, IResolvedStreamBlockFragment {
+                IClosureFragment, IResolvedClosureFragment, IStreamBlockFragment, IResolvedStreamBlockFragment,
+                ITagConstructorFragment, ITagsConstructorFragment, IUnionConstructorFragment, INarrowingFragment {
 
     /**
      * Returns the type of the value of this expression.
