@@ -86,6 +86,41 @@ module Streams {
         }
     }
 
+    // typeFilter keeps the elements of a stream of union values whose tags the token names, as
+    // RecordQueryTypeFilterPlan keeps the records of the record types that it names. A union of record types has the
+    // names of the record types as its tags, see scan in Scan.frlir. For a token of one member, tag<U, T>, each element
+    // that typeFilter keeps becomes its member value, of type T. For a token of several members, tags<U, S>, it stays a
+    // union value, of the union S of these members. An element that is a record from the store keeps the parts of its
+    // query result, the queried record and the primary key, as the narrowing by the token does.
+    overloaded func typeFilter<A, B>(_ upstream: A, _ members: B)
+
+    variant<U, T> func typeFilter<stream<U>, tag<U, T>>(_ upstream: stream<U>, _ members: tag<U, T>) -> stream<T> {
+        stream {
+            consume upstream {
+                case .value(next):
+                    if let member = next by members {
+                        yield member
+                    }
+                case .stopped(reason):
+                    yield break reason
+            }
+        }
+    }
+
+    variant<U, S> func typeFilter<stream<U>, tags<U, S>>(_ upstream: stream<U>, _ members: tags<U, S>)
+            -> stream<S> {
+        stream {
+            consume upstream {
+                case .value(next):
+                    if let kept = next by members {
+                        yield kept
+                    }
+                case .stopped(reason):
+                    yield break reason
+            }
+        }
+    }
+
     // flatmap gives the elements of the inner stream of each outer element, as RecordQueryFlatMapPlan does with
     // flatMapPipelined. The outer consume is guarded. A continuation in the inner stream of an outer element holds that
     // outer element. A resume reads the outer element at its old place again. If it changed, or if it is gone, the

@@ -41,7 +41,16 @@ message Review {
   optional string opinion = 2;
 }
 
+// A second record type, so that a store holds records of two record types. Its primary key is its id; a test can
+// set another one.
+message Chef {
+  optional int32 id = 1 [(field).primary_key = true];
+  optional string name = 2;
+  optional int32 restaurant_id = 3;
+}
+
 message RecordTypeUnion {
   option (record).usage = UNION;
   optional Restaurant _Restaurant = 1;
+  optional Chef _Chef = 2;
 }

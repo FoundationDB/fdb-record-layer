@@ -34,5 +34,15 @@ module Scan {
     // The records of the store whose primary keys meet the comparisons, in the order of the primary keys or in the
     // reverse order: the scan of RecordQueryScanPlan. Each record becomes a value of the type that the token stands
     // for, the flowed type of the plan, as QueryResult.fromQueriedRecord does.
+    //
+    // The type can be a record type or a union of record types. A record type has no name, so the scan converts every
+    // record into it. A union of record types is a tagged union whose tags are the names of record types:
+    //
+    //     typealias storeType = enum<Restaurant, Chef>
+    //     typealias storeRecord = union<storeType> { .Restaurant: restaurantType, .Chef: chefType }
+    //
+    // The scan then converts each record into the member of the tag with the name of its record type, and gives a
+    // union value of that tag. It skips a record of a record type that the union does not name. typeFilter in
+    // Streams.frlir keeps the records of some of the record types.
     extern func scan<T>(comparisons: Comparisons.comparisons, reverse: boolean, shape: meta<T>) -> stream<T>
 }
