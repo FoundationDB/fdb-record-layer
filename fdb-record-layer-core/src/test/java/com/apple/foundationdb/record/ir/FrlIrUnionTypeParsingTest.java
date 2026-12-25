@@ -239,10 +239,20 @@ class FrlIrUnionTypeParsingTest {
     }
 
     @Test
-    void linkProgramWithUnionValueFailsUntilSupported() {
+    void linkProgramWithUnionTypesLinks() {
+        assertThat(ExecutableProgram.link(Resolution.resolve(Lowering.lower(parseProgram("""
+                let m = #meta<int | string>()
+                let u = #union<int | string, int>(5)
+                let i = u as int""")))).program().statements()).isNotEmpty();
+    }
+
+    @Test
+    void linkProgramWithRecordOfUnionFieldFailsUntilSupported() {
+        // a record is a protobuf message, and a union has no protobuf form yet
         assertThatThrownBy(() -> ExecutableProgram.link(Resolution.resolve(Lowering.lower(
-                parseProgram("let m = #meta<int | string>()")))))
-                .hasMessage("union values and tokens of unions are not supported yet at run time");
+                parseProgram("let p = (name: \"x\", item: #union<int | string, int>(5))")))))
+                .hasMessage("a record with a field of a union type or of a token type of a union is not supported yet "
+                        + "at run time");
     }
 
     @Nonnull

@@ -78,6 +78,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
@@ -116,6 +117,11 @@ public final class ExecutableProgram {
      */
     @Nonnull
     private final ImmutableMap<IType, Type> cascadesTypes;
+    /**
+     * The identities of the types that the program has computed so far, see {@link #typeIdentity}.
+     */
+    @Nonnull
+    private final Map<IType, Long> typeIdentities = new ConcurrentHashMap<>();
 
     private ExecutableProgram(@Nonnull final IResolvedProgramFragment program,
                               @Nonnull final ImmutableMap<IFunctionReferenceFragment, CallSite> callSites,
@@ -403,6 +409,28 @@ public final class ExecutableProgram {
     }
 
     /**
+     * Returns whether a type is a union type or a token type of a union, also as the element type of an array, which
+     * have no protobuf form yet.
+     */
+    private static boolean holdsUnion(@Nonnull final IType type) {
+        if (type instanceof IArrayType array) {
+            return holdsUnion(array.elementType());
+        }
+        return type instanceof IUnionType || type instanceof ITagType || type instanceof ITagsType;
+    }
+
+    /**
+     * Returns the identity of a type, see {@link TypeIdentities}, which the program computes once for each type: the
+     * tag of a member of a regular union.
+     *
+     * @param type a type without type parameters
+     * @return the identity of the type
+     */
+    long typeIdentity(@Nonnull final IType type) {
+        return typeIdentities.computeIfAbsent(type, TypeIdentities::identity);
+    }
+
+    /**
      * Registers the record types and the enum types in a type, and checks that each part of the type has a
      * representation at run time.
      */
@@ -417,6 +445,11 @@ public final class ExecutableProgram {
             }
         } else if (type instanceof IRecordType record) {
             for (final IRecordType.Field field : record.fields()) {
+                if (holdsUnion(field.type())) {
+                    // a record is a protobuf message, and a union has no protobuf form yet
+                    throw new FrlIrLinkingException("a record with a field of a union type or of a token type of a "
+                            + "union is not supported yet at run time");
+                }
                 addTypes(field.type(), builder, cascadesTypes, seen);
             }
             final Type cascadesType = cascadesType(record);
@@ -440,8 +473,16 @@ public final class ExecutableProgram {
         } else if (type instanceof IGenericType) {
             throw new FrlIrLinkingException("the code of a program cannot have type parameters, since lowering "
                     + "replaces the functions that FRL-IR defines");
-        } else if (type instanceof IUnionType || type instanceof ITagType || type instanceof ITagsType) {
-            throw new FrlIrLinkingException("union values and tokens of unions are not supported yet at run time");
+        } else if (type instanceof IUnionType union) {
+            // a union value is a UnionValue at run time, and its member values need their own representations
+            for (final IType member : union.memberTypes()) {
+                addTypes(member, builder, cascadesTypes, seen);
+            }
+        } else if (type instanceof ITagType || type instanceof ITagsType) {
+            // a token is a TagToken or a TagsToken at run time
+            for (final IType part : IGenericType.parts(type)) {
+                addTypes(part, builder, cascadesTypes, seen);
+            }
         }
         // a vector and an extern type need no descriptor
     }

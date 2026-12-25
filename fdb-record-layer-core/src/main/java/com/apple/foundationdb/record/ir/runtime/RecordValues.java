@@ -22,6 +22,7 @@ package com.apple.foundationdb.record.ir.runtime;
 
 import com.apple.foundationdb.annotation.API;
 import com.apple.foundationdb.record.ir.fragments.IRecordType;
+import com.apple.foundationdb.record.ir.fragments.IUnionType;
 import com.apple.foundationdb.record.ir.fragments.IType;
 import com.apple.foundationdb.record.query.plan.plans.QueryResult;
 import com.apple.foundationdb.tuple.Tuple;
@@ -156,9 +157,9 @@ public final class RecordValues {
     }
 
     /**
-     * Returns the value that FRL-IR code gets for an element of a stream: the element itself for a record that came
-     * with the parts of a query result, the queried record or the primary key, so that a yield of the record keeps
-     * them, and the datum of the element otherwise. A value of another type is always the datum, because FRL-IR code
+     * Returns the value that FRL-IR code gets for an element of a stream: the element itself for a record or a union
+     * value that came with the parts of a query result, the queried record or the primary key, so that a yield of the
+     * value keeps them, and the datum of the element otherwise. A value of another type is always the datum, because FRL-IR code
      * and extern functions read only a record in either form, see {@link #message}.
      *
      * @param element an element of a stream
@@ -168,7 +169,9 @@ public final class RecordValues {
     @Nullable
     public static Object value(@Nonnull final QueryResult element, @Nonnull final IType elementType) {
         final boolean hasParts = element.getQueriedRecord() != null || element.getPrimaryKey() != null;
-        return elementType instanceof IRecordType && element.getDatum() != null && hasParts
+        // a union value keeps the parts of its element too, since its member can be a record from the store
+        return (elementType instanceof IRecordType || elementType instanceof IUnionType) && element.getDatum() != null
+                && hasParts
                 ? element
                 : element.getDatum();
     }

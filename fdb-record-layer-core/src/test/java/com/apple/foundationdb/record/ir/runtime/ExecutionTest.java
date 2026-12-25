@@ -27,6 +27,7 @@ import com.apple.foundationdb.record.RecordCursor;
 import com.apple.foundationdb.record.RecordCursorResult;
 import com.apple.foundationdb.record.ir.FrlIrLibrary;
 import com.apple.foundationdb.record.ir.FrlIrResources;
+import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
 import com.apple.foundationdb.record.ir.lowering.Lowering;
 import com.apple.foundationdb.record.ir.resolution.Resolution;
@@ -1596,6 +1597,133 @@ class ExecutionTest extends FDBRecordStoreTestBase {
         final ExecutableProgram changed = link(program.formatted("RED, YELLOW, GREEN, BLUE"));
         assertThatThrownBy(() -> results(changed, continuation))
                 .hasStackTraceContaining("a continuation of a stream block can resume only that stream block");
+    }
+
+    /**
+     * A tagged union of the records of a store, and a type filter written in FRL-IR, which narrows each element by the
+     * token value, for a token of one member and of several members.
+     */
+    private static final String UNIONS = """
+            typealias storeType = enum<Restaurant, Review>
+            typealias restaurantType = record<id: int>
+            typealias reviewType = record<rating: int>
+            typealias storeRecord = union<storeType> { .Restaurant: restaurantType, .Review: reviewType }
+            overloaded func filtered<A, B>(_ records: A, _ members: B)
+            variant<U, T> func filtered<stream<U>, tag<U, T>>(_ records: stream<U>, _ members: tag<U, T>)
+                    -> stream<T> {
+                stream {
+                    consume records {
+                        case .value(r):
+                            if let m = r by members {
+                                yield m
+                            }
+                        case .stopped(reason):
+                            yield break reason
+                    }
+                }
+            }
+            variant<U, S> func filtered<stream<U>, tags<U, S>>(_ records: stream<U>, _ members: tags<U, S>)
+                    -> stream<S> {
+                stream {
+                    consume records {
+                        case .value(r):
+                            if let s = r by members {
+                                yield s
+                            }
+                        case .stopped(reason):
+                            yield break reason
+                    }
+                }
+            }
+            """;
+
+    @Test
+    void executeNarrowingByTagGivesMemberOrNull() throws Exception {
+        final String start = UNIONS + "let u = #union<storeRecord>(.Restaurant, (id: 5))\n";
+        assertThat(run(start + "(u by .Restaurant)?.id")).isEqualTo(5);
+        assertThat(run(start + "(u by .Review)?.rating")).isNull();
+        // a token value narrows as its tag does
+        assertThat(run(start + "let m = #tag<storeRecord>(.Restaurant)\n(u by m)?.id")).isEqualTo(5);
+        // a null union value narrows to null
+        assertThat(run(UNIONS + "let n: storeRecord? = null\n(n by .Restaurant)?.id")).isNull();
+    }
+
+    @Test
+    void executeNarrowingOfRegularUnionByType() throws Exception {
+        assertThat(run("let v = #union<int | string, int>(5)\nv as int")).isEqualTo(5);
+        assertThat(run("let v = #union<int | string, int>(5)\nv as string")).isNull();
+        assertThat(run("let v = #union<int | string, string>(\"a\")\nv as string")).isEqualTo("a");
+    }
+
+    @Test
+    void executeUnionValueHasTagOfItsMember() throws Exception {
+        // the tag of a tagged union is the number of the enum value, and that of a regular union the identity of the
+        // member type
+        assertThat(run(UNIONS + "#union<storeRecord>(.Review, (rating: 3))"))
+                .isInstanceOfSatisfying(UnionValue.class, union -> assertThat(union.tag()).isEqualTo(1));
+        assertThat(run("#union<int | string, string>(\"a\")"))
+                .isEqualTo(new UnionValue(TypeIdentities.identity(new IPrimitiveType(IPrimitiveType.Kind.STRING, false)),
+                        "a"));
+        // a token of several members keeps the union value
+        assertThat(run(UNIONS + "let u = #union<storeRecord>(.Review, (rating: 3))\n"
+                + "u by #tags<storeRecord>(.Restaurant, .Review)"))
+                .isInstanceOfSatisfying(UnionValue.class, union -> assertThat(union.tag()).isEqualTo(1));
+    }
+
+    @Test
+    void executeTypeFilterInFrlIrOnStreamOfUnionValues() throws Exception {
+        final String all = UNIONS + """
+                let all = stream {
+                    yield #union<storeRecord>(.Restaurant, (id: 1))
+                    yield #union<storeRecord>(.Review, (rating: 2))
+                    yield #union<storeRecord>(.Restaurant, (id: 3))
+                }
+                """;
+        final ExecutableProgram restaurants = link(all + """
+                let ids = stream {
+                    consume filtered(all, #tag(.Restaurant)) {
+                        case .value(r):
+                            yield r.id
+                        case .stopped(reason):
+                            yield break reason
+                    }
+                }
+                ids""");
+        assertThat(elements(results(restaurants))).containsExactly(1, 3);
+        assertResumesAfterEveryResult(restaurants);
+        // a token of several members gives union values of the sub-union
+        final ExecutableProgram reviews = link(all + "filtered(all, #tags(.Review))");
+        assertThat(elements(results(reviews))).extracting(element -> ((UnionValue)element).tag()).containsExactly(1L);
+        assertResumesAfterEveryResult(reviews);
+    }
+
+    @Test
+    void linkStreamWhoseContinuationStoresUnionValueFailsUntilSupported() {
+        // the var is read after the yield, so a continuation must store it, and a union value has no tuple form yet
+        assertThatThrownBy(() -> link("""
+                let t = stream {
+                    var v = #union<int | string, int>(5)
+                    yield 1
+                    if let i = v as int {
+                        yield i
+                    }
+                }
+                t"""))
+                .isInstanceOf(FrlIrLinkingException.class)
+                .hasMessageStartingWith("the type of a var must have a tuple form");
+    }
+
+    @Test
+    void executeTypeFilterInFrlIrOnStreamOfRegularUnion() throws Exception {
+        final ExecutableProgram program = link(UNIONS + """
+                let mixed = stream {
+                    yield #union<int | string, int>(4)
+                    yield #union<int | string, string>("a")
+                    yield #union<int | string, int>(6)
+                }
+                filtered(mixed, #tag<int | string, int>())""");
+        assertThat(elements(results(program))).containsExactly(4, 6);
+        assertResumesAfterEveryResult(program);
     }
 
     @Test

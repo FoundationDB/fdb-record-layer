@@ -50,6 +50,7 @@ import com.apple.foundationdb.record.ir.fragments.IContinueLoopFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedAssignmentFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedVarFragment;
 import com.apple.foundationdb.record.ir.fragments.IVarFragment;
+import com.apple.foundationdb.record.ir.fragments.IUnionType;
 import com.apple.foundationdb.record.ir.fragments.IWhileFragment;
 import com.apple.foundationdb.record.ir.resolution.FragmentRewriter;
 import com.apple.foundationdb.record.ir.fragments.IIfLetFragment;
@@ -90,6 +91,7 @@ import com.apple.foundationdb.tuple.Tuple;
 import com.google.common.base.Preconditions;
 import com.google.common.base.Suppliers;
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableSet;
 import com.google.protobuf.ByteString;
 import com.google.protobuf.Descriptors;
 
@@ -156,13 +158,6 @@ import java.util.function.Supplier;
  * {@code let} that reads another {@code let} gets its value right, since the replay computed the other one first.</p>
  */
 final class Activation {
-    /**
-     * The message of the fragments of unions, which the runtime does not run yet: linking rejects a program with union
-     * types before it runs.
-     */
-    @Nonnull
-    private static final String UNIONS_AT_RUN_TIME = "union values and tokens of unions are not supported yet at run time";
-
     @Nonnull
     private final Execution execution;
     /**
@@ -1628,28 +1623,78 @@ final class Activation {
             return CompletableFuture.completedFuture(constructor.typeArgument());
         }
 
+        /**
+         * Gives the token of one member: the number of its tag, the number of the enum value in a tagged union, and
+         * the identity of the member type in a regular union, see {@link UnionValue}.
+         */
         @Nonnull
         @Override
         public CompletableFuture<Object> visitTagConstructor(@Nonnull final ITagConstructorFragment constructor) {
-            throw new IllegalStateException(UNIONS_AT_RUN_TIME);
+            final long tag = constructor.tag().isPresent()
+                    ? constructor.tag().get().number()
+                    : execution.program().typeIdentity(constructor.type().member());
+            return CompletableFuture.completedFuture(new TagToken(tag));
         }
 
+        /**
+         * Gives the token of several members: the numbers of their tags, as for one member.
+         */
         @Nonnull
         @Override
         public CompletableFuture<Object> visitTagsConstructor(@Nonnull final ITagsConstructorFragment constructor) {
-            throw new IllegalStateException(UNIONS_AT_RUN_TIME);
+            final ImmutableSet<Long> tags = constructor.tags().isEmpty()
+                    ? ((IUnionType)constructor.type().subUnion()).memberTypes()
+                            .stream()
+                            .map(member -> execution.program().typeIdentity(member))
+                            .collect(ImmutableSet.toImmutableSet())
+                    : constructor.tags()
+                            .stream()
+                            .map(tag -> (long)tag.number())
+                            .collect(ImmutableSet.toImmutableSet());
+            return CompletableFuture.completedFuture(new TagsToken(tags));
         }
 
+        /**
+         * Gives a union value of the tag of the token and of the member value. A member value that came with a query
+         * result, a record from the store, keeps it: the union value is the datum of that query result, see
+         * {@link RecordValues#withComputed}.
+         */
         @Nonnull
         @Override
         public CompletableFuture<Object> visitUnionConstructor(@Nonnull final IUnionConstructorFragment constructor) {
-            throw new IllegalStateException(UNIONS_AT_RUN_TIME);
+            return evaluate(constructor.token()).thenCompose(token -> evaluate(constructor.value()).thenApply(value -> {
+                final UnionValue union = new UnionValue(((TagToken)Objects.requireNonNull(token)).tag(),
+                        RecordValues.datum(value));
+                return RecordValues.withComputed(value, union);
+            }));
         }
 
+        /**
+         * Gives the member value of a union value if the union value has the tag of the token, the union value itself
+         * if it has one of the tags of a token of several members, and null otherwise, also for a null union value. A
+         * union value that came with a query result keeps it for a member that is a record or a union, as a record
+         * does; FRL-IR values of other types never come with a query result.
+         */
         @Nonnull
         @Override
         public CompletableFuture<Object> visitNarrowing(@Nonnull final INarrowingFragment narrowing) {
-            throw new IllegalStateException(UNIONS_AT_RUN_TIME);
+            return evaluate(narrowing.value()).thenCompose(value -> evaluate(narrowing.token()).thenApply(token -> {
+                final Object datum = RecordValues.datum(value);
+                if (datum == null) {
+                    return null;
+                }
+                final UnionValue union = (UnionValue)datum;
+                if (token instanceof TagsToken tags) {
+                    return tags.contains(union.tag()) ? value : null;
+                }
+                if (union.tag() != ((TagToken)Objects.requireNonNull(token)).tag()) {
+                    return null;
+                }
+                final IType member = narrowing.type();
+                return member instanceof IRecordType || member instanceof IUnionType
+                        ? RecordValues.withComputed(value, union.value())
+                        : union.value();
+            }));
         }
 
         @Nonnull
