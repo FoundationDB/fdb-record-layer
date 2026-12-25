@@ -93,6 +93,9 @@ class FrlIrRuntimeLibraryTest {
                 .isEqualTo(parseType("stream<record<string?, int>>"));
         assertThat(resultType(scripts, RESTAURANT_SETS)).isEqualTo(parseType(
                 "stream<record<id: int, name: string?, reviews: array<record<rating: int, opinion: string>>>>"));
+        // the chefs of the scan of the union of restaurants and chefs, each with the name of its restaurant
+        assertThat(resultType(scripts, RUNTIME + "examples/chefRestaurants.frlir"))
+                .isEqualTo(parseType("stream<record<chef: string?, restaurant: string?>>"));
         // the multi-intersection gives the RETURN value, here the id from one leg and the name from the other one
         final List<IStatementFragment> sets = scripts.get(Path.of(RESTAURANT_SETS)).statements();
         assertThat(sets.stream()
