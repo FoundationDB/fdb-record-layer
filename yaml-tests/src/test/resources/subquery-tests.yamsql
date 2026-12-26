@@ -276,7 +276,7 @@ test_block:
     -
       # The same subquery with NOT EXISTS.
       - query: SELECT p.id FROM T5 p WHERE NOT EXISTS (SELECT c.id FROM T6 c WHERE c.i1 = p.id)
-      - explain: "SCAN([IS T5]) | FLATMAP q0 -> { COVERING(T6_i1 [EQUALS q0.id] -> [i1: KEY:[0], id: KEY:[2]]) | MAP (_.id AS id) | DEFAULT NULL | FILTER NOT _ NOT_NULL AS q1 RETURN (q0.id AS id) }"
+      - explain: "SCAN([IS T5]) | FLATMAP q0 -> { COVERING(T6_i1 [EQUALS q0.id] -> [i1: KEY:[0], id: KEY:[2]]) | MAP (_.id AS id) | DEFAULT NULL | FILTER _ IS_NULL AS q1 RETURN (q0.id AS id) }"
       - unorderedResult: [{3}]
     -
       # Correlated EXISTS subquery in the WHERE clause, as one term of an OR disjunction.
@@ -305,7 +305,7 @@ test_block:
       # View with a correlated NOT EXISTS subquery in its WHERE clause.
       - query: SELECT * FROM V4
       - supported_version: 4.15.3.0
-      - explain: "ISCAN(T4_i <,>) | FLATMAP q0 -> { SCAN([IS T1, [GREATER_THAN 1]]) | FILTER _.T2 EQUALS q0.id | MAP (_.id AS id) | DEFAULT NULL | FILTER NOT _ NOT_NULL AS q1 RETURN (q0.i AS i) }"
+      - explain: "ISCAN(T4_i <,>) | FLATMAP q0 -> { SCAN([IS T1, [GREATER_THAN 1]]) | FILTER _.T2 EQUALS q0.id | MAP (_.id AS id) | DEFAULT NULL | FILTER _ IS_NULL AS q1 RETURN (q0.i AS i) }"
       - unorderedResult: [{10}]
     -
       # Function with an EXISTS subquery correlated to a parameter of the function (`x`).
@@ -370,7 +370,7 @@ test_block:
       # The same but with NOT EXISTS.
       - query: SELECT T4.i FROM T4 GROUP BY T4.i HAVING NOT EXISTS (SELECT id FROM T1 WHERE T1.T2 = 99)
       - supported_version: 4.16.3.0
-      - explain: "SCAN([IS T1]) | FILTER _.T2 EQUALS promote(@c24 AS INT) | MAP (_.id AS id) | DEFAULT NULL | FILTER NOT _ NOT_NULL | FLATMAP q0 -> { ISCAN(T4_i <,>) | MAP (_ AS _0) | AGG () GROUP BY (_._0.i AS _0) AS q0 RETURN (q0._0._0 AS i) }"
+      - explain: "SCAN([IS T1]) | FILTER _.T2 EQUALS promote(@c24 AS INT) | MAP (_.id AS id) | DEFAULT NULL | FILTER _ IS_NULL | FLATMAP q0 -> { ISCAN(T4_i <,>) | MAP (_ AS _0) | AGG () GROUP BY (_._0.i AS _0) AS q0 RETURN (q0._0._0 AS i) }"
       - unorderedResult: [{10}, {20}, {30}]
     -
       # The same but as one term of an OR disjunction.

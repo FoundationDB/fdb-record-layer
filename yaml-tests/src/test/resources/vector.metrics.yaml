@@ -280,8 +280,8 @@ vector-tests:
     insert_new_count: 22
     insert_reused_count: 2
 -   query: EXPLAIN select a from tFloatVector where b != null
-    ref: vector.yamsql:260
-    explain: SCAN([IS TFLOATVECTOR]) | FILTER _.B NOT_EQUALS NULL | MAP (_.A AS A)
+    ref: vector.yamsql:267
+    explain: SCAN([IS TFLOATVECTOR]) | FILTER null | MAP (_.A AS A)
     task_count: 218
     task_total_time_ms: 2
     transform_count: 64
@@ -302,8 +302,8 @@ vector-tests:
     insert_new_count: 22
     insert_reused_count: 2
 -   query: EXPLAIN select a from tFloatVector where null != b
-    ref: vector.yamsql:270
-    explain: SCAN([IS TFLOATVECTOR]) | FILTER _.B NOT_EQUALS NULL | MAP (_.A AS A)
+    ref: vector.yamsql:277
+    explain: SCAN([IS TFLOATVECTOR]) | FILTER null | MAP (_.A AS A)
     task_count: 218
     task_total_time_ms: 2
     transform_count: 64

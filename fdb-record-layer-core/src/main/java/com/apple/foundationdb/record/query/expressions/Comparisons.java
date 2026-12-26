@@ -755,10 +755,15 @@ public final class Comparisons {
     public static Type invertComparisonType(@Nonnull final Type type) {
         return switch (type) {
             case EQUALS -> Type.NOT_EQUALS;
+            case NOT_EQUALS -> Type.EQUALS;
             case LESS_THAN -> Type.GREATER_THAN_OR_EQUALS;
             case LESS_THAN_OR_EQUALS -> Type.GREATER_THAN;
             case GREATER_THAN -> Type.LESS_THAN_OR_EQUALS;
             case GREATER_THAN_OR_EQUALS -> Type.LESS_THAN;
+            case IS_NULL -> Type.NOT_NULL;
+            case NOT_NULL -> Type.IS_NULL;
+            case IS_DISTINCT_FROM -> Type.NOT_DISTINCT_FROM;
+            case NOT_DISTINCT_FROM -> Type.IS_DISTINCT_FROM;
             default -> null;
         };
     }

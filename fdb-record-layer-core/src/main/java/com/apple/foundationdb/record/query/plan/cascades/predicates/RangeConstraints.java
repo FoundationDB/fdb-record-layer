@@ -606,7 +606,7 @@ public final class RangeConstraints implements PlanHashable, Correlated<RangeCon
         /**
          * Evaluates {@code this} into a {@link Range} under the provided {@link EvaluationContext}.
          *
-         * @param evaluationContext The evaluation contextn.
+         * @param evaluationContext The evaluation context.
          * @return a compiled {@link Range}, if no compilable ranges are found, it returns {@code null}.
          */
         @Nullable
@@ -757,42 +757,8 @@ public final class RangeConstraints implements PlanHashable, Correlated<RangeCon
                     && allowedComparisonTypes.contains(comparison.getType());
         }
 
-        private boolean canBeUsedInScanPrefix(@Nonnull final Comparisons.Comparison comparison) {
-            switch (comparison.getType()) {
-                case EQUALS:
-                case LESS_THAN:
-                case LESS_THAN_OR_EQUALS:
-                case GREATER_THAN:
-                case GREATER_THAN_OR_EQUALS:
-                case STARTS_WITH:
-                case NOT_NULL:
-                case IS_NULL:
-                case NOT_DISTINCT_FROM:
-                case IS_DISTINCT_FROM:
-                case DISTANCE_RANK_EQUALS:
-                case DISTANCE_RANK_LESS_THAN:
-                case DISTANCE_RANK_LESS_THAN_OR_EQUAL:
-                case WITHIN_DISTANCE:
-                    return true;
-                case TEXT_CONTAINS_ALL:
-                case TEXT_CONTAINS_ALL_WITHIN:
-                case TEXT_CONTAINS_ANY:
-                case TEXT_CONTAINS_PHRASE:
-                case TEXT_CONTAINS_PREFIX:
-                case TEXT_CONTAINS_ALL_PREFIXES:
-                case TEXT_CONTAINS_ANY_PREFIX:
-                case IN:
-                case NOT_EQUALS:
-                case SORT:
-                case LIKE:
-                    return false;
-                default:
-                    throw new RecordCoreException("unexpected comparison type").addLogInfo(LogMessageKeys.COMPARISON_TYPE, comparison.getType());
-            }
-        }
-
         public boolean addComparisonMaybe(@Nonnull final Comparisons.Comparison comparison) {
-            if (!canBeUsedInScanPrefix(comparison)) {
+            if (!RangeConstraints.canBeUsedInScanPrefix(comparison)) {
                 return false;
             }
             if (isCompileTime(comparison)) {
@@ -851,5 +817,25 @@ public final class RangeConstraints implements PlanHashable, Correlated<RangeCon
     @Nonnull
     public static RangeConstraints emptyRange() {
         return Builder.emptyRange;
+    }
+
+    /**
+     * Returns whether a comparison of the given kind can take part in an index scan prefix, i.e. whether it can become
+     * a scan range at all. A comparison for which this returns false, such as {@code LIKE} or {@code NOT_EQUALS},
+     * can only ever be evaluated as a residual filter.
+     *
+     * @param comparison the comparison to classify
+     * @return {@code true} if the comparison can take part in an index scan prefix
+     */
+    public static boolean canBeUsedInScanPrefix(@Nonnull final Comparisons.Comparison comparison) {
+        // Deliberately no default branch: the compiler then rejects a new comparison type until it is classified.
+        return switch (comparison.getType()) {
+            case EQUALS, LESS_THAN, LESS_THAN_OR_EQUALS, GREATER_THAN, GREATER_THAN_OR_EQUALS, STARTS_WITH, NOT_NULL,
+                    IS_NULL, NOT_DISTINCT_FROM, IS_DISTINCT_FROM, DISTANCE_RANK_EQUALS, DISTANCE_RANK_LESS_THAN,
+                    DISTANCE_RANK_LESS_THAN_OR_EQUAL, WITHIN_DISTANCE -> true;
+            case TEXT_CONTAINS_ALL, TEXT_CONTAINS_ALL_WITHIN, TEXT_CONTAINS_ANY, TEXT_CONTAINS_PHRASE,
+                    TEXT_CONTAINS_PREFIX, TEXT_CONTAINS_ALL_PREFIXES, TEXT_CONTAINS_ANY_PREFIX, IN, NOT_EQUALS, SORT,
+                    LIKE -> false;
+        };
     }
 }

@@ -52,6 +52,7 @@ import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.List;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 import static com.apple.foundationdb.record.query.plan.cascades.predicates.NotPredicate.not;
 import static com.apple.foundationdb.record.query.plan.cascades.values.ValueTestHelpers.field;
@@ -420,5 +421,91 @@ public class QueryPredicateTest {
         final QueryPredicate pred3 = AndPredicate.and(List.of(placeholder, pred2));
         assertTrue(pred3 instanceof AndPredicate);
         assertTrue(((AndPredicate)pred3).getChildren().contains(placeholder));
+    }
+
+    /**
+     * Tests that {@code NotOverComparisonRule} pushes a {@code NOT} into an {@code EQUALS} or {@code NOT_EQUALS}
+     * comparison.
+     */
+    @Test
+    void simplifyPredicateTestNotOverEqualityComparison() {
+        final var rcv = rcv2();
+        final var qov = QuantifiedObjectValue.of(Quantifier.current(), rcv.getResultType());
+        final var name = field(qov, "name");
+        final var nameEquals = new ValuePredicate(name, new Comparisons.SimpleComparison(Comparisons.Type.EQUALS, "Hello"));
+        final var nameNotEquals = new ValuePredicate(name, new Comparisons.SimpleComparison(Comparisons.Type.NOT_EQUALS, "Hello"));
+
+        assertEquals(nameEquals,
+                Simplification.optimize(not(nameNotEquals), EvaluationContext.empty(), AliasMap.emptyMap(),
+                        ImmutableSet.of(), DefaultQueryPredicateRuleSet.ofSimplificationRules()).get());
+        assertEquals(nameNotEquals,
+                Simplification.optimize(not(nameEquals), EvaluationContext.empty(), AliasMap.emptyMap(),
+                        ImmutableSet.of(), DefaultQueryPredicateRuleSet.ofSimplificationRules()).get());
+    }
+
+    /**
+     * Tests that {@code NotOverComparisonRule} pushes a {@code NOT} into an {@code IS DISTINCT FROM} or
+     * {@code IS NOT DISTINCT FROM} comparison.
+     */
+    @Test
+    void simplifyPredicateTestNotOverDistinctnessComparison() {
+        final var rcv = rcv2();
+        final var qov = QuantifiedObjectValue.of(Quantifier.current(), rcv.getResultType());
+        final var name = field(qov, "name");
+        final var nameDistinct = new ValuePredicate(name, new Comparisons.SimpleComparison(Comparisons.Type.IS_DISTINCT_FROM, "Hello"));
+        final var nameNotDistinct = new ValuePredicate(name, new Comparisons.SimpleComparison(Comparisons.Type.NOT_DISTINCT_FROM, "Hello"));
+
+        assertEquals(nameNotDistinct,
+                Simplification.optimize(not(nameDistinct), EvaluationContext.empty(), AliasMap.emptyMap(),
+                        ImmutableSet.of(), DefaultQueryPredicateRuleSet.ofSimplificationRules()).get());
+        assertEquals(nameDistinct,
+                Simplification.optimize(not(nameNotDistinct), EvaluationContext.empty(), AliasMap.emptyMap(),
+                        ImmutableSet.of(), DefaultQueryPredicateRuleSet.ofSimplificationRules()).get());
+    }
+
+    /**
+     * Tests that {@code NotOverComparisonRule} pushes a {@code NOT} into a unary null comparison.
+     */
+    @Test
+    void simplifyPredicateTestNotOverNullComparison() {
+        final var rcv = rcv2();
+        final var qov = QuantifiedObjectValue.of(Quantifier.current(), rcv.getResultType());
+        final var name = field(qov, "name");
+        final var nameIsNull = new ValuePredicate(name, new Comparisons.NullComparison(Comparisons.Type.IS_NULL));
+        final var nameIsNotNull = new ValuePredicate(name, new Comparisons.NullComparison(Comparisons.Type.NOT_NULL));
+
+        assertEquals(nameIsNull,
+                Simplification.optimize(not(nameIsNotNull), EvaluationContext.empty(), AliasMap.emptyMap(),
+                        ImmutableSet.of(), DefaultQueryPredicateRuleSet.ofSimplificationRules()).get());
+        assertEquals(nameIsNotNull,
+                Simplification.optimize(not(nameIsNull), EvaluationContext.empty(), AliasMap.emptyMap(),
+                        ImmutableSet.of(), DefaultQueryPredicateRuleSet.ofSimplificationRules()).get());
+    }
+
+    /**
+     * Tests that {@link AndPredicate#allConjuncts} flattens nested conjunctions, in contrast to
+     * {@link AndPredicate#conjuncts}, which only splits the top level.
+     */
+    @Test
+    void allConjunctsFlattensNestedConjunctions() {
+        final var rcv = rcv2();
+        final var qov = QuantifiedObjectValue.of(Quantifier.current(), rcv.getResultType());
+        final var name = field(qov, "name");
+        final var restNo = field(qov, "rest_no");
+        final var p1 = new ValuePredicate(name, new Comparisons.NullComparison(Comparisons.Type.NOT_NULL));
+        final var p2 = new ValuePredicate(restNo, new Comparisons.NullComparison(Comparisons.Type.NOT_NULL));
+        final var p3 = new ValuePredicate(name, new Comparisons.SimpleComparison(Comparisons.Type.EQUALS, "foo"));
+
+        // A predicate that is not a conjunction is its own only conjunct.
+        assertEquals(List.of(p1), AndPredicate.allConjuncts(p1).collect(Collectors.toList()));
+
+        // A nested conjunction is flattened, and no `AndPredicate` is returned.
+        final QueryPredicate nested = and(p1, and(p2, p3));
+        assertTrue(nested instanceof AndPredicate);
+        assertTrue(((AndPredicate)nested).getChildren().stream().anyMatch(AndPredicate.class::isInstance));
+        assertEquals(List.of(p1, p2, p3), AndPredicate.allConjuncts(nested).collect(Collectors.toList()));
+
+        // `conjuncts()` in contrast only splits the top level.
+        assertEquals(2, AndPredicate.conjuncts(nested).size());
     }
 }

@@ -156,6 +156,11 @@ test_block:
       - explain: "SCAN([[LESS_THAN_OR_EQUALS promote(@c9 AS LONG)]]) | TFILTER RESTAURANT_RECORD | MAP (_.REST_NO AS REST_NO)"
       - unorderedResult: [{REST_NO: 1000}, {REST_NO: 1001}]
     -
+      # NOT over an inequality is pushed into the comparison, which turns it into a scan range.
+      - query: select rest_no from restaurant_record where not (rest_no <> 1001)
+      - explain: "SCAN([EQUALS promote(@c10 AS LONG)]) | TFILTER RESTAURANT_RECORD | MAP (_.REST_NO AS REST_NO)"
+      - unorderedResult: [{REST_NO: 1001}]
+    -
       # ... and inside a nested AND under an OR.
       - query: select rest_no from restaurant_record where (rest_no > 1001 and true) or false
       - explain: "SCAN([[GREATER_THAN promote(@c8 AS LONG)]]) | TFILTER RESTAURANT_RECORD | MAP (_.REST_NO AS REST_NO)"

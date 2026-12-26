@@ -413,15 +413,15 @@ exists-subquery:
         c.i1 = p.id)
     ref: subquery-tests.yamsql:279
     explain: 'SCAN([IS T5]) | FLATMAP q0 -> { COVERING(T6_i1 [EQUALS q0.id] -> [i1:
-        KEY:[0], id: KEY:[2]]) | MAP (_.id AS id) | DEFAULT NULL | FILTER NOT _ NOT_NULL
+        KEY:[0], id: KEY:[2]]) | MAP (_.id AS id) | DEFAULT NULL | FILTER _ IS_NULL
         AS q1 RETURN (q0.id AS id) }'
-    task_count: 626
-    task_total_time_ms: 40
-    transform_count: 177
-    transform_time_ms: 14
-    transform_yield_count: 48
+    task_count: 643
+    task_total_time_ms: 29
+    transform_count: 181
+    transform_time_ms: 17
+    transform_yield_count: 50
     insert_time_ms: 1
-    insert_new_count: 70
+    insert_new_count: 75
     insert_reused_count: 3
 -   query: EXPLAIN SELECT p.id FROM T5 p WHERE p.id = 3 OR EXISTS (SELECT c.id FROM
         T6 c WHERE c.i1 = p.id AND c.i2 > 250)
@@ -483,15 +483,15 @@ exists-subquery:
 -   query: EXPLAIN SELECT * FROM V4
     ref: subquery-tests.yamsql:308
     explain: ISCAN(T4_i <,>) | FLATMAP q0 -> { SCAN([IS T1, [GREATER_THAN 1]]) | FILTER
-        _.T2 EQUALS q0.id | MAP (_.id AS id) | DEFAULT NULL | FILTER NOT _ NOT_NULL
-        AS q1 RETURN (q0.i AS i) }
-    task_count: 505
+        _.T2 EQUALS q0.id | MAP (_.id AS id) | DEFAULT NULL | FILTER _ IS_NULL AS
+        q1 RETURN (q0.i AS i) }
+    task_count: 522
     task_total_time_ms: 38
-    transform_count: 150
-    transform_time_ms: 15
-    transform_yield_count: 44
+    transform_count: 154
+    transform_time_ms: 19
+    transform_yield_count: 46
     insert_time_ms: 0
-    insert_new_count: 55
+    insert_new_count: 60
     insert_reused_count: 1
 -   query: EXPLAIN SELECT * FROM F2(150)
     ref: subquery-tests.yamsql:314
@@ -630,16 +630,16 @@ exists-subquery:
         FROM T1 WHERE T1.T2 = 99)
     ref: subquery-tests.yamsql:373
     explain: SCAN([IS T1]) | FILTER _.T2 EQUALS promote(@c24 AS INT) | MAP (_.id AS
-        id) | DEFAULT NULL | FILTER NOT _ NOT_NULL | FLATMAP q0 -> { ISCAN(T4_i <,>)
-        | MAP (_ AS _0) | AGG () GROUP BY (_._0.i AS _0) AS q0 RETURN (q0._0._0 AS
-        i) }
-    task_count: 635
+        id) | DEFAULT NULL | FILTER _ IS_NULL | FLATMAP q0 -> { ISCAN(T4_i <,>) |
+        MAP (_ AS _0) | AGG () GROUP BY (_._0.i AS _0) AS q0 RETURN (q0._0._0 AS i)
+        }
+    task_count: 652
     task_total_time_ms: 59
-    transform_count: 175
+    transform_count: 180
     transform_time_ms: 18
-    transform_yield_count: 50
+    transform_yield_count: 52
     insert_time_ms: 2
-    insert_new_count: 68
+    insert_new_count: 74
     insert_reused_count: 6
 -   query: EXPLAIN SELECT T4.i FROM T4 GROUP BY T4.i HAVING T4.i = 10 OR EXISTS (SELECT
         id FROM T1 WHERE T1.T2 = 99)

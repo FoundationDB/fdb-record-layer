@@ -283,7 +283,7 @@ test_block:
       # (TODO Issue #4170 - fix plan and result) CROSS JOIN inside a correlated NOT EXISTS subquery
       - query: SELECT fname FROM emp WHERE NOT EXISTS (SELECT * FROM dept CROSS JOIN project
           WHERE project.emp_id = emp.id AND dept.id = emp.dept_id)
-      - explain: "ISCAN(EMPDEPT <,>) | FLATMAP q0 -> { SCAN([IS DEPT, EQUALS q0.DEPT_ID]) | FLATMAP q1 -> { SCAN([IS PROJECT]) | FILTER _.EMP_ID EQUALS q0.ID AS q2 RETURN (q1.ID AS _0, q1.NAME AS _1, q2.ID AS _2, q2.NAME AS _3, q2.DSC AS DSC, q2.EMP_ID AS EMP_ID) } | DEFAULT NULL | FILTER NOT _ NOT_NULL AS q3 RETURN (q0.FNAME AS FNAME) }"
+      - explain: "ISCAN(EMPDEPT <,>) | FLATMAP q0 -> { SCAN([IS DEPT, EQUALS q0.DEPT_ID]) | FLATMAP q1 -> { SCAN([IS PROJECT]) | FILTER _.EMP_ID EQUALS q0.ID AS q2 RETURN (q1.ID AS _0, q1.NAME AS _1, q2.ID AS _2, q2.NAME AS _3, q2.DSC AS DSC, q2.EMP_ID AS EMP_ID) } | DEFAULT NULL | FILTER _ IS_NULL AS q3 RETURN (q0.FNAME AS FNAME) }"
       - unorderedResult: [{ 'Jack' }, { 'Thomas' }, { 'Chloe' }, { 'Harry' }]
 
     # Cross Join with Empty tables
