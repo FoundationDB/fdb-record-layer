@@ -1,0 +1,233 @@
+//
+// Compare.frlir
+//
+// This source file is part of the FoundationDB open source project
+//
+// Copyright 2015-2026 Apple Inc. and the FoundationDB project authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+
+@java("com.apple.foundationdb.record.runtime.frlir")
+package com.apple.foundationdb.record.runtime.frlir
+
+import com.apple.foundationdb.record.runtime.frlir.Logic.*
+
+// A total order of values, written in FRL-IR: compare(a, b) tells whether a is less than, equal to, or greater than b,
+// and the other functions ask one question about that order. Unlike the operators of Logic, the result is never null:
+// null is equal to null and less than every other value, as in an ordering by a key with nulls first.
+//
+// The order is built from four kinds of variants of compare:
+// - one variant for each primitive type that is not nullable, which uses the operators of Logic, or for float and
+//   double the order of Java, see floatOrder below;
+// - one variant with the pattern key <T?, T?> for every nullable type, which orders null first and compares two values
+//   that are not null with the variant of their type;
+// - one variant with the pattern key <record<repeat each F>, record<repeat each F>> for two records of the same fields,
+//   which compares the fields pair by pair, in order, and stops at the first pair that is not equal;
+// - no variant for arrays yet, since that needs the size of an array and the sum of two ints.
+//
+// The variants for nullable types and records call compare on values whose types they know only in an instance, so
+// they are templates: the checker checks them again for each list of types that a call binds, and a nested record or a
+// nullable field calls another instance. The functions equal to greaterOrEqual are templates too.
+module Compare {
+    // The result of compare. The numbers of the values are those of a comparison in Java, whose compare and compareTo
+    // return -1, 0, or 1 for less, equal, and greater, and of Foundation's ComparisonResult in Swift and of Ordering in
+    // Rust, which are enums with these numbers.
+    typealias ordering = enum<LESS = -1, EQUAL, GREATER>
+
+    overloaded func compare<A, B>(_ a: A, _ b: B)
+
+    // false is less than true, as in the order of the record layer
+    variant func compare<boolean, boolean>(_ a: boolean, _ b: boolean) -> ordering {
+        if a == b {
+            return .EQUAL
+        }
+        if a {
+            return .GREATER
+        }
+        return .LESS
+    }
+
+    variant func compare<int, int>(_ a: int, _ b: int) -> ordering {
+        if a < b {
+            return .LESS
+        }
+        if a > b {
+            return .GREATER
+        }
+        return .EQUAL
+    }
+
+    variant func compare<bigint, bigint>(_ a: bigint, _ b: bigint) -> ordering {
+        if a < b {
+            return .LESS
+        }
+        if a > b {
+            return .GREATER
+        }
+        return .EQUAL
+    }
+
+    // The order of floating point numbers of Java: the sign of Float.compare and of Double.compare, -1, 0, or 1. The
+    // operators < and > of Logic are false for NaN, so they would make NaN equal to every value, and they do not tell
+    // -0.0 from 0.0. In this order, -0.0 is less than 0.0, NaN equals NaN, and NaN is greater than every other value,
+    // also than the positive infinity. Float.equals and Double.equals agree with it, as the grouping of a streaming
+    // aggregation does.
+    extern func floatOrder(_ a: float, _ b: float) -> int
+    extern func doubleOrder(_ a: double, _ b: double) -> int
+
+    variant func compare<float, float>(_ a: float, _ b: float) -> ordering {
+        let sign = floatOrder(a, b)
+        if sign < 0 {
+            return .LESS
+        }
+        if sign > 0 {
+            return .GREATER
+        }
+        return .EQUAL
+    }
+
+    variant func compare<double, double>(_ a: double, _ b: double) -> ordering {
+        let sign = doubleOrder(a, b)
+        if sign < 0 {
+            return .LESS
+        }
+        if sign > 0 {
+            return .GREATER
+        }
+        return .EQUAL
+    }
+
+    variant func compare<string, string>(_ a: string, _ b: string) -> ordering {
+        if a < b {
+            return .LESS
+        }
+        if a > b {
+            return .GREATER
+        }
+        return .EQUAL
+    }
+
+    variant func compare<bytes, bytes>(_ a: bytes, _ b: bytes) -> ordering {
+        if a < b {
+            return .LESS
+        }
+        if a > b {
+            return .GREATER
+        }
+        return .EQUAL
+    }
+
+    variant func compare<uuid, uuid>(_ a: uuid, _ b: uuid) -> ordering {
+        if a < b {
+            return .LESS
+        }
+        if a > b {
+            return .GREATER
+        }
+        return .EQUAL
+    }
+
+    variant func compare<version, version>(_ a: version, _ b: version) -> ordering {
+        if a < b {
+            return .LESS
+        }
+        if a > b {
+            return .GREATER
+        }
+        return .EQUAL
+    }
+
+    // null first; two values that are not null compare as their type does, also records and nullable fields of them
+    variant<T> func compare<T?, T?>(_ a: T?, _ b: T?) -> ordering {
+        if let x = a {
+            if let y = b {
+                return compare(x, y)
+            }
+            return .GREATER
+        }
+        if let y = b {
+            return .LESS
+        }
+        return .EQUAL
+    }
+
+    // the first pair of fields that is not equal decides, in the order of the fields
+    variant<each F> func compare<record<repeat each F>, record<repeat each F>>(
+            _ a: record<repeat each F>, _ b: record<repeat each F>) -> ordering {
+        for (x, y) in repeat (each a, each b) {
+            switch compare(x, y) {
+                case .LESS:
+                    return .LESS
+                case .GREATER:
+                    return .GREATER
+                case .EQUAL:
+            }
+        }
+        return .EQUAL
+    }
+
+    func equal<T>(_ a: T, _ b: T) -> boolean {
+        switch compare(a, b) {
+            case .EQUAL:
+                return true
+            default:
+                return false
+        }
+    }
+
+    func notEqual<T>(_ a: T, _ b: T) -> boolean {
+        switch compare(a, b) {
+            case .EQUAL:
+                return false
+            default:
+                return true
+        }
+    }
+
+    func less<T>(_ a: T, _ b: T) -> boolean {
+        switch compare(a, b) {
+            case .LESS:
+                return true
+            default:
+                return false
+        }
+    }
+
+    func lessOrEqual<T>(_ a: T, _ b: T) -> boolean {
+        switch compare(a, b) {
+            case .GREATER:
+                return false
+            default:
+                return true
+        }
+    }
+
+    func greater<T>(_ a: T, _ b: T) -> boolean {
+        switch compare(a, b) {
+            case .GREATER:
+                return true
+            default:
+                return false
+        }
+    }
+
+    func greaterOrEqual<T>(_ a: T, _ b: T) -> boolean {
+        switch compare(a, b) {
+            case .LESS:
+                return false
+            default:
+                return true
+        }
+    }
+}

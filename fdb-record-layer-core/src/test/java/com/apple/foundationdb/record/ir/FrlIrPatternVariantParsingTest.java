@@ -1,0 +1,226 @@
+/*
+ * FrlIrPatternVariantParsingTest.java
+ *
+ * This source file is part of the FoundationDB open source project
+ *
+ * Copyright 2015-2026 Apple Inc. and the FoundationDB project authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.apple.foundationdb.record.ir;
+
+import com.apple.foundationdb.record.ir.fragments.IArrayType;
+import com.apple.foundationdb.record.ir.fragments.IFunctionCallFragment;
+import com.apple.foundationdb.record.ir.fragments.IFunctionDeclarationFragment;
+import com.apple.foundationdb.record.ir.fragments.IFunctionDefinitionFragment;
+import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
+import com.apple.foundationdb.record.ir.fragments.IFunctionTemplateFragment;
+import com.apple.foundationdb.record.ir.fragments.IGenericType;
+import com.apple.foundationdb.record.ir.fragments.ILetFragment;
+import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
+import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
+import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
+import com.apple.foundationdb.record.ir.fragments.IType;
+import org.junit.jupiter.api.Test;
+
+import javax.annotation.Nonnull;
+import java.util.List;
+
+import static com.apple.foundationdb.record.ir.FrlIrParsing.parseProgram;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/**
+ * Tests for variants with pattern keys: a variant with type parameters of its own, such as
+ * {@code variant<T> func size<[T]>(…)}, whose key a call fits if the type parameters can stand for types that make the
+ * key the type arguments of the call. A reference to such a variant has these types as its type arguments.
+ */
+class FrlIrPatternVariantParsingTest {
+    private static final IType INT = new IPrimitiveType(IPrimitiveType.Kind.INT, false);
+    private static final IType NULLABLE_STRING = new IPrimitiveType(IPrimitiveType.Kind.STRING, true);
+    private static final IType BOOLEAN = new IPrimitiveType(IPrimitiveType.Kind.BOOLEAN, false);
+
+    /**
+     * An overloaded function with an extern variant for every array that is not nullable.
+     */
+    private static final String SIZE = """
+            overloaded func size<A>(_ a: A)
+            extern variant<T> func size<[T]>(_ a: [T]) -> int
+            """;
+
+    /**
+     * An overloaded function with variants for ints and strings, and a variant for two arrays of the same element type
+     * that compares the first elements, with a call that depends on its type parameter.
+     */
+    private static final String EQ = """
+            overloaded func eq<A, B>(_ a: A, _ b: B)
+            extern variant func eq<int, int>(_ a: int, _ b: int) -> boolean
+            extern variant func eq<string, string>(_ a: string, _ b: string) -> boolean
+            variant<T> func eq<[T], [T]>(_ a: [T], _ b: [T]) -> boolean {
+                eq(a[0], b[0])
+            }
+            """;
+
+    @Test
+    void parseProgramCallBindsTypeParameterOfPatternKey() {
+        final IProgramFragment program = parseProgram(SIZE + """
+                let xs: [int] = [1, 2]
+                let n = size(xs)""");
+        final IFunctionReferenceFragment reference = reference(program, "n");
+        assertThat(reference.function()).isInstanceOfSatisfying(IFunctionDeclarationFragment.class,
+                declaration -> assertThat(declaration.typeParameters()).hasSize(1));
+        assertThat(reference.typeArguments()).containsExactly(INT);
+    }
+
+    @Test
+    void parseProgramTypeParameterOfPatternKeyCanStandForNullableType() {
+        final IProgramFragment program = parseProgram(SIZE + """
+                let xs: [string?] = ["a", null]
+                let n = size(xs)""");
+        assertThat(reference(program, "n").typeArguments()).containsExactly(NULLABLE_STRING);
+    }
+
+    @Test
+    void parseProgramPatternKeyWithExplicitTypeArguments() {
+        final IProgramFragment program = parseProgram(SIZE + """
+                let xs: [string?] = ["a"]
+                let n = size<[string?]>(xs)""");
+        assertThat(reference(program, "n").typeArguments()).containsExactly(NULLABLE_STRING);
+    }
+
+    @Test
+    void parseProgramPatternVariantWithDependentCallIsTemplate() {
+        // eq(a[0], b[0]) depends on T, so the variant is a template, and a call refers to the instance for its types
+        final IProgramFragment program = parseProgram(EQ + """
+                let xs: [int] = [1, 2]
+                let b = eq(xs, xs)""");
+        final List<IStatementFragment> statements = program.statements();
+        assertThat(statements.get(3)).isInstanceOfSatisfying(IFunctionTemplateFragment.class,
+                template -> assertThat(template.variant().orElseThrow().typeParameters()).hasSize(1));
+        final IFunctionDefinitionFragment instance = (IFunctionDefinitionFragment)reference(program, "b").function();
+        assertThat(instance.typeParameters()).isEmpty();
+        assertThat(instance.resultType()).isEqualTo(BOOLEAN);
+        // the instance is the variant with the concrete key of its types
+        assertThat(instance.variant().orElseThrow().typeArguments())
+                .containsExactly(new IArrayType(false, INT), new IArrayType(false, INT));
+        final IFunctionCallFragment inner = (IFunctionCallFragment)instance.body().statements().get(0);
+        assertThat(((IFunctionReferenceFragment)inner.callee()).function().variant().orElseThrow().typeArguments())
+                .containsExactly(INT, INT);
+    }
+
+    @Test
+    void parseProgramInstanceOfPatternVariantCallsAnotherInstance() {
+        // for arrays of arrays, the instance for T = [int] calls eq on two [int], which is the instance for T = int
+        final IProgramFragment program = parseProgram(EQ + """
+                let xs: [[int]] = [[1], [2]]
+                let b = eq(xs, xs)""");
+        final IFunctionDefinitionFragment outer = (IFunctionDefinitionFragment)reference(program, "b").function();
+        final IFunctionCallFragment call = (IFunctionCallFragment)outer.body().statements().get(0);
+        final IFunctionDefinitionFragment inner =
+                (IFunctionDefinitionFragment)((IFunctionReferenceFragment)call.callee()).function();
+        assertThat(inner.variant().orElseThrow().typeArguments())
+                .containsExactly(new IArrayType(false, INT), new IArrayType(false, INT));
+    }
+
+    @Test
+    void parseProgramPatternVariantInstanceIsCheckedForItsTypes() {
+        // no variant of eq takes two doubles, which only the instance for T = double shows
+        assertThatThrownBy(() -> parseProgram(EQ + """
+                let xs: [double] = [1.5]
+                let b = eq(xs, xs)"""))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("no variant of the overloaded function fits the types of the call or the reference "
+                        + "(in the instance of eq for double)");
+    }
+
+    @Test
+    void parseProgramNullableAndNotNullablePatternsCoexist() {
+        // <[T]> and <[T]?> do not overlap; a call with [int] fits both, and the fewest nullability differences decide
+        final String sizes = """
+                overloaded func size<A>(_ a: A)
+                extern variant<T> func size<[T]>(_ a: [T]) -> int
+                extern variant<T> func size<[T]?>(_ a: [T]?) -> bigint
+                """;
+        final IProgramFragment program = parseProgram(sizes + """
+                let xs: [int] = [1]
+                let ys: [int]? = null
+                let m = size(xs)
+                let n = size(ys)""");
+        assertThat(reference(program, "m").function().variant().orElseThrow().typeArguments())
+                .containsExactly(new IArrayType(false, new IGenericType("T", false)));
+        assertThat(reference(program, "m").typeArguments()).containsExactly(INT);
+        assertThat(reference(program, "n").function().variant().orElseThrow().typeArguments())
+                .containsExactly(new IArrayType(true, new IGenericType("T", false)));
+        assertThat(reference(program, "n").typeArguments()).containsExactly(INT);
+    }
+
+    @Test
+    void parseProgramPatternKeyCannotOverlapConcreteKey() {
+        assertThatThrownBy(() -> parseProgram(SIZE + "extern variant func size<[int]>(_ a: [int]) -> int"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("no list of type arguments can fit the keys of two variants of an overloaded function");
+        assertThatThrownBy(() -> parseProgram("""
+                overloaded func size<A>(_ a: A)
+                extern variant func size<[int?]>(_ a: [int?]) -> int
+                extern variant<T> func size<[T]>(_ a: [T]) -> int"""))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("no list of type arguments can fit the keys of two variants of an overloaded function");
+    }
+
+    @Test
+    void parseProgramPatternKeysOverlapWhenOneTypeFitsBoth() {
+        // T fits every type, and T? every nullable type, so int? fits both
+        assertThatThrownBy(() -> parseProgram("""
+                overloaded func pick<A>(_ a: A)
+                extern variant<T> func pick<T>(_ a: T) -> int
+                extern variant<T> func pick<T?>(_ a: T?) -> int"""))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("no list of type arguments can fit the keys of two variants of an overloaded function");
+    }
+
+    @Test
+    void parseProgramPatternKeysThatNoTypeFitsDoNotOverlap() {
+        // <T, [T]> and <[U], U> would need T = [U] and U = [T], which no type is
+        final List<IStatementFragment> statements = parseProgram("""
+                overloaded func pair<A, B>(_ a: A, _ b: B)
+                extern variant<T> func pair<T, [T]>(_ a: T, _ b: [T]) -> int
+                extern variant<U> func pair<[U], U>(_ a: [U], _ b: U) -> int""").statements();
+        assertThat(statements).hasSize(3);
+    }
+
+    @Test
+    void parseProgramTypeParameterOfVariantMustOccurInKey() {
+        assertThatThrownBy(() -> parseProgram("""
+                overloaded func size<A>(_ a: A)
+                extern variant<T, U> func size<[T]>(_ a: [T]) -> int"""))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("each type parameter of a variant must occur in its type arguments");
+    }
+
+    /**
+     * Returns the reference that the call in the let of the given name calls.
+     */
+    @Nonnull
+    private static IFunctionReferenceFragment reference(@Nonnull final IProgramFragment program,
+                                                        @Nonnull final String letName) {
+        final ILetFragment let = program.statements()
+                .stream()
+                .filter(ILetFragment.class::isInstance)
+                .map(ILetFragment.class::cast)
+                .filter(candidate -> candidate.name().equals(letName))
+                .findFirst()
+                .orElseThrow();
+        return (IFunctionReferenceFragment)((IFunctionCallFragment)let.expression()).callee();
+    }
+}

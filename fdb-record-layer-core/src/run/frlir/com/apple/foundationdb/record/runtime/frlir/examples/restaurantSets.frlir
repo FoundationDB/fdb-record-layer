@@ -1,0 +1,54 @@
+//
+// restaurantSets.frlir
+//
+// This source file is part of the FoundationDB open source project
+//
+// Copyright 2015-2026 Apple Inc. and the FoundationDB project authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+
+package com.apple.foundationdb.record.runtime.frlir.examples
+
+import com.apple.foundationdb.record.runtime.frlir.Comparisons
+import com.apple.foundationdb.record.runtime.frlir.Scan.*
+import com.apple.foundationdb.record.runtime.frlir.Sets.*
+
+//
+// The set operations on scans of the restaurants by ranges of their primary key, the id. Every scan returns the
+// restaurants in the order of the id, so the id is the key of each merge.
+//
+typealias restaurantType = record<id: int, name: string?, reviews: array<record<rating: int, opinion: string>>>
+
+func restaurantsBelow(_ id: int) -> stream<restaurantType> {
+    scan(comparisons: Comparisons.of(equals: [], inequals: [Comparisons.lt(id)]), reverse: false,
+         shape: #meta<restaurantType>())
+}
+
+func restaurantsFrom(_ id: int) -> stream<restaurantType> {
+    scan(comparisons: Comparisons.of(equals: [], inequals: [Comparisons.gte(id)]), reverse: false,
+         shape: #meta<restaurantType>())
+}
+
+// 10 <= id < 20: the restaurants of both scans
+let between = intersection([restaurantsBelow(20), restaurantsFrom(10)], key: { r in #record(r.id) }, reverse: false)
+
+// the id from the first scan and the name from the second one, for the restaurants of both scans
+let names = multiIntersection([restaurantsBelow(20), restaurantsFrom(10)], key: { r in #record(r.id) },
+                              reverse: false) { legs in (legs[0].id, legs[1].name) }
+
+// id < 10: the restaurants of the first scan that the second scan does not have
+let below = difference([restaurantsBelow(20), restaurantsFrom(10)], key: { r in #record(r.id) }, reverse: false)
+
+// id < 10 or id >= 20: the restaurants of either scan, which is the result of the script
+union([restaurantsBelow(10), restaurantsFrom(20)], key: { r in #record(r.id) }, reverse: false)

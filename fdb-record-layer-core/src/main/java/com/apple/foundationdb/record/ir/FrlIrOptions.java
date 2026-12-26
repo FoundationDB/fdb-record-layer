@@ -1,0 +1,228 @@
+/*
+ * FrlIrOptions.java
+ *
+ * This source file is part of the FoundationDB open source project
+ *
+ * Copyright 2015-2026 Apple Inc. and the FoundationDB project authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+
+package com.apple.foundationdb.record.ir;
+
+import com.apple.foundationdb.annotation.API;
+import com.google.common.base.Preconditions;
+
+import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
+import java.util.Objects;
+
+/**
+ * The options of the compiler of FRL-IR. Each option is a limit that ends a check or a lowering that would not end, or
+ * that would take a long time, with an error that names the limit. A program that stays within the limits gets the
+ * same result with each value of them.
+ *
+ * <ul>
+ *     <li>{@link #maxVariantSearchNodes()}: the checker searches the combinations of the variants of the calls of a
+ *     statement whose choices the minimum cut cannot make. The number of combinations can grow exponentially with the
+ *     number of such calls.</li>
+ *     <li>{@link #maxInstantiationDepth()}: the checker makes a template instance for each list of type arguments of a
+ *     reference to a template. A template instance whose type arguments grow at each level, such as an instance for
+ *     {@code T} that refers to the instance for {@code [T]}, makes new template instances without end.</li>
+ *     <li>{@link #maxInliningDepth()}: lowering inlines the calls of the functions that FRL-IR defines. A cycle of
+ *     calls between template instances makes inlining continue without end.</li>
+ * </ul>
+ *
+ * <p>The phases read the limits through {@link FrlIrLibrary}, see {@code FrlIrCompiler}. At this time, only the
+ * checker reads a limit: the limit of the variant search. The limits of the nesting of template instances and of the
+ * inlining depth are for the next changes of the checker and of lowering. {@link #DEFAULT} has the default value of
+ * each limit. Later, the relational layer can make the options from its connection options.</p>
+ */
+@API(API.Status.EXPERIMENTAL)
+public final class FrlIrOptions {
+    /**
+     * The default limit of the inlining depth, see {@link #maxInliningDepth()}.
+     */
+    public static final int DEFAULT_MAX_INLINING_DEPTH = 64;
+
+    /**
+     * The default limit of the nesting of template instances, see {@link #maxInstantiationDepth()}.
+     */
+    public static final int DEFAULT_MAX_INSTANTIATION_DEPTH = 64;
+
+    /**
+     * The default limit of the variant search, see {@link #maxVariantSearchNodes()}. The library, the example
+     * scripts, and the tests need at most 4 nodes for one statement.
+     */
+    public static final int DEFAULT_MAX_VARIANT_SEARCH_NODES = 1024;
+
+    /**
+     * The options with the default value of each limit.
+     */
+    @Nonnull
+    public static final FrlIrOptions DEFAULT = newBuilder().build();
+
+    private final int maxInliningDepth;
+    private final int maxInstantiationDepth;
+    private final int maxVariantSearchNodes;
+
+    private FrlIrOptions(@Nonnull final Builder builder) {
+        this.maxInliningDepth = builder.maxInliningDepth;
+        this.maxInstantiationDepth = builder.maxInstantiationDepth;
+        this.maxVariantSearchNodes = builder.maxVariantSearchNodes;
+    }
+
+    /**
+     * Returns the limit of the inlining depth. The inlining depth of a call is the number of inlined calls whose
+     * inlined bodies contain the call. Lowering does not read this limit yet, see {@link FrlIrOptions}.
+     *
+     * @return the largest inlining depth, at least 1
+     */
+    public int maxInliningDepth() {
+        return maxInliningDepth;
+    }
+
+    /**
+     * Returns the limit of the nesting of template instances: the number of template instances of which each one needs
+     * the next one for its check. The checker does not read this limit yet, see {@link FrlIrOptions}.
+     *
+     * @return the largest nesting of template instances, at least 1
+     */
+    public int maxInstantiationDepth() {
+        return maxInstantiationDepth;
+    }
+
+    /**
+     * Returns the limit of the variant search for one statement. A node of the search is one step of the search: the
+     * search tries a variant for one choice, and it computes the lower bound of the cost with a maximum flow. If the
+     * search of a statement needs more nodes, the check of the statement fails, and type arguments can then select the
+     * variants.
+     *
+     * @return the largest number of nodes of the search of one statement, at least 1
+     */
+    public int maxVariantSearchNodes() {
+        return maxVariantSearchNodes;
+    }
+
+    /**
+     * Returns a builder with the values of these options.
+     *
+     * @return a new builder
+     */
+    @Nonnull
+    public Builder toBuilder() {
+        return new Builder()
+                .setMaxInliningDepth(maxInliningDepth)
+                .setMaxInstantiationDepth(maxInstantiationDepth)
+                .setMaxVariantSearchNodes(maxVariantSearchNodes);
+    }
+
+    /**
+     * Returns a builder with the default value of each limit.
+     *
+     * @return a new builder
+     */
+    @Nonnull
+    public static Builder newBuilder() {
+        return new Builder();
+    }
+
+    @Override
+    public boolean equals(@Nullable final Object other) {
+        if (this == other) {
+            return true;
+        }
+        return other instanceof FrlIrOptions that && maxInliningDepth == that.maxInliningDepth
+                && maxInstantiationDepth == that.maxInstantiationDepth
+                && maxVariantSearchNodes == that.maxVariantSearchNodes;
+    }
+
+    @Override
+    public int hashCode() {
+        return Objects.hash(maxInliningDepth, maxInstantiationDepth, maxVariantSearchNodes);
+    }
+
+    @Nonnull
+    @Override
+    public String toString() {
+        return "FrlIrOptions[maxInliningDepth=" + maxInliningDepth + ", maxInstantiationDepth=" + maxInstantiationDepth
+                + ", maxVariantSearchNodes=" + maxVariantSearchNodes + "]";
+    }
+
+    /**
+     * A builder of options. Each limit starts with its default value.
+     */
+    public static final class Builder {
+        private int maxInliningDepth = DEFAULT_MAX_INLINING_DEPTH;
+        private int maxInstantiationDepth = DEFAULT_MAX_INSTANTIATION_DEPTH;
+        private int maxVariantSearchNodes = DEFAULT_MAX_VARIANT_SEARCH_NODES;
+
+        private Builder() {
+        }
+
+        /**
+         * Sets the limit of the inlining depth, see {@link FrlIrOptions#maxInliningDepth()}.
+         *
+         * @param maxInliningDepth the largest inlining depth, at least 1
+         * @return this builder
+         * @throws IllegalArgumentException if the limit is less than 1
+         */
+        @Nonnull
+        public Builder setMaxInliningDepth(final int maxInliningDepth) {
+            Preconditions.checkArgument(maxInliningDepth >= 1, "the limit of the inlining depth must be at least 1");
+            this.maxInliningDepth = maxInliningDepth;
+            return this;
+        }
+
+        /**
+         * Sets the limit of the nesting of template instances, see {@link FrlIrOptions#maxInstantiationDepth()}.
+         *
+         * @param maxInstantiationDepth the largest nesting of template instances, at least 1
+         * @return this builder
+         * @throws IllegalArgumentException if the limit is less than 1
+         */
+        @Nonnull
+        public Builder setMaxInstantiationDepth(final int maxInstantiationDepth) {
+            Preconditions.checkArgument(maxInstantiationDepth >= 1,
+                    "the limit of the nesting of template instances must be at least 1");
+            this.maxInstantiationDepth = maxInstantiationDepth;
+            return this;
+        }
+
+        /**
+         * Sets the limit of the variant search for one statement, see {@link FrlIrOptions#maxVariantSearchNodes()}.
+         *
+         * @param maxVariantSearchNodes the largest number of nodes of the search of one statement, at least 1
+         * @return this builder
+         * @throws IllegalArgumentException if the limit is less than 1
+         */
+        @Nonnull
+        public Builder setMaxVariantSearchNodes(final int maxVariantSearchNodes) {
+            Preconditions.checkArgument(maxVariantSearchNodes >= 1,
+                    "the limit of the variant search must be at least 1");
+            this.maxVariantSearchNodes = maxVariantSearchNodes;
+            return this;
+        }
+
+        /**
+         * Returns the options with the values of this builder.
+         *
+         * @return the options
+         */
+        @Nonnull
+        public FrlIrOptions build() {
+            return new FrlIrOptions(this);
+        }
+    }
+}
