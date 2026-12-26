@@ -514,10 +514,26 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     private Scope scope;
 
     /**
-     * Creates a visitor for a program on its own, whose imports can name only the modules that the program declares.
+     * The options of the compiler, whose limits the checks of this visitor use, see {@link FrlIrOptions}.
+     */
+    @Nonnull
+    private final FrlIrOptions options;
+
+    /**
+     * Creates a visitor for a program on its own, whose imports can name only the modules that the program declares,
+     * with the default options, see {@link FrlIrOptions#DEFAULT}.
      */
     public FrlIrFragmentVisitor() {
-        this(ImmutableMap.of());
+        this(FrlIrOptions.DEFAULT);
+    }
+
+    /**
+     * Creates a visitor for a program on its own, whose imports can name only the modules that the program declares.
+     *
+     * @param options the options of the compiler
+     */
+    public FrlIrFragmentVisitor(@Nonnull final FrlIrOptions options) {
+        this(ImmutableMap.of(), options);
     }
 
     /**
@@ -525,9 +541,12 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      * the files that the library checks before it.
      *
      * @param libraryModules the modules of these files, by their fully qualified names
+     * @param options the options of the compiler, the options of the library
      */
-    FrlIrFragmentVisitor(@Nonnull final Map<List<String>, Scope.ModuleBinding> libraryModules) {
+    FrlIrFragmentVisitor(@Nonnull final Map<List<String>, Scope.ModuleBinding> libraryModules,
+                         @Nonnull final FrlIrOptions options) {
         this.scope = prelude(libraryModules);
+        this.options = Objects.requireNonNull(options);
     }
 
     //
@@ -604,7 +623,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         if (scope.inference() != null) {
             return new StatementInferenceVisitor(expectedValue, false).visit(ctx);
         }
-        final TypeInference statementInference = new TypeInference();
+        final TypeInference statementInference = new TypeInference(options.maxVariantSearchNodes());
         return inScope(scope.enterStatement(statementInference), () -> {
             final PendingStatement pending = new StatementInferenceVisitor(expectedValue, true).visit(ctx);
             statementInference.solve();

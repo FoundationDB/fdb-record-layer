@@ -153,19 +153,26 @@ public final class FrlIrLibrary {
     @Nonnull
     private final ImmutableSet<List<String>> packages;
 
+    /**
+     * The options of the compiler, with which the library checked its files, and with which it checks the scripts.
+     */
+    @Nonnull
+    private final FrlIrOptions options;
+
     private FrlIrLibrary(@Nonnull final ImmutableMap<Path, IProgramFragment> programs,
                          @Nonnull final ImmutableMap<List<String>, Scope.ModuleBinding> modules,
                          @Nonnull final ImmutableMap<List<String>, Path> moduleFiles,
-                         @Nonnull final ImmutableSet<List<String>> packages) {
+                         @Nonnull final ImmutableSet<List<String>> packages, @Nonnull final FrlIrOptions options) {
         this.programs = programs;
         this.modules = modules;
         this.moduleFiles = moduleFiles;
         this.packages = packages;
+        this.options = options;
     }
 
     /**
-     * Reads and checks the files of a library: every file under the root whose name ends with
-     * {@value #FILE_EXTENSION}.
+     * Reads and checks the files of a library with the default options, see {@link FrlIrOptions#DEFAULT}: every file
+     * under the root whose name ends with {@value #FILE_EXTENSION}.
      *
      * @param root the root of the tree, the directory of the files of the empty package
      * @return the library
@@ -174,6 +181,21 @@ public final class FrlIrLibrary {
      */
     @Nonnull
     public static FrlIrLibrary load(@Nonnull final Path root) throws IOException {
+        return load(root, FrlIrOptions.DEFAULT);
+    }
+
+    /**
+     * Reads and checks the files of a library, as {@link #load(Path)} does, with the given options. The library keeps
+     * the options, and it checks its scripts with them too, see {@link #checkScripts}.
+     *
+     * @param root the root of the tree, the directory of the files of the empty package
+     * @param options the options of the compiler
+     * @return the library
+     * @throws IOException if a file cannot be read
+     * @throws FrlIrLibraryException if a file is not valid, or if two files do not fit together
+     */
+    @Nonnull
+    public static FrlIrLibrary load(@Nonnull final Path root, @Nonnull final FrlIrOptions options) throws IOException {
         final ImmutableList<SourceFile> files = readTree(root);
         files.forEach(SourceFile::checkDeclarationsOnly);
         final Map<List<String>, SourceFile> owners = new LinkedHashMap<>();
@@ -191,7 +213,7 @@ public final class FrlIrLibrary {
         final Map<List<String>, Scope.ModuleBinding> modules = new LinkedHashMap<>();
         final ImmutableMap.Builder<Path, IProgramFragment> programs = ImmutableMap.builder();
         for (final SourceFile file : checkOrder(files, owners)) {
-            final FrlIrFragmentVisitor visitor = new FrlIrFragmentVisitor(modules);
+            final FrlIrFragmentVisitor visitor = new FrlIrFragmentVisitor(modules, options);
             programs.put(file.path(), file.check(visitor));
             modules.putAll(visitor.declaredModules());
         }
@@ -199,7 +221,18 @@ public final class FrlIrLibrary {
                 owners.entrySet()
                         .stream()
                         .collect(ImmutableMap.toImmutableMap(Map.Entry::getKey, owner -> owner.getValue().path())),
-                files.stream().map(SourceFile::packageName).collect(ImmutableSet.toImmutableSet()));
+                files.stream().map(SourceFile::packageName).collect(ImmutableSet.toImmutableSet()), options);
+    }
+
+    /**
+     * Returns the options of the compiler with which the library checked its files, and with which it checks the
+     * scripts.
+     *
+     * @return the options
+     */
+    @Nonnull
+    public FrlIrOptions options() {
+        return options;
     }
 
     /**
@@ -218,7 +251,8 @@ public final class FrlIrLibrary {
      * {@value #FILE_EXTENSION}. As in the library, the package of a script is its directory. A script can import
      * the modules of the library and declare modules of its own, which no other file can import. A module of a
      * script cannot have the fully qualified name of a module or a package of the library, and the package of a
-     * script cannot start with the name of a module of the library.
+     * script cannot start with the name of a module of the library. The scripts are checked with the options of the
+     * library, see {@link #options()}.
      *
      * @param root the root of the tree of the scripts
      * @return the programs of the scripts, by the paths of their files relative to the root, in the order of the paths
@@ -243,7 +277,7 @@ public final class FrlIrLibrary {
                     throw new FrlIrLibraryException(script.path(), module.getValue(), MODULE_IS_PACKAGE, null);
                 }
             }
-            final IProgramFragment program = script.check(new FrlIrFragmentVisitor(modules));
+            final IProgramFragment program = script.check(new FrlIrFragmentVisitor(modules, options));
             checkResult(script, program);
             scripts.put(script.path(), program);
         }

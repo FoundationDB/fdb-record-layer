@@ -242,6 +242,20 @@ final class TypeInference {
             + "each of them is nullable where another one is not; type arguments select one";
 
     /**
+     * The start of the message of the exception if the search of the variants of a statement needs more nodes than its
+     * limit, see {@link FrlIrOptions#maxVariantSearchNodes()}. The limit and {@link #SEARCH_LIMIT_END} follow it.
+     */
+    @Nonnull
+    static final String SEARCH_LIMIT_START = "the choice of the variants of the calls of this statement needs more than ";
+
+    /**
+     * The end of the message of the exception if the search of the variants of a statement needs more nodes than its
+     * limit, see {@link #SEARCH_LIMIT_START}.
+     */
+    @Nonnull
+    static final String SEARCH_LIMIT_END = " nodes of the variant search; type arguments can select the variants";
+
+    /**
      * The inference variables that this inference made, in the order of their creation. {@link #solve()} examines
      * them.
      */
@@ -280,6 +294,17 @@ final class TypeInference {
     private final Nullabilities nullabilities = new Nullabilities(this::remember);
 
     /**
+     * The limit of the number of nodes of one search of the variants, see {@link #search} and
+     * {@link FrlIrOptions#maxVariantSearchNodes()}.
+     */
+    private final int maxSearchNodes;
+
+    /**
+     * The number of nodes that the running search of the variants has tried, see {@link #search}.
+     */
+    private int searchNodes;
+
+    /**
      * The actions that undo the changes of the running trials, the latest last, or {@code null} if no trial is
      * running, see {@link #startTrial}.
      */
@@ -291,6 +316,25 @@ final class TypeInference {
      * keeps the variant of a choice on trial while it tries the variants of the next choice.
      */
     private int trialDepth;
+
+    /**
+     * Creates an inference for one statement, with the default limit of the variant search, see
+     * {@link FrlIrOptions#DEFAULT_MAX_VARIANT_SEARCH_NODES}.
+     */
+    TypeInference() {
+        this(FrlIrOptions.DEFAULT_MAX_VARIANT_SEARCH_NODES);
+    }
+
+    /**
+     * Creates an inference for one statement.
+     *
+     * @param maxSearchNodes the limit of the number of nodes of one search of the variants, at least 1, see
+     *        {@link FrlIrOptions#maxVariantSearchNodes()}
+     */
+    TypeInference(final int maxSearchNodes) {
+        Preconditions.checkArgument(maxSearchNodes >= 1, "the limit of the variant search must be at least 1");
+        this.maxSearchNodes = maxSearchNodes;
+    }
 
     /**
      * Returns a term for a known type. Such a term contains no variables, and all its nullabilities are fixed. So each
@@ -1209,6 +1253,7 @@ final class TypeInference {
     private List<IFunctionFragment> leastCheapestVariants(@Nonnull final List<Choice> searched,
                                                          @Nonnull final List<List<IFunctionFragment>> candidates) {
         final CheapestSolutions cheapest = new CheapestSolutions();
+        searchNodes = 0;
         search(searched, candidates, 0, new IFunctionFragment[searched.size()], cheapest);
         if (cheapest.solutions.isEmpty()) {
             throw new IllegalArgumentException(NO_FITTING_VARIANT);
@@ -1229,11 +1274,16 @@ final class TypeInference {
      * cost of the cheapest combination so far. It keeps the combinations of equal cost, which
      * {@link #leastCheapestVariants} compares. The number of combinations that the search tries can grow exponentially
      * with the number of searched choices of a statement, but only the choices that {@link #encode} cannot express are
-     * searched.
+     * searched. The search counts its nodes, one for each call of this method, and it fails when their number exceeds
+     * the limit of the inference, see {@link FrlIrOptions#maxVariantSearchNodes()}.
      */
     private void search(@Nonnull final List<Choice> searched, @Nonnull final List<List<IFunctionFragment>> candidates,
                         final int index, @Nonnull final IFunctionFragment[] current,
                         @Nonnull final CheapestSolutions cheapest) {
+        searchNodes++;
+        if (searchNodes > maxSearchNodes) {
+            throw new IllegalArgumentException(SEARCH_LIMIT_START + maxSearchNodes + SEARCH_LIMIT_END);
+        }
         final int lowerBound = nullabilities.fewestDifferences();
         if (lowerBound > cheapest.cost) {
             return;

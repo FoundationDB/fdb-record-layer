@@ -54,13 +54,26 @@ public final class FrlIrParsing {
      */
     @Nonnull
     public static IProgramFragment parseProgram(@Nonnull final String text) {
+        return parseProgram(text, FrlIrOptions.DEFAULT);
+    }
+
+    /**
+     * Parses a program with the given options of the compiler, see {@link FrlIrOptions}.
+     *
+     * @param text the program in FRL-IR syntax
+     * @param options the options of the compiler
+     * @return the program
+     * @throws IllegalArgumentException if the text is not a program
+     */
+    @Nonnull
+    public static IProgramFragment parseProgram(@Nonnull final String text, @Nonnull final FrlIrOptions options) {
         final FrlIrLexer lexer = new FrlIrLexer(CharStreams.fromString(text));
         lexer.removeErrorListeners();
         lexer.addErrorListener(ThrowingErrorListener.INSTANCE);
         final FrlIrParser parser = new FrlIrParser(new CommonTokenStream(lexer));
         parser.removeErrorListeners();
         parser.addErrorListener(ThrowingErrorListener.INSTANCE);
-        return new FrlIrFragmentVisitor().visitProgram(parser.program());
+        return new FrlIrFragmentVisitor(options).visitProgram(parser.program());
     }
 
     /**
