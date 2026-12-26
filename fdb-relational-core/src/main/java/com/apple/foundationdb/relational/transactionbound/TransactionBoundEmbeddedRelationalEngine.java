@@ -64,6 +64,7 @@ public class TransactionBoundEmbeddedRelationalEngine extends EmbeddedRelational
         final Long primaryCacheTtlMillis = engineOptions.getOption(Options.Name.PLAN_CACHE_PRIMARY_TIME_TO_LIVE_MILLIS);
         final Long secondaryCacheTtlMillis = engineOptions.getOption(Options.Name.PLAN_CACHE_SECONDARY_TIME_TO_LIVE_MILLIS);
         final Long tertiaryCacheTtlMillis = engineOptions.getOption(Options.Name.PLAN_CACHE_TERTIARY_TIME_TO_LIVE_MILLIS);
+        final Boolean indexAvailability = engineOptions.getOption(Options.Name.PLAN_CACHE_INDEX_AVAILABILITY);
         if (primaryCacheSize == null || primaryCacheSize <= 0) {
             return null;
         }
@@ -74,6 +75,7 @@ public class TransactionBoundEmbeddedRelationalEngine extends EmbeddedRelational
                 .setTtl(primaryCacheTtlMillis)
                 .setSecondaryTtl(secondaryCacheTtlMillis)
                 .setTertiaryTtl(tertiaryCacheTtlMillis)
+                .setIndexAvailability(Boolean.TRUE.equals(indexAvailability))
                 .build();
     }
 }
