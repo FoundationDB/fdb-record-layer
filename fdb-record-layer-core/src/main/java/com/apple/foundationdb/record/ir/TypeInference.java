@@ -155,18 +155,19 @@ import java.util.Set;
  * inference makes the choice when exactly one variant fits these variables, that is, when the key of the variant and
  * its result type can be the types of the variables. A trial unification that is undone afterwards tests each variant.
  * The choice then binds the variables to the types of the variant. If more than one variant still fits at the end,
- * the default types of the literals decide. Then the inference takes the solution of the statement with the fewest
- * nullability differences, and on a tie the solution that is nullable only where each other one is nullable too, see
- * {@link #chooseByNullabilityDifferences()}. If no such solution exists, {@link #solve()} fails, and type arguments
- * must select the variant.</p>
+ * the inference compares the solutions of the statement, as Swift does: it takes the solutions with the fewest
+ * literals whose kind is not their default kind, of these the solutions with the fewest nullability differences, and
+ * on a tie the solution that is nullable only where each other one is nullable too, see {@link #chooseByCost()}. If
+ * no such solution exists, {@link #solve()} fails, and type arguments must select the variant.</p>
  *
  * <p>Example: after {@code overloaded func add<A, B>(a: A, b: B)} with the variants {@code add<int, int> -> int} and
  * {@code add<bigint, bigint> -> bigint}, the call {@code x + 1} with {@code x: int} gives the term
  * {@code (vA, vB) -> vR}. The type of the argument {@code x} must be a subtype of {@code vA}, so {@code vA} gets the
  * shape {@code int}, and only the first variant fits. The choice makes {@code vA}, {@code vB}, and {@code vR} denote
- * {@code int}. In {@code 1 + 2}, both variants fit. With the default type {@code int} for both literals, only the
- * first one fits, so the choice takes it. With the variants {@code add<bigint, bigint>} and {@code add<float, float>}
- * instead, no variant fits two ints, and the inference fails.</p>
+ * {@code int}. In {@code 1 + 2}, both variants fit. The first one leaves both literals at their default kind
+ * {@code int}, and the second one makes them {@code bigint}, so the inference takes the first one. With the variants
+ * {@code add<bigint, bigint>} and {@code add<float, float>} instead, each variant makes both literals of another kind.
+ * The two solutions then have the same cost and different shapes, and the inference fails.</p>
  */
 final class TypeInference {
 
@@ -221,11 +222,6 @@ final class TypeInference {
      */
     static final IGenericType DEPENDENT = new IGenericType(DEPENDENT_NAME, false);
 
-    /**
-     * The message of the exception if more than one variant of an overloaded function fits a call or a reference of it
-     * with the fewest nullability differences, and no such solution is nullable only where each other one is nullable
-     * too, see {@link #chooseByNullabilityDifferences()}.
-     */
     @Nonnull
     private static final String CONCATENATION_FIELDS =
             "the fields of a record that expands packs must have distinct names and field numbers";
@@ -237,9 +233,16 @@ final class TypeInference {
             "the union of a token without type arguments must be known from its context by the end of the statement";
     private static final String CONCATENATION_OPEN =
             "the fields of a pack must be known by the end of the statement";
+    /**
+     * The message of the exception if more than one variant of an overloaded function fits a call or a reference of it
+     * with the lowest cost, and no such solution is nullable only where each other one is nullable too, see
+     * {@link #chooseByCost()}.
+     */
+    @Nonnull
     private static final String AMBIGUOUS_VARIANT = "more than one variant of the overloaded function fits the call or "
-            + "the reference with the fewest nullability differences, and these variants differ in their shapes, or "
-            + "each of them is nullable where another one is not; type arguments select one";
+            + "the reference with the fewest literals whose kind is not their default kind and then the fewest "
+            + "nullability differences, and these variants differ in their shapes, or each of them is nullable where "
+            + "another one is not; type arguments select one";
 
     /**
      * The start of the message of the exception if the search of the variants of a statement needs more nodes than its
@@ -268,6 +271,13 @@ final class TypeInference {
      */
     @Nonnull
     private final List<Choice> choices = new ArrayList<>();
+
+    /**
+     * The literals of the statement, in the order of their creation, see {@link #literal}. The cost of a solution of
+     * the statement counts those whose kind is not their default kind, see {@link #literalsOfOtherKinds()}.
+     */
+    @Nonnull
+    private final List<InferredLiteral> literals = new ArrayList<>();
 
     /**
      * The subtype requirements between two open variables, which the inference defers until one of the two variables
@@ -312,8 +322,9 @@ final class TypeInference {
     private List<Runnable> trail;
 
     /**
-     * The number of trials that are running. Trials nest: the search of {@link #chooseByNullabilityDifferences()}
-     * keeps the variant of a choice on trial while it tries the variants of the next choice.
+     * The number of trials that are running. Trials nest: the search of {@link #chooseByCost()} keeps the variant of
+     * a choice on trial while it tries the variants of the next choice, and all of {@link #solve()} can run in the
+     * trial of level 0, see {@link #solveWithDefaultKinds()}.
      */
     private int trialDepth;
 
@@ -481,6 +492,7 @@ final class TypeInference {
     private void markDependentChoices() {
         for (final Choice choice : choices) {
             if (choice.isOpen() && choice.typeArguments.stream().anyMatch(TypeInference::dependsOnTypeParameters)) {
+                remember(() -> choice.isDependent = false);
                 choice.isDependent = true;
                 absorb(choice.resultType);
             }
@@ -530,14 +542,18 @@ final class TypeInference {
     /**
      * Returns a term for the type of a literal: a new variable with the constraint of the literal kind. The constraint
      * permits only the types that the literal can have. Example: {@code 42} gets a variable that can become a numeric
-     * type, and {@code null} gets a variable that can become only a nullable type.
+     * type, and {@code null} gets a variable that can become only a nullable type. The method records each literal
+     * whose kind has a default kind, so that the cost of a solution can count the literals of another kind, see
+     * {@link #literalsOfOtherKinds()}. {@code null} has no default kind.
      *
      * @param kind the kind of the literal
      * @return a term for the type of the literal
      */
     @Nonnull
     Term literal(@Nonnull final LiteralKind kind) {
-        return new VariableTerm(newVariable(kind.constraint), false);
+        final Variable variable = newVariable(kind.constraint);
+        defaultKind(kind.constraint).ifPresent(defaultKind -> literals.add(new InferredLiteral(variable, defaultKind)));
+        return new VariableTerm(variable, false);
     }
 
     /**
@@ -842,9 +858,9 @@ final class TypeInference {
     /**
      * Starts the choice of the variant of an overloaded function for a call or a reference of it. The choice is made
      * as soon as exactly one variant fits, see {@link #propagate()}, and at the latest in {@link #solve()}, where the
-     * default types of the literals and then the fewest nullability differences decide, see
-     * {@link #chooseByNullabilityDifferences()}. A variant fits if its key can be the type arguments of the reference
-     * and its result type can be the result type of the reference.
+     * cost of the solutions of the statement decides: first the number of literals whose kind is not their default
+     * kind, then the number of nullability differences, see {@link #chooseByCost()}. A variant fits if its key can be
+     * the type arguments of the reference and its result type can be the result type of the reference.
      *
      * <p>Example: in {@code x + 1} with {@code x: int} and the variants {@code add<int, int> -> int} and
      * {@code add<bigint, bigint> -> bigint}, only the first variant fits once the argument {@code x} gives {@code vA}
@@ -908,7 +924,7 @@ final class TypeInference {
             markDependentChoices();
             for (final Choice choice : choices) {
                 if (choice.isOpen()) {
-                    final List<IFunctionFragment> fitting = fittingVariants(choice, false);
+                    final List<IFunctionFragment> fitting = fittingVariants(choice);
                     if (fitting.isEmpty()) {
                         throw new IllegalArgumentException(NO_FITTING_VARIANT);
                     }
@@ -922,54 +938,28 @@ final class TypeInference {
     }
 
     /**
-     * Makes the first open choice that exactly one variant fits once each literal in its terms has its default type.
-     * More than one variant fits each open choice, since {@link #propagate()} ran before. On trial, each open variable
-     * in the terms of the choice that has a default type gets it, see {@link Constraint#defaultType()}: the variable
-     * of a literal. Other open variables stay open, such as the variable of {@code null}, which has no default type.
-     *
-     * <p>Example: in {@code 1 + 2} with the variants {@code add<int, int> -> int} and
-     * {@code add<bigint, bigint> -> bigint}, both variants fit. With the default type {@code int} for both literals,
-     * only the first one fits, so the choice takes it.</p>
-     *
-     * @return whether the method made a choice, which can decide other choices
-     */
-    private boolean chooseByDefaultTypes() {
-        for (final Choice choice : choices) {
-            if (choice.isOpen()) {
-                final List<IFunctionFragment> fitting = fittingVariants(choice, true);
-                if (fitting.size() == 1) {
-                    commit(choice, fitting.get(0));
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    /**
      * Returns the variants that fit an open choice on trial, see {@link #wouldUnify}.
-     *
-     * @param withDefaultTypes whether each literal in the terms of the choice has its default type on trial
      */
     @Nonnull
-    private List<IFunctionFragment> fittingVariants(@Nonnull final Choice choice, final boolean withDefaultTypes) {
+    private List<IFunctionFragment> fittingVariants(@Nonnull final Choice choice) {
         return choice.variants.stream()
-                .filter(variant -> wouldUnify(choice.terms(), variantTerms(choice, variant), withDefaultTypes))
+                .filter(variant -> wouldUnify(choice.terms(), variantTerms(choice, variant)))
                 .collect(ImmutableList.toImmutableList());
     }
 
     /**
-     * Chooses the variants of the open choices by the fewest nullability differences, once neither
-     * {@link #propagate()} nor the default types of the literals choose them. A solution of the statement is a variant
-     * for each choice and a value for each open nullability that meet all requirements. The method takes the
-     * solutions with the fewest nullability differences, see {@link Nullabilities#fewestDifferences}. Of these, it
-     * takes the solution that is nullable only where each other one is nullable too, compared part by part. This is
-     * the rule of Swift with the tie-break that {@link Nullabilities#decide} applies to open nullabilities.
+     * Chooses the variants of the open choices by the cost of the solutions of the statement, once {@link #propagate()}
+     * cannot choose them. A solution of the statement is a variant for each choice and a value for each open
+     * nullability that meet all requirements. Its cost has two parts, which the method compares in this order: the
+     * number of literals whose kind is not their default kind, see {@link #literalsOfOtherKinds()}, and the number of
+     * nullability differences, see {@link Nullabilities#fewestDifferences}. The method takes the cheapest solutions. Of
+     * these, it takes the solution that is nullable only where each other one is nullable too, compared part by part.
+     * This is the rule of Swift, which ranks a literal of a type other than its default type before a conversion of a
+     * value to an optional, with the tie-break that {@link Nullabilities#decide} applies to open nullabilities.
      *
-     * <p>The default types of the literals come first: if some variants fit a choice once each literal in its terms
-     * has its default type, the choice keeps only these variants, see {@link #fittingVariants}. Example: for
-     * {@code size(r: (1, 2))} with the variants {@code size<record<int, int>>}, {@code size<record<int, int>?>}, and
-     * {@code size<record<bigint, bigint>>}, the first two keep, and the first one is nullable nowhere.</p>
+     * <p>Example: for {@code size(r: (1, 2))} with the variants {@code size<record<int, int>>},
+     * {@code size<record<int, int>?>}, and {@code size<record<bigint, bigint>>}, the first two leave both literals at
+     * their default kind {@code int}, and the first one is nullable nowhere.</p>
      *
      * <p>Most variant sets need no search. If the variants that fit a choice have one shape, and the requirements that
      * all of them share permit exactly their combinations of nullabilities, see {@link #encode}, the minimum cut of
@@ -985,21 +975,18 @@ final class TypeInference {
      * ambiguous.</p>
      *
      * @return the choices whose variants the decided nullabilities give, see {@link #commitByNullabilities}
-     * @throws IllegalArgumentException if no solution exists, or if no solution with the fewest nullability
-     *         differences is nullable only where each other one is nullable too
+     * @throws IllegalArgumentException if no solution exists, or if no cheapest solution is nullable only where each
+     *         other one is nullable too
      */
     @Nonnull
-    private List<Choice> chooseByNullabilityDifferences() {
+    private List<Choice> chooseByCost() {
         final List<Choice> encoded = new ArrayList<>();
         final List<Choice> searched = new ArrayList<>();
         final List<List<IFunctionFragment>> candidates = new ArrayList<>();
         markDependentChoices();
         for (final Choice choice : choices) {
             if (choice.isOpen()) {
-                // the default types of the literals come first
-                final List<IFunctionFragment> withDefaultTypes = fittingVariants(choice, true);
-                final List<IFunctionFragment> fitting =
-                        withDefaultTypes.isEmpty() ? fittingVariants(choice, false) : withDefaultTypes;
+                final List<IFunctionFragment> fitting = fittingVariants(choice);
                 if (fitting.isEmpty()) {
                     throw new IllegalArgumentException(NO_FITTING_VARIANT);
                 }
@@ -1268,14 +1255,16 @@ final class TypeInference {
 
     /**
      * Tries each variant of the choice at an index on trial, together with the variants that the search tries for the
-     * choices before it, and records the cheapest complete combinations. The fewest nullability differences of the
-     * current requirements are a lower bound of each combination that the search can still complete, because more
-     * requirements cannot decrease them. So the search does not continue a combination whose lower bound exceeds the
-     * cost of the cheapest combination so far. It keeps the combinations of equal cost, which
-     * {@link #leastCheapestVariants} compares. The number of combinations that the search tries can grow exponentially
-     * with the number of searched choices of a statement, but only the choices that {@link #encode} cannot express are
-     * searched. The search counts its nodes, one for each call of this method, and it fails when their number exceeds
-     * the limit of the inference, see {@link FrlIrOptions#maxVariantSearchNodes()}.
+     * choices before it, and records the cheapest complete combinations, see {@link #chooseByCost()}. The cost of the
+     * current requirements is a lower bound of the cost of each combination that the search can still complete: more
+     * requirements cannot decrease the number of literals of another kind, see {@link #literalsOfOtherKinds()}, and
+     * they cannot decrease the fewest nullability differences. So the search does not continue a combination whose
+     * lower bound exceeds the cost of the cheapest combination so far, compared first by the literals and then by the
+     * nullability differences. It keeps the combinations of equal cost, which {@link #leastCheapestVariants} compares.
+     * The number of combinations that the search tries can grow exponentially with the number of searched choices of a
+     * statement, but only the choices that {@link #encode} cannot express are searched. The search counts its nodes,
+     * one for each call of this method, and it fails when their number exceeds the limit of the inference, see
+     * {@link FrlIrOptions#maxVariantSearchNodes()}.
      */
     private void search(@Nonnull final List<Choice> searched, @Nonnull final List<List<IFunctionFragment>> candidates,
                         final int index, @Nonnull final IFunctionFragment[] current,
@@ -1284,13 +1273,16 @@ final class TypeInference {
         if (searchNodes > maxSearchNodes) {
             throw new IllegalArgumentException(SEARCH_LIMIT_START + maxSearchNodes + SEARCH_LIMIT_END);
         }
-        final int lowerBound = nullabilities.fewestDifferences();
-        if (lowerBound > cheapest.cost) {
+        final int literalCount = literalsOfOtherKinds();
+        final int differences = nullabilities.fewestDifferences();
+        final int order = cheapest.compare(literalCount, differences);
+        if (order > 0) {
             return;
         }
         if (index == searched.size()) {
-            if (lowerBound < cheapest.cost) {
-                cheapest.cost = lowerBound;
+            if (order < 0) {
+                cheapest.literals = literalCount;
+                cheapest.differences = differences;
                 cheapest.solutions.clear();
             }
             cheapest.solutions.add(new Solution(ImmutableList.copyOf(current), solutionTypes(searched, current)));
@@ -1358,7 +1350,7 @@ final class TypeInference {
         }
         final int mark = startTrial();
         try {
-            searched.forEach(choice -> choice.terms().forEach(this::bindDefaultTypes));
+            bindDefaultTypesOfLiterals();
             nullabilities.decide();
             for (int i = 0; i < searched.size(); i++) {
                 types.add(variants[i].typeParameters().isEmpty()
@@ -1413,6 +1405,8 @@ final class TypeInference {
             // the trial unification of the same terms succeeded
             unify(terms.get(i), types.get(i), NO_FITTING_VARIANT);
         }
+        final IFunctionFragment previous = choice.chosen;
+        remember(() -> choice.chosen = previous);
         choice.chosen = variant;
     }
 
@@ -1445,16 +1439,11 @@ final class TypeInference {
     /**
      * Returns whether each pair of terms can denote the same type, all pairs at once. The method unifies the pairs
      * on trial, and it then undoes every change, so it binds no variable and decides no nullability, also if the
-     * unification fails. With default types, it first gives each open variable in the first terms that has a default
-     * type its default type, also on trial, see {@link #bindDefaultTypes}.
+     * unification fails.
      */
-    private boolean wouldUnify(@Nonnull final List<Term> firsts, @Nonnull final List<Term> seconds,
-                               final boolean withDefaultTypes) {
+    private boolean wouldUnify(@Nonnull final List<Term> firsts, @Nonnull final List<Term> seconds) {
         final int mark = startTrial();
         try {
-            if (withDefaultTypes) {
-                firsts.forEach(this::bindDefaultTypes);
-            }
             // a binding can make a deferred subtype requirement fail
             return unifyAll(firsts, seconds) && checkDeferredRequirements() == null;
         } finally {
@@ -1502,28 +1491,25 @@ final class TypeInference {
     }
 
     /**
-     * Gives each open variable in a term that has a default type its default type, as {@link #solve()} does at its
-     * end.
+     * Ends a trial and keeps its changes, see {@link #startTrial}. If an enclosing trial is running, it can still undo
+     * them, because their actions stay on the trail.
      */
-    private void bindDefaultTypes(@Nonnull final Term term) {
-        final Term pruned = prune(term);
-        if (pruned instanceof VariableTerm variableTerm) {
-            final Optional<Term> defaultType = variableTerm.variable().constraint.defaultType();
-            defaultType.ifPresent(type -> setBinding(variableTerm.variable(), type));
-        } else if (pruned instanceof ArrayTerm arrayTerm) {
-            bindDefaultTypes(arrayTerm.elementType());
-        } else if (pruned instanceof RecordTerm recordTerm) {
-            recordTerm.fields().forEach(field -> bindDefaultTypes(field.type()));
-        } else if (pruned instanceof FunctionTerm functionTerm) {
-            functionTerm.parameterTypes().forEach(this::bindDefaultTypes);
-            bindDefaultTypes(functionTerm.resultType());
-        } else if (pruned instanceof StreamTerm streamTerm) {
-            bindDefaultTypes(streamTerm.elementType());
-        } else if (pruned instanceof MetaTerm metaTerm) {
-            bindDefaultTypes(metaTerm.type());
-        } else if (pruned instanceof TagTerm tagTerm) {
-            bindDefaultTypes(tagTerm.union());
-            bindDefaultTypes(tagTerm.member());
+    private void endTrialKeepingChanges() {
+        if (--trialDepth == 0) {
+            trail = null;
+        }
+    }
+
+    /**
+     * Gives each open variable of this inference that has a default type its default type, as {@link #solve()} does at
+     * its end, but without the checks of the deferred subtype requirements, so that {@link #solutionTypes} can resolve
+     * the terms of a solution.
+     */
+    private void bindDefaultTypesOfLiterals() {
+        for (final Variable variable : variables) {
+            if (variable.binding == null) {
+                variable.constraint.defaultType().ifPresent(type -> setBinding(variable, type));
+            }
         }
     }
 
@@ -1587,31 +1573,113 @@ final class TypeInference {
      * that are open at that time. A for loop with its own inference uses this, because it must know the type of its
      * variable before it infers its body.
      *
-     * <p>The choices come first, see {@link #propagate()}. If more than one variant still fits a choice, the default
-     * types of the literals decide: the choice takes the one variant that fits once each literal in its terms has its
-     * default type, see {@link #chooseByDefaultTypes()}. Each such decision can decide other choices. Then the fewest
-     * nullability differences of the statement decide the remaining choices, see
-     * {@link #chooseByNullabilityDifferences()}. A default type is not nullable unless the constraint requires that:
-     * in {@code b + 1} with {@code b: bigint} and the variants {@code add<bigint, bigint>} and
-     * {@code add<bigint, int?>}, the literal would be an {@code int}, which neither variant takes. The two variants
-     * then give no nullability difference, and their shapes differ, so the method fails.</p>
+     * <p>The choices that exactly one variant fits come first, see {@link #propagate()}. Then the cost of the solutions
+     * of the statement decides the other choices: first the number of literals whose kind is not their default kind,
+     * then the number of nullability differences, see {@link #chooseByCost()}. The method has two levels. Level 0 is a
+     * trial in which each literal whose type is still open has its default kind, see {@link #solveWithDefaultKinds()}.
+     * If the trial gives a solution, no other solution has fewer literals of another kind, and the method keeps it.
+     * Otherwise, the search of {@link #chooseByCost()} compares all solutions. Example: in
+     * {@code explode([1, 4, 2]).filter { x in x < 3 }}, the variants {@code lt<int, int>}, {@code lt<bigint, int>},
+     * {@code lt<float, int>}, and {@code lt<double, int>} fit. Only {@code lt<int, int>} leaves each literal at its
+     * default kind, so level 0 chooses it. If another call of the statement accepts only a {@code bigint} for the
+     * elements, level 0 has no solution, and the search chooses {@code lt<bigint, int>}, which leaves {@code 3} at its
+     * default kind.</p>
      *
-     * <p>At the end, the minimum cut decides all other open nullabilities, see {@link Nullabilities#decide}. The
-     * choices whose variants these nullabilities give then take them, see {@link #commitByNullabilities}.</p>
+     * <p>A literal of its default kind can be nullable, as in Swift, where a literal of its default type converts to an
+     * optional: in {@code b + 1} with {@code b: bigint} and the variants {@code add<bigint, bigint>} and
+     * {@code add<bigint, int?>}, the literal is an {@code int?} with the second variant and a {@code bigint} with the
+     * first one. So the method chooses the second variant.</p>
+     *
+     * <p>At the end, each open variable of a literal gets its default type, the minimum cut decides all other open
+     * nullabilities, see {@link Nullabilities#decide}, and the method commits the choices whose variants these
+     * nullabilities give, see {@link #commitByNullabilities}.</p>
      *
      * <p>Example: in {@code let x = 42}, no requirement fixes the variable of {@code 42}, so this method binds it to
      * {@code int}. In {@code let x = null}, the variable of {@code null} has no default type. It stays open, and
      * {@link #resolve} fails.</p>
      *
-     * @throws IllegalArgumentException if no variant fits a choice, or if the fewest nullability differences leave
-     *         more than one variant for a choice
+     * @throws IllegalArgumentException if no variant fits a choice, if more than one of the cheapest solutions remains
+     *         for a choice, or if the search exceeds its limit
      */
     void solve() {
         propagate();
-        while (chooseByDefaultTypes()) {
-            propagate();
+        if (!solveWithDefaultKinds()) {
+            solveChoices();
         }
-        final List<Choice> encoded = chooseByNullabilityDifferences();
+    }
+
+    /**
+     * Level 0 of {@link #solve()}: solves the statement on a trial in which each literal whose type is still open has
+     * its default kind, see {@link #bindDefaultKindsOfLiterals()}. If the trial gives a solution, the method keeps its
+     * changes, because no solution has fewer literals of another kind. Otherwise, it undoes them. The trial fails if a
+     * requirement needs a literal of another kind, as in {@code big(pass(1))} with variants of {@code big} only for
+     * {@code bigint} and {@code bigint?}, where {@code 1} must be a {@code bigint}. Each other failure, such as an
+     * ambiguity, also occurs in the search over all solutions, which reports it.
+     *
+     * @return whether the trial gave the solution of the statement
+     */
+    private boolean solveWithDefaultKinds() {
+        final int mark = startTrial();
+        boolean isSolved = false;
+        try {
+            isSolved = bindDefaultKindsOfLiterals() && checkDeferredRequirements() == null && solvesChoices();
+            return isSolved;
+        } finally {
+            if (isSolved) {
+                endTrialKeepingChanges();
+            } else {
+                undoTrial(mark);
+            }
+        }
+    }
+
+    /**
+     * Binds the variable of each literal whose type is still open to its default kind, with an open nullability, for
+     * the trial of level 0, see {@link #solveWithDefaultKinds()}. The nullability stays open, because a literal of its
+     * default kind can be nullable: with the variant {@code add<bigint, int?>}, the literal in {@code b + 1} is an
+     * {@code int?}. The default type that {@link #solve()} gives at its end is not nullable instead.
+     *
+     * @return {@code false} if a literal cannot have its default kind, as in {@code [1, 2.5]}, whose elements cannot be
+     *         ints
+     */
+    private boolean bindDefaultKindsOfLiterals() {
+        final List<InferredLiteral> openLiterals = literals.stream()
+                .filter(literal -> prune(new VariableTerm(literal.variable(), false)) instanceof VariableTerm)
+                .collect(ImmutableList.toImmutableList());
+        for (final InferredLiteral literal : openLiterals) {
+            if (prune(new VariableTerm(literal.variable(), false)) instanceof VariableTerm variableTerm
+                    && !bindToShape(variableTerm, new Known(new IPrimitiveType(literal.defaultKind(), false)))) {
+                return false;
+            }
+        }
+        // literals can share a variable, so the default kind of one literal can be another kind for another literal
+        return openLiterals.stream()
+                .allMatch(literal -> kindOf(literal.variable()).equals(Optional.of(literal.defaultKind())));
+    }
+
+    /**
+     * Runs {@link #solveChoices()} for the trial of level 0, see {@link #solveWithDefaultKinds()}.
+     *
+     * @return {@code false} if the statement has no solution in which each literal has its default kind, or if it
+     *         fails in another way, which the search over all solutions reports again
+     */
+    private boolean solvesChoices() {
+        try {
+            solveChoices();
+            return true;
+        } catch (final IllegalArgumentException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Makes the open choices by the cost of the solutions, gives each open variable of a literal its default type, and
+     * decides the open nullabilities, see {@link #solve()}. The method runs on the trial of level 0, and without a
+     * trial if level 0 gives no solution.
+     */
+    private void solveChoices() {
+        propagate();
+        final List<Choice> encoded = chooseByCost();
         // the check of a deferred subtype requirement can make new variables, so the loop reads the list by its index
         int index = 0;
         while (index < variables.size()) {
@@ -1626,6 +1694,65 @@ final class TypeInference {
         Preconditions.checkArgument(deferredTags.isEmpty(), TAG_UNION_OPEN);
         nullabilities.decide();
         commitByNullabilities(encoded);
+    }
+
+    /**
+     * Returns the number of literals of the statement whose kind is not their default kind: the first part of the cost
+     * of a solution, see {@link #chooseByCost()}. A literal whose variable is still open gets the default type of the
+     * constraint of the variable at the end of {@link #solve()}, so the method takes that default kind as its kind.
+     * Each literal counts, also if literals share a variable, as in Swift: with the element type {@code bigint},
+     * {@code [1, 4, 2]} has three literals of another kind.
+     *
+     * <p>More requirements cannot decrease the number, so it is a lower bound for {@link #search}. A requirement can
+     * bind an open variable, or it can remove kinds from its constraint. Each kind that comes before the default kind
+     * of a literal in {@link #DEFAULT_KINDS} is not a kind of the literal. So if the constraint of a variable permits
+     * the default kind of a literal, that kind is also the default kind of the constraint. If the constraint does not
+     * permit it, no binding can give the literal its default kind.</p>
+     */
+    private int literalsOfOtherKinds() {
+        int count = 0;
+        for (final InferredLiteral literal : literals) {
+            if (!kindOf(literal.variable()).equals(Optional.of(literal.defaultKind()))) {
+                count++;
+            }
+        }
+        return count;
+    }
+
+    /**
+     * Returns the kind of the type of a variable: the kind of its primitive type if it has one, or the default kind of
+     * its constraint if it is still open, see {@link #defaultKind}. The result is empty if the variable denotes a type
+     * that is not primitive, or if it is open and its constraint has no default kind.
+     */
+    @Nonnull
+    private static Optional<IPrimitiveType.Kind> kindOf(@Nonnull final Variable variable) {
+        final Term pruned = prune(new VariableTerm(variable, false));
+        if (pruned instanceof VariableTerm variableTerm) {
+            return defaultKind(variableTerm.variable().constraint);
+        }
+        final IType type;
+        if (pruned instanceof Known known) {
+            type = known.type();
+        } else if (pruned instanceof LeafTerm leafTerm) {
+            type = leafTerm.type();
+        } else {
+            return Optional.empty();
+        }
+        return type instanceof IPrimitiveType primitiveType ? Optional.of(primitiveType.kind()) : Optional.empty();
+    }
+
+    /**
+     * Returns the default kind of a constraint: the first kind in {@link #DEFAULT_KINDS} that it permits. The result is
+     * empty if the constraint permits no such kind, as the constraint of {@code null}, which permits each nullable
+     * type, but no kind in particular.
+     */
+    @Nonnull
+    private static Optional<IPrimitiveType.Kind> defaultKind(@Nonnull final Constraint constraint) {
+        final ImmutableSet<IPrimitiveType.Kind> kinds = constraint.kinds();
+        if (kinds == null) {
+            return Optional.empty();
+        }
+        return DEFAULT_KINDS.stream().filter(kinds::contains).findFirst();
     }
 
     /**
@@ -2812,19 +2939,38 @@ final class TypeInference {
     }
 
     /**
-     * The cheapest combinations of variants that a search found so far, see {@link TypeInference#search}.
+     * The cheapest combinations of variants that a search found so far, see {@link TypeInference#search}. The cost of a
+     * combination is first the number of literals whose kind is not their default kind, then the number of nullability
+     * differences, see {@link TypeInference#chooseByCost()}.
      */
     private static final class CheapestSolutions {
         /**
-         * The fewest nullability differences of a combination so far, or {@link Integer#MAX_VALUE} before the first.
+         * The number of literals of another kind than their default kind of the cheapest combination so far, or
+         * {@link Integer#MAX_VALUE} before the first.
          */
-        private int cost = Integer.MAX_VALUE;
+        private int literals = Integer.MAX_VALUE;
         /**
-         * The combinations with that number of nullability differences, each with one variant for each searched
-         * choice, in order.
+         * The number of nullability differences of the cheapest combination so far, or {@link Integer#MAX_VALUE}
+         * before the first.
+         */
+        private int differences = Integer.MAX_VALUE;
+        /**
+         * The combinations of that cost, each with one variant for each searched choice, in order.
          */
         @Nonnull
         private final List<Solution> solutions = new ArrayList<>();
+
+        /**
+         * Compares a cost with the cost of the cheapest combination so far, first by the literals of another kind and
+         * then by the nullability differences.
+         *
+         * @return a negative number if the cost is lower, zero if it is the same, and a positive number if it is higher
+         */
+        private int compare(final int otherLiterals, final int otherDifferences) {
+            return otherLiterals == literals
+                    ? Integer.compare(otherDifferences, differences)
+                    : Integer.compare(otherLiterals, literals);
+        }
     }
 
     /**
@@ -2835,6 +2981,17 @@ final class TypeInference {
      *        {@link TypeInference#solutionTypes}; an element is {@code null} if the types do not resolve
      */
     private record Solution(@Nonnull List<IFunctionFragment> variants, @Nonnull List<List<IType>> types) {
+    }
+
+    /**
+     * A literal of the statement, see {@link TypeInference#literal}.
+     *
+     * @param variable the variable of the type of the literal, which equations can make the variable of other terms
+     *        too
+     * @param defaultKind the kind that the literal has if no requirement determines it: the default kind of the
+     *        constraint of its literal kind, see {@link TypeInference#defaultKind}
+     */
+    private record InferredLiteral(@Nonnull Variable variable, @Nonnull IPrimitiveType.Kind defaultKind) {
     }
 
     /**
@@ -3020,19 +3177,12 @@ final class TypeInference {
         }
 
         /**
-         * Returns the type of a literal that no requirement determines: the first allowed kind in
-         * {@link #DEFAULT_KINDS}, nullable only if this constraint requires it.
+         * Returns the type of a literal that no requirement determines: the default kind of this constraint, see
+         * {@link TypeInference#defaultKind}, nullable only if this constraint requires it.
          */
         @Nonnull
         private Optional<Term> defaultType() {
-            if (kinds == null) {
-                return Optional.empty();
-            }
-            final ImmutableSet<IPrimitiveType.Kind> allowedKinds = kinds;
-            return DEFAULT_KINDS.stream()
-                    .filter(allowedKinds::contains)
-                    .findFirst()
-                    .<Term>map(kind -> new Known(new IPrimitiveType(kind, isNullable)));
+            return defaultKind(this).map(kind -> new Known(new IPrimitiveType(kind, isNullable)));
         }
     }
 }

@@ -302,17 +302,19 @@ functionSignature
 // argument must be a subtype of the type of its parameter in the variant, and the result type of the variant must be a
 // subtype of the type that the context requires. The variants that the call sees are those declared before it. A
 // literal fits every variant whose parameter type it can have. If more than one variant fits at the end of the
-// statement, the default types of the literals decide first: the call takes the one variant that fits when each
-// literal in it has its default type, such as int for an integer literal. So with the variants `add<int, int>` and
-// `add<bigint, bigint>`, `1 + 2` calls the first one. If several variants fit with the default types, the call keeps
-// only these variants for the next step. Then the inference takes the variants with the fewest nullability
-// differences in the statement, see Expressions. So with `x: int` and `y: int?`, `x < x` calls `lt<int, int>`, and
-// `x < y` calls `lt<int?, int?>`. If variants tie, the inference takes the one that is nullable only where each other
-// one is nullable too: with `c: boolean`, `let b: boolean? = !c` calls `not<boolean>`, although `not<boolean?>` gives
-// one nullability difference too. If no variant of the tie is of this kind, the call fails. That is the case for the
-// variants `m<int?, int>` and `m<int, int?>` in `m(x, x)`, and for variants of different shapes. Type arguments then
-// select a variant explicitly: `m<int?, int>(x, x)`. A reference to the function without a call, as in
-// `fold(xs, add)`, selects a variant in the same way, from the type that its context requires.
+// statement, the inference compares the solutions of the whole statement, as Swift does. It takes the solutions with
+// the fewest literals whose kind is not their default kind, such as int for an integer literal and double for a
+// floating-point literal. So with the variants `add<int, int>` and `add<bigint, bigint>`, `1 + 2` calls the first one,
+// and in `explode([1, 4, 2]).filter { x in x < 3 }` the elements are ints. A literal of its default kind can be
+// nullable: with the variant `add<bigint, int?>`, `1` in `b + 1` is an `int?`. Of these solutions, the inference takes
+// the ones with the fewest nullability differences in the statement, see Expressions. So with `x: int` and `y: int?`,
+// `x < x` calls `lt<int, int>`, and `x < y` calls `lt<int?, int?>`. If variants tie, the inference takes the one that
+// is nullable only where each other one is nullable too: with `c: boolean`, `let b: boolean? = !c` calls
+// `not<boolean>`, although `not<boolean?>` gives one nullability difference too. If no variant of the tie is of this
+// kind, the call fails. That is the case for the variants `m<int?, int>` and `m<int, int?>` in `m(x, x)`, and for
+// variants of different shapes. Type arguments then select a variant explicitly: `m<int?, int>(x, x)`. A reference to
+// the function without a call, as in `fold(xs, add)`, selects a variant in the same way, from the type that its
+// context requires.
 overloadedFunctionDeclaration
     : (annotation NL*)* OVERLOADED NL* functionSignature
     ;

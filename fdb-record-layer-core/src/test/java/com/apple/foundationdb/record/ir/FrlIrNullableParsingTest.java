@@ -549,8 +549,9 @@ class FrlIrNullableParsingTest {
         assertThatThrownBy(() -> parseProgram(VARIANT_DECLARATIONS + text))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("more than one variant of the overloaded function fits the call or the "
-                        + "reference with the fewest nullability differences, and these variants differ in their "
-                        + "shapes, or each of them is nullable where another one is not; type arguments select one");
+                        + "reference with the fewest literals whose kind is not their default kind and then the "
+                        + "fewest nullability differences, and these variants differ in their shapes, or each of "
+                        + "them is nullable where another one is not; type arguments select one");
     }
 
     @Test

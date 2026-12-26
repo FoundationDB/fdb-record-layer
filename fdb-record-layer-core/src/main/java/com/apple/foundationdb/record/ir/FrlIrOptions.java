@@ -25,7 +25,6 @@ import com.apple.foundationdb.annotation.API;
 import com.google.common.base.Preconditions;
 
 import javax.annotation.Nonnull;
-import javax.annotation.Nullable;
 import java.util.Objects;
 
 /**
@@ -139,7 +138,7 @@ public final class FrlIrOptions {
     }
 
     @Override
-    public boolean equals(@Nullable final Object other) {
+    public boolean equals(final Object other) {
         if (this == other) {
             return true;
         }

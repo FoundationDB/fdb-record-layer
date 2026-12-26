@@ -152,6 +152,21 @@ class FrlIrSymbolicOperatorParsingTest {
             extern variant func atLeast<int, int>(x: int, y: int) -> boolean
             """;
     private static final IOverloadedFunctionFragment LESS_FUNCTION = comparison("less", "<");
+    /**
+     * Functions for the tests of the cost of solutions: {@code big} takes only a {@code bigint}, {@code pass} gives
+     * back its argument as an {@code int} or a {@code bigint}, and {@code first} and {@code first2} have one or two
+     * predicates over the elements of an array.
+     */
+    private static final String BIGINT_ONLY = """
+            overloaded func big<A>(_ x: A)
+            extern variant func big<bigint>(_ x: bigint) -> boolean
+            extern variant func big<bigint?>(_ x: bigint?) -> boolean
+            overloaded func pass<A>(_ x: A)
+            extern variant func pass<int>(_ x: int) -> int
+            extern variant func pass<bigint>(_ x: bigint) -> bigint
+            extern func first<T>(_ a: [T], _ p: (T) -> boolean) -> T
+            extern func first2<T>(_ a: [T], _ p: (T) -> boolean, _ q: (T) -> boolean) -> T
+            """;
     private static final IOverloadedFunctionFragment GREATER_FUNCTION = comparison("greater", ">");
     private static final IOverloadedFunctionFragment AT_MOST_FUNCTION = comparison("atMost", "<=");
     private static final IOverloadedFunctionFragment AT_LEAST_FUNCTION = comparison("atLeast", ">=");
@@ -168,6 +183,10 @@ class FrlIrSymbolicOperatorParsingTest {
                 Arguments.of("let e = b + n", call(ADD_BIGINT_NULLABLE_INT, ImmutableList.of(b, n))),
                 // a literal fits every variant whose parameter type it can have, so only the int operand decides here
                 Arguments.of("let e = i + 1", call(ADD_INT_INT, ImmutableList.of(i, new ILiteralFragment(1, INT)))),
+                // with add<bigint, int?>, the literal is an int?, of its default kind int; with add<bigint, bigint>, it
+                // is a bigint, of another kind
+                Arguments.of("let e = b + 1", call(ADD_BIGINT_NULLABLE_INT,
+                        ImmutableList.of(b, new ILiteralFragment(1, NULLABLE_INT)))),
                 // the context decides: only one variant returns int
                 Arguments.of("let e: int = 1 + 2", call(ADD_INT_INT,
                         ImmutableList.of(new ILiteralFragment(1, INT), new ILiteralFragment(2, INT)))),
@@ -202,9 +221,6 @@ class FrlIrSymbolicOperatorParsingTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
-            // more than one variant fits, also once the literal has its default type: 1 is then an int, which neither
-            // add<bigint, bigint> nor add<bigint, int?> takes
-            "let e = b + 1",
             // a reference without a context has no literal whose default type could decide
             "let e = add",
             // no variant fits
@@ -634,6 +650,64 @@ class FrlIrSymbolicOperatorParsingTest {
                         ImmutableList.of(new IVariableReferenceFragment("x", INT), new ILiteralFragment(1, INT)))));
     }
 
+    @Test
+    void parseProgramLiteralsOutsideTermsOfChoiceTakeDefaultTypes() {
+        // only deferred subtype requirements relate the type of the operand x of < to the literals 1, 4, and 2; the
+        // variants less<int, int> and less<bigint, int> fit, and only the first leaves each literal at its default kind
+        final IExpressionFragment first = lastExpression(OVERLOADED_LESS + """
+                extern variant func less<bigint, int>(x: bigint, y: int) -> boolean
+                extern func first<T>(_ a: [T], _ p: (T) -> boolean) -> T
+                let e = first([1, 4, 2], { x in x < 3 })""");
+        assertThat(calleeInBody(((IFunctionCallFragment)first).arguments().get(1)))
+                .isEqualTo(comparisonVariant(LESS_FUNCTION, INT));
+    }
+
+    @Test
+    void parseProgramLiteralsTakeAnotherKindThatAnotherCallNeeds() {
+        // big takes only a bigint, so no solution leaves the literals 1, 4, and 2 at their default kind; of the
+        // solutions, the one with less<bigint, int> has three literals of another kind, and the one with
+        // less<bigint, bigint> has four
+        final IExpressionFragment first = lastExpression(OVERLOADED_LESS + BIGINT_ONLY + """
+                extern variant func less<bigint, int>(x: bigint, y: int) -> boolean
+                let e = first2([1, 4, 2], { x in x < 3 }, { y in big(y) })""");
+        final List<IExpressionFragment> arguments = ((IFunctionCallFragment)first).arguments();
+        assertThat(key(calleeInBody(arguments.get(1)))).isEqualTo(ImmutableList.of(BIGINT, INT));
+        assertThat(key(calleeInBody(arguments.get(2)))).isEqualTo(ImmutableList.of(BIGINT));
+    }
+
+    @Test
+    void parseProgramLiteralTakesKindThatOuterCallNeeds() {
+        // pass<int> would leave 1 at its default kind, but no variant of big then fits; the trial with each literal at
+        // its default kind fails, and the search over all solutions takes pass<bigint>
+        final IExpressionFragment call = lastExpression(BIGINT_ONLY + "let e = big(pass(1))");
+        assertThat(key(callee(call))).isEqualTo(ImmutableList.of(BIGINT));
+        assertThat(key(callee(((IFunctionCallFragment)call).arguments().get(0)))).isEqualTo(ImmutableList.of(BIGINT));
+    }
+
+    @Test
+    void parseProgramCostCountsEachLiteral() {
+        // f<bigint, int> makes the two literals of the array bigints, and f<int, bigint> makes only 3 a bigint
+        final IExpressionFragment call = lastExpression("""
+                overloaded func f<A, B>(_ a: [A], _ b: B)
+                extern variant func f<bigint, int>(_ a: [bigint], _ b: int) -> int
+                extern variant func f<int, bigint>(_ a: [int], _ b: bigint) -> int
+                let e = f([1, 2], 3)""");
+        assertThat(key(callee(call))).isEqualTo(ImmutableList.of(INT, BIGINT));
+    }
+
+    @Test
+    void parseProgramLiteralsKeepTheirOwnDefaultKinds() {
+        // the default kind of a literal comes from the literal itself: 3.14 is a double, and the elements stay ints
+        final IExpressionFragment first = lastExpression("""
+                @infix("<") overloaded func less<A, B>(x: A, y: B)
+                extern variant func less<int, double>(x: int, y: double) -> boolean
+                extern variant func less<double, double>(x: double, y: double) -> boolean
+                extern func first<T>(_ a: [T], _ p: (T) -> boolean) -> T
+                let e = first([1, 4, 2], { x in x < 3.14 })""");
+        assertThat(key(calleeInBody(((IFunctionCallFragment)first).arguments().get(1))))
+                .isEqualTo(ImmutableList.of(INT, DOUBLE));
+    }
+
     @Nonnull
     static Stream<Arguments> variantsSelectedByDefaultTypes() {
         final IOverloadedFunctionFragment show = overloaded("show", ImmutableList.of(parameter("x", A)));
@@ -700,14 +774,14 @@ class FrlIrSymbolicOperatorParsingTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
-            // both variants fit, but neither once the literal is an int
+            // each variant makes the literal of another kind, a bigint or a float, so both have the same cost
             """
             @infix("<") overloaded func less<A, B>(x: A, y: B)
             extern variant func less<int, bigint>(x: int, y: bigint) -> boolean
             extern variant func less<int, float>(x: int, y: float) -> boolean
             let x = 5
             let e = x < 1""",
-            // null has no default type
+            // null has no default kind, so it does not count, and both variants have the same cost
             """
             overloaded func show<A>(x: A)
             extern variant func show<int?>(x: int?) -> string
@@ -723,8 +797,9 @@ class FrlIrSymbolicOperatorParsingTest {
     void parseProgramDefaultTypesOfLiteralsDoNotSelectVariantFails(@Nonnull final String text) {
         assertThatThrownBy(() -> parseProgram(text)).isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("more than one variant of the overloaded function fits the call or the "
-                        + "reference with the fewest nullability differences, and these variants differ in their "
-                        + "shapes, or each of them is nullable where another one is not; type arguments select one");
+                        + "reference with the fewest literals whose kind is not their default kind and then the "
+                        + "fewest nullability differences, and these variants differ in their shapes, or each of "
+                        + "them is nullable where another one is not; type arguments select one");
     }
 
     @ParameterizedTest
@@ -887,6 +962,33 @@ class FrlIrSymbolicOperatorParsingTest {
             @Nonnull final String name, @Nonnull final List<IFunctionDefinitionFragment.Parameter> parameters) {
         return new IOverloadedFunctionFragment(name, ImmutableList.of(A, B).subList(0, parameters.size()), parameters,
                 ImmutableList.of());
+    }
+
+    /**
+     * Returns the function that a call calls.
+     */
+    @Nonnull
+    private static IFunctionFragment callee(@Nonnull final IExpressionFragment call) {
+        return ((IFunctionReferenceFragment)((IFunctionCallFragment)call).callee()).function();
+    }
+
+    /**
+     * Returns the function that the call in the body of a closure calls, where the body is a single expression.
+     */
+    @Nonnull
+    private static IFunctionFragment calleeInBody(@Nonnull final IExpressionFragment closure) {
+        final IStatementFragment body = ((IClosureFragment)closure).body().statements().get(0);
+        return callee(body instanceof IReturnFragment returned
+                ? returned.value().orElseThrow()
+                : (IExpressionFragment)body);
+    }
+
+    /**
+     * Returns the key of a variant: its type arguments.
+     */
+    @Nonnull
+    private static List<IType> key(@Nonnull final IFunctionFragment variant) {
+        return variant.variant().orElseThrow().typeArguments();
     }
 
     /**

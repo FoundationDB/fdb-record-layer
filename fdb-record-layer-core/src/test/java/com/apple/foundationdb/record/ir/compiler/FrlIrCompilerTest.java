@@ -73,6 +73,23 @@ class FrlIrCompilerTest {
     }
 
     @Test
+    void compileScriptOfFilterOverArrayOfLiteralsRuns() throws IOException {
+        // the operand of < has the element type of the array, which only the literals of the array determine; of the
+        // variants of lt that fit, only lt<int, int> leaves each literal at its default kind
+        final FrlIrCompiler compiler = new FrlIrCompiler(FrlIrOptions.DEFAULT);
+        final FrlIrLibrary library = compiler.loadLibrary(FrlIrResources.runtimeLibraryRoot());
+        final Path script = writeScript("tests/literals.frlir", """
+                package tests
+
+                import com.apple.foundationdb.record.runtime.frlir.Logic.*
+                import com.apple.foundationdb.record.runtime.frlir.Streams.*
+
+                explode([1, 4, 2]).filter { x in x < 3 }
+                """);
+        assertThat(results(compiler.compileScript(library, scripts, script))).containsExactly(1, 2);
+    }
+
+    @Test
     void loadLibraryUsesOptionsOfCompiler() throws IOException {
         final FrlIrOptions options = FrlIrOptions.newBuilder().setMaxVariantSearchNodes(100).build();
         final FrlIrCompiler compiler = new FrlIrCompiler(options);
