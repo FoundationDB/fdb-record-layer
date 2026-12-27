@@ -1,0 +1,65 @@
+#
+# enum-nested.yamsql
+#
+# This source file is part of the FoundationDB open source project
+#
+# Copyright 2021-2026 Apple Inc. and the FoundationDB project authors
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+---
+options:
+  # Before this version, the JDBC client could not read an enum that is nested in a struct or in an array:
+  # https://github.com/FoundationDB/fdb-record-layer/issues/3754
+  supported_version: !current_version
+---
+schema_template:
+    CREATE TYPE AS ENUM MOOD ( 'JOYFUL', 'HAPPY', 'SAD' )
+    CREATE TYPE AS STRUCT INNER_S (M MOOD, N BIGINT)
+    CREATE TYPE AS STRUCT OUTER_S (I INNER_S, M MOOD)
+    CREATE TABLE T_STRUCT (ID BIGINT, S INNER_S, PRIMARY KEY(ID))
+    CREATE TABLE T_DEEP (ID BIGINT, O OUTER_S, PRIMARY KEY(ID))
+    CREATE TABLE T_STRUCT_ARRAY (ID BIGINT, A INNER_S ARRAY, PRIMARY KEY(ID))
+    CREATE TYPE AS STRUCT ARRAY_S (MS MOOD ARRAY)
+    CREATE TABLE T_ENUM_ARRAY (ID BIGINT, MS MOOD ARRAY, PRIMARY KEY(ID))
+    CREATE TABLE T_NESTED_ENUM_ARRAY (ID BIGINT, S ARRAY_S, PRIMARY KEY(ID))
+---
+setup:
+  steps:
+    - query: INSERT INTO T_STRUCT VALUES (1, ('HAPPY', 10)), (2, ('SAD', 20)), (3, (NULL, 30))
+    - query: INSERT INTO T_DEEP VALUES (1, (('HAPPY', 10), 'SAD')), (2, (('JOYFUL', 20), 'HAPPY'))
+    - query: INSERT INTO T_STRUCT_ARRAY VALUES (1, [('HAPPY', 10), ('SAD', 20)]), (2, [('JOYFUL', 30)])
+    - query: INSERT INTO T_ENUM_ARRAY VALUES (1, ['HAPPY', 'SAD']), (2, ['JOYFUL'])
+    - query: INSERT INTO T_NESTED_ENUM_ARRAY VALUES (1, (['HAPPY', 'SAD'])), (2, (['JOYFUL']))
+---
+test_block:
+  name: enum-nested-tests
+  tests:
+    -
+      - query: SELECT * FROM T_STRUCT
+      - unorderedResult: [{1, {'HAPPY', 10}}, {2, {'SAD', 20}}, {3, {!null _, 30}}]
+    -
+      - query: SELECT S FROM T_STRUCT WHERE S.M = 'SAD'
+      - unorderedResult: [{{'SAD', 20}}]
+    -
+      - query: SELECT * FROM T_DEEP
+      - unorderedResult: [{1, {{'HAPPY', 10}, 'SAD'}}, {2, {{'JOYFUL', 20}, 'HAPPY'}}]
+    -
+      - query: SELECT * FROM T_STRUCT_ARRAY
+      - unorderedResult: [{1, [{'HAPPY', 10}, {'SAD', 20}]}, {2, [{'JOYFUL', 30}]}]
+    -
+      - query: SELECT * FROM T_ENUM_ARRAY
+      - unorderedResult: [{1, ['HAPPY', 'SAD']}, {2, ['JOYFUL']}]
+    -
+      - query: SELECT * FROM T_NESTED_ENUM_ARRAY
+      - unorderedResult: [{1, {['HAPPY', 'SAD']}}, {2, {['JOYFUL']}}]
+...

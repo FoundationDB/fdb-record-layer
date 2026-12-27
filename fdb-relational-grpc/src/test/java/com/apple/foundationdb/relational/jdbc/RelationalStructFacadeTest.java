@@ -20,6 +20,13 @@
 
 package com.apple.foundationdb.relational.jdbc;
 
+import com.apple.foundationdb.relational.jdbc.grpc.v1.column.Column;
+import com.apple.foundationdb.relational.jdbc.grpc.v1.column.ColumnMetadata;
+import com.apple.foundationdb.relational.jdbc.grpc.v1.column.EnumMetadata;
+import com.apple.foundationdb.relational.jdbc.grpc.v1.column.ListColumn;
+import com.apple.foundationdb.relational.jdbc.grpc.v1.column.Struct;
+import com.apple.foundationdb.relational.jdbc.grpc.v1.column.StructMetadata;
+import com.apple.foundationdb.relational.jdbc.grpc.v1.column.Type;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
@@ -89,6 +96,34 @@ public class RelationalStructFacadeTest {
         var relationalStruct = RelationalStructFacade.newBuilder().addUuid(key, uuid).build();
         Assertions.assertEquals(Types.OTHER, relationalStruct.getMetaData().getColumnType(1));
         Assertions.assertEquals(relationalStruct.getUUID(key), uuid);
+    }
+
+    /**
+     * The struct builder cannot add enums, so build the struct from the protobuf that the server sends.
+     */
+    @Test
+    public void testEnum() throws SQLException {
+        final var enumColumn = ColumnMetadata.newBuilder()
+                .setType(Type.ENUM)
+                .setNullable(true)
+                .setEnumMetadata(EnumMetadata.newBuilder().setName("MOOD").addValues("HAPPY").addValues("SAD"));
+        final var metadata = StructMetadata.newBuilder()
+                .setTypeName("S")
+                .addColumnMetadata(enumColumn.clone().setName("mood"))
+                .addColumnMetadata(enumColumn.clone().setName("null_mood"))
+                .build();
+        final var struct = Struct.newBuilder()
+                .setColumns(ListColumn.newBuilder()
+                        .addColumn(Column.newBuilder().setString("SAD"))
+                        .addColumn(Column.newBuilder()))
+                .build();
+        final var relationalStruct = new RelationalStructFacade(metadata, struct);
+        Assertions.assertEquals(Types.OTHER, relationalStruct.getMetaData().getColumnType(1));
+        Assertions.assertEquals("SAD", relationalStruct.getObject(1));
+        Assertions.assertEquals("SAD", relationalStruct.getObject("mood"));
+        Assertions.assertFalse(relationalStruct.wasNull());
+        Assertions.assertNull(relationalStruct.getObject("null_mood"));
+        Assertions.assertTrue(relationalStruct.wasNull());
     }
 
     @Test
