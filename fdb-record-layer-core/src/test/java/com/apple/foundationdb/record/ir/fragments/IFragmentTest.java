@@ -551,7 +551,11 @@ class IFragmentTest {
                         ImmutableList.of(IRecordConstructorFragment.Field.of(literal42(), "id"))), -552231745),
                 pinned(() -> withStateType(resolvedConsumeWithState(), intType()), -1160283372),
                 pinned(() -> withStateType(resolvedConsumeWithState(), intType().withNullability(true)),
-                        -1669329608));
+                        -1669329608),
+                pinned(IFragmentTest::memberIdentity, -2070405995),
+                pinned(() -> memberIdentity().instance(ImmutableList.of(intType())), -123208213),
+                pinned(IFragmentTest::memberReference, 2006754304),
+                pinned(IFragmentTest::programWithDefinitions, -1951064826));
     }
 
     @ParameterizedTest
@@ -638,6 +642,7 @@ class IFragmentTest {
         final ILiteralFragment literal = literal42();
         final IFunctionType intToInt = new IFunctionType(false, ImmutableList.of(intType), intType);
         final IFunctionReferenceFragment reference = identityReference();
+        final IOverloadedFunctionFragment overloadedId = overloadedIdentity();
         final IFunctionCallFragment call = new IFunctionCallFragment(reference, ImmutableList.of(literal));
         final IAnnotationFragment.Argument packageArgument =
                 new IAnnotationFragment.Argument(null, "com.apple.foundationdb.record.ir");
@@ -902,6 +907,17 @@ class IFragmentTest {
                         new IResolvedCaptureReferenceFragment(bigintType, 0)),
                 Arguments.of(new IResolvedCaptureReferenceFragment(intType, 0),
                         new IResolvedCaptureReferenceFragment(intType, 1)),
+                // identities: the module, the name, the type arguments of an instance; the key of a variant
+                Arguments.of(memberIdentity(), IFunctionIdentityFragment.of(member("next", "scans"))),
+                Arguments.of(memberIdentity(), IFunctionIdentityFragment.of(member("first", "scan"))),
+                Arguments.of(memberIdentity().instance(ImmutableList.of(intType())),
+                        memberIdentity().instance(ImmutableList.of(bigintType))),
+                Arguments.of(IFunctionIdentityFragment.of(variantOf(overloadedId, intType)),
+                        IFunctionIdentityFragment.of(variantOf(overloadedId, bigintType))),
+                // references by identity: the identity
+                Arguments.of(memberReference(), referenceByIdentity(member("first", "scan"))),
+                // programs: the table of definitions
+                Arguments.of(programWithDefinitions(), new IProgramFragment(programWithDefinitions().statements())),
                 // references to functions: the function, the type arguments, the type
                 Arguments.of(reference, new IFunctionReferenceFragment(new IFunctionDefinitionFragment("f",
                         id.typeParameters(), id.parameters(), id.resultType(), id.body()), reference.typeArguments(),
@@ -1101,6 +1117,95 @@ class IFragmentTest {
     void equalsDifferentPartIsFalse(@Nonnull final IFragment fragment, @Nonnull final IFragment other) {
         assertThat(fragment).isNotEqualTo(other);
         assertThat(other).isNotEqualTo(fragment);
+    }
+
+    @Test
+    void identityOutsideModuleComparesOverloadedFunctionOrTemplateAsObject() {
+        // two overloaded functions of the same name in two scopes are equal fragments, but their variants differ
+        final IOverloadedFunctionFragment id = overloadedIdentity();
+        final IOverloadedFunctionFragment equalId = overloadedIdentity();
+        assertThat(equalId).isEqualTo(id).isNotSameAs(id);
+        final IFunctionIdentityFragment variant = IFunctionIdentityFragment.of(variantOf(id, intType()));
+        assertThat(IFunctionIdentityFragment.of(variantOf(id, intType()))).isEqualTo(variant);
+        final IFunctionIdentityFragment otherVariant = IFunctionIdentityFragment.of(variantOf(equalId, intType()));
+        assertThat(otherVariant).isNotEqualTo(variant);
+        // the hash code comes from the hash code of the overloaded function, which is stable
+        assertThat(otherVariant.hashCode()).isEqualTo(variant.hashCode()).isEqualTo(854985347);
+        final IFunctionTemplateFragment same = sameTemplate();
+        final IFunctionIdentityFragment instance =
+                IFunctionIdentityFragment.of(same).instance(ImmutableList.of(intType()));
+        assertThat(IFunctionIdentityFragment.of(same).instance(ImmutableList.of(intType()))).isEqualTo(instance);
+        final IFunctionIdentityFragment otherInstance =
+                IFunctionIdentityFragment.of(sameTemplate()).instance(ImmutableList.of(intType()));
+        assertThat(otherInstance).isNotEqualTo(instance);
+        assertThat(otherInstance.hashCode()).isEqualTo(instance.hashCode()).isEqualTo(-2014064345);
+        assertThat(instance.template()).containsSame(same);
+        assertThat(variant.overloadedFunction()).containsSame(id);
+    }
+
+    @Test
+    void identityOfFunctionNamedByFragmentFails() {
+        // a function outside a module that is neither a variant nor a template, and an extern function
+        assertThat(IFunctionIdentityFragment.isNamedByIdentity(identityFunction())).isFalse();
+        assertThatThrownBy(() -> IFunctionIdentityFragment.of(identityFunction()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("only a function that FRL-IR defines and that is a member of a module, a variant, or a "
+                        + "template has an identity");
+        assertThatThrownBy(() -> memberIdentity().instance(ImmutableList.of()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("a template has at least one type parameter");
+        assertThatThrownBy(() -> memberIdentity().instance(ImmutableList.of(intType())).instance(
+                ImmutableList.of(intType())))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("an instance of a template is not a template");
+    }
+
+    @Test
+    void referenceByFragmentToFunctionNamedByIdentityFails() {
+        final IFunctionDefinitionFragment member = memberDefinition();
+        assertThatThrownBy(() -> new IFunctionReferenceFragment(member, ImmutableList.of(), member.type()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("a reference names a member of a module, a variant, and a template by its identity");
+        // a template instance has no type parameters
+        final IFunctionTemplateFragment same = sameTemplate();
+        assertThatThrownBy(() -> new IFunctionReferenceFragment(
+                IFunctionIdentityFragment.of(same).instance(ImmutableList.of(intType())), same.typeParameters(),
+                same.parameters(), same.resultType(), ImmutableList.of(intType()),
+                new IFunctionType(false, ImmutableList.of(intType(), intType()), booleanType())))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("a template instance has no type parameters");
+    }
+
+    @Test
+    void referenceToTemplateInstanceHasSignatureOfInstance() {
+        final IFunctionTemplateFragment same = sameTemplate();
+        final IFunctionType type = new IFunctionType(false, ImmutableList.of(intType(), intType()), booleanType());
+        final IFunctionReferenceFragment reference = IFunctionReferenceFragment.toInstance(
+                IFunctionIdentityFragment.of(same).instance(ImmutableList.of(intType())), same.parameters(), type);
+        assertThat(reference.function()).isEmpty();
+        assertThat(reference.name()).isEqualTo("same");
+        assertThat(reference.typeParameters()).isEmpty();
+        assertThat(reference.typeArguments()).isEmpty();
+        assertThat(reference.parameters()).containsExactly(new IFunctionDefinitionFragment.Parameter("a", intType()),
+                new IFunctionDefinitionFragment.Parameter("b", intType()));
+        assertThat(reference.resultType()).isEqualTo(booleanType());
+        assertThat(reference.type()).isEqualTo(type);
+    }
+
+    @Test
+    void programWithDefinitionUnderAnotherIdentityFails() {
+        assertThatThrownBy(() -> new IProgramFragment(ImmutableList.of(),
+                ImmutableMap.of(memberIdentity(), member("first", "scan"))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("a table of definitions has each definition under its own identity");
+        assertThatThrownBy(() -> new IProgramFragment(ImmutableList.of(),
+                ImmutableMap.of(memberIdentity().instance(ImmutableList.of(intType())), member("first", "scan"))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("the definition of a template instance has the name of the template and no type "
+                        + "parameters");
+        assertThatThrownBy(() -> new IProgramFragment(ImmutableList.of()).definition(memberIdentity()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("the table of definitions of the program has no definition for the function next");
     }
 
     @Test
@@ -2427,6 +2532,86 @@ class IFragmentTest {
     private static IFunctionReferenceFragment identityReference() {
         return new IFunctionReferenceFragment(identityFunction(), ImmutableList.of(intType()),
                 new IFunctionType(false, ImmutableList.of(intType()), intType()));
+    }
+
+    /**
+     * Returns {@code func scan.next(x: int) -> int { x }} in {@code package com.apple}, see {@link #member}.
+     */
+    @Nonnull
+    private static IFunctionDefinitionFragment memberDefinition() {
+        return member("next", "scan");
+    }
+
+    /**
+     * Returns {@code func <module>.<name>(x: int) -> int { x }} in {@code package com.apple}: a member of a module,
+     * which references name by its identity.
+     */
+    @Nonnull
+    private static IFunctionDefinitionFragment member(@Nonnull final String name, @Nonnull final String module) {
+        return new IFunctionDefinitionFragment(name, ImmutableList.of(),
+                ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", intType())), intType(),
+                new ICheckedBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x", intType()))),
+                ImmutableList.of(), null, new IModuleFragment(module, ImmutableList.of(),
+                        new IPackageStatementFragment(ImmutableList.of("com", "apple"), ImmutableList.of())));
+    }
+
+    /**
+     * Returns the identity of {@link #memberDefinition()}: the module {@code com.apple.scan} and the name
+     * {@code next}.
+     */
+    @Nonnull
+    private static IFunctionIdentityFragment memberIdentity() {
+        return IFunctionIdentityFragment.of(memberDefinition());
+    }
+
+    /**
+     * Returns the reference to {@link #memberDefinition()} by its identity.
+     */
+    @Nonnull
+    private static IFunctionReferenceFragment memberReference() {
+        return referenceByIdentity(memberDefinition());
+    }
+
+    /**
+     * Returns a reference by identity to a function without type parameters, with the signature of the function.
+     */
+    @Nonnull
+    private static IFunctionReferenceFragment referenceByIdentity(@Nonnull final IFunctionDefinitionFragment function) {
+        return new IFunctionReferenceFragment(IFunctionIdentityFragment.of(function), function.typeParameters(),
+                function.parameters(), function.resultType(), ImmutableList.of(), function.type());
+    }
+
+    /**
+     * Returns the program {@code let y = scan.next(42)}, whose table of definitions has {@link #memberDefinition()}.
+     */
+    @Nonnull
+    private static IProgramFragment programWithDefinitions() {
+        return new IProgramFragment(ImmutableList.of(new ILetFragment("y",
+                        new IFunctionCallFragment(memberReference(), ImmutableList.of(literal42())))),
+                ImmutableMap.of(memberIdentity(), memberDefinition()));
+    }
+
+    /**
+     * Returns {@code variant func id<T>(x: T) -> T { x }} of an overloaded function {@code id<T>(x: T)} for a type.
+     */
+    @Nonnull
+    private static IFunctionDefinitionFragment variantOf(@Nonnull final IOverloadedFunctionFragment id,
+                                                         @Nonnull final IType type) {
+        return new IFunctionDefinitionFragment("id", ImmutableList.of(),
+                ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", type)), type,
+                new ICheckedBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x", type))),
+                ImmutableList.of(), new IOverloadedFunctionFragment.Variant(id, ImmutableList.of(type)));
+    }
+
+    /**
+     * Returns the template {@code func same<T>(_ a: T, _ b: T) -> boolean}, outside a module, without instances.
+     */
+    @Nonnull
+    private static IFunctionTemplateFragment sameTemplate() {
+        return new IFunctionTemplateFragment("same", ImmutableList.of(typeParameter("T")),
+                ImmutableList.of(new IFunctionDefinitionFragment.Parameter("a", typeParameter("T")),
+                        new IFunctionDefinitionFragment.Parameter("b", typeParameter("T"))),
+                booleanType(), ImmutableList.of(), null, null, typeArguments -> Optional.empty());
     }
 
     /**

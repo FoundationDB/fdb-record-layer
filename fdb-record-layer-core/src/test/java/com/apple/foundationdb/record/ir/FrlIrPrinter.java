@@ -43,6 +43,7 @@ import com.apple.foundationdb.record.ir.fragments.IFunctionCallFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionDeclarationFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionDefinitionFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionFragment;
+import com.apple.foundationdb.record.ir.fragments.IFunctionIdentityFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IIfFragment;
 import com.apple.foundationdb.record.ir.fragments.IIfLetFragment;
@@ -82,9 +83,13 @@ import com.apple.foundationdb.record.ir.fragments.IVariableReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IYieldBreakFragment;
 import com.apple.foundationdb.record.ir.fragments.IYieldFragment;
 import com.google.common.collect.ImmutableList;
+import com.google.common.collect.ImmutableMap;
 
 import javax.annotation.Nonnull;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
@@ -117,8 +122,15 @@ public final class FrlIrPrinter {
      * The slot of the next {@code let} of the current block.
      */
     private int nextSlot;
+    /**
+     * The table of definitions of the program, which has the definition of each template instance that a reference
+     * names by its identity, see {@link IProgramFragment#definitions()}.
+     */
+    @Nonnull
+    private final Map<IFunctionIdentityFragment, IFunctionDefinitionFragment> definitions;
 
-    private FrlIrPrinter() {
+    private FrlIrPrinter(@Nonnull final Map<IFunctionIdentityFragment, IFunctionDefinitionFragment> definitions) {
+        this.definitions = definitions;
     }
 
     /**
@@ -129,7 +141,7 @@ public final class FrlIrPrinter {
      */
     @Nonnull
     public static String print(@Nonnull final IProgramFragment program) {
-        return new FrlIrPrinter().statements(program.statements(), 0);
+        return new FrlIrPrinter(program.definitions()).statements(program.statements(), 0);
     }
 
     /**
@@ -141,7 +153,7 @@ public final class FrlIrPrinter {
     @Nonnull
     public static String print(@Nonnull final IResolvedProgramFragment program) {
         return "// program: " + slots(program.slotCount()) + "\n"
-                + new FrlIrPrinter().statements(program.statements(), 0);
+                + new FrlIrPrinter(ImmutableMap.of()).statements(program.statements(), 0);
     }
 
     /**
@@ -506,8 +518,19 @@ public final class FrlIrPrinter {
 
         @Override
         public String visitFunctionReference(@Nonnull final IFunctionReferenceFragment reference) {
-            final IFunctionFragment function = reference.function();
-            // a reference to a variant of an overloaded function names the variant by its type arguments
+            final Optional<IFunctionIdentityFragment> identity = reference.identity();
+            if (identity.isPresent() && !identity.get().isInstance()) {
+                // a reference to a variant of an overloaded function names the variant by its type arguments
+                final List<IType> typeArguments = reference.typeArguments().isEmpty()
+                        ? identity.get().key()
+                        : reference.typeArguments();
+                return identity.get().module().map(module -> module.get(module.size() - 1) + ".").orElse("")
+                        + identity.get().name() + typeArguments(typeArguments);
+            }
+            // a template instance is printed as its definition: the key of the instance of a variant is concrete
+            final IFunctionFragment function = identity.isPresent()
+                    ? Objects.requireNonNull(definitions.get(identity.get()))
+                    : reference.function().orElseThrow();
             final List<IType> typeArguments = reference.typeArguments().isEmpty() && function.variant().isPresent()
                     ? function.variant().get().typeArguments()
                     : reference.typeArguments();

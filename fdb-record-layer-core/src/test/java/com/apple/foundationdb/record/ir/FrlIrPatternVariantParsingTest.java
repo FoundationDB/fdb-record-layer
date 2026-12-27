@@ -38,6 +38,7 @@ import javax.annotation.Nonnull;
 import java.util.List;
 
 import static com.apple.foundationdb.record.ir.FrlIrParsing.parseProgram;
+import static com.apple.foundationdb.record.ir.FrlIrParsing.referencedFunction;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -78,7 +79,7 @@ class FrlIrPatternVariantParsingTest {
                 let xs: [int] = [1, 2]
                 let n = size(xs)""");
         final IFunctionReferenceFragment reference = reference(program, "n");
-        assertThat(reference.function()).isInstanceOfSatisfying(IFunctionDeclarationFragment.class,
+        assertThat(reference.function().orElseThrow()).isInstanceOfSatisfying(IFunctionDeclarationFragment.class,
                 declaration -> assertThat(declaration.typeParameters()).hasSize(1));
         assertThat(reference.typeArguments()).containsExactly(INT);
     }
@@ -108,15 +109,16 @@ class FrlIrPatternVariantParsingTest {
         final List<IStatementFragment> statements = program.statements();
         assertThat(statements.get(3)).isInstanceOfSatisfying(IFunctionTemplateFragment.class,
                 template -> assertThat(template.variant().orElseThrow().typeParameters()).hasSize(1));
-        final IFunctionDefinitionFragment instance = (IFunctionDefinitionFragment)reference(program, "b").function();
+        final IFunctionDefinitionFragment instance =
+                (IFunctionDefinitionFragment)referencedFunction(program, reference(program, "b"));
         assertThat(instance.typeParameters()).isEmpty();
         assertThat(instance.resultType()).isEqualTo(BOOLEAN);
         // the instance is the variant with the concrete key of its types
         assertThat(instance.variant().orElseThrow().typeArguments())
                 .containsExactly(new IArrayType(false, INT), new IArrayType(false, INT));
         final IFunctionCallFragment inner = (IFunctionCallFragment)instance.body().statements().get(0);
-        assertThat(((IFunctionReferenceFragment)inner.callee()).function().variant().orElseThrow().typeArguments())
-                .containsExactly(INT, INT);
+        assertThat(referencedFunction(program, (IFunctionReferenceFragment)inner.callee()).variant().orElseThrow()
+                .typeArguments()).containsExactly(INT, INT);
     }
 
     @Test
@@ -125,10 +127,11 @@ class FrlIrPatternVariantParsingTest {
         final IProgramFragment program = parseProgram(EQ + """
                 let xs: [[int]] = [[1], [2]]
                 let b = eq(xs, xs)""");
-        final IFunctionDefinitionFragment outer = (IFunctionDefinitionFragment)reference(program, "b").function();
+        final IFunctionDefinitionFragment outer =
+                (IFunctionDefinitionFragment)referencedFunction(program, reference(program, "b"));
         final IFunctionCallFragment call = (IFunctionCallFragment)outer.body().statements().get(0);
         final IFunctionDefinitionFragment inner =
-                (IFunctionDefinitionFragment)((IFunctionReferenceFragment)call.callee()).function();
+                (IFunctionDefinitionFragment)referencedFunction(program, (IFunctionReferenceFragment)call.callee());
         assertThat(inner.variant().orElseThrow().typeArguments())
                 .containsExactly(new IArrayType(false, INT), new IArrayType(false, INT));
     }
@@ -157,10 +160,10 @@ class FrlIrPatternVariantParsingTest {
                 let ys: [int]? = null
                 let m = size(xs)
                 let n = size(ys)""");
-        assertThat(reference(program, "m").function().variant().orElseThrow().typeArguments())
+        assertThat(referencedFunction(program, reference(program, "m")).variant().orElseThrow().typeArguments())
                 .containsExactly(new IArrayType(false, new IGenericType("T", false)));
         assertThat(reference(program, "m").typeArguments()).containsExactly(INT);
-        assertThat(reference(program, "n").function().variant().orElseThrow().typeArguments())
+        assertThat(referencedFunction(program, reference(program, "n")).variant().orElseThrow().typeArguments())
                 .containsExactly(new IArrayType(true, new IGenericType("T", false)));
         assertThat(reference(program, "n").typeArguments()).containsExactly(INT);
     }

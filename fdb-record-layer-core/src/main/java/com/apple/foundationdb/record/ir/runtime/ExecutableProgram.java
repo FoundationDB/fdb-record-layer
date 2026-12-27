@@ -344,7 +344,7 @@ public final class ExecutableProgram {
     @Nonnull
     private static CallSite initialize(@Nonnull final IFunctionReferenceFragment reference,
                                        @Nonnull final TypeRepository typeRepository) {
-        if (!(reference.function() instanceof IFunctionDeclarationFragment declaration)) {
+        if (!(reference.function().orElse(null) instanceof IFunctionDeclarationFragment declaration)) {
             throw new FrlIrLinkingException("lowering must replace each reference to a function that FRL-IR defines")
                     .addLogInfo(LogMessageKeys.FUNCTION, reference.name());
         }

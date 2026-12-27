@@ -32,6 +32,7 @@ import com.apple.foundationdb.record.ir.fragments.IFunctionCallFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionDeclarationFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionDefinitionFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionFragment;
+import com.apple.foundationdb.record.ir.fragments.IFunctionIdentityFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionType;
 import com.apple.foundationdb.record.ir.fragments.IGenericType;
@@ -302,10 +303,12 @@ class FrlIrSymbolicOperatorParsingTest {
                 new IOverloadedFunctionFragment.Variant(ADD_FUNCTION, ImmutableList.of(INT, INT)));
         assertThat(statements.get(0)).isEqualTo(ADD_FUNCTION);
         assertThat(statements.get(1)).isEqualTo(addIntInt);
-        // + binds more strongly than <, and an @infix can be on a function with a body
+        // + binds more strongly than <, and an @infix can be on a function with a body; the reference names the
+        // variant by its identity, which has the overloaded function of the program as the same object
+        final IFunctionDefinitionFragment parsedAddIntInt = (IFunctionDefinitionFragment)statements.get(1);
         final IFunctionDefinitionFragment less = (IFunctionDefinitionFragment)statements.get(2);
         assertThat(statements.get(3)).isEqualTo(new ILetFragment("e", call(less, ImmutableList.of(
-                call(addIntInt, ImmutableList.of(new ILiteralFragment(1, INT), new ILiteralFragment(2, INT))),
+                call(parsedAddIntInt, ImmutableList.of(new ILiteralFragment(1, INT), new ILiteralFragment(2, INT))),
                 new ILiteralFragment(3, INT)))));
     }
 
@@ -894,8 +897,16 @@ class FrlIrSymbolicOperatorParsingTest {
         return new IFunctionCallFragment(reference(function), arguments);
     }
 
+    /**
+     * Returns a reference to a function without type arguments: by its identity for a function that references name
+     * by its identity, see {@link IFunctionIdentityFragment#isNamedByIdentity}, and by its fragment otherwise.
+     */
     @Nonnull
     private static IFunctionReferenceFragment reference(@Nonnull final IFunctionFragment function) {
+        if (IFunctionIdentityFragment.isNamedByIdentity(function)) {
+            return new IFunctionReferenceFragment(IFunctionIdentityFragment.of(function), function.typeParameters(),
+                    function.parameters(), function.resultType(), ImmutableList.of(), function.type());
+        }
         return new IFunctionReferenceFragment(function, ImmutableList.of(), function.type());
     }
 
@@ -969,7 +980,7 @@ class FrlIrSymbolicOperatorParsingTest {
      */
     @Nonnull
     private static IFunctionFragment callee(@Nonnull final IExpressionFragment call) {
-        return ((IFunctionReferenceFragment)((IFunctionCallFragment)call).callee()).function();
+        return ((IFunctionReferenceFragment)((IFunctionCallFragment)call).callee()).function().orElseThrow();
     }
 
     /**

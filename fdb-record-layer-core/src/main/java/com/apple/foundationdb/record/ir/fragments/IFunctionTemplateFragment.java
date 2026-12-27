@@ -38,7 +38,8 @@ import java.util.function.Supplier;
  * types, so the checker checks the body for each list of concrete type arguments that a reference gives, as a
  * compiler of C++ checks a template for each instance. The fragment has the signature of the function, but no body. A
  * reference with concrete type arguments refers to an instance instead, an {@link IFunctionDefinitionFragment}
- * without type parameters, which {@link #instantiate} gives.
+ * without type parameters, which {@link #instantiate} gives. The reference names the instance by its identity, see
+ * {@link IFunctionIdentityFragment#instance}, and the table of definitions of the program has the instance.
  *
  * <p>A template is a declaration: it does not run. Resolution drops it, and lowering lowers only its instances. Two
  * templates are equal only if they are the same object, since two bodies with the same signature are different
@@ -73,15 +74,18 @@ public final class IFunctionTemplateFragment implements IFunctionFragment {
     public interface Instantiator {
         /**
          * Returns the instance of the template for the given type arguments. The same type arguments give the same
-         * instance.
+         * instance. While the checker checks the body of an instance, the instance does not exist yet, so a reference
+         * from that body to the instance itself gets no instance. Such a reference names the instance by its identity,
+         * see {@link IFunctionIdentityFragment#instance}, which needs no instance.
          *
          * @param typeArguments one concrete type for each type parameter of the template, in order
          * @return the instance: a function definition without type parameters, whose types are those of the template
-         *         with the type arguments in place of the type parameters
+         *         with the type arguments in place of the type parameters; or empty while the checker checks the body
+         *         of this instance
          * @throws IllegalArgumentException if the body of the template does not check for these types
          */
         @Nonnull
-        IFunctionDefinitionFragment instantiate(@Nonnull List<IType> typeArguments);
+        Optional<IFunctionDefinitionFragment> instantiate(@Nonnull List<IType> typeArguments);
     }
 
     /**
@@ -123,12 +127,12 @@ public final class IFunctionTemplateFragment implements IFunctionFragment {
      * Returns the instance of the template for concrete type arguments, see {@link Instantiator#instantiate}.
      *
      * @param typeArguments one concrete type for each type parameter, in order
-     * @return the instance
+     * @return the instance, or empty while the checker checks the body of this instance
      * @throws IllegalArgumentException if the number of the type arguments is wrong, or if the body of the template
      *         does not check for these types
      */
     @Nonnull
-    public IFunctionDefinitionFragment instantiate(@Nonnull final List<IType> typeArguments) {
+    public Optional<IFunctionDefinitionFragment> instantiate(@Nonnull final List<IType> typeArguments) {
         Preconditions.checkArgument(typeArguments.size() == typeParameters.size(),
                 "a template needs one type argument for each of its type parameters");
         return instantiator.instantiate(ImmutableList.copyOf(typeArguments));

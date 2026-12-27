@@ -159,15 +159,25 @@ public final class FrlIrLibrary {
     @Nonnull
     private final FrlIrOptions options;
 
+    /**
+     * The definitions of the functions of the files that references name by their identities, see
+     * {@link FunctionDefinitions}. Each script gets a child of it, so that the table of definitions of a script can
+     * have the definitions of the library.
+     */
+    @Nonnull
+    private final FunctionDefinitions definitions;
+
     private FrlIrLibrary(@Nonnull final ImmutableMap<Path, IProgramFragment> programs,
                          @Nonnull final ImmutableMap<List<String>, Scope.ModuleBinding> modules,
                          @Nonnull final ImmutableMap<List<String>, Path> moduleFiles,
-                         @Nonnull final ImmutableSet<List<String>> packages, @Nonnull final FrlIrOptions options) {
+                         @Nonnull final ImmutableSet<List<String>> packages, @Nonnull final FrlIrOptions options,
+                         @Nonnull final FunctionDefinitions definitions) {
         this.programs = programs;
         this.modules = modules;
         this.moduleFiles = moduleFiles;
         this.packages = packages;
         this.options = options;
+        this.definitions = definitions;
     }
 
     /**
@@ -212,8 +222,9 @@ public final class FrlIrLibrary {
         }
         final Map<List<String>, Scope.ModuleBinding> modules = new LinkedHashMap<>();
         final ImmutableMap.Builder<Path, IProgramFragment> programs = ImmutableMap.builder();
+        final FunctionDefinitions definitions = new FunctionDefinitions();
         for (final SourceFile file : checkOrder(files, owners)) {
-            final FrlIrFragmentVisitor visitor = new FrlIrFragmentVisitor(modules, options);
+            final FrlIrFragmentVisitor visitor = new FrlIrFragmentVisitor(modules, options, definitions);
             programs.put(file.path(), file.check(visitor));
             modules.putAll(visitor.declaredModules());
         }
@@ -221,7 +232,8 @@ public final class FrlIrLibrary {
                 owners.entrySet()
                         .stream()
                         .collect(ImmutableMap.toImmutableMap(Map.Entry::getKey, owner -> owner.getValue().path())),
-                files.stream().map(SourceFile::packageName).collect(ImmutableSet.toImmutableSet()), options);
+                files.stream().map(SourceFile::packageName).collect(ImmutableSet.toImmutableSet()), options,
+                definitions);
     }
 
     /**
@@ -277,7 +289,8 @@ public final class FrlIrLibrary {
                     throw new FrlIrLibraryException(script.path(), module.getValue(), MODULE_IS_PACKAGE, null);
                 }
             }
-            final IProgramFragment program = script.check(new FrlIrFragmentVisitor(modules, options));
+            final IProgramFragment program =
+                    script.check(new FrlIrFragmentVisitor(modules, options, definitions.child()));
             checkResult(script, program);
             scripts.put(script.path(), program);
         }

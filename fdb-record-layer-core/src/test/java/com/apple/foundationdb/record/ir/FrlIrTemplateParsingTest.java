@@ -35,6 +35,7 @@ import javax.annotation.Nonnull;
 import java.util.List;
 
 import static com.apple.foundationdb.record.ir.FrlIrParsing.parseProgram;
+import static com.apple.foundationdb.record.ir.FrlIrParsing.referencedFunction;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -90,8 +91,8 @@ class FrlIrTemplateParsingTest {
                 .containsExactly(STRING, STRING);
         // the instance calls the variant for its types
         final IFunctionCallFragment call = (IFunctionCallFragment)forInts.body().statements().get(0);
-        assertThat(((IFunctionReferenceFragment)call.callee()).function().variant().orElseThrow().typeArguments())
-                .containsExactly(INT, INT);
+        assertThat(referencedFunction(program, (IFunctionReferenceFragment)call.callee()).variant().orElseThrow()
+                .typeArguments()).containsExactly(INT, INT);
         // the same type arguments give the same instance
         assertThat(calledFunction(program, "z")).isSameAs(forInts);
     }
@@ -159,7 +160,7 @@ class FrlIrTemplateParsingTest {
         final IFunctionDefinitionFragment twiceForInts = calledFunction(program, "x");
         final IFunctionCallFragment inner = (IFunctionCallFragment)twiceForInts.body().statements().get(0);
         final IFunctionDefinitionFragment sameForInts =
-                (IFunctionDefinitionFragment)((IFunctionReferenceFragment)inner.callee()).function();
+                (IFunctionDefinitionFragment)referencedFunction(program, (IFunctionReferenceFragment)inner.callee());
         assertThat(sameForInts.parameters()).extracting(IFunctionDefinitionFragment.Parameter::type)
                 .containsExactly(INT, INT);
     }
@@ -204,6 +205,6 @@ class FrlIrTemplateParsingTest {
                 .findFirst()
                 .orElseThrow();
         final IFunctionCallFragment call = (IFunctionCallFragment)let.expression();
-        return (IFunctionDefinitionFragment)((IFunctionReferenceFragment)call.callee()).function();
+        return (IFunctionDefinitionFragment)referencedFunction(program, (IFunctionReferenceFragment)call.callee());
     }
 }

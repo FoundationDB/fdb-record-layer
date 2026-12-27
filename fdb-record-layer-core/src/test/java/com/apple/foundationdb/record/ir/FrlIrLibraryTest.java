@@ -113,7 +113,7 @@ class FrlIrLibraryTest {
         assertThat(((IImportFragment)uses.get(1)).module()).isEqualTo(((IModuleBlockFragment)logic.get(1)).module());
         final IFunctionCallFragment call =
                 (IFunctionCallFragment)((IFunctionDefinitionFragment)uses.get(2)).body().statements().get(0);
-        assertThat(((IFunctionReferenceFragment)call.callee()).function()).isEqualTo(lt);
+        assertThat(((IFunctionReferenceFragment)call.callee()).function().orElseThrow()).isEqualTo(lt);
     }
 
     /**
@@ -322,6 +322,29 @@ class FrlIrLibraryTest {
         final Map<Path, IProgramFragment> checked = library.checkScripts(scripts);
         assertThat(checked)
                 .containsOnlyKeys(Path.of("com/apple/run/First.frlir"), Path.of("com/apple/run/Second.frlir"));
+    }
+
+    @Test
+    void checkScriptsTableOfScriptHasDefinitionsOfLibrary() throws IOException {
+        final FrlIrLibrary library = load(ImmutableMap.of("com/apple/Util.frlir", """
+                package com.apple
+                module Util {
+                    func inc(_ x: int) -> int { x }
+                    func twice(_ x: int) -> int { inc(inc(x)) }
+                }"""));
+        final Path scripts = write("scripts", ImmutableMap.of("com/apple/run/Uses.frlir", """
+                package com.apple.run
+                import com.apple.Util.*
+                stream {
+                    yield twice(1)
+                }"""));
+        final IProgramFragment script = library.checkScripts(scripts).get(Path.of("com/apple/run/Uses.frlir"));
+        final List<IStatementFragment> util = ((IModuleBlockFragment)library.programs()
+                .get(Path.of("com/apple/Util.frlir")).statements().get(1)).members();
+        // the script refers to twice, and twice to inc: the table has both definitions of the library, as they are
+        assertThat(script.definitions().values()).satisfiesExactlyInAnyOrder(
+                definition -> assertThat(definition).isSameAs(util.get(0)),
+                definition -> assertThat(definition).isSameAs(util.get(1)));
     }
 
     @ParameterizedTest

@@ -41,6 +41,7 @@ import javax.annotation.Nonnull;
 
 import static com.apple.foundationdb.record.ir.FrlIrParsing.parseProgram;
 import static com.apple.foundationdb.record.ir.FrlIrParsing.parseType;
+import static com.apple.foundationdb.record.ir.FrlIrParsing.referencedFunction;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -107,8 +108,8 @@ class FrlIrUnionValueParsingTest {
         // without type arguments, the token takes its union from the stream, through the choice of the variant
         assertThat(let(program, "s").type()).isEqualTo(new IStreamType(REVIEW));
         assertThat(let(program, "i").type()).isEqualTo(new IStreamType(parseType("int")));
-        assertThat(callee(let(program, "r")).function().variant().orElseThrow().typeArguments().get(1))
-                .isInstanceOf(ITagType.class);
+        assertThat(referencedFunction(program, callee(let(program, "r"))).variant().orElseThrow().typeArguments()
+                .get(1)).isInstanceOf(ITagType.class);
     }
 
     @Test
@@ -119,8 +120,8 @@ class FrlIrUnionValueParsingTest {
         assertThat(let(program, "b").type()).isEqualTo(new IStreamType(STORE_RECORD));
         assertThat(let(program, "r").type()).isEqualTo(new IStreamType(
                 parseType("union<enum<Restaurant, Review>> { .Restaurant: record<id: int> }")));
-        assertThat(callee(let(program, "b")).function().variant().orElseThrow().typeArguments().get(1))
-                .isInstanceOf(ITagsType.class);
+        assertThat(referencedFunction(program, callee(let(program, "b"))).variant().orElseThrow().typeArguments()
+                .get(1)).isInstanceOf(ITagsType.class);
     }
 
     @Test
@@ -216,8 +217,9 @@ class FrlIrUnionValueParsingTest {
         assertThat(let(program, "r").type()).isEqualTo(new IStreamType(RESTAURANT));
         assertThat(let(program, "b").type()).isEqualTo(new IStreamType(STORE_RECORD));
         assertThat(let(program, "i").type()).isEqualTo(new IStreamType(parseType("int")));
-        assertThat(callee(let(program, "r")).function()).isInstanceOfSatisfying(IFunctionDefinitionFragment.class,
-                variant -> assertThat(variant.typeParameters()).hasSize(2));
+        assertThat(referencedFunction(program, callee(let(program, "r"))))
+                .isInstanceOfSatisfying(IFunctionDefinitionFragment.class,
+                        variant -> assertThat(variant.typeParameters()).hasSize(2));
         // lowering substitutes the types of the reference into the body, and resolution resolves it
         assertThat(Resolution.resolve(Lowering.lower(program)).statements()).isNotEmpty();
     }

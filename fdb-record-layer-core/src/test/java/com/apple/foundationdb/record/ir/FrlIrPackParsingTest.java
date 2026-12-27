@@ -39,6 +39,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static com.apple.foundationdb.record.ir.FrlIrParsing.parseProgram;
+import static com.apple.foundationdb.record.ir.FrlIrParsing.referencedFunction;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -173,8 +174,8 @@ class FrlIrPackParsingTest {
                 extern variant func eq<int, int>(_ a: int, _ b: int) -> boolean
                 let same = eq(1, 2)""");
         final IFunctionCallFragment call = (IFunctionCallFragment)let(program, "same").expression();
-        assertThat(((IFunctionReferenceFragment)call.callee()).function().variant().orElseThrow().typeArguments())
-                .containsExactly(INT, INT);
+        assertThat(referencedFunction(program, (IFunctionReferenceFragment)call.callee()).variant().orElseThrow()
+                .typeArguments()).containsExactly(INT, INT);
     }
 
     @Test
@@ -302,7 +303,7 @@ class FrlIrPackParsingTest {
     private static IFunctionDefinitionFragment calledFunction(@Nonnull final IProgramFragment program,
                                                               @Nonnull final String letName) {
         final IFunctionCallFragment call = (IFunctionCallFragment)let(program, letName).expression();
-        return (IFunctionDefinitionFragment)((IFunctionReferenceFragment)call.callee()).function();
+        return (IFunctionDefinitionFragment)referencedFunction(program, (IFunctionReferenceFragment)call.callee());
     }
 
     @Nonnull

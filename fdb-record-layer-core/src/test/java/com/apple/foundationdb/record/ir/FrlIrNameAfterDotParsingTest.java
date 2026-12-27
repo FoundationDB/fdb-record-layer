@@ -114,7 +114,7 @@ class FrlIrNameAfterDotParsingTest {
         final List<IStatementFragment> body = ((IFunctionDefinitionFragment)statements.get(1)).body().statements();
         assertThat(((IFieldAccessFragment)((IForFragment)body.get(0)).sequence()).ordinal()).isEqualTo(0);
         assertThat(((IFunctionReferenceFragment)((IFunctionCallFragment)((IIfFragment)body.get(1)).condition())
-                .callee()).function()).isEqualTo(statements.get(0));
+                .callee()).function().orElseThrow()).isEqualTo(statements.get(0));
     }
 
     @Test
@@ -165,6 +165,6 @@ class FrlIrNameAfterDotParsingTest {
      */
     @Nonnull
     private static IFunctionFragment calledFunction(@Nonnull final IStatementFragment let) {
-        return ((IFunctionReferenceFragment)((IFunctionCallFragment)value(let)).callee()).function();
+        return ((IFunctionReferenceFragment)((IFunctionCallFragment)value(let)).callee()).function().orElseThrow();
     }
 }

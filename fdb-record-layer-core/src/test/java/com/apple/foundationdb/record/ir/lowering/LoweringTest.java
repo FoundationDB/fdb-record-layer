@@ -147,7 +147,8 @@ class LoweringTest {
         assertThat(body.get(0)).isEqualTo(new ILetFragment("one#1", literal(1)));
         // the call of the extern function in the body stays a call of its declaration
         final IFunctionCallFragment plus = (IFunctionCallFragment)((IReturnFragment)body.get(1)).value().orElseThrow();
-        assertThat(((IFunctionReferenceFragment)plus.callee()).function()).isSameAs(checked.statements().get(0));
+        assertThat(((IFunctionReferenceFragment)plus.callee()).function().orElseThrow())
+                .isSameAs(checked.statements().get(0));
         assertThat(plus.arguments()).containsExactly(reference("x#1"), reference("one#1"));
     }
 

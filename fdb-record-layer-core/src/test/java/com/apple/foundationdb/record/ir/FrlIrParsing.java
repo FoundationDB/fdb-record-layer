@@ -21,6 +21,8 @@
 package com.apple.foundationdb.record.ir;
 
 import com.apple.foundationdb.record.ir.fragments.IFunctionDeclarationFragment;
+import com.apple.foundationdb.record.ir.fragments.IFunctionFragment;
+import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionType;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IType;
@@ -74,6 +76,23 @@ public final class FrlIrParsing {
         parser.removeErrorListeners();
         parser.addErrorListener(ThrowingErrorListener.INSTANCE);
         return new FrlIrFragmentVisitor(options).visitProgram(parser.program());
+    }
+
+    /**
+     * Returns the function that a reference of a program refers to: the fragment of the reference, or, for a
+     * reference by identity, the definition in the table of definitions of the program, see
+     * {@link IProgramFragment#definitions()}.
+     *
+     * @param program the program that has the reference
+     * @param reference the reference
+     * @return the function
+     */
+    @Nonnull
+    public static IFunctionFragment referencedFunction(@Nonnull final IProgramFragment program,
+                                                       @Nonnull final IFunctionReferenceFragment reference) {
+        return reference.identity()
+                .<IFunctionFragment>map(program::definition)
+                .orElseGet(() -> reference.function().orElseThrow());
     }
 
     /**

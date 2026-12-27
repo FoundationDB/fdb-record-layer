@@ -678,7 +678,7 @@ class FrlIrNullableParsingTest {
     @Nonnull
     private static List<IType> variantKey(@Nonnull final IExpressionFragment call) {
         final IFunctionFragment function =
-                ((IFunctionReferenceFragment)((IFunctionCallFragment)call).callee()).function();
+                ((IFunctionReferenceFragment)((IFunctionCallFragment)call).callee()).function().orElseThrow();
         return function.variant().orElseThrow().typeArguments();
     }
 

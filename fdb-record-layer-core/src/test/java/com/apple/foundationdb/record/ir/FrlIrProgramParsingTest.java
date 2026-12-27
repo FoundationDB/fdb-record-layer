@@ -1216,7 +1216,8 @@ class FrlIrProgramParsingTest {
                         ImmutableList.of(new ILiteralFragment(42L, BIGINT))));
         // the name is resolved once, while parsing: the reference holds the definition of the program
         final IFunctionCallFragment call = (IFunctionCallFragment)program.statements().get(1);
-        assertThat(((IFunctionReferenceFragment)call.callee()).function()).isSameAs(program.statements().get(0));
+        assertThat(((IFunctionReferenceFragment)call.callee()).function().orElseThrow())
+                .isSameAs(program.statements().get(0));
     }
 
     @Test

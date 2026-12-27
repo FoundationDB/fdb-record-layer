@@ -53,7 +53,7 @@ public final class Specialization {
                           @Nonnull final TypeRepository typeRepository) {
         this.reference = Objects.requireNonNull(reference);
         this.typeRepository = Objects.requireNonNull(typeRepository);
-        Preconditions.checkArgument(reference.function() instanceof IFunctionDeclarationFragment,
+        Preconditions.checkArgument(reference.function().orElse(null) instanceof IFunctionDeclarationFragment,
                 "a specialization is of an extern function");
     }
 
@@ -73,7 +73,7 @@ public final class Specialization {
      */
     @Nonnull
     public IFunctionDeclarationFragment declaration() {
-        return (IFunctionDeclarationFragment)reference.function();
+        return (IFunctionDeclarationFragment)reference.function().orElseThrow();
     }
 
     /**

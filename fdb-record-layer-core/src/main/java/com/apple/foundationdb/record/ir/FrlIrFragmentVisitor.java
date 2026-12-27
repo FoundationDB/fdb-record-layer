@@ -48,6 +48,7 @@ import com.apple.foundationdb.record.ir.fragments.IFunctionCallFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionDeclarationFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionDefinitionFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionFragment;
+import com.apple.foundationdb.record.ir.fragments.IFunctionIdentityFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionType;
 import com.apple.foundationdb.record.ir.fragments.IGenericType;
@@ -100,10 +101,12 @@ import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -520,6 +523,14 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     private final FrlIrOptions options;
 
     /**
+     * The definitions of the functions that references name by their identities, see {@link FunctionDefinitions}: the
+     * collection of the library for a file of a library, and a collection of its own for a script or for a program on
+     * its own.
+     */
+    @Nonnull
+    private final FunctionDefinitions definitions;
+
+    /**
      * Creates a visitor for a program on its own, whose imports can name only the modules that the program declares,
      * with the default options, see {@link FrlIrOptions#DEFAULT}.
      */
@@ -533,20 +544,23 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      * @param options the options of the compiler
      */
     public FrlIrFragmentVisitor(@Nonnull final FrlIrOptions options) {
-        this(ImmutableMap.of(), options);
+        this(ImmutableMap.of(), options, new FunctionDefinitions());
     }
 
     /**
-     * Creates a visitor for a file of a library, see {@link FrlIrLibrary}, whose imports can also name the modules of
-     * the files that the library checks before it.
+     * Creates a visitor for a file or a script of a library, see {@link FrlIrLibrary}, whose imports can also name the
+     * modules of the files that the library checks before it.
      *
      * @param libraryModules the modules of these files, by their fully qualified names
      * @param options the options of the compiler, the options of the library
+     * @param definitions the definitions of the functions that references name by their identities: the collection of
+     *        the library for a file of the library, and a child of it for a script, see {@link FunctionDefinitions}
      */
     FrlIrFragmentVisitor(@Nonnull final Map<List<String>, Scope.ModuleBinding> libraryModules,
-                         @Nonnull final FrlIrOptions options) {
+                         @Nonnull final FrlIrOptions options, @Nonnull final FunctionDefinitions definitions) {
         this.scope = prelude(libraryModules);
         this.options = Objects.requireNonNull(options);
+        this.definitions = Objects.requireNonNull(definitions);
     }
 
     //
@@ -556,7 +570,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     @Nonnull
     @Override
     public IProgramFragment visitProgram(@Nonnull final FrlIrParser.ProgramContext ctx) {
-        return new IProgramFragment(statements(ctx.statements(), null).builder().get());
+        final List<IStatementFragment> statements = statements(ctx.statements(), null).builder().get();
+        return new IProgramFragment(statements, definitions.tableOf(statements));
     }
 
     /**
@@ -673,10 +688,25 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                             }));
                 }
             }
-            return new IFunctionDefinitionFragment(signature.name(), signature.typeParameters(),
+            return registered(new IFunctionDefinitionFragment(signature.name(), signature.typeParameters(),
                     signature.parameters(), signature.resultType(), functionBody(signature, ctx.block()), annotations,
-                    null, signature.module());
+                    null, signature.module()));
         });
+    }
+
+    /**
+     * Keeps a definition that references name by its identity, a member of a module or a variant, in the collection
+     * of definitions, see {@link FunctionDefinitions}. A template instance is kept under the identity of the instance
+     * instead, see {@link #instanceReference}.
+     *
+     * @return the definition
+     */
+    @Nonnull
+    private IFunctionDefinitionFragment registered(@Nonnull final IFunctionDefinitionFragment definition) {
+        if (IFunctionIdentityFragment.isNamedByIdentity(definition)) {
+            definitions.register(IFunctionIdentityFragment.of(definition), definition);
+        }
+        return definition;
     }
 
     /**
@@ -718,7 +748,9 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      * Returns the instantiator of a template: it checks the body of the template again for each list of concrete type
      * arguments, in the scope in which the template is declared, and it keeps each instance, see
      * {@link IFunctionTemplateFragment}. A body checked for concrete types has no dependent call, so the check builds
-     * an ordinary function definition without type parameters.
+     * an ordinary function definition without type parameters. While the instantiator checks the body of an instance,
+     * a reference from that body to the same instance gets no instance: it names the instance by its identity, so the
+     * check does not start again, see {@link IFunctionTemplateFragment.Instantiator#instantiate}.
      *
      * @param signature the signature of the template
      * @param declarationScope the scope in which the template is declared
@@ -730,15 +762,24 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             @Nonnull final Signature signature, @Nonnull final Scope declarationScope,
             @Nonnull final Function<List<IType>, IFunctionDefinitionFragment> build) {
         final Map<List<IType>, IFunctionDefinitionFragment> instances = new HashMap<>();
+        final Set<List<IType>> checking = new HashSet<>();
         return typeArguments -> {
             final IFunctionDefinitionFragment known = instances.get(typeArguments);
             if (known != null) {
-                return known;
+                return Optional.of(known);
             }
-            final IFunctionDefinitionFragment instance =
-                    instantiate(signature, declarationScope, typeArguments, build);
-            instances.put(typeArguments, instance);
-            return instance;
+            if (!checking.add(typeArguments)) {
+                // a reference from the body of this instance to the instance itself
+                return Optional.empty();
+            }
+            try {
+                final IFunctionDefinitionFragment instance =
+                        instantiate(signature, declarationScope, typeArguments, build);
+                instances.put(typeArguments, instance);
+                return Optional.of(instance);
+            } finally {
+                checking.remove(typeArguments);
+            }
         };
     }
 
@@ -892,9 +933,9 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                             }));
                 }
             }
-            return new IFunctionDefinitionFragment(signature.name(), signature.typeParameters(),
+            return registered(new IFunctionDefinitionFragment(signature.name(), signature.typeParameters(),
                     signature.parameters(), signature.resultType(), functionBody(signature, ctx.block()), annotations,
-                    variant, signature.module());
+                    variant, signature.module()));
         });
     }
 
@@ -1748,15 +1789,53 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                     .map(TypeInference::resolve)
                     .collect(ImmutableList.toImmutableList());
             checkPackArguments(function.typeParameters(), resolvedArguments);
+            final IFunctionType type = (IFunctionType)TypeInference.resolve(instantiation.type());
             if (function.function() instanceof IFunctionTemplateFragment template) {
                 // a reference to a template refers to its instance for the type arguments, see
                 // IFunctionTemplateFragment
-                final IFunctionDefinitionFragment instance = template.instantiate(resolvedArguments);
-                return new IFunctionReferenceFragment(instance, ImmutableList.of(), instance.type());
+                return instanceReference(template, resolvedArguments, type);
             }
-            return new IFunctionReferenceFragment(function.function(), resolvedArguments,
-                    (IFunctionType)TypeInference.resolve(instantiation.type()));
+            return referenceTo(function.function(), resolvedArguments, type);
         }, function.function().parameters());
+    }
+
+    /**
+     * Returns a reference to a function that is not a template: by its identity if references name the function by
+     * its identity, see {@link IFunctionIdentityFragment#isNamedByIdentity}, and by its fragment otherwise.
+     *
+     * @param typeArguments the types for the type parameters of the function
+     * @param type the type of the function for these type arguments
+     */
+    @Nonnull
+    private static IFunctionReferenceFragment referenceTo(@Nonnull final IFunctionFragment function,
+                                                          @Nonnull final List<IType> typeArguments,
+                                                          @Nonnull final IFunctionType type) {
+        if (IFunctionIdentityFragment.isNamedByIdentity(function)) {
+            return new IFunctionReferenceFragment(IFunctionIdentityFragment.of(function), function.typeParameters(),
+                    function.parameters(), function.resultType(), typeArguments, type);
+        }
+        return new IFunctionReferenceFragment(function, typeArguments, type);
+    }
+
+    /**
+     * Returns a reference to the instance of a template for type arguments, which names the instance by its identity,
+     * see {@link IFunctionIdentityFragment#instance}. The instantiator checks the instance now, unless it checks the
+     * body of this instance already: then the reference comes from that body, and the identity is enough. The
+     * collection of definitions keeps the instance under its identity, see {@link FunctionDefinitions}.
+     *
+     * @param typeArguments one concrete type for each type parameter of the template
+     * @param type the type of the reference: the type of the template with the type arguments in place of the type
+     *        parameters
+     */
+    @Nonnull
+    private IFunctionReferenceFragment instanceReference(@Nonnull final IFunctionTemplateFragment template,
+                                                         @Nonnull final List<IType> typeArguments,
+                                                         @Nonnull final IFunctionType type) {
+        final IFunctionIdentityFragment identity = IFunctionIdentityFragment.of(template).instance(typeArguments);
+        final Optional<IFunctionDefinitionFragment> instance = template.instantiate(typeArguments);
+        instance.ifPresent(definition -> definitions.register(identity, definition));
+        return IFunctionReferenceFragment.toInstance(identity, template.parameters(),
+                instance.map(IFunctionDefinitionFragment::type).orElse(type));
     }
 
     /**
@@ -1790,7 +1869,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         return new Inferred(instantiation.type(), () -> {
             final IFunctionFragment variant = choice.chosen();
             if (variant.typeParameters().isEmpty()) {
-                return new IFunctionReferenceFragment(variant, ImmutableList.of(), variant.type());
+                return referenceTo(variant, ImmutableList.of(), variant.type());
             }
             // a variant with a pattern key: the types that the call binds are the type arguments of the reference
             final ImmutableList<IType> patternArguments = choice.patternArguments()
@@ -1798,12 +1877,11 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                     .map(TypeInference::resolve)
                     .collect(ImmutableList.toImmutableList());
             checkPackArguments(variant.typeParameters(), patternArguments);
+            final IFunctionType type = (IFunctionType)TypeInference.resolve(instantiation.type());
             if (variant instanceof IFunctionTemplateFragment template) {
-                final IFunctionDefinitionFragment instance = template.instantiate(patternArguments);
-                return new IFunctionReferenceFragment(instance, ImmutableList.of(), instance.type());
+                return instanceReference(template, patternArguments, type);
             }
-            return new IFunctionReferenceFragment(variant, patternArguments,
-                    (IFunctionType)TypeInference.resolve(instantiation.type()));
+            return referenceTo(variant, patternArguments, type);
         }, function.parameters());
     }
 

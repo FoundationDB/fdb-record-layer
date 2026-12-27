@@ -32,7 +32,6 @@ import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
 import com.apple.foundationdb.record.ir.fragments.IForFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionDefinitionFragment;
-import com.apple.foundationdb.record.ir.fragments.IFunctionTemplateFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IIfLetFragment;
 import com.apple.foundationdb.record.ir.fragments.IModuleBlockFragment;
@@ -54,7 +53,6 @@ import com.apple.foundationdb.record.ir.fragments.IRecordType;
 import com.apple.foundationdb.record.ir.fragments.IStreamType;
 import com.apple.foundationdb.record.ir.fragments.IType;
 import com.apple.foundationdb.record.ir.resolution.FragmentRewriter;
-import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
 
 import javax.annotation.Nonnull;
@@ -68,6 +66,7 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -156,8 +155,15 @@ public final class Lowering extends FragmentRewriter {
      */
     @Nonnull
     private final List<IStatementFragment> pendingLets = new ArrayList<>();
+    /**
+     * The program that the pass lowers, whose table of definitions has the definition of each function that a
+     * reference names by its identity, see {@link IProgramFragment#definitions()}.
+     */
+    @Nonnull
+    private final IProgramFragment program;
 
-    private Lowering() {
+    private Lowering(@Nonnull final IProgramFragment program) {
+        this.program = program;
     }
 
     /**
@@ -198,7 +204,7 @@ public final class Lowering extends FragmentRewriter {
      */
     @Nonnull
     static IProgramFragment replaceFunctions(@Nonnull final IProgramFragment program) {
-        return new Lowering().lowerProgram(program);
+        return new Lowering(program).lowerProgram(program);
     }
 
     /**
@@ -374,13 +380,11 @@ public final class Lowering extends FragmentRewriter {
     @Nonnull
     @Override
     protected IExpressionFragment rewriteFunctionReference(@Nonnull final IFunctionReferenceFragment reference) {
-        // checking replaces each reference to a template with a reference to its instance, see
-        // IFunctionTemplateFragment
-        Preconditions.checkArgument(!(reference.function() instanceof IFunctionTemplateFragment),
-                "a reference to a template must refer to an instance of the template");
-        if (!(reference.function() instanceof IFunctionDefinitionFragment definition)) {
+        final Optional<IFunctionDefinitionFragment> referenced = definitionOf(reference);
+        if (referenced.isEmpty()) {
             return reference;
         }
+        final IFunctionDefinitionFragment definition = referenced.get();
         final IClosureFragment closure = closureOf(definition);
         final boolean isClosed = Objects.requireNonNull(closed.get(definition));
         if (isClosed && reference.typeArguments().stream().noneMatch(Lowering::hasTypeParameter)) {
@@ -391,6 +395,22 @@ public final class Lowering extends FragmentRewriter {
             frames.forEach(frame -> frame.isClosed = false);
         }
         return TypeSubstitution.of(definition.typeParameters(), reference.typeArguments()).rewriteExpression(closure);
+    }
+
+    /**
+     * Returns the definition of the function that a reference refers to: from the table of definitions of the program
+     * for a reference by identity, see {@link IProgramFragment#definition}, and the fragment of the reference for each
+     * other reference to a function that FRL-IR defines. A reference to an extern function has no definition. A
+     * reference to a template refers to an instance by its identity, see {@code IFunctionTemplateFragment}.
+     */
+    @Nonnull
+    private Optional<IFunctionDefinitionFragment> definitionOf(@Nonnull final IFunctionReferenceFragment reference) {
+        if (reference.identity().isPresent()) {
+            return Optional.of(program.definition(reference.identity().get()));
+        }
+        return reference.function()
+                .filter(IFunctionDefinitionFragment.class::isInstance)
+                .map(IFunctionDefinitionFragment.class::cast);
     }
 
     /**

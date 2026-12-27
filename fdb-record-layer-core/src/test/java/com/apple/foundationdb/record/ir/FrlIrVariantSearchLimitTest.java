@@ -38,6 +38,7 @@ import java.util.concurrent.TimeUnit;
 
 import static com.apple.foundationdb.record.ir.FrlIrParsing.parseProgram;
 import static com.apple.foundationdb.record.ir.FrlIrParsing.parseType;
+import static com.apple.foundationdb.record.ir.FrlIrParsing.referencedFunction;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -110,7 +111,7 @@ class FrlIrVariantSearchLimitTest {
                 .orElseThrow();
         final IFunctionReferenceFragment callee =
                 (IFunctionReferenceFragment)((IFunctionCallFragment)let.expression()).callee();
-        final IOverloadedFunctionFragment.Variant variant = callee.function().variant().orElseThrow();
+        final IOverloadedFunctionFragment.Variant variant = referencedFunction(program, callee).variant().orElseThrow();
         return variant.typeArguments();
     }
 }

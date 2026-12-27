@@ -804,7 +804,11 @@ public class FragmentRewriter {
     @Nonnull
     protected static IProgramFragment rebuildProgram(@Nonnull final IProgramFragment program,
                                                      @Nonnull final List<IStatementFragment> statements) {
-        return sameElements(statements, program.statements()) ? program : new IProgramFragment(statements);
+        // the table of definitions stays: a rewriting of the statements does not change the definitions that the
+        // references name by their identities
+        return sameElements(statements, program.statements())
+                ? program
+                : new IProgramFragment(statements, program.definitions());
     }
 
     @Nonnull

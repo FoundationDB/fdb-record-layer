@@ -129,7 +129,7 @@ final class TypeSubstitution extends FragmentRewriter {
         final IType type = substitute(reference.type());
         return sameObjects(typeArguments, reference.typeArguments()) && type == reference.type()
                 ? reference
-                : new IFunctionReferenceFragment(reference.function(), typeArguments, (IFunctionType)type);
+                : reference.withTypeArguments(typeArguments, (IFunctionType)type);
     }
 
     @Nonnull
