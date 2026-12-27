@@ -111,7 +111,7 @@ public final class FrlIrCompiler {
      */
     @Nonnull
     public ExecutableProgram compile(@Nonnull final IProgramFragment program) {
-        return ExecutableProgram.link(Resolution.resolve(Lowering.lower(program)));
+        return ExecutableProgram.link(Resolution.resolve(Lowering.lower(program, options)));
     }
 
     /**

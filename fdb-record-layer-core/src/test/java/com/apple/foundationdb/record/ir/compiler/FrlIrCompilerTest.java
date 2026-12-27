@@ -26,6 +26,7 @@ import com.apple.foundationdb.record.ExecuteProperties;
 import com.apple.foundationdb.record.RecordCursor;
 import com.apple.foundationdb.record.ir.FrlIrLibrary;
 import com.apple.foundationdb.record.ir.FrlIrOptions;
+import com.apple.foundationdb.record.ir.FrlIrParsing;
 import com.apple.foundationdb.record.ir.FrlIrResources;
 import com.apple.foundationdb.record.ir.runtime.ExecutableProgram;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStoreBase;
@@ -87,6 +88,20 @@ class FrlIrCompilerTest {
                 explode([1, 4, 2]).filter { x in x < 3 }
                 """);
         assertThat(results(compiler.compileScript(library, scripts, script))).containsExactly(1, 2);
+    }
+
+    @Test
+    void compileUsesLimitOfInliningDepthOfCompiler() {
+        // the top level calls f, f calls g, and g calls h: a chain of three inlined calls, more than the limit of 2
+        final FrlIrCompiler compiler = new FrlIrCompiler(FrlIrOptions.newBuilder().setMaxInliningDepth(2).build());
+        assertThatThrownBy(() -> compiler.compile(FrlIrParsing.parseProgram("""
+                extern func plus(_ a: int, _ b: int) -> int
+                func h(_ x: int) -> int { plus(x, 1) }
+                func g(_ x: int) -> int { h(x) }
+                func f(_ x: int) -> int { g(x) }
+                let y = f(1)""")))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("the inlined calls are nested more than 2 levels deep");
     }
 
     @Test

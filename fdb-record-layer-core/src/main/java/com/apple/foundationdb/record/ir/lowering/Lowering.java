@@ -21,6 +21,7 @@
 package com.apple.foundationdb.record.ir.lowering;
 
 import com.apple.foundationdb.annotation.API;
+import com.apple.foundationdb.record.ir.FrlIrOptions;
 import com.apple.foundationdb.record.ir.fragments.ILetFragment;
 import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedAssignmentFragment;
@@ -32,6 +33,7 @@ import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
 import com.apple.foundationdb.record.ir.fragments.IForFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionDefinitionFragment;
+import com.apple.foundationdb.record.ir.fragments.IFunctionIdentityFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IIfLetFragment;
 import com.apple.foundationdb.record.ir.fragments.IModuleBlockFragment;
@@ -68,6 +70,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Lowering, the phase of compilation after checking and loading. It replaces each reference to a function that FRL-IR
@@ -100,8 +103,19 @@ import java.util.Set;
  * </ol>
  * FRL-IR has no forward references, so the pass reaches every definition before its references. A function of the
  * library is not in the program, so the pass lowers it at its first reference. A file of the library has only
- * declarations, so the body of the function uses no variable outside of it. A reference to an extern function stays
+ * declarations, so the body of the function uses no variable outside of it. A template instance has no definition in
+ * the statements either, so the pass also lowers it at its first reference. A reference to an extern function stays
  * as it is.
+ *
+ * <p>A template instance can refer to itself, directly or through other functions, as {@code q} for {@code int} in
+ * {@code variant<T> func q<T?>(_ x: T?) -> int { if let v = x { return q(v) } return 0 }} does. Lowering inlines each
+ * call, so it cannot lower such a recursion before FRL-IR has real calls: a reference to a function whose lowering has
+ * not ended fails, and the message names the functions of the recursion, see {@link #RECURSION_START}.</p>
+ *
+ * <p>The pass also checks the inlining depth, see {@link FrlIrOptions#maxInliningDepth()}. At each reference to a
+ * function that FRL-IR defines, it counts the functions of the deepest chain of references below the reference: the
+ * function, a function that its body refers to, and so on, see {@link #checkInliningDepth}. A chain longer than the
+ * limit fails, and the message names the first functions of the chain.</p>
  *
  * <p>The new names keep the copies correct: a copy can be in a scope where a variable hides a written name of the
  * body, but no variable has the new name of another one. Resolution then gives each new name its address. Lowering
@@ -109,6 +123,36 @@ import java.util.Set;
  */
 @API(API.Status.EXPERIMENTAL)
 public final class Lowering extends FragmentRewriter {
+    /**
+     * The start of the message of the exception if a function refers to itself, directly or through other functions.
+     * The names of the functions of the recursion follow it, and then {@link #RECURSION_END}.
+     */
+    @Nonnull
+    static final String RECURSION_START = "the recursion ";
+    /**
+     * The end of the message of the exception if a function refers to itself, see {@link #RECURSION_START}.
+     */
+    @Nonnull
+    static final String RECURSION_END = " cannot be lowered: lowering inlines each call, and FRL-IR has no real calls "
+            + "yet";
+    /**
+     * The start of the message of the exception if the inlined calls are nested deeper than the limit, see
+     * {@link FrlIrOptions#maxInliningDepth()}. The limit follows it, then {@link #INLINING_LIMIT_END}, and then the
+     * first functions of the chain.
+     */
+    @Nonnull
+    static final String INLINING_LIMIT_START = "the inlined calls are nested more than ";
+    /**
+     * The end of the message of the exception if the inlined calls are nested deeper than the limit, see
+     * {@link #INLINING_LIMIT_START}.
+     */
+    @Nonnull
+    static final String INLINING_LIMIT_END = " levels deep, and lowering inlines each call, since FRL-IR has no real "
+            + "calls yet: ";
+    /**
+     * The number of the functions at the start of the chain that the message of the limit of the inlining depth names.
+     */
+    private static final int INLINING_LIMIT_SHOWN = 4;
     /**
      * The new names of the variables in scope, by their written names, with the innermost scope first.
      */
@@ -132,6 +176,19 @@ public final class Lowering extends FragmentRewriter {
      */
     @Nonnull
     private final Map<IFunctionDefinitionFragment, Boolean> closed = new IdentityHashMap<>();
+    /**
+     * The functions whose lowering has started and not ended, outermost first, with their names for a message, see
+     * {@link #closureOf}. As {@link #closures}, the pass compares the definitions by identity.
+     */
+    @Nonnull
+    private final List<Unfinished> unfinished = new ArrayList<>();
+    /**
+     * The deepest chain of references in the body of each function that the pass has lowered, by the definition: the
+     * names of the functions, outermost first, as {@link #nameOf} gives them, see {@link #checkInliningDepth}. As
+     * {@link #closures}, the map compares the definitions by identity.
+     */
+    @Nonnull
+    private final Map<IFunctionDefinitionFragment, ImmutableList<String>> chains = new IdentityHashMap<>();
     /**
      * The functions whose bodies the pass is lowering, the innermost first.
      */
@@ -161,9 +218,15 @@ public final class Lowering extends FragmentRewriter {
      */
     @Nonnull
     private final IProgramFragment program;
+    /**
+     * The options of the compiler, of which the pass reads the limit of the inlining depth.
+     */
+    @Nonnull
+    private final FrlIrOptions options;
 
-    private Lowering(@Nonnull final IProgramFragment program) {
+    private Lowering(@Nonnull final IProgramFragment program, @Nonnull final FrlIrOptions options) {
         this.program = program;
+        this.options = options;
     }
 
     /**
@@ -177,7 +240,23 @@ public final class Lowering extends FragmentRewriter {
      */
     @Nonnull
     public static IProgramFragment lower(@Nonnull final IProgramFragment program) {
-        return UnusedLets.drop(CopyLets.substitute(Inlining.inline(lowerWithoutInlining(program))));
+        return lower(program, FrlIrOptions.DEFAULT);
+    }
+
+    /**
+     * Lowers a program, with all of its steps, with the given options of the compiler, see
+     * {@link #lower(IProgramFragment)}.
+     *
+     * @param program the program as checking gives it
+     * @param options the options of the compiler, of which lowering reads the limit of the inlining depth
+     * @return the lowered program
+     * @throws IllegalArgumentException if the program holds resolved fragments, if a function refers to itself, or if
+     *         the inlined calls are nested deeper than the limit
+     */
+    @Nonnull
+    public static IProgramFragment lower(@Nonnull final IProgramFragment program,
+                                         @Nonnull final FrlIrOptions options) {
+        return UnusedLets.drop(CopyLets.substitute(Inlining.inline(lowerWithoutInlining(program, options))));
     }
 
     /**
@@ -192,7 +271,24 @@ public final class Lowering extends FragmentRewriter {
      */
     @Nonnull
     public static IProgramFragment lowerWithoutInlining(@Nonnull final IProgramFragment program) {
-        return Linearization.linearize(replaceFunctions(program));
+        return lowerWithoutInlining(program, FrlIrOptions.DEFAULT);
+    }
+
+    /**
+     * Lowers a program with the first two steps only, with the given options of the compiler, see
+     * {@link #lowerWithoutInlining(IProgramFragment)}.
+     *
+     * @param program the program as checking gives it
+     * @param options the options of the compiler, of which lowering reads the limit of the inlining depth
+     * @return the program with new names for its variables, without references to functions that FRL-IR defines, and
+     *         with each call as the whole expression of a statement
+     * @throws IllegalArgumentException if the program holds resolved fragments, if a function refers to itself, or if
+     *         the inlined calls would be nested deeper than the limit
+     */
+    @Nonnull
+    public static IProgramFragment lowerWithoutInlining(@Nonnull final IProgramFragment program,
+                                                        @Nonnull final FrlIrOptions options) {
+        return Linearization.linearize(replaceFunctions(program, options));
     }
 
     /**
@@ -204,7 +300,21 @@ public final class Lowering extends FragmentRewriter {
      */
     @Nonnull
     static IProgramFragment replaceFunctions(@Nonnull final IProgramFragment program) {
-        return new Lowering(program).lowerProgram(program);
+        return replaceFunctions(program, FrlIrOptions.DEFAULT);
+    }
+
+    /**
+     * Runs the first step of lowering only, with the given options of the compiler, see
+     * {@link #replaceFunctions(IProgramFragment)}.
+     *
+     * @param program the program as checking gives it
+     * @param options the options of the compiler, of which lowering reads the limit of the inlining depth
+     * @return the program with new names for its variables and without references to functions that FRL-IR defines
+     */
+    @Nonnull
+    static IProgramFragment replaceFunctions(@Nonnull final IProgramFragment program,
+                                             @Nonnull final FrlIrOptions options) {
+        return new Lowering(program, options).lowerProgram(program);
     }
 
     /**
@@ -314,11 +424,11 @@ public final class Lowering extends FragmentRewriter {
     @Override
     protected IStatementFragment rewriteDeclaration(@Nonnull final IStatementFragment declaration) {
         if (declaration instanceof IFunctionDefinitionFragment definition) {
-            lowerFunction(definition);
+            lowerFunction(definition, definition.name());
         } else if (declaration instanceof IModuleBlockFragment moduleBlock) {
             for (final IStatementFragment member : moduleBlock.members()) {
                 if (member instanceof IFunctionDefinitionFragment definition) {
-                    lowerFunction(definition);
+                    lowerFunction(definition, definition.name());
                 }
             }
         }
@@ -385,7 +495,9 @@ public final class Lowering extends FragmentRewriter {
             return reference;
         }
         final IFunctionDefinitionFragment definition = referenced.get();
-        final IClosureFragment closure = closureOf(definition);
+        final String name = nameOf(reference);
+        final IClosureFragment closure = closureOf(definition, name);
+        checkInliningDepth(definition, name);
         final boolean isClosed = Objects.requireNonNull(closed.get(definition));
         if (isClosed && reference.typeArguments().stream().noneMatch(Lowering::hasTypeParameter)) {
             return hoistedReference(definition, reference.typeArguments(), closure);
@@ -523,19 +635,35 @@ public final class Lowering extends FragmentRewriter {
 
     /**
      * Returns the closure of a function. The pass lowers a function of the program at its definition. A function that
-     * the pass has not reached is a function of the library, which it lowers now, without the scopes of the program.
+     * the pass has not reached is a function of the library or a template instance, which it lowers now, without the
+     * scopes of the program. A function whose lowering has not ended is part of a recursion: its body refers to itself,
+     * directly or through other functions. Lowering inlines each call, so it cannot lower a recursion before FRL-IR has
+     * real calls.
+     *
+     * @param name the name of the function for a message, see {@link #nameOf}
+     * @throws IllegalArgumentException if the lowering of the function has not ended
      */
     @Nonnull
-    private IClosureFragment closureOf(@Nonnull final IFunctionDefinitionFragment definition) {
+    private IClosureFragment closureOf(@Nonnull final IFunctionDefinitionFragment definition,
+                                       @Nonnull final String name) {
         final IClosureFragment closure = closures.get(definition);
         if (closure != null) {
             return closure;
+        }
+        for (int i = 0; i < unfinished.size(); i++) {
+            if (unfinished.get(i).definition() == definition) {
+                final List<String> recursion = new ArrayList<>();
+                unfinished.subList(i, unfinished.size()).forEach(started -> recursion.add(started.name()));
+                recursion.add(name);
+                throw new IllegalArgumentException(RECURSION_START + String.join(" calls ", recursion)
+                        + RECURSION_END);
+            }
         }
         final Deque<Map<String, String>> programScopes = scopes;
         final Deque<FunctionFrame> programFrames = frames;
         scopes = new ArrayDeque<>();
         frames = new ArrayDeque<>();
-        final IClosureFragment lowered = lowerFunction(definition);
+        final IClosureFragment lowered = lowerFunction(definition, name);
         scopes = programScopes;
         frames = programFrames;
         return lowered;
@@ -544,10 +672,14 @@ public final class Lowering extends FragmentRewriter {
     /**
      * Lowers a function in the scopes of the current position, and keeps its closure: the parameters, with their new
      * names, the result type, and the lowered body of the function.
+     *
+     * @param name the name of the function for a message, see {@link #nameOf}
      */
     @Nonnull
-    private IClosureFragment lowerFunction(@Nonnull final IFunctionDefinitionFragment definition) {
-        final FunctionFrame frame = new FunctionFrame(scopes.size());
+    private IClosureFragment lowerFunction(@Nonnull final IFunctionDefinitionFragment definition,
+                                           @Nonnull final String name) {
+        unfinished.add(new Unfinished(definition, name));
+        final FunctionFrame frame = new FunctionFrame(scopes.size(), name);
         frames.push(frame);
         enterScope();
         final ImmutableList.Builder<IClosureFragment.Parameter> parameters = ImmutableList.builder();
@@ -557,10 +689,65 @@ public final class Lowering extends FragmentRewriter {
         final IBlockFragment body = lowerBlock(definition.body());
         exitScope();
         frames.pop();
+        unfinished.remove(unfinished.size() - 1);
+        chains.put(definition, frame.deepest);
         final IClosureFragment closure = new IClosureFragment(parameters.build(), definition.resultType(), body);
         closures.put(definition, closure);
         closed.put(definition, frame.isClosed);
         return closure;
+    }
+
+    /**
+     * Checks the inlining depth below a reference to a function, and keeps the chain of the reference for the function
+     * whose body has the reference, see {@link #chains}. Inlining puts the body of the function in place of the call,
+     * and the bodies of the functions that the body refers to in place of their calls, and so on. So the chain of the
+     * reference is the name of the function, followed by the deepest chain in its body, and its length is the
+     * inlining depth of the calls in the body of the last function of the chain. Inlining leaves a few calls as calls,
+     * such as a call of a closure that returns before its last statement, so the length is an upper bound of the
+     * inlining depth. Lowering counts it here, where a reference becomes a closure, because this is where a real call
+     * can take the place of the closure, once FRL-IR has real calls.
+     *
+     * @param name the name of the function for a message, see {@link #nameOf}
+     * @throws IllegalArgumentException if the chain is longer than the limit of the inlining depth, see
+     *         {@link FrlIrOptions#maxInliningDepth()}
+     */
+    private void checkInliningDepth(@Nonnull final IFunctionDefinitionFragment definition,
+                                    @Nonnull final String name) {
+        final ImmutableList<String> chain = ImmutableList.<String>builder()
+                .add(name)
+                .addAll(Objects.requireNonNull(chains.get(definition)))
+                .build();
+        final FunctionFrame frame = frames.peek();
+        final int limit = options.maxInliningDepth();
+        if (chain.size() > limit) {
+            // the message starts with the function whose body has the reference, if there is one
+            final List<String> calls = new ArrayList<>();
+            if (frame != null) {
+                calls.add(frame.name);
+            }
+            calls.addAll(chain);
+            final String shown = String.join(" calls ", calls.subList(0, Math.min(INLINING_LIMIT_SHOWN, calls.size())));
+            throw new IllegalArgumentException(INLINING_LIMIT_START + limit + INLINING_LIMIT_END
+                    + (calls.size() > INLINING_LIMIT_SHOWN ? shown + " calls …" : shown));
+        }
+        if (frame != null && chain.size() > frame.deepest.size()) {
+            frame.deepest = chain;
+        }
+    }
+
+    /**
+     * Returns the name of the function that a reference refers to, for a message: the name, and for a template
+     * instance also the type arguments, as in {@code same for int}.
+     */
+    @Nonnull
+    private static String nameOf(@Nonnull final IFunctionReferenceFragment reference) {
+        return reference.identity()
+                .filter(IFunctionIdentityFragment::isInstance)
+                .map(identity -> identity.name() + " for " + identity.typeArguments()
+                        .stream()
+                        .map(IType::toString)
+                        .collect(Collectors.joining(", ")))
+                .orElse(reference.name());
     }
 
     @Nonnull
@@ -631,6 +818,15 @@ public final class Lowering extends FragmentRewriter {
     }
 
     /**
+     * A function whose lowering has started and not ended, see {@link #unfinished}.
+     *
+     * @param definition the definition of the function
+     * @param name the name of the function for a message, see {@link #nameOf}
+     */
+    private record Unfinished(@Nonnull IFunctionDefinitionFragment definition, @Nonnull String name) {
+    }
+
+    /**
      * A function whose body the pass is lowering. Its closure is closed if each name in it names a variable of the
      * function, of the scopes of its parameters and its body, or the variable of the {@code let} of a closed function,
      * see {@link #hoistedReference}. A name of a variable in a scope outside of it, and a copy of the closure of a
@@ -642,9 +838,20 @@ public final class Lowering extends FragmentRewriter {
          */
         private final int entryDepth;
         private boolean isClosed = true;
+        /**
+         * The name of the function, as {@link #nameOf} gives it.
+         */
+        @Nonnull
+        private final String name;
+        /**
+         * The deepest chain of references in the body of the function, see {@link #chains}.
+         */
+        @Nonnull
+        private ImmutableList<String> deepest = ImmutableList.of();
 
-        private FunctionFrame(final int entryDepth) {
+        private FunctionFrame(final int entryDepth, @Nonnull final String name) {
             this.entryDepth = entryDepth;
+            this.name = name;
         }
     }
 }

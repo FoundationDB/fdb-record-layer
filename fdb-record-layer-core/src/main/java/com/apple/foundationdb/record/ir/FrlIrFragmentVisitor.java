@@ -99,14 +99,13 @@ import org.antlr.v4.runtime.tree.ParseTree;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
+import java.util.Deque;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.Set;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -327,6 +326,13 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     // of its overloaded function, which Scope#OVERLOADED_FUNCTION_PLACE restricts in the same way
     private static final String TEMPLATE_PLACE = "only the top level of a program and a module can declare a generic "
             + "function with a call that depends on its type parameters";
+    // the message of the exception if template instances are nested deeper than the limit, see
+    // FrlIrOptions#maxInstantiationDepth: the limit is between these parts, and the first instances of the chain follow
+    private static final String INSTANTIATION_LIMIT_START = "the template instances are nested more than ";
+    private static final String INSTANTIATION_LIMIT_END = " levels deep, and the check of each one needs the next "
+            + "one: ";
+    // the number of the instances at the start of the chain that the message names
+    private static final int INSTANTIATION_LIMIT_SHOWN = 3;
 
     /**
      * The message of a fragment that a probe of a generic body would build, see {@link Probe}.
@@ -535,6 +541,33 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     private final FunctionDefinitions definitions;
 
     /**
+     * The template instances that references need and that the checker has not checked yet, in the order of the
+     * references, see {@link #instanceReference}. The checker checks them after each outermost statement, see
+     * {@link #checkNeededInstances}.
+     */
+    @Nonnull
+    private final Deque<NeededInstance> neededInstances = new ArrayDeque<>();
+
+    /**
+     * The needed template instance whose body the checker checks, or {@code null} outside such a check. The instances
+     * that the references of its body need are one level deeper.
+     */
+    @Nullable
+    private NeededInstance checkedInstance;
+
+    /**
+     * Whether the checker checks the needed template instances, so that the statements of their bodies do not start
+     * this check again.
+     */
+    private boolean checksNeededInstances;
+
+    /**
+     * The number of statements with an inference of their own that the checker checks, one inside the other, see
+     * {@link #statement}. After an outermost statement, the checker checks the template instances that it needs.
+     */
+    private int statementDepth;
+
+    /**
      * Creates a visitor for a program on its own, whose imports can name only the modules that the program declares,
      * with the default options, see {@link FrlIrOptions#DEFAULT}.
      */
@@ -575,6 +608,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     @Override
     public IProgramFragment visitProgram(@Nonnull final FrlIrParser.ProgramContext ctx) {
         final List<IStatementFragment> statements = statements(ctx.statements(), null).builder().get();
+        // each outermost statement has checked the instances that it needs already, so the list is empty here
+        checkNeededInstances();
         return new IProgramFragment(statements, definitions.tableOf(statements));
     }
 
@@ -631,7 +666,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      * in a closure, in a stream block, and in a block of an if or a for that uses the inference of its statement. The
      * builder of the statement then runs when the visitor builds the statement that owns the inference. If the current
      * scope has no inference, the statement gets a new inference in a new statement scope. The visitor then infers,
-     * solves, and builds the statement immediately.
+     * solves, and builds the statement immediately. After an outermost statement, it checks the template instances
+     * that the statement needs, see {@link #checkNeededInstances}.
      *
      * <p>Example: in a function body, each statement gets a new inference. In {@code run { let a = 42; h(a) }}, the two
      * statements of the closure use the inference of the statement {@code run { ... }}.</p>
@@ -643,20 +679,30 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             return new StatementInferenceVisitor(expectedValue, false).visit(ctx);
         }
         final TypeInference statementInference = new TypeInference(options.maxVariantSearchNodes());
-        return inScope(scope.enterStatement(statementInference), () -> {
-            final PendingStatement pending = new StatementInferenceVisitor(expectedValue, true).visit(ctx);
-            statementInference.solve();
-            final Probe currentProbe = probe;
-            if (currentProbe != null) {
-                // a probe of a generic body builds nothing, see Probe
-                currentProbe.record(statementInference);
-                return new PendingStatement(() -> {
-                    throw new IllegalStateException(PROBE_BUILDS_NOTHING);
-                }, pending.valueType());
-            }
-            final IStatementFragment statement = pending.builder().get();
-            return new PendingStatement(() -> statement, pending.valueType());
-        });
+        statementDepth++;
+        final PendingStatement checked;
+        try {
+            checked = inScope(scope.enterStatement(statementInference), () -> {
+                final PendingStatement pending = new StatementInferenceVisitor(expectedValue, true).visit(ctx);
+                statementInference.solve();
+                final Probe currentProbe = probe;
+                if (currentProbe != null) {
+                    // a probe of a generic body builds nothing, see Probe
+                    currentProbe.record(statementInference);
+                    return new PendingStatement(() -> {
+                        throw new IllegalStateException(PROBE_BUILDS_NOTHING);
+                    }, pending.valueType());
+                }
+                final IStatementFragment statement = pending.builder().get();
+                return new PendingStatement(() -> statement, pending.valueType());
+            });
+        } finally {
+            statementDepth--;
+        }
+        if (statementDepth == 0) {
+            checkNeededInstances();
+        }
+        return checked;
     }
 
     /**
@@ -703,7 +749,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     /**
      * Keeps a definition that references name by its identity, a member of a module or a variant, in the collection
      * of definitions, see {@link FunctionDefinitions}. A template instance is kept under the identity of the instance
-     * instead, see {@link #instanceReference}.
+     * instead, see {@link #checkNeededInstances}.
      *
      * @return the definition
      */
@@ -751,12 +797,11 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     }
 
     /**
-     * Returns the instantiator of a template: it checks the body of the template again for each list of concrete type
-     * arguments, in the scope in which the template is declared, and it keeps each instance, see
-     * {@link IFunctionTemplateFragment}. A body checked for concrete types has no dependent call, so the check builds
-     * an ordinary function definition without type parameters. While the instantiator checks the body of an instance,
-     * a reference from that body to the same instance gets no instance: it names the instance by its identity, so the
-     * check does not start again, see {@link IFunctionTemplateFragment.Instantiator#instantiate}.
+     * Returns the instantiator of a template: it checks the body of the template again for a list of concrete type
+     * arguments, in the scope in which the template is declared, see {@link IFunctionTemplateFragment}. A body checked
+     * for concrete types has no dependent call, so the check builds an ordinary function definition without type
+     * parameters. The checker asks for each instance once, see {@link #checkNeededInstances}, so the instantiator
+     * keeps no instances.
      *
      * @param signature the signature of the template
      * @param declarationScope the scope in which the template is declared
@@ -767,32 +812,13 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     private IFunctionTemplateFragment.Instantiator instantiator(
             @Nonnull final Signature signature, @Nonnull final Scope declarationScope,
             @Nonnull final Function<List<IType>, IFunctionDefinitionFragment> build) {
-        final Map<List<IType>, IFunctionDefinitionFragment> instances = new HashMap<>();
-        final Set<List<IType>> checking = new HashSet<>();
-        return typeArguments -> {
-            final IFunctionDefinitionFragment known = instances.get(typeArguments);
-            if (known != null) {
-                return Optional.of(known);
-            }
-            if (!checking.add(typeArguments)) {
-                // a reference from the body of this instance to the instance itself
-                return Optional.empty();
-            }
-            try {
-                final IFunctionDefinitionFragment instance =
-                        instantiate(signature, declarationScope, typeArguments, build);
-                instances.put(typeArguments, instance);
-                return Optional.of(instance);
-            } finally {
-                checking.remove(typeArguments);
-            }
-        };
+        return typeArguments -> instantiate(signature, declarationScope, typeArguments, build);
     }
 
     /**
-     * Checks the body of a template for concrete type arguments, see {@link #instantiator}. The check runs while the
-     * checker builds a reference to the template, so it saves the current scope and probe, and it restores them. In
-     * the scope of the instance, the names of the type parameters are the concrete types.
+     * Checks the body of a template for concrete type arguments, see {@link #instantiator}. The check runs after the
+     * statement that needs the instance, see {@link #checkNeededInstances}, so it saves the current scope and probe,
+     * and it restores them. In the scope of the instance, the names of the type parameters are the concrete types.
      */
     @Nonnull
     // the builder reads the scope and the probe that the method sets, which PMD does not see
@@ -809,12 +835,104 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         try {
             return build.apply(typeArguments);
         } catch (final IllegalArgumentException e) {
-            throw new IllegalArgumentException(e.getMessage() + " (in the instance of " + signature.name() + " for "
-                    + typeArguments.stream().map(IType::toString).collect(Collectors.joining(", ")) + ")", e);
+            throw new IllegalArgumentException(e.getMessage() + instanceSuffix(signature.name(), typeArguments), e);
         } finally {
             scope = caller;
             probe = callerProbe;
         }
+    }
+
+    /**
+     * Returns the part of the message of an exception that names the template instance in whose check the exception
+     * happened, as in {@code (in the instance of same for double)}.
+     */
+    @Nonnull
+    private static String instanceSuffix(@Nonnull final String name, @Nonnull final List<IType> typeArguments) {
+        return " (in the instance of " + instanceName(name, typeArguments) + ")";
+    }
+
+    /**
+     * Returns the name of a template instance in a message: the name of the template and the type arguments of the
+     * instance, as in {@code same for double}.
+     */
+    @Nonnull
+    private static String instanceName(@Nonnull final String name, @Nonnull final List<IType> typeArguments) {
+        return name + " for " + typeArguments.stream().map(IType::toString).collect(Collectors.joining(", "));
+    }
+
+    /**
+     * Checks the template instances that the references of the outermost statement need, in the order of the
+     * references, see {@link #instanceReference}. The check of an instance can need more instances, one level deeper:
+     * they come after the instances before them. So no check of an instance runs inside the check of another one, and
+     * a chain of instances that does not end, such as an instance for {@code T} that needs the instance for
+     * {@code [T]}, ends at the limit of the nesting, see {@link FrlIrOptions#maxInstantiationDepth()}. The checker
+     * checks an instance once: an instance that the collection of definitions has, also from the library, needs no
+     * check. So a reference from the body of an instance to the instance itself finds the instance there after the
+     * check.
+     *
+     * @throws IllegalArgumentException if the body of an instance does not check, or if the instances are nested
+     *         deeper than the limit
+     */
+    private void checkNeededInstances() {
+        if (checksNeededInstances) {
+            return;
+        }
+        checksNeededInstances = true;
+        try {
+            while (!neededInstances.isEmpty()) {
+                final NeededInstance needed = neededInstances.remove();
+                if (definitions.lookup(needed.identity()).isEmpty()) {
+                    checkNeededInstance(needed);
+                }
+            }
+        } finally {
+            checksNeededInstances = false;
+            neededInstances.clear();
+        }
+    }
+
+    /**
+     * Checks one needed template instance, see {@link #checkNeededInstances}, and keeps it in the collection of
+     * definitions. A check of the instance that fails gets the names of the instances that need it, as a check inside
+     * the check of each of them would.
+     */
+    // the references of the body of the instance read the needed instance that the method sets, which PMD does not see
+    @SuppressWarnings("PMD.UnusedAssignment")
+    private void checkNeededInstance(@Nonnull final NeededInstance needed) {
+        final int limit = options.maxInstantiationDepth();
+        if (needed.level() > limit) {
+            throw new IllegalArgumentException(INSTANTIATION_LIMIT_START + limit + INSTANTIATION_LIMIT_END
+                    + startOfChain(needed));
+        }
+        checkedInstance = needed;
+        try {
+            definitions.register(needed.identity(), needed.template().instantiate(needed.typeArguments()));
+        } catch (final IllegalArgumentException e) {
+            if (needed.neededBy() == null) {
+                throw e;
+            }
+            final StringBuilder message = new StringBuilder(e.getMessage());
+            for (NeededInstance outer = needed.neededBy(); outer != null; outer = outer.neededBy()) {
+                message.append(instanceSuffix(outer.identity().name(), outer.typeArguments()));
+            }
+            throw new IllegalArgumentException(message.toString(), e);
+        } finally {
+            checkedInstance = null;
+        }
+    }
+
+    /**
+     * Returns the start of the chain of the template instances that end with a needed instance, for the message of
+     * the exception of the limit of the nesting: the first instances, outermost first.
+     */
+    @Nonnull
+    private static String startOfChain(@Nonnull final NeededInstance deepest) {
+        final Deque<String> names = new ArrayDeque<>();
+        for (NeededInstance instance = deepest; instance != null; instance = instance.neededBy()) {
+            names.push(instanceName(instance.identity().name(), instance.typeArguments()));
+        }
+        final String shown = names.stream().limit(INSTANTIATION_LIMIT_SHOWN).collect(Collectors.joining("; "));
+        return names.size() > INSTANTIATION_LIMIT_SHOWN ? shown + "; …" : shown;
     }
 
     /**
@@ -1825,9 +1943,10 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
 
     /**
      * Returns a reference to the instance of a template for type arguments, which names the instance by its identity,
-     * see {@link IFunctionIdentityFragment#instance}. The instantiator checks the instance now, unless it checks the
-     * body of this instance already: then the reference comes from that body, and the identity is enough. The
-     * collection of definitions keeps the instance under its identity, see {@link FunctionDefinitions}.
+     * see {@link IFunctionIdentityFragment#instance}. The reference needs only the identity and the type, so the
+     * checker checks the instance later, after the outermost statement, see {@link #checkNeededInstances}: the
+     * reference adds the instance to the needed instances, unless the collection of definitions has it already. The
+     * instance is one level deeper than the instance whose body has the reference.
      *
      * @param typeArguments one concrete type for each type parameter of the template
      * @param type the type of the reference: the type of the template with the type arguments in place of the type
@@ -1838,10 +1957,12 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                                                          @Nonnull final List<IType> typeArguments,
                                                          @Nonnull final IFunctionType type) {
         final IFunctionIdentityFragment identity = IFunctionIdentityFragment.of(template).instance(typeArguments);
-        final Optional<IFunctionDefinitionFragment> instance = template.instantiate(typeArguments);
-        instance.ifPresent(definition -> definitions.register(identity, definition));
-        return IFunctionReferenceFragment.toInstance(identity, template.parameters(),
-                instance.map(IFunctionDefinitionFragment::type).orElse(type));
+        if (definitions.lookup(identity).isEmpty()) {
+            final NeededInstance neededBy = checkedInstance;
+            neededInstances.add(new NeededInstance(identity, template, ImmutableList.copyOf(typeArguments),
+                    neededBy == null ? 1 : neededBy.level() + 1, neededBy));
+        }
+        return IFunctionReferenceFragment.toInstance(identity, template.parameters(), type);
     }
 
     /**
@@ -4367,6 +4488,23 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     private record Signature(@Nonnull String name, @Nonnull ImmutableList<IGenericType> typeParameters,
                              @Nonnull ImmutableList<IFunctionDefinitionFragment.Parameter> parameters,
                              @Nonnull IType resultType, @Nullable IModuleFragment module) {
+    }
+
+    /**
+     * A template instance that a reference needs, which the checker checks after the outermost statement, see
+     * {@link #checkNeededInstances}.
+     *
+     * @param identity the identity of the instance
+     * @param template the template
+     * @param typeArguments the type arguments of the instance
+     * @param level 1 for an instance that a statement of the program needs, and one more than the level of the
+     *        instance whose body needs it
+     * @param neededBy the instance whose body needs the instance, or {@code null} for a statement of the program
+     */
+    private record NeededInstance(@Nonnull IFunctionIdentityFragment identity,
+                                  @Nonnull IFunctionTemplateFragment template,
+                                  @Nonnull ImmutableList<IType> typeArguments, int level,
+                                  @Nullable NeededInstance neededBy) {
     }
 
     /**

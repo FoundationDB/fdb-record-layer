@@ -20,6 +20,7 @@
 
 package com.apple.foundationdb.record.ir.lowering;
 
+import com.apple.foundationdb.record.ir.FrlIrOptions;
 import com.apple.foundationdb.record.ir.fragments.IArrayConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.IArrayType;
 import com.apple.foundationdb.record.ir.fragments.ILetFragment;
@@ -77,6 +78,89 @@ class LoweringTest {
     private static final IType STRING = new IPrimitiveType(IPrimitiveType.Kind.STRING, false);
     private static final IType BOOLEAN = new IPrimitiveType(IPrimitiveType.Kind.BOOLEAN, false);
     private static final IFunctionType INT_TO_INT = new IFunctionType(false, ImmutableList.of(INT), INT);
+
+    /**
+     * A chain of three functions that FRL-IR defines: the top level calls f, f calls g, g calls h, and h calls an
+     * extern function, whose call is inside three inlined bodies.
+     */
+    private static final String CHAIN = """
+            extern func plus(_ a: int, _ b: int) -> int
+            func h(_ x: int) -> int { plus(x, 1) }
+            func g(_ x: int) -> int { h(x) }
+            func f(_ x: int) -> int { g(x) }
+            let y = f(1)""";
+
+    @Test
+    void replaceFunctionsChainAtInliningLimitLowers() {
+        // the lets of the hoisted closures come before the statements, so the program has more statements than the text
+        assertThat(Lowering.replaceFunctions(parseProgram(CHAIN),
+                FrlIrOptions.newBuilder().setMaxInliningDepth(3).build()).statements()).hasSizeGreaterThan(5);
+    }
+
+    @Test
+    void replaceFunctionsChainAboveInliningLimitFails() {
+        // the reference of the top level to f has the chain f, g, h
+        assertThatThrownBy(() -> Lowering.replaceFunctions(parseProgram(CHAIN),
+                FrlIrOptions.newBuilder().setMaxInliningDepth(2).build()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(Lowering.INLINING_LIMIT_START + 2 + Lowering.INLINING_LIMIT_END + "f calls g calls h");
+    }
+
+    @Test
+    void replaceFunctionsLongChainAboveInliningLimitStartsWithFunctionOfReference() {
+        // the reference in the body of h1 to h2 has the chain h2, h3, h4, h5, which is longer than 3; the message
+        // starts with h1, whose body has the reference, and names the first four functions
+        final IProgramFragment program = parseProgram("""
+                extern func plus(_ a: int, _ b: int) -> int
+                func h5(_ x: int) -> int { plus(x, 1) }
+                func h4(_ x: int) -> int { h5(x) }
+                func h3(_ x: int) -> int { h4(x) }
+                func h2(_ x: int) -> int { h3(x) }
+                func h1(_ x: int) -> int { h2(x) }""");
+        assertThatThrownBy(() -> Lowering.replaceFunctions(program,
+                FrlIrOptions.newBuilder().setMaxInliningDepth(3).build()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(Lowering.INLINING_LIMIT_START + 3 + Lowering.INLINING_LIMIT_END
+                        + "h1 calls h2 calls h3 calls h4 calls …");
+    }
+
+    @Test
+    void replaceFunctionsTemplateInstanceThatCallsItselfFails() {
+        // the instance of q<T?> for int calls itself, since q<int> comes after the first call; the checker accepts the
+        // recursion, but lowering inlines each call
+        final IProgramFragment program = parseProgram("""
+                overloaded func q<A>(_ x: A)
+                variant<T> func q<T?>(_ x: T?) -> int {
+                    if let v = x {
+                        return q(v)
+                    }
+                    return 0
+                }
+                let k: int? = 5
+                let early = q(k)
+                variant func q<int>(_ x: int) -> int {
+                    1
+                }""");
+        assertThatThrownBy(() -> Lowering.replaceFunctions(program))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(Lowering.RECURSION_START + "q for int calls q for int" + Lowering.RECURSION_END);
+    }
+
+    @Test
+    void replaceFunctionsRecursionThroughTwoTemplateInstancesFails() {
+        // the instance of p for int calls the instance of q for int, which calls the instance of p for int again
+        final IProgramFragment program = parseProgram("""
+                overloaded func p<A>(_ x: A)
+                overloaded func q<A>(_ x: A)
+                variant<T> func p<T?>(_ x: T?) -> int { q(x) }
+                variant<T> func q<T?>(_ x: T?) -> int { p(x) }
+                let k: int? = 5
+                let a = p(k)""");
+        assertThatThrownBy(() -> Lowering.replaceFunctions(program))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(Lowering.RECURSION_START + "p for int calls q for int calls p for int"
+                        + Lowering.RECURSION_END);
+    }
 
     @Test
     void lowerGivesEachVariableNameWithNumberOfItsWrittenName() {

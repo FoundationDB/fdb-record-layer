@@ -172,6 +172,21 @@ class CompareLibraryTest extends FDBRecordStoreTestBase {
     }
 
     @Test
+    void compareRecordsNestedTenLevelsDeep(@TempDir final Path scripts) throws Exception {
+        // each level of the records needs one more template instance of compare, and lowering inlines a chain of calls
+        // of about the same length; both stay below their limits, see FrlIrOptions
+        final ExecutableProgram program = link(scripts, "tenLevels", START + """
+                let a = (n: (n: (n: (n: (n: (n: (n: (n: (n: (v: 1))))))))))
+                let b = (n: (n: (n: (n: (n: (n: (n: (n: (n: (v: 2))))))))))
+                stream {
+                    yield less(a, b)
+                    yield equal(a, a)
+                    yield greater(a, b)
+                }""");
+        assertThat(elements(program)).containsExactly(true, true, false);
+    }
+
+    @Test
     void compareGivesOrderingWithNumbersOfJava(@TempDir final Path scripts) throws Exception {
         // the values of ordering have the numbers -1, 0, and 1, as the result of a comparison in Java
         final ExecutableProgram program = link(scripts, "orderings", START + """

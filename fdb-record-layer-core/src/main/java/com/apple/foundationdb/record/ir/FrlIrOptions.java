@@ -39,14 +39,16 @@ import java.util.Objects;
  *     <li>{@link #maxInstantiationDepth()}: the checker makes a template instance for each list of type arguments of a
  *     reference to a template. A template instance whose type arguments grow at each level, such as an instance for
  *     {@code T} that refers to the instance for {@code [T]}, makes new template instances without end.</li>
- *     <li>{@link #maxInliningDepth()}: lowering inlines the calls of the functions that FRL-IR defines. A cycle of
- *     calls between template instances makes inlining continue without end.</li>
+ *     <li>{@link #maxInliningDepth()}: lowering inlines the calls of the functions that FRL-IR defines. A chain of
+ *     calls, each one inlined into the body of the one before it, makes the inlined code grow with the length of the
+ *     chain. A cycle of calls is a recursion, which lowering rejects before it inlines, see
+ *     {@link com.apple.foundationdb.record.ir.lowering.Lowering}.</li>
  * </ul>
  *
- * <p>The phases read the limits through {@link FrlIrLibrary}, see {@code FrlIrCompiler}. At this time, only the
- * checker reads a limit: the limit of the variant search. The limits of the nesting of template instances and of the
- * inlining depth are for the next changes of the checker and of lowering. {@link #DEFAULT} has the default value of
- * each limit. Later, the relational layer can make the options from its connection options.</p>
+ * <p>The phases read the limits through {@link FrlIrLibrary}, see {@code FrlIrCompiler}. The checker reads the limits
+ * of the variant search and of the nesting of template instances, and lowering reads the limit of the inlining depth.
+ * {@link #DEFAULT} has the default value of each limit. Later, the relational layer can make the options from its
+ * connection options.</p>
  */
 @API(API.Status.EXPERIMENTAL)
 public final class FrlIrOptions {
@@ -84,7 +86,9 @@ public final class FrlIrOptions {
 
     /**
      * Returns the limit of the inlining depth. The inlining depth of a call is the number of inlined calls whose
-     * inlined bodies contain the call. Lowering does not read this limit yet, see {@link FrlIrOptions}.
+     * inlined bodies contain the call. Lowering counts it where a reference to a function becomes a closure: as the
+     * number of the functions of the deepest chain of references below the reference. Inlining leaves a few calls as
+     * calls, so this count is an upper bound of the inlining depth.
      *
      * @return the largest inlining depth, at least 1
      */
@@ -94,7 +98,8 @@ public final class FrlIrOptions {
 
     /**
      * Returns the limit of the nesting of template instances: the number of template instances of which each one needs
-     * the next one for its check. The checker does not read this limit yet, see {@link FrlIrOptions}.
+     * the next one for its check. The checker checks the instances that a statement needs after the statement, one
+     * level after the other, and a chain of instances deeper than the limit fails.
      *
      * @return the largest nesting of template instances, at least 1
      */

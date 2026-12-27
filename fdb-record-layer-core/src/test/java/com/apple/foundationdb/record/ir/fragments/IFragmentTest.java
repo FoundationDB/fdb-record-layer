@@ -2637,7 +2637,9 @@ class IFragmentTest {
         return new IFunctionTemplateFragment(name, ImmutableList.of(typeParameter("T")),
                 ImmutableList.of(new IFunctionDefinitionFragment.Parameter("a", typeParameter("T")),
                         new IFunctionDefinitionFragment.Parameter("b", typeParameter("T"))),
-                booleanType(), ImmutableList.of(), null, module, typeArguments -> Optional.empty());
+                booleanType(), ImmutableList.of(), null, module, typeArguments -> {
+                    throw new UnsupportedOperationException("the template of the test has no instances");
+                });
     }
 
     /**

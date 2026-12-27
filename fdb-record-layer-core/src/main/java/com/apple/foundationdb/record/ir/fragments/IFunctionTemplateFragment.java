@@ -78,25 +78,23 @@ public final class IFunctionTemplateFragment implements IFunctionFragment {
     private final Supplier<Integer> hashCodeSupplier = Suppliers.memoize(this::computeHashCode);
 
     /**
-     * Gives the instance of a template for concrete type arguments: the function that the checker checked for these
-     * types. The checker implements it, since it checks the body of the template for each instance.
+     * Gives the instance of a template for concrete type arguments: the function that the checker checks for these
+     * types. The checker implements it, since it checks the body of the template for each instance. The checker asks
+     * for each instance once, after the statement that needs it, so that no check of an instance runs inside the check
+     * of another one.
      */
     @FunctionalInterface
     public interface Instantiator {
         /**
-         * Returns the instance of the template for the given type arguments. The same type arguments give the same
-         * instance. While the checker checks the body of an instance, the instance does not exist yet, so a reference
-         * from that body to the instance itself gets no instance. Such a reference names the instance by its identity,
-         * see {@link IFunctionIdentityFragment#instance}, which needs no instance.
+         * Checks the body of the template for the given type arguments, and returns the instance.
          *
          * @param typeArguments one concrete type for each type parameter of the template, in order
          * @return the instance: a function definition without type parameters, whose types are those of the template
-         *         with the type arguments in place of the type parameters; or empty while the checker checks the body
-         *         of this instance
+         *         with the type arguments in place of the type parameters
          * @throws IllegalArgumentException if the body of the template does not check for these types
          */
         @Nonnull
-        Optional<IFunctionDefinitionFragment> instantiate(@Nonnull List<IType> typeArguments);
+        IFunctionDefinitionFragment instantiate(@Nonnull List<IType> typeArguments);
     }
 
     /**
@@ -135,15 +133,16 @@ public final class IFunctionTemplateFragment implements IFunctionFragment {
     }
 
     /**
-     * Returns the instance of the template for concrete type arguments, see {@link Instantiator#instantiate}.
+     * Checks the body of the template for concrete type arguments, and returns the instance, see
+     * {@link Instantiator#instantiate}.
      *
      * @param typeArguments one concrete type for each type parameter, in order
-     * @return the instance, or empty while the checker checks the body of this instance
+     * @return the instance
      * @throws IllegalArgumentException if the number of the type arguments is wrong, or if the body of the template
      *         does not check for these types
      */
     @Nonnull
-    public Optional<IFunctionDefinitionFragment> instantiate(@Nonnull final List<IType> typeArguments) {
+    public IFunctionDefinitionFragment instantiate(@Nonnull final List<IType> typeArguments) {
         Preconditions.checkArgument(typeArguments.size() == typeParameters.size(),
                 "a template needs one type argument for each of its type parameters");
         return instantiator.instantiate(ImmutableList.copyOf(typeArguments));
