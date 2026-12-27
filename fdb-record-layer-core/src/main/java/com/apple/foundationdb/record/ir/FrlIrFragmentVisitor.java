@@ -152,9 +152,8 @@ import java.util.stream.Collectors;
  *
  * <p>A module of the runtime, {@code module scan { … }}, groups declarations and definitions of types and
  * functions. The visitor reads its members in the scope of the module, so each member records the module and is
- * in scope there by its simple name. A declaration with a qualified name, {@code extern func scan.foo()}, is read in
- * the same scope, so it declares the same member as the declaration {@code extern func foo()} in the block. Outside of
- * the module, a qualified name names a member: a type in a type, {@code scan.range}, and a function in an
+ * in scope there by its simple name. A declaration has a simple name, so the block holds all members of the module.
+ * Outside of the module, a qualified name names a member: a type in a type, {@code scan.range}, and a function in an
  * expression, {@code scan.foo(x)}, see {@code memberName}. An import, {@code import com.apple.scan.foo}, makes members
  * available at the top level by their simple names, see {@code importStatement}. In a library, see
  * {@link FrlIrLibrary}, an import can also name a module of another file, which the library checks first.</p>
@@ -411,19 +410,14 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             "the members of a module are declarations and definitions of types and functions";
 
     /**
-     * The message of the exception if a declaration with a qualified name is not a statement of a program.
+     * The message of the exception if a declaration has a qualified name, as {@code extern func scan.foo()} has. A
+     * member of a module is declared in the block of the module. So the block holds all members of the module, and
+     * each member and each template instance of a template of the module sees the same members, see
+     * {@link #moduleMembers}.
      */
     @Nonnull
-    private static final String QUALIFIED_DECLARATION_PLACE = "only a statement of a program can declare a member of "
-            + "a module by a qualified name; in the block of a module, a member has a simple name";
-
-    /**
-     * The message of the exception if the name of a declaration has more than two parts, as in
-     * {@code extern func com.apple.scan.foo()}.
-     */
-    @Nonnull
-    private static final String DECLARATION_NAME_PARTS = "a declaration has a name of one or two parts, the module "
-            + "and the member; the package comes from the package statement";
+    private static final String QUALIFIED_DECLARATION = "a declaration has a simple name; a member of a module is "
+            + "declared in the block of the module";
 
     /**
      * The message of the exception if an expression uses a module as a value, as in {@code let x = scan}.
@@ -446,21 +440,6 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     private static final String QUALIFIED_NAME = "a qualified name that starts with the first part of the name of a "
             + "package continues with the rest of the name of the package, then names a module that the program "
             + "declares or imports, and one of its functions";
-
-    /**
-     * The message of the exception if a declaration with a qualified name names its module by a name that an import
-     * gives the module.
-     */
-    @Nonnull
-    private static final String IMPORTED_MODULE_NAME = "a declaration with a qualified name names its module by "
-            + "the name of the module, not by a name that an import gives it";
-
-    /**
-     * The message of the exception if a declaration with a qualified name names a module of another file.
-     */
-    @Nonnull
-    private static final String OTHER_FILE_MODULE = "a declaration with a qualified name adds a member only to a "
-            + "module of its own file, not to a module of another file that an import makes available";
 
     /**
      * The message of the exception if an import is not a statement of a program.
@@ -972,8 +951,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      * is declared in the enclosing scope once it is built, so that a reference to it refers to the definition. So
      * outside the block of a module, a body cannot call its own function. A member of the block of a module and a
      * variant can call itself, see {@link PendingFunction}, but lowering rejects the recursion. An {@code @infix} or a
-     * {@code @prefix} annotation of the function declares its operator there too. A function with a qualified name is a
-     * member of a module, see {@link #declaration}.
+     * {@code @prefix} annotation of the function declares its operator there too.
      *
      * @param resultType the result type of the function, or {@code null} if it returns {@code void}
      * @param builder builds the function, in the scope of the function, from the signature
@@ -983,20 +961,19 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                                                      @Nullable final FrlIrParser.TypeContext resultType,
                                                      @Nonnull final Function<Signature, F> builder) {
         final ImmutableList<IGenericType> typeParameters = typeParameters(ctx.typeParameters());
-        return declaration(ctx.declarationName(), name -> {
-            final Scope enclosingScope = scope;
-            return inScope(scope.enterFunction(typeParameters), () -> {
-                final Signature signature = new Signature(name, typeParameters, parameters(ctx.parameter()),
-                        resultType == null ? voidType() : type(resultType), enclosingScope.declaringModule());
-                checkPacksAreBound(typeParameters, signature.parameters()
-                        .stream()
-                        .map(IFunctionDefinitionFragment.Parameter::type)
-                        .collect(ImmutableList.toImmutableList()));
-                final F function = builder.apply(signature);
-                declareSymbolicOperators(enclosingScope, function.annotations(),
-                        enclosingScope.declareFunction(function), function.parameters().size());
-                return function;
-            });
+        final String name = declarationName(ctx.declarationName());
+        final Scope enclosingScope = scope;
+        return inScope(scope.enterFunction(typeParameters), () -> {
+            final Signature signature = new Signature(name, typeParameters, parameters(ctx.parameter()),
+                    resultType == null ? voidType() : type(resultType), enclosingScope.declaringModule());
+            checkPacksAreBound(typeParameters, signature.parameters()
+                    .stream()
+                    .map(IFunctionDefinitionFragment.Parameter::type)
+                    .collect(ImmutableList.toImmutableList()));
+            final F function = builder.apply(signature);
+            declareSymbolicOperators(enclosingScope, function.annotations(),
+                    enclosingScope.declareFunction(function), function.parameters().size());
+            return function;
         });
     }
 
@@ -1043,21 +1020,20 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         final ImmutableList<IGenericType> typeParameters = typeParameters(signature.typeParameters());
         Preconditions.checkArgument(!hasPack(typeParameters),
                 "an overloaded function cannot have a parameter pack, but a variant of it can");
-        return declaration(signature.declarationName(), name -> {
-            final Scope enclosingScope = scope;
-            final IOverloadedFunctionFragment function = inScope(scope.enterFunction(typeParameters), () -> {
-                final IOverloadedFunctionFragment declared = new IOverloadedFunctionFragment(name, typeParameters,
-                        parameters(signature.parameter()), annotations, enclosingScope.declaringModule());
-                declareSymbolicOperators(enclosingScope, annotations,
-                        enclosingScope.declareOverloadedFunction(declared), declared.parameters().size());
-                return declared;
-            });
-            final ImmutableList.Builder<Supplier<IFunctionFragment>> variants = ImmutableList.builder();
-            for (final FrlIrParser.VariantContext variant : ctx.variant()) {
-                variants.add(declareVariant(function, enclosingScope, variant));
-            }
-            return new OverloadedBlock(function, variants.build());
+        final String name = declarationName(signature.declarationName());
+        final Scope enclosingScope = scope;
+        final IOverloadedFunctionFragment function = inScope(scope.enterFunction(typeParameters), () -> {
+            final IOverloadedFunctionFragment declared = new IOverloadedFunctionFragment(name, typeParameters,
+                    parameters(signature.parameter()), annotations, enclosingScope.declaringModule());
+            declareSymbolicOperators(enclosingScope, annotations,
+                    enclosingScope.declareOverloadedFunction(declared), declared.parameters().size());
+            return declared;
         });
+        final ImmutableList.Builder<Supplier<IFunctionFragment>> variants = ImmutableList.builder();
+        for (final FrlIrParser.VariantContext variant : ctx.variant()) {
+            variants.add(declareVariant(function, enclosingScope, variant));
+        }
+        return new OverloadedBlock(function, variants.build());
     }
 
     /**
@@ -1182,12 +1158,10 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     private ITypeDeclarationFragment typeDeclaration(@Nonnull final FrlIrParser.TypeDeclarationContext ctx) {
         final ImmutableList<IAnnotationFragment> annotations = annotations(ctx.annotation());
         checkNoSymbolicOperator(annotations);
-        return declaration(ctx.declarationName(), name -> {
-            final ITypeDeclarationFragment declaration = new ITypeDeclarationFragment(name, annotations,
-                    scope.packageStatement(), scope.declaringModule());
-            scope.declareExternType(declaration);
-            return declaration;
-        });
+        final ITypeDeclarationFragment declaration = new ITypeDeclarationFragment(
+                declarationName(ctx.declarationName()), annotations, scope.packageStatement(), scope.declaringModule());
+        scope.declareExternType(declaration);
+        return declaration;
     }
 
     /**
@@ -1199,53 +1173,26 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     private ITypeAliasFragment typeAlias(@Nonnull final FrlIrParser.TypeAliasContext ctx) {
         final ImmutableList<IGenericType> typeParameters = typeParameters(ctx.typeParameters());
         Preconditions.checkArgument(!hasPack(typeParameters), TYPE_ALIAS_PACK);
-        return declaration(ctx.declarationName(), name -> {
-            final IType type = typeParameters.isEmpty()
-                    ? type(ctx.type())
-                    : inScope(scope.enterFunction(typeParameters), () -> type(ctx.type()));
-            final ITypeAliasFragment alias =
-                    new ITypeAliasFragment(name, typeParameters, type, scope.declaringModule());
-            scope.declareTypeAlias(alias);
-            return alias;
-        });
+        final String name = declarationName(ctx.declarationName());
+        final IType type = typeParameters.isEmpty()
+                ? type(ctx.type())
+                : inScope(scope.enterFunction(typeParameters), () -> type(ctx.type()));
+        final ITypeAliasFragment alias = new ITypeAliasFragment(name, typeParameters, type, scope.declaringModule());
+        scope.declareTypeAlias(alias);
+        return alias;
     }
 
     /**
-     * Runs the step that builds and declares a declaration or a definition of a type or a function, with the name that
-     * the declaration states. A name of one part declares in the current scope, which is the scope of a module in
-     * the block of the module. A name of two parts, {@code scan.foo}, declares the member {@code foo} of the module
-     * {@code scan}: the step runs in the scope of the module, as in the block of the module. So the declaration
-     * records the module, and it sees the members before it by their simple names. Such a declaration is a statement
-     * of a program, and it declares the module, without annotations, if no statement before it does. The module
-     * must be a module of the program: a module of another file belongs to that file, so an import of it does not
-     * let the program add members. A name of more parts is an error, because the package of a member is the package
-     * of the program.
-     *
-     * <p>Example: {@code extern func scan.foo()} declares the same member as
-     * {@code module scan { extern func foo() }}.</p>
-     *
-     * @param step builds and declares the declaration, in its scope, from its simple name
+     * Returns the name that a declaration or a definition of a type or a function states. The name is a simple name,
+     * also at the top level of a program: a member of a module is declared in the block of the module, see
+     * {@link #QUALIFIED_DECLARATION}. The grammar accepts a qualified name there, so that the error can say why the
+     * name is wrong.
      */
     @Nonnull
-    private <R> R declaration(@Nonnull final FrlIrParser.DeclarationNameContext ctx,
-                              @Nonnull final Function<String, R> step) {
+    private static String declarationName(@Nonnull final FrlIrParser.DeclarationNameContext ctx) {
         final ImmutableList<String> parts = qualifiedName(ctx.qualifiedName());
-        if (parts.size() == 1) {
-            return step.apply(parts.get(0));
-        }
-        Preconditions.checkArgument(scope.isTopLevel(), QUALIFIED_DECLARATION_PLACE);
-        Preconditions.checkArgument(parts.size() == 2, DECLARATION_NAME_PARTS);
-        final String moduleName = parts.get(0);
-        final Optional<Scope.ModuleBinding> declared = scope.lookupDeclaredModule(moduleName);
-        // a name that an import gives a module names no module that a declaration can add a member to
-        final Optional<Scope.ModuleBinding> imported =
-                declared.isPresent() ? Optional.empty() : scope.lookupModule(moduleName);
-        Preconditions.checkArgument(imported.map(scope::declaresModule).orElse(true), OTHER_FILE_MODULE);
-        Preconditions.checkArgument(imported.isEmpty(), IMPORTED_MODULE_NAME);
-        final Scope.ModuleBinding module = declared.orElseGet(() ->
-                scope.declareModule(
-                        new IModuleFragment(moduleName, ImmutableList.of(), scope.packageStatement())));
-        return inScope(scope.enterModule(module), () -> step.apply(parts.get(1)));
+        Preconditions.checkArgument(parts.size() == 1, QUALIFIED_DECLARATION);
+        return parts.get(0);
     }
 
     /**
@@ -1373,22 +1320,21 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         final ImmutableList<IGenericType> typeParameters = typeParameters(ctx.typeParameters());
         Preconditions.checkArgument(!hasPack(typeParameters), TYPE_ALIAS_PACK);
         final Scope moduleScope = scope;
-        return declaration(ctx.declarationName(), name -> {
-            final Scope.LazyTypeAlias alias = new Scope.LazyTypeAlias(() -> {
-                final Scope caller = scope;
-                scope = moduleScope;
-                try {
-                    final IType type = typeParameters.isEmpty()
-                            ? type(ctx.type())
-                            : inScope(scope.enterFunction(typeParameters), () -> type(ctx.type()));
-                    return new ITypeAliasFragment(name, typeParameters, type, moduleScope.declaringModule());
-                } finally {
-                    scope = caller;
-                }
-            });
-            scope.declareLazyTypeAlias(name, alias);
-            return alias;
+        final String name = declarationName(ctx.declarationName());
+        final Scope.LazyTypeAlias alias = new Scope.LazyTypeAlias(() -> {
+            final Scope caller = scope;
+            scope = moduleScope;
+            try {
+                final IType type = typeParameters.isEmpty()
+                        ? type(ctx.type())
+                        : inScope(scope.enterFunction(typeParameters), () -> type(ctx.type()));
+                return new ITypeAliasFragment(name, typeParameters, type, moduleScope.declaringModule());
+            } finally {
+                scope = caller;
+            }
         });
+        scope.declareLazyTypeAlias(name, alias);
+        return alias;
     }
 
     /**
@@ -2847,10 +2793,10 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     }
 
     /**
-     * Runs a step in a scope that need not be nested in the current scope, and then restores the current scope. Step 2
-     * of an overloaded function or of a module checks a body in a scope nested in the scope of its declaration, which
-     * is not the current scope when the check runs in a statement of the block of a module or after a declaration with
-     * a qualified name, see {@link #defined}.
+     * Runs a step in a given scope, and then restores the current scope. {@link #inScope} restores the enclosing scope
+     * of the scope of its step instead, which is the current scope only if the scope of the step is nested directly in
+     * the current scope. This method also works for the scope of a function that is nested in the scope that declares
+     * the function, see {@link #declareVariant} and {@link #defined}.
      */
     // the step reads the scope that the method sets, which PMD does not see
     @SuppressWarnings("PMD.UnusedAssignment")

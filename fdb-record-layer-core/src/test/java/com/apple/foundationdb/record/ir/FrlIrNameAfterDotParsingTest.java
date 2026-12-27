@@ -33,6 +33,7 @@ import com.apple.foundationdb.record.ir.fragments.IFunctionFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IIfFragment;
 import com.apple.foundationdb.record.ir.fragments.ILiteralFragment;
+import com.apple.foundationdb.record.ir.fragments.IModuleBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IPackageStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.ITypeDeclarationFragment;
@@ -65,12 +66,15 @@ class FrlIrNameAfterDotParsingTest {
     void parseProgramMemberWithKeywordNameIsNamedAfterDots() {
         final List<IStatementFragment> statements = parseProgram("""
                 package com.record
-                extern func scan.default() -> int
+                module scan {
+                    extern func `default`() -> int
+                }
                 let a = scan.default()
                 let b = com.record.scan.default()
                 import com.record.scan.default
                 let c = `default`()""").statements();
-        final IFunctionFragment function = (IFunctionFragment)statements.get(1);
+        final IFunctionFragment function =
+                (IFunctionFragment)((IModuleBlockFragment)statements.get(1)).members().get(0);
         assertThat(function.name()).isEqualTo("default");
         // the name of the member after the module, after the package and the module, and after an import of it
         assertThat(calledFunction(statements.get(2))).isEqualTo(function);
@@ -81,9 +85,12 @@ class FrlIrNameAfterDotParsingTest {
     @Test
     void parseProgramQualifiedTypeHasKeywordMemberName() {
         final List<IStatementFragment> statements = parseProgram("""
-                extern type scan.record
+                module scan {
+                    extern type `record`
+                }
                 extern func f(r: scan.record) -> scan.record""").statements();
-        final IExternType record = new IExternType((ITypeDeclarationFragment)statements.get(0), false);
+        final IExternType record = new IExternType(
+                (ITypeDeclarationFragment)((IModuleBlockFragment)statements.get(0)).members().get(0), false);
         final IFunctionDeclarationFragment f = (IFunctionDeclarationFragment)statements.get(1);
         assertThat(f.parameters().get(0).type()).isEqualTo(record);
         assertThat(f.resultType()).isEqualTo(record);
@@ -135,7 +142,6 @@ class FrlIrNameAfterDotParsingTest {
     @ValueSource(strings = {
             // the first part of a qualified name is not after a dot
             "package record.apple",
-            "extern func record.f()",
             "let x = record.f()",
             // the names of declarations, variables, parameters, labels, and aliases are not after a dot
             "extern func default() -> int",
@@ -143,9 +149,9 @@ class FrlIrNameAfterDotParsingTest {
             "let in = 1",
             "func f(default: int) { }",
             "let r = (default: 1)",
-            "extern func scan.f()\nimport scan.f as default",
+            "module scan {\n    extern func f()\n}\nimport scan.f as default",
             // a keyword after a dot is a name, so it names a member, a field, or an enum value like any other name
-            "extern func scan.f()\nlet x = scan.default()",
+            "module scan {\n    extern func f()\n}\nlet x = scan.default()",
             "let r = (a: 1)\nlet x = r.default",
     })
     void parseProgramKeywordThatIsNotNameAfterDotFails(@Nonnull final String text) {

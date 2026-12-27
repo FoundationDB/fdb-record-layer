@@ -37,8 +37,7 @@ import java.util.function.Supplier;
  * is {@code com.apple.scan.foo}. Every member records its module, so two members of the same name in two modules
  * are different. The module is also the statement {@code module scan}, which declares a module without
  * members. A block, {@code module scan { … }}, declares a module with members, see
- * {@link IModuleBlockFragment}. A member with a qualified name, {@code extern func scan.foo()}, declares its
- * module, without annotations, if no statement before it does.
+ * {@link IModuleBlockFragment}. A declaration has a simple name, so the block holds all members of a module.
  */
 @API(API.Status.EXPERIMENTAL)
 public final class IModuleFragment implements IStatementFragment {

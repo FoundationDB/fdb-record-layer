@@ -319,8 +319,7 @@ public final class FrlIrLibrary {
 
     /**
      * Returns whether a statement at the top level of a file of the library declares an overloaded function with its
-     * variants or a template outside a module, see {@link #FUNCTION_OUTSIDE_MODULE}. A declaration with a qualified
-     * name declares a member of a module, so it has a module.
+     * variants or a template outside a module, see {@link #FUNCTION_OUTSIDE_MODULE}.
      */
     private static boolean isOverloadingOrTemplateOutsideModule(@Nonnull final IStatementFragment statement) {
         if (statement instanceof IOverloadedFunctionBlockFragment block) {
@@ -444,8 +443,7 @@ public final class FrlIrLibrary {
      * @param path the path of the file, relative to the root of its tree
      * @param program the parse tree of the program
      * @param packageName the name of the package of the file
-     * @param modules the fully qualified names of the modules that the file declares, also by a declaration with a
-     *        qualified name
+     * @param modules the fully qualified names of the modules that the file declares
      * @param imports the imports of the file, in order
      */
     private record SourceFile(@Nonnull Path path, @Nonnull FrlIrParser.ProgramContext program,
@@ -538,47 +536,14 @@ public final class FrlIrLibrary {
         }
 
         /**
-         * Returns the name of the module that a statement of a program declares: the module of a module statement,
-         * and the module of a declaration with a qualified name, which declares its module if no statement before it
-         * does.
+         * Returns the name of the module that a statement of a program declares, or {@code null} if the statement is
+         * no module statement. Only a module statement declares a module, since a declaration has a simple name.
          */
         @Nullable
         private static String moduleName(@Nonnull final FrlIrParser.StatementContext statement) {
-            if (statement instanceof FrlIrParser.ModuleStatementContext module) {
-                return FrlIrFragmentVisitor.name(module.moduleDeclaration().identifier());
-            }
-            final FrlIrParser.DeclarationNameContext declarationName = declarationName(statement);
-            if (declarationName == null) {
-                return null;
-            }
-            // a name of more than two parts is an error, which the check of the program reports
-            final ImmutableList<String> name = FrlIrFragmentVisitor.qualifiedName(declarationName.qualifiedName());
-            return name.size() == 2 ? name.get(0) : null;
-        }
-
-        /**
-         * Returns the name of a declaration or a definition of a type or a function, or {@code null} if the statement
-         * is none.
-         */
-        @Nullable
-        private static FrlIrParser.DeclarationNameContext declarationName(
-                @Nonnull final FrlIrParser.StatementContext statement) {
-            if (statement instanceof FrlIrParser.FunctionDefinitionStatementContext definition) {
-                return definition.functionDefinition().functionSignature().declarationName();
-            }
-            if (statement instanceof FrlIrParser.FunctionDeclarationStatementContext declaration) {
-                return declaration.functionDeclaration().functionSignature().declarationName();
-            }
-            if (statement instanceof FrlIrParser.OverloadedFunctionStatementContext overloaded) {
-                return overloaded.overloadedFunctionDeclaration().functionSignature().declarationName();
-            }
-            if (statement instanceof FrlIrParser.TypeDeclarationStatementContext declaration) {
-                return declaration.typeDeclaration().declarationName();
-            }
-            if (statement instanceof FrlIrParser.TypeAliasStatementContext alias) {
-                return alias.typeAlias().declarationName();
-            }
-            return null;
+            return statement instanceof FrlIrParser.ModuleStatementContext module
+                    ? FrlIrFragmentVisitor.name(module.moduleDeclaration().identifier())
+                    : null;
         }
     }
 

@@ -412,32 +412,29 @@ qualifiedName
 // module once, and in a library, only one file declares it. At the top level of a file, a module and a type, a
 // function, or a variable cannot have the same name, so that a name there has one meaning. In a function, and in a
 // module, a declaration can have the name of a module. Without a block, `module scan` declares a module without
-// members, which can then have annotations: `@java(class: "com.apple.foundationdb.record.ir.Scans") module scan`. A
-// declaration with a qualified name adds a member to a module, see `declarationName`, so the members need not be in the
-// block. The `{` stays on the line of the name, because `module scan` alone is a complete statement.
+// members, also with annotations: `@java(class: "com.apple.foundationdb.record.ir.Scans") module scan`. A declaration
+// has a simple name, see `declarationName`, so the block holds all members of the module, and no statement after the
+// block adds one. The `{` stays on the line of the name, because `module scan` alone is a complete statement.
 moduleDeclaration
     : (annotation NL*)* MODULE NL* identifier (LBRACE statements RBRACE)?
     ;
 
-// The name of a declaration or a definition of a type or a function. As a statement of a program, a declaration can
-// have a name of two parts, `extern func scan.foo()`, which declares the member `foo` of the module `scan`, as
-// `module scan { extern func foo() }` does. The declaration is then in the scope of the module, as in its block: it
-// sees the members before it by their simple names. If no statement before it declares the module, the declaration
-// declares it, without annotations. The module must be a module of the program: a module of another file of a library
-// belongs to that file, so a declaration cannot add a member to it, also after an import of it. The package of a member
-// is the package of the program, so the name does not state it. In a block, and in a function, a declaration has a name
-// of one part. The rule accepts a name of any number of parts, so that the error for a name of more than two parts can
-// say why the name is wrong.
+// The name of a declaration or a definition of a type or a function: a simple name, also at the top level of a
+// program. A member of a module is declared in the block of the module, `module scan { extern func foo() }`, and not
+// by a qualified name, `extern func scan.foo()`. So the block holds all members of the module, and each member and
+// each template instance of a template of the module sees the same members: a member that a later statement added
+// could hide a declaration of the program for a template instance, but not for the members that the checker checks at
+// the block. The package of a member is the package of the program. The rule accepts a qualified name, so that the
+// error can say why the name is wrong.
 declarationName
     : qualifiedName
     ;
 
 // `import com.apple.scan.range` makes the members of the module `scan` that have the name `range` available by their
 // simple name: the type `range` and the function `range`, where the module has them, and the symbolic operators of the
-// function. `import com.apple.scan.*` does so for every member that the module has at the import; a member that a
-// declaration with a qualified name adds later is not imported. `import com.apple.scan` names the module itself: a
-// module of another file is then available by its name, `scan.range`, and for a module that the program declares, the
-// import changes nothing. As in Kotlin, the keyword `as` gives what an import names another name:
+// function. `import com.apple.scan.*` does so for every member of the module. `import com.apple.scan` names the
+// module itself: a module of another file is then available by its name, `scan.range`, and for a module that the
+// program declares, the import changes nothing. As in Kotlin, the keyword `as` gives what an import names another name:
 // `import com.apple.scan.range as interval`, or `import com.apple.scan as s`, after which `s.range` names a member of
 // `scan`. The symbolic operators keep their symbols, and an import of every member cannot rename. Each import also
 // makes the module available by its fully qualified name, `com.apple.scan.range`, which a program can use only for a
@@ -453,9 +450,9 @@ declarationName
 // program, so it cannot be in a module, a function, or a block. It is in effect from the next statement on, so the
 // blocks of modules after it see what it imports. An imported name is a name of the top level: it cannot be the name of
 // a declaration of the top level, of another import, or of a module. Only a fully qualified name names a module by its
-// own name, so `com.apple.s.range` does not name the member, and only the own name of a module can name it in a
-// declaration with a qualified name. `as` gives another name to resolve a clash, but two imports of the same symbolic
-// operator always clash. The name of an import cannot contain a line break, and `as` stays on the line of the name.
+// own name, so `com.apple.s.range` does not name the member. `as` gives another name to resolve a clash, but two
+// imports of the same symbolic operator always clash. The name of an import cannot contain a line break, and `as`
+// stays on the line of the name.
 importDeclaration
     : IMPORT NL* qualifiedName (DOT STAR)? (AS NL* alias=identifier)?
     ;

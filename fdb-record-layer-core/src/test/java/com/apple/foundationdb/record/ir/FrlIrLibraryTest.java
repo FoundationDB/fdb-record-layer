@@ -83,8 +83,8 @@ class FrlIrLibraryTest {
     private static final String IMPORT_NAME = "an import names a module by its fully qualified name, the name of "
             + "the package and then the name of the module, and then a member of it or *; the module is a module "
             + "that the program declares before the import, or a module of another file of the library";
-    private static final String OTHER_FILE_MODULE = "a declaration with a qualified name adds a member only to a "
-            + "module of its own file, not to a module of another file that an import makes available";
+    private static final String QUALIFIED_DECLARATION = "a declaration has a simple name; a member of a module is "
+            + "declared in the block of the module";
 
     @TempDir
     Path root;
@@ -190,17 +190,17 @@ class FrlIrLibraryTest {
     }
 
     @Test
-    void loadDeclarationWithQualifiedNameCannotAddMemberToModuleOfOtherFile() {
-        // in another package, the import makes the module available, which belongs to its own file
+    void loadDeclarationWithQualifiedNameFails() {
+        // a declaration has a simple name, so no file can add a member to a module of another file, also not after an
+        // import of the module or in the same package
         assertThatThrownBy(() -> load(ImmutableMap.of(
                 "com/apple/Logic.frlir", LOGIC,
                 "com/other/Uses.frlir", "package com.other\nimport com.apple.Logic\nextern func Logic.more() -> int")))
-                .hasMessage(message("com/other/Uses.frlir", null, OTHER_FILE_MODULE));
-        // in the same package, the declaration would declare the module of the other file a second time
+                .hasMessage(message("com/other/Uses.frlir", null, QUALIFIED_DECLARATION));
         assertThatThrownBy(() -> load(ImmutableMap.of(
                 "com/apple/Logic.frlir", LOGIC,
                 "com/apple/Uses.frlir", "package com.apple\nextern func Logic.more() -> int")))
-                .hasMessage(message("com/apple/Uses.frlir", "com/apple/Logic.frlir", MODULE_IN_TWO_FILES));
+                .hasMessage(message("com/apple/Uses.frlir", null, QUALIFIED_DECLARATION));
     }
 
     @Test

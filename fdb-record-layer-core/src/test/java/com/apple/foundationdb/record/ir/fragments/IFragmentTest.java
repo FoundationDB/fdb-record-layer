@@ -2574,7 +2574,8 @@ class IFragmentTest {
     }
 
     /**
-     * Returns {@code func scan.next(x: int) -> int { x }} in {@code package com.apple}, see {@link #member}.
+     * Returns the member {@code func next(x: int) -> int { x }} of {@code module scan} in {@code package com.apple},
+     * see {@link #member}.
      */
     @Nonnull
     private static IFunctionDefinitionFragment memberDefinition() {

@@ -30,6 +30,8 @@ import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IType;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import javax.annotation.Nonnull;
 import java.util.List;
@@ -190,6 +192,85 @@ class FrlIrTemplateParsingTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("a generic function with a call that depends on its type parameters cannot use a variable "
                         + "of the body around it, only its parameters, functions, and types");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            // a statement after a dependent call
+            """
+            func g<T>(_ x: T) -> int {
+                let e = equals(x, x)
+                return later(1)
+            }""",
+            // the closure of a dependent call
+            """
+            overloaded func apply<A, B>(_ x: A, _ f: B) {
+                extern variant <int, (int) -> int> -> int
+            }
+            func g<T>(_ x: T) -> int { apply(x, { y in later(y) }) }""",
+            // a switch, an if let, a for, and a consume on a dependent value
+            """
+            typealias ordering = enum<LESS = -1, EQUAL, GREATER>
+            overloaded func cmp<A, B>(_ a: A, _ b: B) {
+                extern variant <int, int> -> ordering
+            }
+            func g<T>(_ x: T) -> int {
+                switch cmp(x, x) {
+                    case .LESS:
+                        return later(1)
+                    default:
+                        return 0
+                }
+            }""",
+            """
+            overloaded func opt<A>(_ a: A) {
+                extern variant <int> -> int?
+            }
+            func g<T>(_ x: T) -> int {
+                if let v = opt(x) {
+                    return later(v)
+                }
+                return 0
+            }""",
+            """
+            overloaded func arr<A>(_ a: A) {
+                extern variant <int> -> [int]
+            }
+            func g<T>(_ x: T) -> int {
+                for v in arr(x) {
+                    let w = later(v)
+                }
+                return 0
+            }""",
+            """
+            overloaded func src<A>(_ a: A) {
+                extern variant <int> -> stream<int>
+            }
+            func g<T>(_ x: T) -> stream<int> {
+                stream {
+                    consume src(x) {
+                        case .value(v):
+                            yield later(v)
+                        case .stopped(reason):
+                            yield break reason
+                    }
+                }
+            }""",
+            // a pack loop, whose block the probe checks once, with variables of the dependent type
+            """
+            func g<each F>(_ r: record<repeat each F>) -> int {
+                for x in repeat each r {
+                    let w = later(1)
+                }
+                return 0
+            }"""})
+    void parseProgramTemplateCannotCallLaterFunction(@Nonnull final String template) {
+        // at its definition, the probe of a template resolves every name of the body, also in the parts that depend on
+        // a type parameter; so a template instance, which the checker checks later, sees no declaration after the
+        // template
+        assertThatThrownBy(() -> parseProgram(SAME + template + "\nfunc later(_ v: int) -> int { v }"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("unknown name");
     }
 
     /**

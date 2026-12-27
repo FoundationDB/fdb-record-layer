@@ -86,13 +86,13 @@ import java.util.function.Supplier;
  * through an import refers to the member itself. The imported names follow the rules for the names of the top level:
  * each is new in its namespace, and none is the name of a module. An import can give a module another name,
  * which names the module in a qualified name, but only the own name of the module names it after the name of the
- * package and in a declaration, see {@link #lookupDeclaredModule}.</p>
+ * package, see {@link #lookupQualifiedModule}.</p>
  *
  * <p>An import can also name a module of another file of a library, see {@code FrlIrLibrary}. The outermost scope
- * holds these modules, see {@link #root(Map)}, but only an import makes one of them available. A declaration cannot
- * add a member to such a module, because the module belongs to its own file. A fully qualified name, such as
- * {@code com.apple.scan.range}, names a module only if the program declares or imports it, see
- * {@link #lookupQualifiedModule}.</p>
+ * holds these modules, see {@link #root(Map)}, but only an import makes one of them available. A program cannot add a
+ * member to such a module, since a declaration has a simple name and a member is declared in the block of its
+ * module. A fully qualified name, such as {@code com.apple.scan.range}, names a module only if the program declares
+ * or imports it, see {@link #lookupQualifiedModule}.</p>
  *
  * <p>The inference of a scope types the expressions in it, see {@code TypeInference}. A statement outside closures and
  * stream blocks has a scope of its own with a new inference. The scopes of the closures and stream blocks in the
@@ -555,10 +555,9 @@ final class Scope {
     }
 
     /**
-     * Returns the scope of a module nested in this one: the scope of the block of the module, or of a declaration
-     * of a member by a qualified name. The scope declares into the tables of the module, and a lookup searches them
-     * first, so the members before a point are in scope there by their simple names. The scope has no inference, so
-     * that each member is typed on its own, as a statement of a program is.
+     * Returns the scope of a module nested in this one, the scope of the block of the module. The scope declares into
+     * the tables of the module, and a lookup searches them first, so the members are in scope there by their simple
+     * names. The scope has no inference, so that each member is typed on its own, as a statement of a program is.
      *
      * @param binding the module
      * @return a new scope enclosed by this one
@@ -697,8 +696,7 @@ final class Scope {
                 && !values.containsKey(newModule.name()), MODULE_NAME_CLASH);
         final ModuleBinding binding = new ModuleBinding(newModule);
         Preconditions.checkArgument(modules.putIfAbsent(newModule.name(), binding) == null,
-                "a module can be declared only once, and a declaration with a qualified name declares its module "
-                        + "if no statement before it does");
+                "a module can be declared only once");
         qualifiedModules.put(newModule.fullyQualifiedName(), binding);
         return binding;
     }
@@ -733,33 +731,6 @@ final class Scope {
         }
         final ModuleBinding declared = modules.get(name);
         return Optional.ofNullable(declared == null ? importedModules.get(name) : declared);
-    }
-
-    /**
-     * Returns the module that the program declares by the given name, its own name, and not by a name that an import
-     * gives it. Only the own name names a module in a declaration with a qualified name,
-     * {@code extern func scan.foo()}, and only a module of the program can get a member there.
-     *
-     * @param name the name of the module
-     * @return the module, or empty if the program declares no module of this name before this point
-     */
-    @Nonnull
-    Optional<ModuleBinding> lookupDeclaredModule(@Nonnull final String name) {
-        if (enclosing != null) {
-            return enclosing.lookupDeclaredModule(name);
-        }
-        return Optional.ofNullable(modules.get(name));
-    }
-
-    /**
-     * Returns whether the program declares the given module, rather than an import of a module of another file
-     * making it available.
-     *
-     * @param module the module
-     * @return whether the module is a module of the program
-     */
-    boolean declaresModule(@Nonnull final ModuleBinding module) {
-        return lookupDeclaredModule(module.module().name()).filter(module::equals).isPresent();
     }
 
     /**

@@ -117,18 +117,13 @@ class FrlIrImportParsingTest {
     }
 
     @Test
-    void parseProgramImportOfAllMembersTakesMembersAtImport() {
+    void parseProgramImportOfAllMembersImportsEachMember() {
         final List<IStatementFragment> statements = parseProgram(SCAN + """
                 import com.apple.scan.*
-                extern func scan.later() -> int
-                let n = count(r: range(low: 1, high: 2))
-                let m = scan.later()""").statements();
+                let n = count(r: range(low: 1, high: 2))""").statements();
         assertThat(statements.get(2)).isEqualTo(new IImportFragment(SCAN_MODULE, null, true, null));
-        assertThat(statements.get(4)).isEqualTo(new ILetFragment("n",
+        assertThat(statements.get(3)).isEqualTo(new ILetFragment("n",
                 call(member(statements, "count"), ImmutableList.of(rangeCall(statements)))));
-        // a member that the module gets after the import has only its qualified name
-        assertThat(statements.get(5)).isEqualTo(new ILetFragment("m",
-                call((IFunctionFragment)statements.get(3), ImmutableList.of())));
     }
 
     @Test
@@ -246,8 +241,6 @@ class FrlIrImportParsingTest {
             SCAN + "extern func f(r: range)\nimport com.apple.scan.range",
             SCAN + "import com.apple.scan.range as interval\nlet r = range(low: 1, high: 2)",
             SCAN + "import com.apple.scan.range\nlet n = count(r: range(low: 1, high: 2))",
-            // an import of every member takes the members at the import
-            SCAN + "import com.apple.scan.*\nextern func scan.later() -> int\nlet n = later()",
             // a block before an import does not see what it imports
             "module a {\n    extern type range\n}\nmodule b {\n    extern func f(r: range)\n}\nimport a.range",
             // an imported name is a name of the top level, so it clashes with a declaration of the name, before or
@@ -264,11 +257,9 @@ class FrlIrImportParsingTest {
             "module a {\n    @infix(\"+\") extern func plus(_ x: int, _ y: int) -> int\n}\n"
                     + "module b {\n    @infix(\"+\") extern func add(_ x: int, _ y: int) -> int\n}\n"
                     + "import a.plus\nimport b.add as other",
-            // the other name of a module names it in a qualified name, but not after the name of the package, and
-            // not in a declaration
+            // the other name of a module names it in a qualified name, but not after the name of the package
             SCAN + "import com.apple.scan as s\nlet r = com.apple.s.range(low: 1, high: 2)",
             SCAN + "import com.apple.scan as s\nextern func f(r: com.apple.s.range)",
-            SCAN + "import com.apple.scan as s\nextern func s.later() -> int",
             SCAN + "import com.apple.scan as s\nmodule s",
             SCAN + "import com.apple.scan as s\nlet s = 1",
             SCAN + "let s = 1\nimport com.apple.scan as s",

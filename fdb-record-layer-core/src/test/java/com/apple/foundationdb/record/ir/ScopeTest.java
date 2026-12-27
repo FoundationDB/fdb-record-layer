@@ -536,9 +536,7 @@ class ScopeTest {
         root.importModule(binding, "s");
         assertThat(root.lookupModule("s")).containsSame(binding);
         assertThat(root.lookupType(ImmutableList.of("s", "range"))).contains(new IExternType(rangeOfScan, false));
-        // only the own name names the module after the name of the package, and in a declaration
-        assertThat(root.lookupDeclaredModule("s")).isEmpty();
-        assertThat(root.lookupDeclaredModule("scan")).containsSame(binding);
+        // only the own name names the module after the name of the package
         assertThat(root.lookupType(ImmutableList.of("com", "apple", "s", "range"))).isEmpty();
         assertThat(root.lookupType(ImmutableList.of("com", "apple", "scan", "range")))
                 .contains(new IExternType(rangeOfScan, false));

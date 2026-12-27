@@ -120,9 +120,10 @@ class JavaCoordinatesTest {
                     extern func scan(range: range) -> bigint
                     @java(class: "a.Others") extern func other()
                 }
-                @java(class: "com.apple.foundationdb.record.ir.Lookups") module lookups
-                extern func lookups.lookup(key: bigint) -> bigint
-                @java(method: "next") extern func lookups.successor(key: bigint) -> bigint""").statements();
+                @java(class: "com.apple.foundationdb.record.ir.Lookups") module lookups {
+                    extern func lookup(key: bigint) -> bigint
+                    @java(method: "next") extern func successor(key: bigint) -> bigint
+                }""").statements();
         // a type of a module is located as a type of the package
         assertThat(JavaCoordinates.typeClass(typeDeclaration(statements, "range")))
                 .contains("com.apple.foundationdb.record.ir.range");

@@ -63,9 +63,9 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Tests for parsing the modules of FRL-IR programs: modules with and without a block, the declarations of members
- * by qualified names, and the qualified names of types, and the fragments that {@link FrlIrFragmentVisitor} builds from
- * them. The symbolic operators, such as {@code +}, are tested in {@link FrlIrSymbolicOperatorParsingTest}.
+ * Tests for parsing the modules of FRL-IR programs: modules with and without a block, the members of their blocks,
+ * and the qualified names of types, and the fragments that {@link FrlIrFragmentVisitor} builds from them. The
+ * symbolic operators, such as {@code +}, are tested in {@link FrlIrSymbolicOperatorParsingTest}.
  */
 class FrlIrModuleParsingTest {
     private static final IType INT = new IPrimitiveType(IPrimitiveType.Kind.INT, false);
@@ -77,7 +77,7 @@ class FrlIrModuleParsingTest {
 
     /**
      * The members of the module {@code scan} in {@code package com.apple}, one of each kind, as a block of the
-     * module states them. {@link #QUALIFIED_MEMBERS} states the same members with qualified names.
+     * module states them.
      */
     private static final String BLOCK_MEMBERS = """
             package com.apple
@@ -90,21 +90,6 @@ class FrlIrModuleParsingTest {
                     extern variant <int> -> int
                     variant <bigint> -> bigint { x }
                 }
-            }""";
-
-    /**
-     * The members of {@link #BLOCK_MEMBERS}, declared by qualified names. A declaration is in the scope of its
-     * module, so it names the members before it by their simple names, as in the block.
-     */
-    private static final String QUALIFIED_MEMBERS = """
-            package com.apple
-            extern type scan.range
-            typealias scan.key = record<id: bigint>
-            extern func scan.everything() -> range
-            func scan.count(r: range) -> bigint { 42 }
-            overloaded func scan.id<T>(x: T) {
-                extern variant <int> -> int
-                variant <bigint> -> bigint { x }
             }""";
 
     /**
@@ -153,16 +138,6 @@ class FrlIrModuleParsingTest {
     }
 
     @Test
-    void parseProgramQualifiedNamesDeclareMembersOfBlock() {
-        // a declaration with a qualified name declares the member that the same declaration in the block declares, so
-        // the block is a shorter way to write the members
-        final List<IStatementFragment> qualified = parseProgram(QUALIFIED_MEMBERS).statements();
-        final IModuleBlockFragment block = (IModuleBlockFragment)parseProgram(BLOCK_MEMBERS).statements().get(1);
-        assertThat(qualified.get(0)).isEqualTo(APPLE);
-        assertThat(qualified.subList(1, qualified.size())).isEqualTo(block.members());
-    }
-
-    @Test
     void parseProgramModuleWithoutBlockDeclaresModule() {
         // a module without a block has no members, and it can be split across lines after its keyword
         assertThat(parseProgram("module scan").statements())
@@ -179,37 +154,45 @@ class FrlIrModuleParsingTest {
                         ImmutableList.of()));
     }
 
-    @Test
-    void parseProgramQualifiedDeclarationDeclaresItsModule() {
-        // if no statement before it declares the module, the first member declares it, without annotations
-        assertThat(parseProgram("extern type scan.range").statements()).containsExactly(new ITypeDeclarationFragment(
-                "range", ImmutableList.of(), null, new IModuleFragment("scan", ImmutableList.of(), null)));
-    }
-
-    @Test
-    void parseProgramQualifiedDeclarationAddsMemberToItsModule() {
-        final List<IStatementFragment> statements = parseProgram("""
-                @java(class: "a.Scans") module scan
-                extern type scan.range
-                module other {
-                    extern type range
-                }
-                extern func scan.count(r: range) -> bigint
-                extern func other.count(r: range) -> bigint""").statements();
-        final IModuleFragment scan = (IModuleFragment)statements.get(0);
-        final ITypeDeclarationFragment rangeOfScan = new ITypeDeclarationFragment("range", ImmutableList.of(), null,
-                scan);
-        final IModuleBlockFragment other = (IModuleBlockFragment)statements.get(2);
-        // a member records the module with its annotations, also after a block of another module; each count
-        // takes the range of its own module
-        assertThat(statements.get(1)).isEqualTo(rangeOfScan);
-        assertThat(statements.get(3)).isEqualTo(new IFunctionDeclarationFragment("count", ImmutableList.of(),
-                ImmutableList.of(parameter("r", new IExternType(rangeOfScan, false))), BIGINT, ImmutableList.of(),
-                null, null, scan));
-        assertThat(statements.get(4)).isEqualTo(new IFunctionDeclarationFragment("count", ImmutableList.of(),
-                ImmutableList.of(parameter("r", new IExternType((ITypeDeclarationFragment)other.members().get(0),
-                        false))), BIGINT, ImmutableList.of(), null, null, other.module()));
-        assertThat(statements.get(3)).isNotEqualTo(statements.get(4));
+    @ParameterizedTest
+    @ValueSource(strings = {
+            // each kind of declaration, at the top level, with and without a declaration of the module before it
+            "extern type scan.range",
+            "typealias scan.key = int",
+            "extern func scan.f()",
+            "func scan.f() { }",
+            "overloaded func scan.id<T>(x: T) {\n    extern variant <int> -> int\n}",
+            "module scan\nextern func scan.f()",
+            "@java(class: \"a.Scans\") module scan\nextern type scan.range",
+            // after the block of the module, and after the block of another module
+            "module scan { }\nextern func scan.f()",
+            "module other { }\nextern func scan.f()",
+            // in a block, in a function, and in a closure
+            "module scan {\n    extern type scan.range\n}",
+            "module scan { }\nmodule other {\n    extern type scan.range\n}",
+            "func f() {\n    extern type scan.range\n}",
+            "let e = { extern func scan.f() }",
+            // with the package, or with more parts
+            "package com.apple\nextern type com.apple.scan.range",
+            "extern func a.b.f()",
+            "typealias a.b.key = int",
+            "module scan {\n    extern type a.b.c\n}",
+            // a member that a later statement added would hide a function, an operator, or a type alias of the
+            // program for a template instance, but not for the check of the members at the block
+            "overloaded func eq<A, B>(_ a: A, _ b: B) {\n    extern variant <int, int> -> boolean\n}\n"
+                    + "extern func helper() -> int\nmodule scan {\n    func f<T>(_ x: T) -> int {\n"
+                    + "        let e = eq(x, x)\n        return helper()\n    }\n}\n"
+                    + "extern func scan.helper() -> string\nlet y = scan.f(1)",
+            "@infix(\"+\") extern func plus(_ a: int, _ b: int) -> int\nmodule scan { }\n"
+                    + "@infix(\"+\") extern func scan.concat(_ a: int, _ b: int) -> string",
+            "typealias key = int\nmodule scan { }\ntypealias scan.key = string",
+    })
+    void parseProgramDeclarationWithQualifiedNameFails(@Nonnull final String text) {
+        // a member of a module is declared in the block of the module, so the block holds all members
+        assertThatThrownBy(() -> parseProgram(text))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("a declaration has a simple name; a member of a module is declared in the block of the "
+                        + "module");
     }
 
     @Test
@@ -350,12 +333,10 @@ class FrlIrModuleParsingTest {
             "let e = { module scan }",
             "if true {\n    module scan\n}",
             "module scan {\n    module inner\n}",
-            // a program declares a module once, and the first member with a qualified name declares it if no
-            // statement before it does
+            // a program declares a module once
             "module scan\nmodule scan",
             "module scan { }\nmodule scan { }",
-            "extern type scan.range\nmodule scan",
-            "extern type scan.range\nmodule scan { }",
+            "module scan\nmodule scan { }",
             // the block of a module contains only declarations and definitions of types and functions
             "module scan {\n    let x = 1\n}",
             "module scan {\n    42\n}",
@@ -364,25 +345,14 @@ class FrlIrModuleParsingTest {
             "module scan {\n    if true { }\n}",
             "module scan {\n    return\n}",
             "module scan {\n    yield 1\n}",
-            // a member has a simple name in the block, and only a statement of a program has a qualified name
-            "module scan {\n    extern type scan.range\n}",
-            "module scan { }\nmodule other {\n    extern type scan.range\n}",
-            "func f() {\n    extern type scan.range\n}",
-            "let e = { extern func scan.f() }",
-            // a qualified declaration name has two parts: the package of a member is the package of the program
-            "package com.apple\nextern type com.apple.scan.range",
-            "extern func a.b.f()",
-            "typealias a.b.key = int",
-            "module scan {\n    extern type a.b.c\n}",
             // a variant is in the block of its overloaded function, also in a module
             "module scan {\n    overloaded func id<T>(x: T) {\n        extern variant <int> -> int\n    }\n"
                     + "    extern variant <bigint> -> bigint\n}",
             // a module declares a name once among its types and once among its functions
             "module scan {\n    extern type range\n    extern type range\n}",
-            "module scan {\n    extern type range\n}\ntypealias scan.range = int",
             "module scan {\n    extern func f()\n    func f() { }\n}",
             // at the top level, a module and a type, a function, or a variable cannot have the same name, in either
-            // order of declaration, also if a declaration with a qualified name declares the module
+            // order of declaration
             "extern type scan\nmodule scan { }",
             "module scan { }\nextern type scan",
             "typealias scan = int\nmodule scan",
@@ -392,7 +362,6 @@ class FrlIrModuleParsingTest {
             "overloaded func scan<T>(x: T) {\n    extern variant <int> -> int\n}\nmodule scan",
             "let scan = 1\nmodule scan",
             "module scan\nlet scan = 1",
-            "extern type scan\nextern type scan.range",
             // FRL-IR declares the alias stopReason at the top level
             "module stopReason",
             // an @infix or @prefix annotation is on a function
