@@ -35,8 +35,10 @@ import com.apple.foundationdb.relational.jdbc.grpc.v1.column.VectorMetadata;
 import com.google.protobuf.ByteString;
 
 import javax.annotation.Nonnull;
+import javax.annotation.Nullable;
 import java.sql.Array;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -83,7 +85,10 @@ public class ParameterHelper {
                 .build();
     }
 
-    public static Parameter ofString(String s) {
+    public static Parameter ofString(@Nullable String s) {
+        if (s == null) {
+            return ofNull(Types.VARCHAR);
+        }
         return Parameter.newBuilder()
                 .setMetadata(ParameterMetadata.newBuilder()
                         .setType(Type.STRING))
@@ -91,7 +96,10 @@ public class ParameterHelper {
                 .build();
     }
 
-    public static Parameter ofUUID(UUID id) {
+    public static Parameter ofUUID(@Nullable UUID id) {
+        if (id == null) {
+            return ofNull(Types.OTHER);
+        }
         return Parameter.newBuilder()
                 .setMetadata(ParameterMetadata.newBuilder()
                         .setType(Type.UUID))
@@ -127,7 +135,10 @@ public class ParameterHelper {
         throw new SQLException("unexpected vector type " + vector.getClass());
     }
 
-    public static Parameter ofBytes(byte[] bytes) {
+    public static Parameter ofBytes(@Nullable byte[] bytes) {
+        if (bytes == null) {
+            return ofNull(Types.BINARY);
+        }
         return Parameter.newBuilder()
                 .setMetadata(ParameterMetadata.newBuilder()
                         .setType(Type.BYTES))
@@ -143,7 +154,10 @@ public class ParameterHelper {
                 .build();
     }
 
-    public static Parameter ofArray(final Array a) throws SQLException {
+    public static Parameter ofArray(@Nullable final Array a) throws SQLException {
+        if (a == null) {
+            return ofNull(Types.ARRAY);
+        }
         List<Column> elements = new ArrayList<>();
         if (a instanceof JDBCArrayImpl) {
             // we can shortcut the process and use the existing columns
