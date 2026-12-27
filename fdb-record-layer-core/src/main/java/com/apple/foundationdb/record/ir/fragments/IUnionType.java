@@ -263,7 +263,8 @@ public final class IUnionType implements IType {
         if (this == other) {
             return true;
         }
-        return other instanceof IUnionType that && isNullable == that.isNullable
+        return other instanceof IUnionType that && hashCode() == that.hashCode()
+                && isNullable == that.isNullable
                 && Objects.equals(discriminator, that.discriminator) && taggedMembers.equals(that.taggedMembers)
                 && memberTypes.equals(that.memberTypes);
     }

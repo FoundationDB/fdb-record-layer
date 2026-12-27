@@ -73,7 +73,8 @@ public final class IReturnFragment implements IStatementFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IReturnFragment that && Objects.equals(value, that.value);
+        return other instanceof IReturnFragment that && hashCode() == that.hashCode()
+                && Objects.equals(value, that.value);
     }
 
     @Override

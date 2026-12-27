@@ -84,7 +84,8 @@ public final class IBlockStatementFragment implements IControlFlowFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IBlockStatementFragment that && block.equals(that.block);
+        return other instanceof IBlockStatementFragment that && hashCode() == that.hashCode()
+                && block.equals(that.block);
     }
 
     @Override

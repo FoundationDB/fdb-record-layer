@@ -75,7 +75,8 @@ public final class IYieldBreakFragment implements IStatementFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IYieldBreakFragment that && Objects.equals(reason, that.reason);
+        return other instanceof IYieldBreakFragment that && hashCode() == that.hashCode()
+                && Objects.equals(reason, that.reason);
     }
 
     @Override

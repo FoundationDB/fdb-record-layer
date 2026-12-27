@@ -71,6 +71,9 @@ class FrlIrLibraryTest {
             + "statement, imports, modules, and declarations and definitions of types and functions";
     private static final String MODULE_IN_TWO_FILES = "a module belongs to one file, so two files cannot declare "
             + "modules of the same fully qualified name";
+    private static final String FUNCTION_OUTSIDE_MODULE = "a file of a library can declare an overloaded function, a "
+            + "variant, or a template only in a module, so that the module and the name identify the function in "
+            + "the library";
     private static final String MODULE_IS_PACKAGE = "a module and a package cannot have the same fully qualified "
             + "name, and the name of a package cannot start with the name of a module";
     private static final String IMPORT_CYCLE = "the imports of the files of a library cannot form a cycle, because a "
@@ -206,6 +209,36 @@ class FrlIrLibraryTest {
                 "com/apple/Logic.frlir", LOGIC,
                 "com/apple/More.frlir", "package com.apple\nmodule Logic")))
                 .hasMessage(message("com/apple/More.frlir", "com/apple/Logic.frlir", MODULE_IN_TWO_FILES));
+    }
+
+    @Test
+    void loadOverloadedFunctionOrTemplateOutsideModuleFails() throws IOException {
+        // outside a module, the identity of a variant or of a template instance has no module, so two files, or a file
+        // and a script, could declare functions with the same identity
+        assertThatThrownBy(() -> load(ImmutableMap.of("com/apple/Logic.frlir", LOGIC
+                + "overloaded func q<A>(_ x: A)\nextern variant func q<int>(_ x: int) -> int")))
+                .hasMessage(message("com/apple/Logic.frlir", null, FUNCTION_OUTSIDE_MODULE));
+        final String eq = """
+                package com.apple
+                module Logic {
+                    overloaded func eq<A, B>(_ a: A, _ b: B)
+                    extern variant func eq<int, int>(_ a: int, _ b: int) -> boolean
+                }
+                """;
+        assertThatThrownBy(() -> load(ImmutableMap.of("com/apple/Logic.frlir",
+                eq + "func same<T>(_ a: T, _ b: T) -> boolean { Logic.eq(a, b) }")))
+                .hasMessage(message("com/apple/Logic.frlir", null, FUNCTION_OUTSIDE_MODULE));
+        // in a module, both are allowed, and so is a generic function outside a module that is not a template
+        final FrlIrLibrary library = load(ImmutableMap.of("com/apple/Logic.frlir", """
+                package com.apple
+                module Logic {
+                    overloaded func eq<A, B>(_ a: A, _ b: B)
+                    extern variant func eq<int, int>(_ a: int, _ b: int) -> boolean
+                    func same<T>(_ a: T, _ b: T) -> boolean { eq(a, b) }
+                }
+                func id<T>(_ x: T) -> T { x }
+                """));
+        assertThat(library.programs()).hasSize(1);
     }
 
     @Test

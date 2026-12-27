@@ -129,7 +129,8 @@ public final class ISwitchFragment implements IControlFlowFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof ISwitchFragment that && value.equals(that.value) && cases.equals(that.cases)
+        return other instanceof ISwitchFragment that && hashCode() == that.hashCode()
+                && value.equals(that.value) && cases.equals(that.cases)
                 && Objects.equals(defaultBlock, that.defaultBlock);
     }
 
@@ -193,7 +194,8 @@ public final class ISwitchFragment implements IControlFlowFragment {
             if (this == other) {
                 return true;
             }
-            return other instanceof Case that && values.equals(that.values) && body.equals(that.body);
+            return other instanceof Case that && hashCode() == that.hashCode()
+                    && values.equals(that.values) && body.equals(that.body);
         }
 
         @Override

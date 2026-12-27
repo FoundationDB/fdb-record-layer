@@ -91,8 +91,8 @@ public final class IArrayConstructorFragment implements IExpressionFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IArrayConstructorFragment that && type.equals(that.type)
-                && elements.equals(that.elements);
+        return other instanceof IArrayConstructorFragment that && hashCode() == that.hashCode()
+                && type.equals(that.type) && elements.equals(that.elements);
     }
 
     @Override

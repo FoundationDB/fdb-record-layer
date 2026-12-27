@@ -102,7 +102,8 @@ public final class INarrowingFragment implements IExpressionFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof INarrowingFragment that && value.equals(that.value) && token.equals(that.token);
+        return other instanceof INarrowingFragment that && hashCode() == that.hashCode()
+                && value.equals(that.value) && token.equals(that.token);
     }
 
     @Override

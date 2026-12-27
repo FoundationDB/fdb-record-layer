@@ -149,7 +149,8 @@ public final class IRecordConstructorFragment implements IExpressionFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IRecordConstructorFragment that && type.equals(that.type) && fields.equals(that.fields);
+        return other instanceof IRecordConstructorFragment that && hashCode() == that.hashCode()
+                && type.equals(that.type) && fields.equals(that.fields);
     }
 
     @Override
@@ -272,8 +273,8 @@ public final class IRecordConstructorFragment implements IExpressionFragment {
             if (this == other) {
                 return true;
             }
-            return other instanceof Field that && value.equals(that.value) && name.equals(that.name)
-                    && number.equals(that.number);
+            return other instanceof Field that && hashCode() == that.hashCode()
+                    && value.equals(that.value) && name.equals(that.name) && number.equals(that.number);
         }
 
         @Override

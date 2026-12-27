@@ -38,33 +38,36 @@ import java.util.function.Supplier;
  * definition, see {@link IProgramFragment#definitions()}.
  *
  * <p>A reference can name a function by its identity before the definition of the function exists: a template
- * instance can refer to itself from its own body. An identity has one of three owners:</p>
+ * instance can refer to itself from its own body.</p>
+ *
+ * <p>An identity has four parts: the fully qualified name of the module of the function, or none outside a module;
+ * the name of the function; the key of the function if it is a variant; and the type arguments if it is a template
+ * instance. These parts identify one function, because the checker allows a function with an identity only where
+ * they are unique:</p>
  *
  * <ul>
- *     <li>A member of a module: the fully qualified name of the module, the name of the function, and the key of the
- *     function if it is a variant. A module has one member of a name, and one variant of a key.</li>
- *     <li>A variant outside a module: the overloaded function and the key of the variant. The overloaded function is
- *     declared before its variants, and no two variants of one overloaded function have the same key.</li>
- *     <li>A template outside a module that is not a variant: the template itself.</li>
+ *     <li>A module has one member of a name, an overloaded function has one variant of a key, and a module belongs to
+ *     one file.</li>
+ *     <li>The top level of a program declares a name only once. A block cannot declare an overloaded function or a
+ *     template, and a variant is declared in the scope of its overloaded function. So each variant and each template
+ *     is at the top level of a program or in a module.</li>
+ *     <li>A file of a library declares overloaded functions, variants, and templates only in modules. So two files of
+ *     a library, or a file and a script, cannot declare two functions with the same identity.</li>
  * </ul>
  *
- * <p>Outside a module, a name does not identify a function: a body can declare a name again, and two files can each
- * declare a function of the same name that only the file can use. So the identity compares the overloaded function
- * or the template as the same object, as two templates are equal only if they are the same object, see
- * {@link IFunctionTemplateFragment}. Its hash code comes from their hash codes, which are stable.</p>
+ * <p>The identity is a value: two identities are equal if their parts are equal. {@link #equals} compares the hash
+ * codes first, which are memoized, and then the parts. No part is a fragment, so no part is compared as an
+ * object.</p>
  *
  * <p>The identity of a template instance is the identity of its template, together with the type arguments of the
  * instance, see {@link #instance}. Example: the instance of {@code variant<T> func q<T?>(_ x: T?) -> int} for
- * {@code int} is the overloaded function {@code q}, the key {@code T?}, and the type argument {@code int}.</p>
+ * {@code int} is the function {@code q} outside a module, with the key {@code T?} and the type argument
+ * {@code int}.</p>
  */
 @API(API.Status.EXPERIMENTAL)
 public final class IFunctionIdentityFragment implements IFragment {
     @Nullable
     private final ImmutableList<String> module;
-    @Nullable
-    private final IOverloadedFunctionFragment overloadedFunction;
-    @Nullable
-    private final IFunctionTemplateFragment template;
     @Nonnull
     private final String name;
     @Nonnull
@@ -74,14 +77,10 @@ public final class IFunctionIdentityFragment implements IFragment {
     @Nonnull
     private final Supplier<Integer> hashCodeSupplier = Suppliers.memoize(this::computeHashCode);
 
-    private IFunctionIdentityFragment(@Nullable final ImmutableList<String> module,
-                                      @Nullable final IOverloadedFunctionFragment overloadedFunction,
-                                      @Nullable final IFunctionTemplateFragment template, @Nonnull final String name,
+    private IFunctionIdentityFragment(@Nullable final ImmutableList<String> module, @Nonnull final String name,
                                       @Nonnull final ImmutableList<IType> key,
                                       @Nonnull final ImmutableList<IType> typeArguments) {
         this.module = module;
-        this.overloadedFunction = overloadedFunction;
-        this.template = template;
         this.name = Objects.requireNonNull(name);
         this.key = key;
         this.typeArguments = typeArguments;
@@ -117,18 +116,8 @@ public final class IFunctionIdentityFragment implements IFragment {
         final ImmutableList<IType> key = function.variant()
                 .map(variant -> ImmutableList.copyOf(variant.typeArguments()))
                 .orElse(ImmutableList.of());
-        final Optional<IModuleFragment> module = function.module();
-        if (module.isPresent()) {
-            return new IFunctionIdentityFragment(module.get().fullyQualifiedName(), null, null, function.name(), key,
-                    ImmutableList.of());
-        }
-        final Optional<IOverloadedFunctionFragment.Variant> variant = function.variant();
-        if (variant.isPresent()) {
-            return new IFunctionIdentityFragment(null, variant.get().overloadedFunction(), null, function.name(), key,
-                    ImmutableList.of());
-        }
-        return new IFunctionIdentityFragment(null, null, (IFunctionTemplateFragment)function, function.name(), key,
-                ImmutableList.of());
+        return new IFunctionIdentityFragment(function.module().map(IModuleFragment::fullyQualifiedName).orElse(null),
+                function.name(), key, ImmutableList.of());
     }
 
     /**
@@ -144,8 +133,7 @@ public final class IFunctionIdentityFragment implements IFragment {
     public IFunctionIdentityFragment instance(@Nonnull final List<IType> typeArguments) {
         Preconditions.checkArgument(this.typeArguments.isEmpty(), "an instance of a template is not a template");
         Preconditions.checkArgument(!typeArguments.isEmpty(), "a template has at least one type parameter");
-        return new IFunctionIdentityFragment(module, overloadedFunction, template, name, key,
-                ImmutableList.copyOf(typeArguments));
+        return new IFunctionIdentityFragment(module, name, key, ImmutableList.copyOf(typeArguments));
     }
 
     /**
@@ -155,22 +143,6 @@ public final class IFunctionIdentityFragment implements IFragment {
     @Nonnull
     public Optional<List<String>> module() {
         return Optional.ofNullable(module);
-    }
-
-    /**
-     * {@return the overloaded function of a variant outside a module, or empty for another function}
-     */
-    @Nonnull
-    public Optional<IOverloadedFunctionFragment> overloadedFunction() {
-        return Optional.ofNullable(overloadedFunction);
-    }
-
-    /**
-     * {@return the template outside a module that is not a variant, or empty for another function}
-     */
-    @Nonnull
-    public Optional<IFunctionTemplateFragment> template() {
-        return Optional.ofNullable(template);
     }
 
     /**
@@ -211,10 +183,10 @@ public final class IFunctionIdentityFragment implements IFragment {
         if (this == other) {
             return true;
         }
-        // the overloaded function and the template are compared as objects, see the class comment
-        return other instanceof IFunctionIdentityFragment that && Objects.equals(module, that.module)
-                && overloadedFunction == that.overloadedFunction && template == that.template
-                && name.equals(that.name) && key.equals(that.key) && typeArguments.equals(that.typeArguments);
+        // the hash codes are memoized: if they differ, the identities differ, and the parts are not compared
+        return other instanceof IFunctionIdentityFragment that && hashCode() == that.hashCode()
+                && Objects.equals(module, that.module) && name.equals(that.name) && key.equals(that.key)
+                && typeArguments.equals(that.typeArguments);
     }
 
     @Override
@@ -223,21 +195,13 @@ public final class IFunctionIdentityFragment implements IFragment {
     }
 
     private int computeHashCode() {
-        return Objects.hash("function identity", module, overloadedFunction, template, name, key, typeArguments);
+        return Objects.hash("function identity", module, name, key, typeArguments);
     }
 
     @Nonnull
     @Override
     public String toString() {
-        final String owner;
-        if (module != null) {
-            owner = "module=" + module;
-        } else if (overloadedFunction != null) {
-            owner = "overloadedFunction=" + overloadedFunction.name();
-        } else {
-            owner = "template=" + Objects.requireNonNull(template).name();
-        }
-        return "IFunctionIdentityFragment[" + owner + ", name=" + name + ", key=" + key + ", typeArguments="
-                + typeArguments + "]";
+        return "IFunctionIdentityFragment[module=" + (module == null ? "none" : module) + ", name=" + name + ", key="
+                + key + ", typeArguments=" + typeArguments + "]";
     }
 }

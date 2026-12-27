@@ -105,7 +105,8 @@ public final class IIfFragment implements IControlFlowFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IIfFragment that && condition.equals(that.condition)
+        return other instanceof IIfFragment that && hashCode() == that.hashCode()
+                && condition.equals(that.condition)
                 && thenBlock.equals(that.thenBlock) && Objects.equals(elseBlock, that.elseBlock);
     }
 

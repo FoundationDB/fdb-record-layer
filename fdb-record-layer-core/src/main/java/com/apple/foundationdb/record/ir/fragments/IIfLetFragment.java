@@ -126,7 +126,8 @@ public final class IIfLetFragment implements IControlFlowFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IIfLetFragment that && variable.equals(that.variable) && value.equals(that.value)
+        return other instanceof IIfLetFragment that && hashCode() == that.hashCode()
+                && variable.equals(that.variable) && value.equals(that.value)
                 && thenBlock.equals(that.thenBlock) && Objects.equals(elseBlock, that.elseBlock);
     }
 

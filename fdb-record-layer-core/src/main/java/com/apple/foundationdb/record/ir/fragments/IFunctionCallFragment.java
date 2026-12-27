@@ -124,8 +124,8 @@ public final class IFunctionCallFragment implements IExpressionFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IFunctionCallFragment that && callee.equals(that.callee)
-                && arguments.equals(that.arguments);
+        return other instanceof IFunctionCallFragment that && hashCode() == that.hashCode()
+                && callee.equals(that.callee) && arguments.equals(that.arguments);
     }
 
     @Override

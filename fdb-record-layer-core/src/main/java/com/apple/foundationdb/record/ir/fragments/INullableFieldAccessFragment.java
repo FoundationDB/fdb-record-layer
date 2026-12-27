@@ -115,8 +115,8 @@ public final class INullableFieldAccessFragment implements IExpressionFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof INullableFieldAccessFragment that && record.equals(that.record)
-                && ordinal == that.ordinal;
+        return other instanceof INullableFieldAccessFragment that && hashCode() == that.hashCode()
+                && record.equals(that.record) && ordinal == that.ordinal;
     }
 
     @Override

@@ -95,7 +95,8 @@ public final class ISubscriptFragment implements IExpressionFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof ISubscriptFragment that && array.equals(that.array) && index.equals(that.index);
+        return other instanceof ISubscriptFragment that && hashCode() == that.hashCode()
+                && array.equals(that.array) && index.equals(that.index);
     }
 
     @Override

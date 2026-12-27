@@ -75,7 +75,8 @@ public final class IVariableReferenceFragment implements IExpressionFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IVariableReferenceFragment that && name.equals(that.name) && type.equals(that.type);
+        return other instanceof IVariableReferenceFragment that && hashCode() == that.hashCode()
+                && name.equals(that.name) && type.equals(that.type);
     }
 
     @Override

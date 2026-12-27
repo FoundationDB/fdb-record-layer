@@ -100,7 +100,8 @@ public final class IResolvedForFragment implements IControlFlowFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IResolvedForFragment that && sequence.equals(that.sequence) && body.equals(that.body);
+        return other instanceof IResolvedForFragment that && hashCode() == that.hashCode()
+                && sequence.equals(that.sequence) && body.equals(that.body);
     }
 
     @Override

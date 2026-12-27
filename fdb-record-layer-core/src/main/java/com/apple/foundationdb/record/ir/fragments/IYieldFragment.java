@@ -70,7 +70,8 @@ public final class IYieldFragment implements IStatementFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IYieldFragment that && value.equals(that.value);
+        return other instanceof IYieldFragment that && hashCode() == that.hashCode()
+                && value.equals(that.value);
     }
 
     @Override

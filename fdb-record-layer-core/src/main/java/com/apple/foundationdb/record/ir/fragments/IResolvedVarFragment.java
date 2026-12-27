@@ -83,8 +83,8 @@ public final class IResolvedVarFragment implements IStatementFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IResolvedVarFragment that && type.equals(that.type)
-                && expression.equals(that.expression);
+        return other instanceof IResolvedVarFragment that && hashCode() == that.hashCode()
+                && type.equals(that.type) && expression.equals(that.expression);
     }
 
     @Override

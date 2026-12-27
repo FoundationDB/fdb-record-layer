@@ -90,7 +90,8 @@ public final class IEnumType implements IType {
         if (this == other) {
             return true;
         }
-        return other instanceof IEnumType that && isNullable == that.isNullable && values.equals(that.values);
+        return other instanceof IEnumType that && hashCode() == that.hashCode()
+                && isNullable == that.isNullable && values.equals(that.values);
     }
 
     @Override
@@ -151,7 +152,8 @@ public final class IEnumType implements IType {
             if (this == other) {
                 return true;
             }
-            return other instanceof Value that && name.equals(that.name) && number == that.number;
+            return other instanceof Value that && hashCode() == that.hashCode()
+                    && name.equals(that.name) && number == that.number;
         }
 
         @Override

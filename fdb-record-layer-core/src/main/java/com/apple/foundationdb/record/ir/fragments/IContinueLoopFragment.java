@@ -53,11 +53,13 @@ public final class IContinueLoopFragment implements IStatementFragment {
 
     @Override
     public boolean equals(final Object other) {
+        // a continue of a loop has no parts, so only the kind is compared
         return other instanceof IContinueLoopFragment;
     }
 
     @Override
     public int hashCode() {
+        // the constant alone, not Objects.hash("continue loop"): an exception that IFragment#hashCode documents
         return "continue loop".hashCode();
     }
 

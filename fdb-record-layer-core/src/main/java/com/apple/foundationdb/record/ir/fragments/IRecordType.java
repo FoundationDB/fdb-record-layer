@@ -117,7 +117,8 @@ public final class IRecordType implements IType {
         if (this == other) {
             return true;
         }
-        return other instanceof IRecordType that && isNullable == that.isNullable && fields.equals(that.fields);
+        return other instanceof IRecordType that && hashCode() == that.hashCode()
+                && isNullable == that.isNullable && fields.equals(that.fields);
     }
 
     @Override
@@ -233,8 +234,8 @@ public final class IRecordType implements IType {
             if (this == other) {
                 return true;
             }
-            return other instanceof Field that && type.equals(that.type) && name.equals(that.name)
-                    && number.equals(that.number);
+            return other instanceof Field that && hashCode() == that.hashCode()
+                    && type.equals(that.type) && name.equals(that.name) && number.equals(that.number);
         }
 
         @Override

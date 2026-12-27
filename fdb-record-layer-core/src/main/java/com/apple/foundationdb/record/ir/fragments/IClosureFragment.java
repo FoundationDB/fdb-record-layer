@@ -115,8 +115,8 @@ public final class IClosureFragment implements IExpressionFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IClosureFragment that && parameters.equals(that.parameters)
-                && resultType.equals(that.resultType) && body.equals(that.body);
+        return other instanceof IClosureFragment that && hashCode() == that.hashCode()
+                && parameters.equals(that.parameters) && resultType.equals(that.resultType) && body.equals(that.body);
     }
 
     @Override
@@ -179,7 +179,8 @@ public final class IClosureFragment implements IExpressionFragment {
             if (this == other) {
                 return true;
             }
-            return other instanceof Parameter that && name.equals(that.name) && type.equals(that.type);
+            return other instanceof Parameter that && hashCode() == that.hashCode()
+                    && name.equals(that.name) && type.equals(that.type);
         }
 
         @Override

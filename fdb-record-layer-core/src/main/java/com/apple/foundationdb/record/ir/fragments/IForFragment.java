@@ -113,8 +113,8 @@ public final class IForFragment implements IControlFlowFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IForFragment that && variable.equals(that.variable) && sequence.equals(that.sequence)
-                && body.equals(that.body);
+        return other instanceof IForFragment that && hashCode() == that.hashCode()
+                && variable.equals(that.variable) && sequence.equals(that.sequence) && body.equals(that.body);
     }
 
     @Override

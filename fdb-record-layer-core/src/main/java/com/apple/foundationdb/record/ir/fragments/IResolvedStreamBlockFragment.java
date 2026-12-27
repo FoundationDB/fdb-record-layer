@@ -125,8 +125,8 @@ public final class IResolvedStreamBlockFragment implements IExpressionFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IResolvedStreamBlockFragment that && elementType.equals(that.elementType)
-                && body.equals(that.body) && captures.equals(that.captures);
+        return other instanceof IResolvedStreamBlockFragment that && hashCode() == that.hashCode()
+                && elementType.equals(that.elementType) && body.equals(that.body) && captures.equals(that.captures);
     }
 
     @Override

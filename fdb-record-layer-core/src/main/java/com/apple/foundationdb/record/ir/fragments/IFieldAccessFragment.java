@@ -101,7 +101,8 @@ public final class IFieldAccessFragment implements IExpressionFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IFieldAccessFragment that && record.equals(that.record) && ordinal == that.ordinal;
+        return other instanceof IFieldAccessFragment that && hashCode() == that.hashCode()
+                && record.equals(that.record) && ordinal == that.ordinal;
     }
 
     @Override

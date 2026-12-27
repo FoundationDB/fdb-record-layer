@@ -85,8 +85,8 @@ public final class IResolvedBlockFragment implements IBlockFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IResolvedBlockFragment that && statements.equals(that.statements)
-                && slotCount == that.slotCount;
+        return other instanceof IResolvedBlockFragment that && hashCode() == that.hashCode()
+                && statements.equals(that.statements) && slotCount == that.slotCount;
     }
 
     @Override

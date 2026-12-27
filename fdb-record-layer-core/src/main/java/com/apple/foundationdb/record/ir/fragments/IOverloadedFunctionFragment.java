@@ -254,7 +254,8 @@ public final class IOverloadedFunctionFragment implements IStatementFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IOverloadedFunctionFragment that && name.equals(that.name)
+        return other instanceof IOverloadedFunctionFragment that && hashCode() == that.hashCode()
+                && name.equals(that.name)
                 && typeParameters.equals(that.typeParameters) && parameters.equals(that.parameters)
                 && annotations.equals(that.annotations) && Objects.equals(module, that.module);
     }
@@ -458,7 +459,8 @@ public final class IOverloadedFunctionFragment implements IStatementFragment {
             if (this == other) {
                 return true;
             }
-            return other instanceof Variant that && overloadedFunction.equals(that.overloadedFunction)
+            return other instanceof Variant that && hashCode() == that.hashCode()
+                    && overloadedFunction.equals(that.overloadedFunction)
                     && typeParameters.equals(that.typeParameters) && typeArguments.equals(that.typeArguments);
         }
 

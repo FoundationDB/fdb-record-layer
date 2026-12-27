@@ -148,8 +148,8 @@ public final class IProgramFragment implements IFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IProgramFragment that && statements.equals(that.statements)
-                && definitions.equals(that.definitions);
+        return other instanceof IProgramFragment that && hashCode() == that.hashCode()
+                && statements.equals(that.statements) && definitions.equals(that.definitions);
     }
 
     @Override

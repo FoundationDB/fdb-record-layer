@@ -80,8 +80,8 @@ public final class IResolvedCaptureReferenceFragment implements IResolvedReferen
         if (this == other) {
             return true;
         }
-        return other instanceof IResolvedCaptureReferenceFragment that && type.equals(that.type)
-                && index == that.index;
+        return other instanceof IResolvedCaptureReferenceFragment that && hashCode() == that.hashCode()
+                && type.equals(that.type) && index == that.index;
     }
 
     @Override

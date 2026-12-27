@@ -92,7 +92,8 @@ public final class IWhileFragment implements IControlFlowFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IWhileFragment that && condition.equals(that.condition) && body.equals(that.body);
+        return other instanceof IWhileFragment that && hashCode() == that.hashCode()
+                && condition.equals(that.condition) && body.equals(that.body);
     }
 
     @Override

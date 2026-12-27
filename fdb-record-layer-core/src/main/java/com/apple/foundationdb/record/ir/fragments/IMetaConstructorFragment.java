@@ -81,7 +81,8 @@ public final class IMetaConstructorFragment implements IExpressionFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IMetaConstructorFragment that && typeArgument.equals(that.typeArgument);
+        return other instanceof IMetaConstructorFragment that && hashCode() == that.hashCode()
+                && typeArgument.equals(that.typeArgument);
     }
 
     @Override

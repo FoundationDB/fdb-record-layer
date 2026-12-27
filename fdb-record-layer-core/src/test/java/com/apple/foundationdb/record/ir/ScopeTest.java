@@ -357,6 +357,24 @@ class ScopeTest {
     }
 
     @Test
+    void declareOverloadedFunctionInBlockFails() {
+        // only the top level of a program and a module declare a name once, so only they can declare an overloaded
+        // function, and with it its variants
+        final Scope root = Scope.root();
+        assertThat(root.isTopLevelOrModule()).isTrue();
+        assertThat(root.enterStatement(new TypeInference()).isTopLevelOrModule()).isTrue();
+        final Scope module = root.enterModule(root.declareModule(new IModuleFragment("scan", ImmutableList.of(), null)));
+        assertThat(module.isTopLevelOrModule()).isTrue();
+        assertThat(module.enterClosure().isTopLevelOrModule()).isFalse();
+        final Scope block = root.enterBlock();
+        assertThat(block.isTopLevelOrModule()).isFalse();
+        assertThatThrownBy(() -> block.declareOverloadedFunction(OVERLOADED_ID))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(Scope.OVERLOADED_FUNCTION_PLACE);
+        assertThat(module.declareOverloadedFunction(OVERLOADED_ID).function()).isEqualTo(OVERLOADED_ID);
+    }
+
+    @Test
     void declareVariantOutsideScopeOfOverloadedFunctionFails() {
         final Scope outer = Scope.root();
         outer.declareOverloadedFunction(OVERLOADED_ID);
@@ -379,10 +397,11 @@ class ScopeTest {
     @Test
     void lookupSymbolicOperatorInnerDeclarationHidesOuterOne() {
         final Scope outer = Scope.root();
-        final Scope.FunctionBinding outerFunction = outer.declareFunction(function("plus", INT));
+        // an overloaded function can be the function of an operator; only the top level and a module declare one
+        final Scope.OverloadedFunctionBinding outerFunction = outer.declareOverloadedFunction(OVERLOADED_ID);
         outer.declareSymbolicOperator(SymbolicOperator.ADD, outerFunction);
         final Scope inner = outer.enterBlock();
-        final Scope.OverloadedFunctionBinding innerFunction = inner.declareOverloadedFunction(OVERLOADED_ID);
+        final Scope.FunctionBinding innerFunction = inner.declareFunction(function("plus", INT));
         inner.declareSymbolicOperator(SymbolicOperator.ADD, innerFunction);
         assertThat(inner.lookupSymbolicOperator(SymbolicOperator.ADD)).containsSame(innerFunction);
         assertThat(inner.exit().lookupSymbolicOperator(SymbolicOperator.ADD)).containsSame(outerFunction);

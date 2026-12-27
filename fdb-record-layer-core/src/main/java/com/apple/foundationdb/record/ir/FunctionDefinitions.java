@@ -32,8 +32,7 @@ import com.google.common.collect.ImmutableMap;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
-import java.util.Collections;
-import java.util.IdentityHashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -83,7 +82,7 @@ final class FunctionDefinitions {
 
     /**
      * Keeps a definition under its identity. Each identity identifies one definition, so a second registration of an
-     * identity must give the same definition, as two references to one template instance do.
+     * identity must give an equal definition, as two references to one template instance do.
      *
      * @param identity the identity
      * @param definition the definition that the identity identifies
@@ -92,7 +91,7 @@ final class FunctionDefinitions {
                   @Nonnull final IFunctionDefinitionFragment definition) {
         final Optional<IFunctionDefinitionFragment> known = lookup(identity);
         if (known.isPresent()) {
-            Verify.verify(known.get() == definition, "one identity identifies one definition");
+            Verify.verify(known.get().equals(definition), "one identity identifies one definition");
             return;
         }
         definitions.put(identity, definition);
@@ -139,8 +138,12 @@ final class FunctionDefinitions {
     private final class TableCollector extends FragmentRewriter {
         @Nonnull
         private final Map<IFunctionIdentityFragment, IFunctionDefinitionFragment> table = new LinkedHashMap<>();
+        /**
+         * The definitions whose bodies the walk has walked. Two equal definitions have equal references, so the walk
+         * walks only one of them.
+         */
         @Nonnull
-        private final Set<IFunctionDefinitionFragment> walked = Collections.newSetFromMap(new IdentityHashMap<>());
+        private final Set<IFunctionDefinitionFragment> walked = new HashSet<>();
 
         private void collect(@Nonnull final List<IStatementFragment> statements) {
             rewriteStatements(statements);

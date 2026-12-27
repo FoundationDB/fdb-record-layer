@@ -92,7 +92,8 @@ public final class ITagsConstructorFragment implements IExpressionFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof ITagsConstructorFragment that && type.equals(that.type) && tags.equals(that.tags);
+        return other instanceof ITagsConstructorFragment that && hashCode() == that.hashCode()
+                && type.equals(that.type) && tags.equals(that.tags);
     }
 
     @Override

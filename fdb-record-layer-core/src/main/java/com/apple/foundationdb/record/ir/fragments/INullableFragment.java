@@ -99,7 +99,8 @@ public final class INullableFragment implements IExpressionFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof INullableFragment that && expression.equals(that.expression);
+        return other instanceof INullableFragment that && hashCode() == that.hashCode()
+                && expression.equals(that.expression);
     }
 
     @Override

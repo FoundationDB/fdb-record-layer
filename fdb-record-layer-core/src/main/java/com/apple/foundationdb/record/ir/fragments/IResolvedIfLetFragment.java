@@ -112,7 +112,8 @@ public final class IResolvedIfLetFragment implements IControlFlowFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IResolvedIfLetFragment that && value.equals(that.value)
+        return other instanceof IResolvedIfLetFragment that && hashCode() == that.hashCode()
+                && value.equals(that.value)
                 && thenBlock.equals(that.thenBlock) && Objects.equals(elseBlock, that.elseBlock);
     }
 

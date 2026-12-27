@@ -79,7 +79,8 @@ public final class IStreamType implements IType {
         if (this == other) {
             return true;
         }
-        return other instanceof IStreamType that && elementType.equals(that.elementType);
+        return other instanceof IStreamType that && hashCode() == that.hashCode()
+                && elementType.equals(that.elementType);
     }
 
     @Override

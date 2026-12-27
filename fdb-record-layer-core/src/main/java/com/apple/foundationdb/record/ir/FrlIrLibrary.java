@@ -22,6 +22,9 @@ package com.apple.foundationdb.record.ir;
 
 import com.apple.foundationdb.annotation.API;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
+import com.apple.foundationdb.record.ir.fragments.IFunctionFragment;
+import com.apple.foundationdb.record.ir.fragments.IFunctionTemplateFragment;
+import com.apple.foundationdb.record.ir.fragments.IOverloadedFunctionFragment;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IStreamType;
@@ -105,6 +108,19 @@ public final class FrlIrLibrary {
     @Nonnull
     private static final String MODULE_IN_TWO_FILES = "a module belongs to one file, so two files cannot declare "
             + "modules of the same fully qualified name";
+
+    /**
+     * The message of the exception if a file of a library declares an overloaded function, a variant, or a template
+     * outside a module. A reference names such a function by an identity of the module, the name, the key, and the
+     * type arguments, see {@link com.apple.foundationdb.record.ir.fragments.IFunctionIdentityFragment}. All files and
+     * scripts of a library share one collection of definitions, see {@link FunctionDefinitions}. Outside a module,
+     * the identity has no module, so two files, or a file and a script, could declare functions with the same
+     * identity.
+     */
+    @Nonnull
+    private static final String FUNCTION_OUTSIDE_MODULE = "a file of a library can declare an overloaded function, a "
+            + "variant, or a template only in a module, so that the module and the name identify the function in "
+            + "the library";
 
     /**
      * The message of the exception if the fully qualified name of a module is the name of a package, or the first
@@ -225,7 +241,12 @@ public final class FrlIrLibrary {
         final FunctionDefinitions definitions = new FunctionDefinitions();
         for (final SourceFile file : checkOrder(files, owners)) {
             final FrlIrFragmentVisitor visitor = new FrlIrFragmentVisitor(modules, options, definitions);
-            programs.put(file.path(), file.check(visitor));
+            final IProgramFragment program = file.check(visitor);
+            // a block cannot declare these functions, so each one outside a module is a statement of the top level
+            if (program.statements().stream().anyMatch(FrlIrLibrary::isOverloadingOrTemplateOutsideModule)) {
+                throw new FrlIrLibraryException(file.path(), null, FUNCTION_OUTSIDE_MODULE, null);
+            }
+            programs.put(file.path(), program);
             modules.putAll(visitor.declaredModules());
         }
         return new FrlIrLibrary(programs.build(), ImmutableMap.copyOf(modules),
@@ -295,6 +316,20 @@ public final class FrlIrLibrary {
             scripts.put(script.path(), program);
         }
         return scripts.build();
+    }
+
+    /**
+     * Returns whether a statement at the top level of a file of the library declares an overloaded function, a
+     * variant, or a template outside a module, see {@link #FUNCTION_OUTSIDE_MODULE}. A declaration with a qualified
+     * name declares a member of a module, so it has a module.
+     */
+    private static boolean isOverloadingOrTemplateOutsideModule(@Nonnull final IStatementFragment statement) {
+        if (statement instanceof IOverloadedFunctionFragment overloadedFunction) {
+            return overloadedFunction.module().isEmpty();
+        }
+        return statement instanceof IFunctionFragment function
+                && (function.variant().isPresent() || function instanceof IFunctionTemplateFragment)
+                && function.module().isEmpty();
     }
 
     /**

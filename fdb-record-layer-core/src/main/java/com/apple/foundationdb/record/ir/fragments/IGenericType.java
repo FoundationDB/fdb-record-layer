@@ -160,8 +160,8 @@ public final class IGenericType implements IType {
         if (this == other) {
             return true;
         }
-        return other instanceof IGenericType that && name.equals(that.name) && isNullable == that.isNullable
-                && isPack == that.isPack;
+        return other instanceof IGenericType that && hashCode() == that.hashCode()
+                && name.equals(that.name) && isNullable == that.isNullable && isPack == that.isPack;
     }
 
     @Override

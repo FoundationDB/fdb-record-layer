@@ -99,8 +99,8 @@ public final class IResolvedLocalReferenceFragment implements IResolvedReference
         if (this == other) {
             return true;
         }
-        return other instanceof IResolvedLocalReferenceFragment that && type.equals(that.type)
-                && depth == that.depth && slot == that.slot;
+        return other instanceof IResolvedLocalReferenceFragment that && hashCode() == that.hashCode()
+                && type.equals(that.type) && depth == that.depth && slot == that.slot;
     }
 
     @Override

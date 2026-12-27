@@ -115,7 +115,8 @@ public final class IModuleFragment implements IStatementFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IModuleFragment that && name.equals(that.name)
+        return other instanceof IModuleFragment that && hashCode() == that.hashCode()
+                && name.equals(that.name)
                 && annotations.equals(that.annotations) && Objects.equals(packageStatement, that.packageStatement);
     }
 

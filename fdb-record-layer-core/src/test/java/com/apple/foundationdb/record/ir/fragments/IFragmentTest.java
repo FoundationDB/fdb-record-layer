@@ -94,6 +94,7 @@ class IFragmentTest {
             .put(IFunctionDefinitionFragment.class, "visitDeclaration")
             .put(IFunctionDeclarationFragment.class, "visitDeclaration")
             .put(IOverloadedFunctionFragment.class, "visitDeclaration")
+            .put(IFunctionTemplateFragment.class, "visitDeclaration")
             .put(ITypeDeclarationFragment.class, "visitDeclaration")
             .put(ITypeAliasFragment.class, "visitDeclaration")
             .put(IPackageStatementFragment.class, "visitDeclaration")
@@ -552,10 +553,12 @@ class IFragmentTest {
                 pinned(() -> withStateType(resolvedConsumeWithState(), intType()), -1160283372),
                 pinned(() -> withStateType(resolvedConsumeWithState(), intType().withNullability(true)),
                         -1669329608),
-                pinned(IFragmentTest::memberIdentity, -2070405995),
-                pinned(() -> memberIdentity().instance(ImmutableList.of(intType())), -123208213),
-                pinned(IFragmentTest::memberReference, 2006754304),
-                pinned(IFragmentTest::programWithDefinitions, -1951064826));
+                pinned(IFragmentTest::memberIdentity, -424164075),
+                pinned(() -> memberIdentity().instance(ImmutableList.of(intType())), 1523033707),
+                pinned(IFragmentTest::memberReference, -653114451),
+                pinned(IFragmentTest::programWithDefinitions, -2007577613),
+                // a template is a value: two templates with equal parts are equal
+                pinned(IFragmentTest::sameTemplate, 1763135974));
     }
 
     @ParameterizedTest
@@ -914,8 +917,15 @@ class IFragmentTest {
                         memberIdentity().instance(ImmutableList.of(bigintType))),
                 Arguments.of(IFunctionIdentityFragment.of(variantOf(overloadedId, intType)),
                         IFunctionIdentityFragment.of(variantOf(overloadedId, bigintType))),
+                // templates: the name and the module
+                Arguments.of(sameTemplate(), template("other", null)),
+                Arguments.of(sameTemplate(), template("same", scanModule())),
                 // references by identity: the identity
                 Arguments.of(memberReference(), referenceByIdentity(member("first", "scan"))),
+                // references by identity: the signature, which a reference by identity has of its own
+                Arguments.of(memberReference(), new IFunctionReferenceFragment(memberIdentity(), ImmutableList.of(),
+                        ImmutableList.of(new IFunctionDefinitionFragment.Parameter("y", intType())), intType(),
+                        ImmutableList.of(), memberDefinition().type())),
                 // programs: the table of definitions
                 Arguments.of(programWithDefinitions(), new IProgramFragment(programWithDefinitions().statements())),
                 // references to functions: the function, the type arguments, the type
@@ -1120,27 +1130,31 @@ class IFragmentTest {
     }
 
     @Test
-    void identityOutsideModuleComparesOverloadedFunctionOrTemplateAsObject() {
-        // two overloaded functions of the same name in two scopes are equal fragments, but their variants differ
+    void identityOutsideModuleComparesValues() {
+        // two overloaded functions with equal parts are equal, and so are the identities of their variants, although
+        // they are different objects: the checker allows overloaded functions only where a name is declared once
         final IOverloadedFunctionFragment id = overloadedIdentity();
         final IOverloadedFunctionFragment equalId = overloadedIdentity();
-        assertThat(equalId).isEqualTo(id).isNotSameAs(id);
+        assertThat(equalId).isNotSameAs(id).isEqualTo(id);
         final IFunctionIdentityFragment variant = IFunctionIdentityFragment.of(variantOf(id, intType()));
-        assertThat(IFunctionIdentityFragment.of(variantOf(id, intType()))).isEqualTo(variant);
-        final IFunctionIdentityFragment otherVariant = IFunctionIdentityFragment.of(variantOf(equalId, intType()));
-        assertThat(otherVariant).isNotEqualTo(variant);
-        // the hash code comes from the hash code of the overloaded function, which is stable
-        assertThat(otherVariant.hashCode()).isEqualTo(variant.hashCode()).isEqualTo(854985347);
+        final IFunctionIdentityFragment equalVariant = IFunctionIdentityFragment.of(variantOf(equalId, intType()));
+        assertThat(equalVariant).isNotSameAs(variant).isEqualTo(variant);
+        assertThat(equalVariant.hashCode()).isEqualTo(variant.hashCode()).isEqualTo(866029962);
+        assertThat(variant.module()).isEmpty();
+        assertThat(variant.name()).isEqualTo("id");
+        assertThat(variant.key()).containsExactly(intType());
+        // the same holds for two equal templates and the identities of their instances
         final IFunctionTemplateFragment same = sameTemplate();
         final IFunctionIdentityFragment instance =
                 IFunctionIdentityFragment.of(same).instance(ImmutableList.of(intType()));
-        assertThat(IFunctionIdentityFragment.of(same).instance(ImmutableList.of(intType()))).isEqualTo(instance);
-        final IFunctionIdentityFragment otherInstance =
+        final IFunctionIdentityFragment equalInstance =
                 IFunctionIdentityFragment.of(sameTemplate()).instance(ImmutableList.of(intType()));
-        assertThat(otherInstance).isNotEqualTo(instance);
-        assertThat(otherInstance.hashCode()).isEqualTo(instance.hashCode()).isEqualTo(-2014064345);
-        assertThat(instance.template()).containsSame(same);
-        assertThat(variant.overloadedFunction()).containsSame(id);
+        assertThat(equalInstance).isNotSameAs(instance).isEqualTo(instance);
+        assertThat(equalInstance.hashCode()).isEqualTo(instance.hashCode()).isEqualTo(1666725377);
+        assertThat(instance.module()).isEmpty();
+        assertThat(instance.name()).isEqualTo("same");
+        assertThat(instance.key()).isEmpty();
+        assertThat(instance.typeArguments()).containsExactly(intType());
     }
 
     @Test
@@ -2608,10 +2622,22 @@ class IFragmentTest {
      */
     @Nonnull
     private static IFunctionTemplateFragment sameTemplate() {
-        return new IFunctionTemplateFragment("same", ImmutableList.of(typeParameter("T")),
+        return template("same", null);
+    }
+
+    /**
+     * Returns a template {@code func name<T>(_ a: T, _ b: T) -> boolean}, without instances.
+     *
+     * @param name the name of the template
+     * @param module the module of the template, or {@code null} for a template outside a module
+     */
+    @Nonnull
+    private static IFunctionTemplateFragment template(@Nonnull final String name,
+                                                      @Nullable final IModuleFragment module) {
+        return new IFunctionTemplateFragment(name, ImmutableList.of(typeParameter("T")),
                 ImmutableList.of(new IFunctionDefinitionFragment.Parameter("a", typeParameter("T")),
                         new IFunctionDefinitionFragment.Parameter("b", typeParameter("T"))),
-                booleanType(), ImmutableList.of(), null, null, typeArguments -> Optional.empty());
+                booleanType(), ImmutableList.of(), null, module, typeArguments -> Optional.empty());
     }
 
     /**

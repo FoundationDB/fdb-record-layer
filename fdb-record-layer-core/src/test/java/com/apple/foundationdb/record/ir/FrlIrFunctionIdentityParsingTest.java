@@ -36,20 +36,39 @@ import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IType;
 import com.google.common.collect.ImmutableList;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import javax.annotation.Nonnull;
 import java.util.List;
 
 import static com.apple.foundationdb.record.ir.FrlIrParsing.parseProgram;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Tests for references by identity: a reference to a function that FRL-IR defines and that is a member of a module,
  * a variant, or a template instance names the function by its identity, see {@link IFunctionIdentityFragment}, and the
- * table of definitions of the program has the definition.
+ * table of definitions of the program has the definition. The identity is a value of the module, the name, the key,
+ * and the type arguments. These parts identify a function because only the top level of a program and a module can
+ * declare an overloaded function, a variant, or a template.
  */
 class FrlIrFunctionIdentityParsingTest {
     private static final IType INT = new IPrimitiveType(IPrimitiveType.Kind.INT, false);
+    private static final String OVERLOADED_FUNCTION_PLACE = "only the top level of a program and a module can declare "
+            + "an overloaded function and its variants";
+    private static final String TEMPLATE_PLACE = "only the top level of a program and a module can declare a generic "
+            + "function with a call that depends on its type parameters";
+    private static final String VARIANT_PLACE = "a variant must be declared after its overloaded function, in the "
+            + "same scope, so a variant of a member of a module is a member of the same module";
+
+    /**
+     * Equality on ints, which the body of a template calls with values of its type parameters.
+     */
+    private static final String EQ = """
+            overloaded func eq<A, B>(_ a: A, _ b: B)
+            extern variant func eq<int, int>(_ a: int, _ b: int) -> boolean
+            """;
 
     @Test
     void parseProgramReferenceToModuleMemberNamesItsIdentity() {
@@ -98,25 +117,24 @@ class FrlIrFunctionIdentityParsingTest {
                 variant func size<int>(_ a: int) -> int { a }
                 let n = size(1)""");
         final IFunctionIdentityFragment identity = callee(let(program, "n")).identity().orElseThrow();
-        // the overloaded function of the program, as the same object, and the key of the variant
-        assertThat(identity.overloadedFunction())
-                .containsSame((IOverloadedFunctionFragment)program.statements().get(0));
+        // outside a module: no module, the name of the overloaded function, and the key of the variant
         assertThat(identity.module()).isEmpty();
+        assertThat(identity.name()).isEqualTo(((IOverloadedFunctionFragment)program.statements().get(0)).name());
         assertThat(identity.key()).containsExactly(INT);
         assertThat(program.definition(identity)).isSameAs(program.statements().get(1));
     }
 
     @Test
     void parseProgramReferenceToTemplateOutsideModuleNamesTemplateAndTypeArguments() {
-        final IProgramFragment program = parseProgram("""
-                overloaded func eq<A, B>(_ a: A, _ b: B)
-                extern variant func eq<int, int>(_ a: int, _ b: int) -> boolean
+        final IProgramFragment program = parseProgram(EQ + """
                 func same<T>(_ a: T, _ b: T) -> boolean { eq(a, b) }
                 let x = same(1, 2)
                 let z = same(3, 4)""");
         final IFunctionReferenceFragment x = callee(let(program, "x"));
         final IFunctionIdentityFragment identity = x.identity().orElseThrow();
-        assertThat(identity.template()).containsSame((IFunctionTemplateFragment)program.statements().get(2));
+        assertThat(identity.module()).isEmpty();
+        assertThat(identity.name()).isEqualTo(((IFunctionTemplateFragment)program.statements().get(2)).name());
+        assertThat(identity.key()).isEmpty();
         assertThat(identity.typeArguments()).containsExactly(INT);
         assertThat(x.typeArguments()).isEmpty();
         // the same type arguments give the same instance, which the table has once
@@ -143,8 +161,10 @@ class FrlIrFunctionIdentityParsingTest {
                     1
                 }""");
         final IFunctionIdentityFragment identity = callee(let(program, "early")).identity().orElseThrow();
-        assertThat(identity.overloadedFunction())
-                .containsSame((IOverloadedFunctionFragment)program.statements().get(0));
+        // the key is the pattern key of the variant, and the type argument is the type of T
+        assertThat(identity.name()).isEqualTo("q");
+        assertThat(identity.key()).isEqualTo(
+                ((IFunctionTemplateFragment)program.statements().get(1)).variant().orElseThrow().typeArguments());
         assertThat(identity.typeArguments()).containsExactly(INT);
         final IFunctionDefinitionFragment instance = program.definition(identity);
         final IIfLetFragment ifLet = (IIfLetFragment)instance.body().statements().get(0);
@@ -152,6 +172,148 @@ class FrlIrFunctionIdentityParsingTest {
         final IFunctionCallFragment call = (IFunctionCallFragment)inner.value().orElseThrow();
         assertThat(((IFunctionReferenceFragment)call.callee()).identity()).contains(identity);
         assertThat(program.definitions()).containsOnlyKeys(identity);
+    }
+
+    @Test
+    void parseProgramTwiceGivesEqualProgramsWithEqualIdentities() {
+        // two checks of one text build different objects: the identities, the definitions, and the programs are equal,
+        // and the identity from one program finds the definition in the table of the other program
+        final String text = """
+                package com.apple
+                module scan {
+                    func inc(_ x: int) -> int { x }
+                }
+                """ + EQ + """
+                overloaded func size<A>(_ a: A)
+                variant func size<int>(_ a: int) -> int { a }
+                func same<T>(_ a: T, _ b: T) -> boolean { eq(a, b) }
+                let n = scan.inc(size(1))
+                let x = same(1, 2)""";
+        final IProgramFragment first = parseProgram(text);
+        final IProgramFragment second = parseProgram(text);
+        // a member of a module, a variant outside a module, and a template instance outside a module
+        final List<IFunctionIdentityFragment> identities = ImmutableList.copyOf(first.definitions().keySet());
+        final List<IFunctionIdentityFragment> copies = ImmutableList.copyOf(second.definitions().keySet());
+        assertThat(identities).hasSize(3);
+        for (int i = 0; i < identities.size(); i++) {
+            final IFunctionIdentityFragment identity = identities.get(i);
+            final IFunctionIdentityFragment copy = copies.get(i);
+            assertThat(copy).isNotSameAs(identity).isEqualTo(identity).hasSameHashCodeAs(identity);
+            assertThat(second.definition(copy)).isNotSameAs(first.definition(identity))
+                    .isEqualTo(first.definition(identity));
+            assertThat(first.definition(copy)).isSameAs(first.definition(identity));
+        }
+        assertThat(second).isNotSameAs(first).isEqualTo(first).hasSameHashCodeAs(first);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            // the body of a function
+            """
+            func f() -> int {
+                overloaded func q<A>(_ x: A)
+                return 1
+            }""",
+            // a block at the top level
+            """
+            let c = true
+            if c {
+                overloaded func q<A>(_ x: A)
+            }""",
+            // the body of a closure
+            """
+            extern func apply(_ g: () -> int) -> int
+            let a = apply({ () -> int in
+                overloaded func q<A>(_ x: A)
+                return 1
+            })""",
+            // the block of a pack loop, which the checker checks once for each field
+            """
+            let r = (a: 1, b: 2)
+            for x in repeat each r {
+                overloaded func q<A>(_ v: A)
+            }""",
+            // the body of a member of a module
+            """
+            package com.apple
+            module scan {
+                func f() -> int {
+                    overloaded func q<A>(_ x: A)
+                    return 1
+                }
+            }"""})
+    void parseProgramOverloadedFunctionInBlockFails(@Nonnull final String text) {
+        assertThatThrownBy(() -> parseProgram(text))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(OVERLOADED_FUNCTION_PLACE);
+    }
+
+    @Test
+    void parseProgramVariantInBlockFails() {
+        // a variant is declared in the scope of its overloaded function, which is not a block
+        assertThatThrownBy(() -> parseProgram("""
+                overloaded func q<A>(_ x: A)
+                func f() -> int {
+                    variant func q<int>(_ x: int) -> int { 1 }
+                    return q(5)
+                }"""))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(VARIANT_PLACE);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            // the body of a function
+            """
+            func f() -> boolean {
+                func same<T>(_ a: T, _ b: T) -> boolean { eq(a, b) }
+                return same(1, 2)
+            }""",
+            // a block at the top level
+            """
+            let c = true
+            if c {
+                func same<T>(_ a: T, _ b: T) -> boolean { eq(a, b) }
+            }""",
+            // a function with a parameter pack, which is always a template
+            """
+            func f() -> int {
+                func count<each F>(_ r: record<repeat each F>) -> int { 0 }
+                return 1
+            }"""})
+    void parseProgramTemplateInBlockFails(@Nonnull final String text) {
+        assertThatThrownBy(() -> parseProgram(EQ + text))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(TEMPLATE_PLACE);
+    }
+
+    @Test
+    void parseProgramGenericFunctionInBlockThatIsNoTemplateChecks() {
+        // the body of id has no call that depends on T, so the checker checks it once, and the reference to id
+        // contains its fragment: the program has no identity
+        final IProgramFragment program = parseProgram("""
+                func f() -> int {
+                    func id<T>(_ x: T) -> T { x }
+                    return id(1)
+                }
+                let y = f()""");
+        assertThat(program.definitions()).isEmpty();
+    }
+
+    @Test
+    void parseProgramTemplateInBodyOfTemplateFailsWithFirstInstance() {
+        // the checker checks the body of a template for each template instance, so the function same in it is a
+        // template only when the checker checks the instance of outer for int
+        final String outer = EQ + """
+                func outer<T>(_ x: T) -> boolean {
+                    func same<U>(_ a: U, _ b: U) -> boolean { eq(a, b) }
+                    return eq(x, x)
+                }
+                """;
+        assertThat(parseProgram(outer).definitions()).isEmpty();
+        assertThatThrownBy(() -> parseProgram(outer + "let y = outer(1)"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(TEMPLATE_PLACE + " (in the instance of outer for int)");
     }
 
     @Nonnull

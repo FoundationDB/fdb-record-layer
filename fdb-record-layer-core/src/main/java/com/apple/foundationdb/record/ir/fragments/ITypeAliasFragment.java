@@ -184,8 +184,8 @@ public final class ITypeAliasFragment implements IStatementFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof ITypeAliasFragment that && name.equals(that.name)
-                && typeParameters.equals(that.typeParameters) && type.equals(that.type)
+        return other instanceof ITypeAliasFragment that && hashCode() == that.hashCode()
+                && name.equals(that.name) && typeParameters.equals(that.typeParameters) && type.equals(that.type)
                 && Objects.equals(module, that.module);
     }
 

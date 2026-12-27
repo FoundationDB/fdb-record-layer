@@ -82,7 +82,8 @@ public final class IArrayType implements IType {
         if (this == other) {
             return true;
         }
-        return other instanceof IArrayType that && isNullable == that.isNullable && elementType.equals(that.elementType);
+        return other instanceof IArrayType that && hashCode() == that.hashCode()
+                && isNullable == that.isNullable && elementType.equals(that.elementType);
     }
 
     @Override

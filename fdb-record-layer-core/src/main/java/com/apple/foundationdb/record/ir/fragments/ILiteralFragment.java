@@ -106,7 +106,8 @@ public final class ILiteralFragment implements IExpressionFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof ILiteralFragment that && Objects.equals(value, that.value) && type.equals(that.type);
+        return other instanceof ILiteralFragment that && hashCode() == that.hashCode()
+                && Objects.equals(value, that.value) && type.equals(that.type);
     }
 
     @Override

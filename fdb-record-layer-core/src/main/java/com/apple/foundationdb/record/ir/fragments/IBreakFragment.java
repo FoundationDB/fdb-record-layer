@@ -48,11 +48,13 @@ public final class IBreakFragment implements IStatementFragment {
 
     @Override
     public boolean equals(final Object other) {
+        // a break has no parts, so only the kind is compared
         return other instanceof IBreakFragment;
     }
 
     @Override
     public int hashCode() {
+        // the constant alone, not Objects.hash("break"): an exception that IFragment#hashCode documents
         return "break".hashCode();
     }
 

@@ -83,7 +83,8 @@ public final class IMetaType implements IType {
         if (this == other) {
             return true;
         }
-        return other instanceof IMetaType that && type.equals(that.type);
+        return other instanceof IMetaType that && hashCode() == that.hashCode()
+                && type.equals(that.type);
     }
 
     @Override

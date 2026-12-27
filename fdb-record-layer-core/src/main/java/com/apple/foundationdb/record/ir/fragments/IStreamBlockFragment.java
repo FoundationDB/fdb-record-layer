@@ -106,8 +106,8 @@ public final class IStreamBlockFragment implements IExpressionFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IStreamBlockFragment that && elementType.equals(that.elementType)
-                && body.equals(that.body);
+        return other instanceof IStreamBlockFragment that && hashCode() == that.hashCode()
+                && elementType.equals(that.elementType) && body.equals(that.body);
     }
 
     @Override

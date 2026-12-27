@@ -91,8 +91,8 @@ public final class IExternType implements IType {
         if (this == other) {
             return true;
         }
-        return other instanceof IExternType that && declaration.equals(that.declaration)
-                && isNullable == that.isNullable;
+        return other instanceof IExternType that && hashCode() == that.hashCode()
+                && declaration.equals(that.declaration) && isNullable == that.isNullable;
     }
 
     @Override

@@ -131,8 +131,8 @@ public final class IVarFragment implements IStatementFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IVarFragment that && name.equals(that.name) && type.equals(that.type)
-                && expression.equals(that.expression);
+        return other instanceof IVarFragment that && hashCode() == that.hashCode()
+                && name.equals(that.name) && type.equals(that.type) && expression.equals(that.expression);
     }
 
     @Override

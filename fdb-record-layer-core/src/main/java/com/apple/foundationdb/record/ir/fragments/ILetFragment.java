@@ -108,8 +108,8 @@ public final class ILetFragment implements IStatementFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof ILetFragment that && name.equals(that.name) && type.equals(that.type)
-                && expression.equals(that.expression);
+        return other instanceof ILetFragment that && hashCode() == that.hashCode()
+                && name.equals(that.name) && type.equals(that.type) && expression.equals(that.expression);
     }
 
     @Override

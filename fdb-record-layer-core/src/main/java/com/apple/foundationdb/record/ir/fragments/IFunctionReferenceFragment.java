@@ -265,9 +265,11 @@ public final class IFunctionReferenceFragment implements IExpressionFragment {
         if (this == other) {
             return true;
         }
-        // the identity or the fragment gives the signature, so the signature is not compared
-        return other instanceof IFunctionReferenceFragment that && Objects.equals(function, that.function)
-                && Objects.equals(identity, that.identity) && typeArguments.equals(that.typeArguments)
+        // the fragment of a function contains its signature, but a reference by identity has a signature of its own
+        return other instanceof IFunctionReferenceFragment that && hashCode() == that.hashCode()
+                && Objects.equals(function, that.function) && Objects.equals(identity, that.identity)
+                && typeParameters.equals(that.typeParameters) && parameters.equals(that.parameters)
+                && resultType.equals(that.resultType) && typeArguments.equals(that.typeArguments)
                 && type.equals(that.type);
     }
 
@@ -277,9 +279,12 @@ public final class IFunctionReferenceFragment implements IExpressionFragment {
     }
 
     private int computeHashCode() {
+        // the hash code of the fragment of a function covers the signature, so a reference by the fragment does not
+        // add the signature to its hash code
         return identity == null
                 ? Objects.hash("function reference", function, typeArguments, type)
-                : Objects.hash("function reference by identity", identity, typeArguments, type);
+                : Objects.hash("function reference by identity", identity, typeParameters, parameters, resultType,
+                        typeArguments, type);
     }
 
     @Nonnull

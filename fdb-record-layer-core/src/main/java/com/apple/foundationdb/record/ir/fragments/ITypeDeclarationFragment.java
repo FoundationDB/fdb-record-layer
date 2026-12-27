@@ -126,7 +126,8 @@ public final class ITypeDeclarationFragment implements IStatementFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof ITypeDeclarationFragment that && name.equals(that.name)
+        return other instanceof ITypeDeclarationFragment that && hashCode() == that.hashCode()
+                && name.equals(that.name)
                 && annotations.equals(that.annotations) && Objects.equals(packageStatement, that.packageStatement)
                 && Objects.equals(module, that.module);
     }

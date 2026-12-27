@@ -323,6 +323,10 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             "a parameter pack stands for the fields of a record that is not nullable";
     private static final String TEMPLATE_OUTER_VARIABLE = "a generic function with a call that depends on its type "
             + "parameters cannot use a variable of the body around it, only its parameters, functions, and types";
+    // a template has an identity, see Scope#isTopLevelOrModule; a variant that is a template is declared in the scope
+    // of its overloaded function, which Scope#OVERLOADED_FUNCTION_PLACE restricts in the same way
+    private static final String TEMPLATE_PLACE = "only the top level of a program and a module can declare a generic "
+            + "function with a call that depends on its type parameters";
 
     /**
      * The message of a fragment that a probe of a generic body would build, see {@link Probe}.
@@ -675,6 +679,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                 final Probe result = probe(signature, ctx.block());
                 // a body with a pack is checked for each list of fields of the pack, so it is always a template
                 if (result.isDependent || hasPack(signature.typeParameters())) {
+                    // the scope of the function encloses the builder, so its exit is the scope of the declaration
+                    Preconditions.checkArgument(scope.exit().isTopLevelOrModule(), TEMPLATE_PLACE);
                     Preconditions.checkArgument(!result.usesOuterVariable, TEMPLATE_OUTER_VARIABLE);
                     return new IFunctionTemplateFragment(signature.name(), signature.typeParameters(),
                             signature.parameters(), signature.resultType(), annotations, null, signature.module(),

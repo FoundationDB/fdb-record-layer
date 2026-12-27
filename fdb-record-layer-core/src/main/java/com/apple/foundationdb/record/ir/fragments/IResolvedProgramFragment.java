@@ -83,8 +83,8 @@ public final class IResolvedProgramFragment implements IFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IResolvedProgramFragment that && statements.equals(that.statements)
-                && slotCount == that.slotCount;
+        return other instanceof IResolvedProgramFragment that && hashCode() == that.hashCode()
+                && statements.equals(that.statements) && slotCount == that.slotCount;
     }
 
     @Override

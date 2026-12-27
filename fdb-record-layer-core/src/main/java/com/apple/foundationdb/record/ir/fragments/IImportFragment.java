@@ -124,7 +124,8 @@ public final class IImportFragment implements IStatementFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IImportFragment that && module.equals(that.module)
+        return other instanceof IImportFragment that && hashCode() == that.hashCode()
+                && module.equals(that.module)
                 && Objects.equals(member, that.member) && importsAllMembers == that.importsAllMembers
                 && Objects.equals(alias, that.alias);
     }

@@ -85,7 +85,8 @@ public final class IPrimitiveType implements IType {
         if (this == other) {
             return true;
         }
-        return other instanceof IPrimitiveType that && kind == that.kind && isNullable == that.isNullable;
+        return other instanceof IPrimitiveType that && hashCode() == that.hashCode()
+                && kind == that.kind && isNullable == that.isNullable;
     }
 
     @Override

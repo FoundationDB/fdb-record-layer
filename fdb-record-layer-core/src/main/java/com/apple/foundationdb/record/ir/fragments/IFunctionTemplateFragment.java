@@ -41,9 +41,20 @@ import java.util.function.Supplier;
  * without type parameters, which {@link #instantiate} gives. The reference names the instance by its identity, see
  * {@link IFunctionIdentityFragment#instance}, and the table of definitions of the program has the instance.
  *
- * <p>A template is a declaration: it does not run. Resolution drops it, and lowering lowers only its instances. Two
- * templates are equal only if they are the same object, since two bodies with the same signature are different
- * templates. The hash code comes from the signature, so it is stable.</p>
+ * <p>A template is a declaration: it does not run. Resolution drops it, and lowering lowers only its instances. Only
+ * the top level of a program and a module can declare a template, so its module and its name identify it in a
+ * program, see {@link IFunctionIdentityFragment}. Two templates are equal if their signatures, their annotations, their
+ * variants, and their modules are equal. {@link #equals} compares the hash codes first, which are memoized, and then
+ * the parts. The instantiator is not a part, and the hash code comes from the parts, so it is stable.</p>
+ *
+ * <p>The fragment does not contain the body, so two templates with different bodies can be equal. In one check, this
+ * has no effect: two templates of one program always differ in their modules, their names, or their keys. A reference
+ * names a template instance, and the table of definitions contains the instance with its checked body, so two programs
+ * whose template instances have different bodies are not equal. But a template that its program does not call has no
+ * instance in the table. So two equal programs from two checks can still differ in the body of such a template.
+ * Example: two versions of a file of a library whose template {@code less} differs only in its body give equal
+ * programs, but the scripts that call {@code less} get different results. The equality of the programs of two checks
+ * therefore does not show a change in the body of a template that the programs do not call.</p>
  */
 @API(API.Status.EXPERIMENTAL)
 public final class IFunctionTemplateFragment implements IFunctionFragment {
@@ -191,7 +202,15 @@ public final class IFunctionTemplateFragment implements IFunctionFragment {
 
     @Override
     public boolean equals(final Object other) {
-        return this == other;
+        if (this == other) {
+            return true;
+        }
+        // the hash codes are memoized: if they differ, the templates differ, and the parts are not compared
+        return other instanceof IFunctionTemplateFragment that && hashCode() == that.hashCode()
+                && name.equals(that.name) && typeParameters.equals(that.typeParameters)
+                && parameters.equals(that.parameters) && resultType.equals(that.resultType)
+                && annotations.equals(that.annotations) && Objects.equals(variant, that.variant)
+                && Objects.equals(module, that.module);
     }
 
     @Override
@@ -200,7 +219,8 @@ public final class IFunctionTemplateFragment implements IFunctionFragment {
     }
 
     private int computeHashCode() {
-        return Objects.hash("function template", name, typeParameters, parameters, resultType, annotations, variant);
+        return Objects.hash("function template", name, typeParameters, parameters, resultType, annotations, variant,
+                module);
     }
 
     @Nonnull

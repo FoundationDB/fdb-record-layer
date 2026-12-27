@@ -68,7 +68,8 @@ public final class IContinueFragment implements IStatementFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IContinueFragment that && value.equals(that.value);
+        return other instanceof IContinueFragment that && hashCode() == that.hashCode()
+                && value.equals(that.value);
     }
 
     @Override

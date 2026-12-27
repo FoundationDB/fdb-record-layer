@@ -96,8 +96,8 @@ public final class IAssignmentFragment implements IStatementFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IAssignmentFragment that && name.equals(that.name) && type.equals(that.type)
-                && expression.equals(that.expression);
+        return other instanceof IAssignmentFragment that && hashCode() == that.hashCode()
+                && name.equals(that.name) && type.equals(that.type) && expression.equals(that.expression);
     }
 
     @Override

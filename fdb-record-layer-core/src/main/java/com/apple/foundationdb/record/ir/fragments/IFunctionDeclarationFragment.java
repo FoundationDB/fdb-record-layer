@@ -240,7 +240,8 @@ public final class IFunctionDeclarationFragment implements IFunctionFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IFunctionDeclarationFragment that && name.equals(that.name)
+        return other instanceof IFunctionDeclarationFragment that && hashCode() == that.hashCode()
+                && name.equals(that.name)
                 && typeParameters.equals(that.typeParameters) && parameters.equals(that.parameters)
                 && resultType.equals(that.resultType) && annotations.equals(that.annotations)
                 && Objects.equals(packageStatement, that.packageStatement) && Objects.equals(variant, that.variant)

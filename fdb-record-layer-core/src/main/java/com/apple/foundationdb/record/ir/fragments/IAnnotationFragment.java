@@ -95,7 +95,8 @@ public final class IAnnotationFragment implements IFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IAnnotationFragment that && name.equals(that.name) && arguments.equals(that.arguments);
+        return other instanceof IAnnotationFragment that && hashCode() == that.hashCode()
+                && name.equals(that.name) && arguments.equals(that.arguments);
     }
 
     @Override
@@ -160,7 +161,8 @@ public final class IAnnotationFragment implements IFragment {
             if (this == other) {
                 return true;
             }
-            return other instanceof Argument that && Objects.equals(label, that.label) && value.equals(that.value);
+            return other instanceof Argument that && hashCode() == that.hashCode()
+                    && Objects.equals(label, that.label) && value.equals(that.value);
         }
 
         @Override

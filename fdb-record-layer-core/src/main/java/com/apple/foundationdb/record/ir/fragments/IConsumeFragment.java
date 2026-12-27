@@ -247,8 +247,8 @@ public final class IConsumeFragment implements IControlFlowFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IConsumeFragment that && stream.equals(that.stream)
-                && Objects.equals(state, that.state) && valueCase.equals(that.valueCase)
+        return other instanceof IConsumeFragment that && hashCode() == that.hashCode()
+                && stream.equals(that.stream) && Objects.equals(state, that.state) && valueCase.equals(that.valueCase)
                 && Objects.equals(endCase, that.endCase) && stoppedCase.equals(that.stoppedCase)
                 && isGuarded == that.isGuarded;
     }
@@ -352,8 +352,8 @@ public final class IConsumeFragment implements IControlFlowFragment {
             if (this == other) {
                 return true;
             }
-            return other instanceof State that && name.equals(that.name) && type.equals(that.type)
-                    && initialValue.equals(that.initialValue);
+            return other instanceof State that && hashCode() == that.hashCode()
+                    && name.equals(that.name) && type.equals(that.type) && initialValue.equals(that.initialValue);
         }
 
         @Override
@@ -424,7 +424,8 @@ public final class IConsumeFragment implements IControlFlowFragment {
             if (this == other) {
                 return true;
             }
-            return other instanceof Case that && Objects.equals(binding, that.binding) && body.equals(that.body);
+            return other instanceof Case that && hashCode() == that.hashCode()
+                    && Objects.equals(binding, that.binding) && body.equals(that.body);
         }
 
         @Override

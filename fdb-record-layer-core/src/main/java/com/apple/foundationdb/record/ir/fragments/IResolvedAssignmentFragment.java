@@ -82,8 +82,8 @@ public final class IResolvedAssignmentFragment implements IStatementFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IResolvedAssignmentFragment that && target.equals(that.target)
-                && expression.equals(that.expression);
+        return other instanceof IResolvedAssignmentFragment that && hashCode() == that.hashCode()
+                && target.equals(that.target) && expression.equals(that.expression);
     }
 
     @Override

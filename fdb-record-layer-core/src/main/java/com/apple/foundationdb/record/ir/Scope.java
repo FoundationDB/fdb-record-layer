@@ -125,6 +125,15 @@ final class Scope {
             + "so a variant of a member of a module is a member of the same module";
 
     /**
+     * The message of the exception if a block declares an overloaded function. Only the top level of a program and a
+     * module can declare one, see {@link #isTopLevelOrModule}. A variant is declared in the scope of its overloaded
+     * function, see {@link #VARIANT_PLACE}, so the rule applies to the variants too.
+     */
+    @Nonnull
+    static final String OVERLOADED_FUNCTION_PLACE = "only the top level of a program and a module can declare an "
+            + "overloaded function and its variants";
+
+    /**
      * The message of the exception if a module and a type, a function, or a variable at the top level of a program
      * have the same name.
      */
@@ -656,6 +665,20 @@ final class Scope {
     }
 
     /**
+     * Returns whether a declaration in this scope is at the top level of a program or in a module. Only there can an
+     * overloaded function, a variant, or a template be declared. A reference names these functions by an identity of
+     * the module, the name, the key, and the type arguments, see
+     * {@link com.apple.foundationdb.record.ir.fragments.IFunctionIdentityFragment}. These parts identify a function
+     * only where a name is declared once: a module and the top level of a program each declare a name only once. A
+     * block can declare a name again that another block declares, so these parts would not identify a function there.
+     *
+     * @return whether this is the outermost scope or the scope of a module, or the scope of a statement in one of them
+     */
+    boolean isTopLevelOrModule() {
+        return isTopLevel() || declaringModule() != null;
+    }
+
+    /**
      * Declares a module of the program. The outermost scope holds the modules, since a module is a statement
      * of a program.
      *
@@ -991,14 +1014,17 @@ final class Scope {
 
     /**
      * Declares an overloaded function in this scope. Its variants are declared after it, in this scope, see
-     * {@link #declareVariant}.
+     * {@link #declareVariant}. This scope must be at the top level of a program or in a module, see
+     * {@link #isTopLevelOrModule}.
      *
      * @param function the overloaded function, whose name this scope must not declare yet, and the outermost scope not
      *        as a module
      * @return the binding of the function, which collects its variants
+     * @throws IllegalArgumentException if this scope is a block, see {@link #OVERLOADED_FUNCTION_PLACE}
      */
     @Nonnull
     OverloadedFunctionBinding declareOverloadedFunction(@Nonnull final IOverloadedFunctionFragment function) {
+        Preconditions.checkArgument(isTopLevelOrModule(), OVERLOADED_FUNCTION_PLACE);
         final OverloadedFunctionBinding binding = new OverloadedFunctionBinding(function);
         declare(function.name(), binding);
         return binding;

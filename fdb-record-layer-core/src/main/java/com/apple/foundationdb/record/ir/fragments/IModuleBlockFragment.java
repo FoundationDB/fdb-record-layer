@@ -109,8 +109,8 @@ public final class IModuleBlockFragment implements IStatementFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IModuleBlockFragment that && module.equals(that.module)
-                && members.equals(that.members);
+        return other instanceof IModuleBlockFragment that && hashCode() == that.hashCode()
+                && module.equals(that.module) && members.equals(that.members);
     }
 
     @Override

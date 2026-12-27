@@ -95,8 +95,8 @@ public final class IUnionConstructorFragment implements IExpressionFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IUnionConstructorFragment that && token.equals(that.token)
-                && value.equals(that.value);
+        return other instanceof IUnionConstructorFragment that && hashCode() == that.hashCode()
+                && token.equals(that.token) && value.equals(that.value);
     }
 
     @Override

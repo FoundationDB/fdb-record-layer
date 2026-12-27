@@ -272,7 +272,10 @@ integer
 // type is `void`, the body is a single expression of the result type, or it returns a value of that type on every
 // path. A body of a `void` function discards the value of a single expression. A function definition ends only with
 // its block, so it may be split across lines anywhere before that. The function is in scope from the next statement
-// on: FRL-IR has no recursion, so a body cannot call its own function.
+// on: FRL-IR has no recursion, so a body cannot call its own function. A generic function whose body has a call that
+// depends on its type parameters, as `eq(a, b)` with `a: T`, is a template: the checker checks the body again for each
+// list of type arguments that a call binds. Only the top level of a program and a module can declare a template, so a
+// function in a block can be generic only if it is not a template.
 functionDefinition
     : (annotation NL*)* functionSignature (NL* ARROW NL* type)? NL* block
     ;
@@ -296,7 +299,9 @@ functionSignature
 // function of its own for concrete type arguments, see `variantDefinition`. The declaration states the type parameters
 // and the parameters of all variants, with their labels. It has no body and no result type, because each variant has
 // its own. It must come before its variants, which must be in the same scope. So the variants of a member of a
-// module are members of the same module: `variant func scan.add<int, int>(…)` is a variant of `scan.add`.
+// module are members of the same module: `variant func scan.add<int, int>(…)` is a variant of `scan.add`. Only the top
+// level of a program and a module can declare an overloaded function, so a block declares no overloaded function and
+// no variant.
 //
 // A call of the function, `add(a: x, b: y)`, calls a variant that its arguments and its context fit: the type of each
 // argument must be a subtype of the type of its parameter in the variant, and the result type of the variant must be a

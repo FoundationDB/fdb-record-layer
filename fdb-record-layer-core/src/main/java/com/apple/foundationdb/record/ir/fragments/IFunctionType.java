@@ -108,7 +108,8 @@ public final class IFunctionType implements IType {
         if (this == other) {
             return true;
         }
-        return other instanceof IFunctionType that && isNullable == that.isNullable
+        return other instanceof IFunctionType that && hashCode() == that.hashCode()
+                && isNullable == that.isNullable
                 && parameterTypes.equals(that.parameterTypes) && resultType.equals(that.resultType);
     }
 

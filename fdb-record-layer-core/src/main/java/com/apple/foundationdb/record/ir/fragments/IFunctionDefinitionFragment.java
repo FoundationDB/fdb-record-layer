@@ -238,7 +238,8 @@ public final class IFunctionDefinitionFragment implements IFunctionFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IFunctionDefinitionFragment that && name.equals(that.name)
+        return other instanceof IFunctionDefinitionFragment that && hashCode() == that.hashCode()
+                && name.equals(that.name)
                 && typeParameters.equals(that.typeParameters) && parameters.equals(that.parameters)
                 && resultType.equals(that.resultType) && body.equals(that.body)
                 && annotations.equals(that.annotations) && Objects.equals(variant, that.variant)
@@ -337,8 +338,8 @@ public final class IFunctionDefinitionFragment implements IFunctionFragment {
             if (this == other) {
                 return true;
             }
-            return other instanceof Parameter that && Objects.equals(label, that.label) && name.equals(that.name)
-                    && type.equals(that.type);
+            return other instanceof Parameter that && hashCode() == that.hashCode()
+                    && Objects.equals(label, that.label) && name.equals(that.name) && type.equals(that.type);
         }
 
         @Override

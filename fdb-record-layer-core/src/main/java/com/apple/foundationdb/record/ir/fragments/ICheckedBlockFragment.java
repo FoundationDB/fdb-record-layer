@@ -67,7 +67,8 @@ public final class ICheckedBlockFragment implements IBlockFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof ICheckedBlockFragment that && statements.equals(that.statements);
+        return other instanceof ICheckedBlockFragment that && hashCode() == that.hashCode()
+                && statements.equals(that.statements);
     }
 
     @Override

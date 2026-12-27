@@ -104,7 +104,8 @@ public final class ITagType implements IType {
         if (this == other) {
             return true;
         }
-        return other instanceof ITagType that && union.equals(that.union) && member.equals(that.member);
+        return other instanceof ITagType that && hashCode() == that.hashCode()
+                && union.equals(that.union) && member.equals(that.member);
     }
 
     @Override

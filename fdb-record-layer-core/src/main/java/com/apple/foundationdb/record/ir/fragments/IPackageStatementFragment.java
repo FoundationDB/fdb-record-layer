@@ -86,8 +86,8 @@ public final class IPackageStatementFragment implements IStatementFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IPackageStatementFragment that && name.equals(that.name)
-                && annotations.equals(that.annotations);
+        return other instanceof IPackageStatementFragment that && hashCode() == that.hashCode()
+                && name.equals(that.name) && annotations.equals(that.annotations);
     }
 
     @Override

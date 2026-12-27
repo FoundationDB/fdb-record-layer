@@ -30,7 +30,8 @@ import com.apple.foundationdb.annotation.API;
  * of a fragment is stable: it is the same in every run of every JVM. Every implementation must override
  * {@link #equals(Object)} and {@link #hashCode()} as described there. The implementations are final classes rather
  * than records: a fragment computes its hash code on first use and keeps it, since computing it visits every fragment
- * it consists of, and a record cannot have a field besides its components.</p>
+ * it consists of, and a record cannot have a field besides its components. A fragment without parts has a constant
+ * hash code, which it does not need to keep.</p>
  */
 @API(API.Status.EXPERIMENTAL)
 public interface IFragment {
@@ -38,6 +39,12 @@ public interface IFragment {
     /**
      * Returns whether the given object is a fragment of the same kind as this one whose parts are equal to the parts
      * of this one, in the same order.
+     *
+     * <p>An implementation does three checks, in this order. It returns {@code true} if the other object is this
+     * fragment. It returns {@code false} if the other object is not a fragment of the same kind, or if the hash codes
+     * differ: the fragments keep their hash codes, so this check is cheap, and most comparisons of unequal fragments
+     * end there, before a comparison of their parts. Then it compares the parts. A fragment without parts only checks
+     * the kind.</p>
      *
      * @param other the object to compare this fragment with
      * @return {@code true} if {@code other} is equal to this fragment
@@ -55,6 +62,12 @@ public interface IFragment {
      * contribute theirs, which this method specifies.
      * An enum constant contributes the hash code of its FRL-IR keyword: {@link Enum#hashCode()} is the identity hash
      * code, which differs between runs.
+     *
+     * <p>Two fragments without parts are exceptions: the hash codes of {@link IBreakFragment} and
+     * {@link IContinueLoopFragment} are the hash codes of their string constants alone, {@code "break".hashCode()} and
+     * {@code "continue loop".hashCode()}, not {@code Objects.hash("break")} and {@code Objects.hash("continue loop")}.
+     * These hash codes are stable too. They stay as they are, because a change would change the hash code of every
+     * fragment that contains a break or a continue of a loop.</p>
      *
      * @return the hash code of this fragment
      */

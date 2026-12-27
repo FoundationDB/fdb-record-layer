@@ -70,7 +70,8 @@ public final class IResolvedLetFragment implements IStatementFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IResolvedLetFragment that && expression.equals(that.expression);
+        return other instanceof IResolvedLetFragment that && hashCode() == that.hashCode()
+                && expression.equals(that.expression);
     }
 
     @Override

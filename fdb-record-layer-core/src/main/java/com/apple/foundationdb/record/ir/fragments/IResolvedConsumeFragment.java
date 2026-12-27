@@ -236,7 +236,8 @@ public final class IResolvedConsumeFragment implements IControlFlowFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IResolvedConsumeFragment that && stream.equals(that.stream)
+        return other instanceof IResolvedConsumeFragment that && hashCode() == that.hashCode()
+                && stream.equals(that.stream)
                 && Objects.equals(stateType, that.stateType) && Objects.equals(initialState, that.initialState)
                 && valueCase.equals(that.valueCase)
                 && Objects.equals(endCase, that.endCase) && stoppedCase.equals(that.stoppedCase)

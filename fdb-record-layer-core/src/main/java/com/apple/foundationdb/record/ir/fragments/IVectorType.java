@@ -96,8 +96,8 @@ public final class IVectorType implements IType {
         if (this == other) {
             return true;
         }
-        return other instanceof IVectorType that && isNullable == that.isNullable && elementKind == that.elementKind
-                && dimensions == that.dimensions;
+        return other instanceof IVectorType that && hashCode() == that.hashCode()
+                && isNullable == that.isNullable && elementKind == that.elementKind && dimensions == that.dimensions;
     }
 
     @Override

@@ -138,7 +138,8 @@ public final class IResolvedClosureFragment implements IExpressionFragment {
         if (this == other) {
             return true;
         }
-        return other instanceof IResolvedClosureFragment that && parameterTypes.equals(that.parameterTypes)
+        return other instanceof IResolvedClosureFragment that && hashCode() == that.hashCode()
+                && parameterTypes.equals(that.parameterTypes)
                 && resultType.equals(that.resultType) && body.equals(that.body) && captures.equals(that.captures);
     }
 
