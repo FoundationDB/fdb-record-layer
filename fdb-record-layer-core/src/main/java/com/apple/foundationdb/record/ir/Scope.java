@@ -118,17 +118,9 @@ import java.util.function.Supplier;
 final class Scope {
 
     /**
-     * The message of the exception if a variant is not declared in the scope of its overloaded function, after it. A
-     * module has a scope of its own, so the message also says what that means for a member of a module.
-     */
-    @Nonnull
-    static final String VARIANT_PLACE = "a variant must be declared after its overloaded function, in the same scope, "
-            + "so a variant of a member of a module is a member of the same module";
-
-    /**
      * The message of the exception if a block declares an overloaded function. Only the top level of a program and a
-     * module can declare one, see {@link #isTopLevelOrModule}. A variant is declared in the scope of its overloaded
-     * function, see {@link #VARIANT_PLACE}, so the rule applies to the variants too.
+     * module can declare one, see {@link #isTopLevelOrModule}. The variants are in the block of the overloaded
+     * function, so the rule applies to the variants too.
      */
     @Nonnull
     static final String OVERLOADED_FUNCTION_PLACE = "only the top level of a program and a module can declare an "
@@ -1058,8 +1050,9 @@ final class Scope {
     }
 
     /**
-     * Declares a variant of an overloaded function that this scope declares. A call that follows the variant can then
-     * select it.
+     * Declares a variant of an overloaded function that this scope declares. The variants are in the block of the
+     * overloaded function, so the scope of the block declares them, and a call can select a variant once the block
+     * is complete.
      *
      * @param variant the variant, which must be a variant of an overloaded function of this scope, with a key that no
      *        other variant of that function has
@@ -1070,7 +1063,8 @@ final class Scope {
                 .overloadedFunction();
         overloadedFunction(variant.name())
                 .filter(function -> function.function().equals(overloadedFunction))
-                .orElseThrow(() -> new IllegalArgumentException(VARIANT_PLACE))
+                .orElseThrow(() -> new IllegalArgumentException("the scope of an overloaded function declares its "
+                        + "variants"))
                 .addVariant(variant);
     }
 

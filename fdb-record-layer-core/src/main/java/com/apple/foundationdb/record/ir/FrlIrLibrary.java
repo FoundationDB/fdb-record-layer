@@ -22,9 +22,8 @@ package com.apple.foundationdb.record.ir;
 
 import com.apple.foundationdb.annotation.API;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
-import com.apple.foundationdb.record.ir.fragments.IFunctionFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionTemplateFragment;
-import com.apple.foundationdb.record.ir.fragments.IOverloadedFunctionFragment;
+import com.apple.foundationdb.record.ir.fragments.IOverloadedFunctionBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IStreamType;
@@ -319,17 +318,15 @@ public final class FrlIrLibrary {
     }
 
     /**
-     * Returns whether a statement at the top level of a file of the library declares an overloaded function, a
-     * variant, or a template outside a module, see {@link #FUNCTION_OUTSIDE_MODULE}. A declaration with a qualified
+     * Returns whether a statement at the top level of a file of the library declares an overloaded function with its
+     * variants or a template outside a module, see {@link #FUNCTION_OUTSIDE_MODULE}. A declaration with a qualified
      * name declares a member of a module, so it has a module.
      */
     private static boolean isOverloadingOrTemplateOutsideModule(@Nonnull final IStatementFragment statement) {
-        if (statement instanceof IOverloadedFunctionFragment overloadedFunction) {
-            return overloadedFunction.module().isEmpty();
+        if (statement instanceof IOverloadedFunctionBlockFragment block) {
+            return block.function().module().isEmpty();
         }
-        return statement instanceof IFunctionFragment function
-                && (function.variant().isPresent() || function instanceof IFunctionTemplateFragment)
-                && function.module().isEmpty();
+        return statement instanceof IFunctionTemplateFragment template && template.module().isEmpty();
     }
 
     /**
@@ -574,12 +571,6 @@ public final class FrlIrLibrary {
             }
             if (statement instanceof FrlIrParser.OverloadedFunctionStatementContext overloaded) {
                 return overloaded.overloadedFunctionDeclaration().functionSignature().declarationName();
-            }
-            if (statement instanceof FrlIrParser.VariantDefinitionStatementContext definition) {
-                return definition.variantDefinition().variantSignature().declarationName();
-            }
-            if (statement instanceof FrlIrParser.VariantDeclarationStatementContext declaration) {
-                return declaration.variantDeclaration().variantSignature().declarationName();
             }
             if (statement instanceof FrlIrParser.TypeDeclarationStatementContext declaration) {
                 return declaration.typeDeclaration().declarationName();

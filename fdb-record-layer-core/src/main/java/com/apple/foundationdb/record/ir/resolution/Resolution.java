@@ -32,7 +32,7 @@ import com.apple.foundationdb.record.ir.fragments.IIfLetFragment;
 import com.apple.foundationdb.record.ir.fragments.IImportFragment;
 import com.apple.foundationdb.record.ir.fragments.IModuleBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IModuleFragment;
-import com.apple.foundationdb.record.ir.fragments.IOverloadedFunctionFragment;
+import com.apple.foundationdb.record.ir.fragments.IOverloadedFunctionBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IPackageStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedLetFragment;
@@ -156,7 +156,7 @@ public final class Resolution extends FragmentRewriter {
      * {@link com.apple.foundationdb.record.ir.fragments.IStatementVisitor#visitDeclaration}.
      */
     private static boolean isDeclaration(@Nonnull final IStatementFragment statement) {
-        return statement instanceof IFunctionFragment || statement instanceof IOverloadedFunctionFragment
+        return statement instanceof IFunctionFragment || statement instanceof IOverloadedFunctionBlockFragment
                 || statement instanceof ITypeDeclarationFragment || statement instanceof ITypeAliasFragment
                 || statement instanceof IPackageStatementFragment || statement instanceof IModuleFragment
                 || statement instanceof IModuleBlockFragment || statement instanceof IImportFragment;

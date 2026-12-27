@@ -1457,9 +1457,10 @@ class ExecutionTest extends FDBRecordStoreTestBase {
      * that a reference gives.
      */
     private static final String SAME = """
-            overloaded func eq<A, B>(_ a: A, _ b: B)
-            extern variant func eq<int, int>(_ a: int, _ b: int) -> boolean
-            extern variant func eq<string, string>(_ a: string, _ b: string) -> boolean
+            overloaded func eq<A, B>(_ a: A, _ b: B) {
+                extern variant <int, int> -> boolean
+                extern variant <string, string> -> boolean
+            }
             func same<T>(_ a: T, _ b: T) -> boolean {
                 eq(a, b)
             }
@@ -1477,11 +1478,12 @@ class ExecutionTest extends FDBRecordStoreTestBase {
      * elements. Its call of {@code eq} depends on its type parameter, so the variant is a template.
      */
     private static final String SAME_FIRST = """
-            overloaded func eq<A, B>(_ a: A, _ b: B)
-            extern variant func eq<int, int>(_ a: int, _ b: int) -> boolean
-            extern variant func eq<string, string>(_ a: string, _ b: string) -> boolean
-            variant<T> func eq<[T], [T]>(_ a: [T], _ b: [T]) -> boolean {
-                eq(a[0], b[0])
+            overloaded func eq<A, B>(_ a: A, _ b: B) {
+                extern variant <int, int> -> boolean
+                extern variant <string, string> -> boolean
+                variant<T> <[T], [T]> -> boolean {
+                    eq(a[0], b[0])
+                }
             }
             """;
 
@@ -1500,18 +1502,18 @@ class ExecutionTest extends FDBRecordStoreTestBase {
      * pair by pair with a pack loop, also nested records.
      */
     private static final String SAME_RECORDS = """
-            overloaded func eq<A, B>(_ a: A, _ b: B)
-            extern variant func eq<int, int>(_ a: int, _ b: int) -> boolean
-            extern variant func eq<string, string>(_ a: string, _ b: string) -> boolean
-            variant<each F> func eq<record<repeat each F>, record<repeat each F>>(
-                    _ a: record<repeat each F>, _ b: record<repeat each F>) -> boolean {
-                for (x, y) in repeat (each a, each b) {
-                    if eq(x, y) {
-                    } else {
-                        return false
+            overloaded func eq<A, B>(_ a: A, _ b: B) {
+                extern variant <int, int> -> boolean
+                extern variant <string, string> -> boolean
+                variant<each F> <record<repeat each F>, record<repeat each F>> -> boolean {
+                    for (x, y) in repeat (each a, each b) {
+                        if eq(x, y) {
+                        } else {
+                            return false
+                        }
                     }
+                    return true
                 }
-                return true
             }
             """;
 
@@ -1608,30 +1610,29 @@ class ExecutionTest extends FDBRecordStoreTestBase {
             typealias restaurantType = record<id: int>
             typealias reviewType = record<rating: int>
             typealias storeRecord = union<storeType> { .Restaurant: restaurantType, .Review: reviewType }
-            overloaded func filtered<A, B>(_ records: A, _ members: B)
-            variant<U, T> func filtered<stream<U>, tag<U, T>>(_ records: stream<U>, _ members: tag<U, T>)
-                    -> stream<T> {
-                stream {
-                    consume records {
-                        case .value(r):
-                            if let m = r by members {
-                                yield m
-                            }
-                        case .stopped(reason):
-                            yield break reason
+            overloaded func filtered<A, B>(_ records: A, _ members: B) {
+                variant<U, T> <stream<U>, tag<U, T>> -> stream<T> {
+                    stream {
+                        consume records {
+                            case .value(r):
+                                if let m = r by members {
+                                    yield m
+                                }
+                            case .stopped(reason):
+                                yield break reason
+                        }
                     }
                 }
-            }
-            variant<U, S> func filtered<stream<U>, tags<U, S>>(_ records: stream<U>, _ members: tags<U, S>)
-                    -> stream<S> {
-                stream {
-                    consume records {
-                        case .value(r):
-                            if let s = r by members {
-                                yield s
-                            }
-                        case .stopped(reason):
-                            yield break reason
+                variant<U, S> <stream<U>, tags<U, S>> -> stream<S> {
+                    stream {
+                        consume records {
+                            case .value(r):
+                                if let s = r by members {
+                                    yield s
+                                }
+                            case .stopped(reason):
+                                yield break reason
+                        }
                     }
                 }
             }

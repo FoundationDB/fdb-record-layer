@@ -25,6 +25,7 @@ import com.apple.foundationdb.record.ir.fragments.IFunctionDefinitionFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionIdentityFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IModuleBlockFragment;
+import com.apple.foundationdb.record.ir.fragments.IOverloadedFunctionBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
 import com.apple.foundationdb.record.ir.resolution.FragmentRewriter;
 import com.google.common.base.Verify;
@@ -156,6 +157,8 @@ final class FunctionDefinitions {
                 walk(definition);
             } else if (declaration instanceof IModuleBlockFragment moduleBlock) {
                 moduleBlock.members().forEach(this::rewriteDeclaration);
+            } else if (declaration instanceof IOverloadedFunctionBlockFragment block) {
+                block.variants().forEach(this::rewriteDeclaration);
             }
             return declaration;
         }

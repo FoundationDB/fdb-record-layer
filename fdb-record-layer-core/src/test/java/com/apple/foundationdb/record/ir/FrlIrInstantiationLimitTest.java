@@ -44,8 +44,9 @@ class FrlIrInstantiationLimitTest {
      * end.
      */
     private static final String GROW = """
-            overloaded func grow<A>(_ x: A)
-            variant<T> func grow<T>(_ x: T) -> int { grow([x]) }
+            overloaded func grow<A>(_ x: A) {
+                variant<T> <T> -> int { grow([x]) }
+            }
             """;
 
     /**
@@ -53,9 +54,10 @@ class FrlIrInstantiationLimitTest {
      * {@code int}: a call with {@code [[[1]]]} needs three nested instances.
      */
     private static final String DEPTH = """
-            overloaded func depth<A>(_ x: A)
-            variant func depth<int>(_ x: int) -> int { 0 }
-            variant<T> func depth<[T]>(_ x: [T]) -> int { depth(x[0]) }
+            overloaded func depth<A>(_ x: A) {
+                variant <int> -> int { 0 }
+                variant<T> <[T]> -> int { depth(x[0]) }
+            }
             let d = depth([[[1]]])""";
 
     private static final String LIMIT_START = "the template instances are nested more than ";
@@ -99,8 +101,9 @@ class FrlIrInstantiationLimitTest {
         // the instance of same for double is checked after the instance of both for double, which needs it, and not
         // inside that check; the message names both instances, the inner one first
         assertThatThrownBy(() -> parseProgram("""
-                overloaded func eq<A, B>(_ a: A, _ b: B)
-                extern variant func eq<int, int>(_ a: int, _ b: int) -> boolean
+                overloaded func eq<A, B>(_ a: A, _ b: B) {
+                    extern variant <int, int> -> boolean
+                }
                 func same<T>(_ a: T, _ b: T) -> boolean { eq(a, b) }
                 func both<T>(_ a: T, _ b: T) -> boolean { same(a, b) }
                 let x = both(1.5, 2.5)"""))

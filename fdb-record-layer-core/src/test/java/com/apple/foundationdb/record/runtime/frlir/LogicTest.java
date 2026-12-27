@@ -24,8 +24,10 @@ import com.apple.foundationdb.record.EvaluationContext;
 import com.apple.foundationdb.record.ir.FrlIrResources;
 import com.apple.foundationdb.record.ir.cascades.CascadesTypeConverter;
 import com.apple.foundationdb.record.ir.fragments.IFunctionDeclarationFragment;
+import com.apple.foundationdb.record.ir.fragments.IFunctionFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IModuleBlockFragment;
+import com.apple.foundationdb.record.ir.fragments.IOverloadedFunctionBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
@@ -118,9 +120,10 @@ class LogicTest {
         for (final IStatementFragment statement : Objects.requireNonNull(logic).statements()) {
             if (statement instanceof IModuleBlockFragment module) {
                 for (final IStatementFragment member : module.members()) {
-                    if (member instanceof IFunctionDeclarationFragment declaration
-                            && declaration.variant().isPresent()) {
-                        variants.add(declaration);
+                    if (member instanceof IOverloadedFunctionBlockFragment block) {
+                        for (final IFunctionFragment variant : block.variants()) {
+                            variants.add((IFunctionDeclarationFragment)variant);
+                        }
                     }
                 }
             }

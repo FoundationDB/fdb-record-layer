@@ -92,31 +92,30 @@ module Streams {
     // that typeFilter keeps becomes its member value, of type T. For a token of several members, tags<U, S>, it stays a
     // union value, of the union S of these members. An element that is a record from the store keeps the parts of its
     // query result, the queried record and the primary key, as the narrowing by the token does.
-    overloaded func typeFilter<A, B>(_ upstream: A, _ members: B)
-
-    variant<U, T> func typeFilter<stream<U>, tag<U, T>>(_ upstream: stream<U>, _ members: tag<U, T>) -> stream<T> {
-        stream {
-            consume upstream {
-                case .value(next):
-                    if let member = next by members {
-                        yield member
-                    }
-                case .stopped(reason):
-                    yield break reason
+    overloaded func typeFilter<A, B>(_ upstream: A, _ members: B) {
+        variant<U, T> <stream<U>, tag<U, T>> -> stream<T> {
+            stream {
+                consume upstream {
+                    case .value(next):
+                        if let member = next by members {
+                            yield member
+                        }
+                    case .stopped(reason):
+                        yield break reason
+                }
             }
         }
-    }
 
-    variant<U, S> func typeFilter<stream<U>, tags<U, S>>(_ upstream: stream<U>, _ members: tags<U, S>)
-            -> stream<S> {
-        stream {
-            consume upstream {
-                case .value(next):
-                    if let kept = next by members {
-                        yield kept
-                    }
-                case .stopped(reason):
-                    yield break reason
+        variant<U, S> <stream<U>, tags<U, S>> -> stream<S> {
+            stream {
+                consume upstream {
+                    case .value(next):
+                        if let kept = next by members {
+                            yield kept
+                        }
+                    case .stopped(reason):
+                        yield break reason
+                }
             }
         }
     }

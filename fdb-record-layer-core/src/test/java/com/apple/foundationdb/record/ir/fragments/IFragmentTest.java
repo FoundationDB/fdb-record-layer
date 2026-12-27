@@ -93,7 +93,7 @@ class IFragmentTest {
             .put(IContinueLoopFragment.class, "visitContinueLoop")
             .put(IFunctionDefinitionFragment.class, "visitDeclaration")
             .put(IFunctionDeclarationFragment.class, "visitDeclaration")
-            .put(IOverloadedFunctionFragment.class, "visitDeclaration")
+            .put(IOverloadedFunctionBlockFragment.class, "visitDeclaration")
             .put(IFunctionTemplateFragment.class, "visitDeclaration")
             .put(ITypeDeclarationFragment.class, "visitDeclaration")
             .put(ITypeAliasFragment.class, "visitDeclaration")
@@ -491,11 +491,9 @@ class IFragmentTest {
                         -1762867363),
                 pinned(() -> new IModuleBlockFragment(scanModule(), ImmutableList.of()), 1281002036),
                 pinned(IFragmentTest::overloadedIdentityOfScan, 1071478046),
-                pinned(() -> new IFunctionDefinitionFragment("id", ImmutableList.of(),
-                        ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", intType())), intType(),
-                        new ICheckedBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x", intType()))),
-                        ImmutableList.of(), new IOverloadedFunctionFragment.Variant(overloadedIdentityOfScan(),
-                                ImmutableList.of(intType())), scanModule()), 84686548),
+                pinned(IFragmentTest::intVariantOfScan, 84686548),
+                pinned(() -> new IOverloadedFunctionBlockFragment(overloadedIdentityOfScan(),
+                        ImmutableList.of(intVariantOfScan())), 524220000),
                 pinned(() -> new IImportFragment(scanModule(), "range", false, null), 1622863111),
                 pinned(() -> new IImportFragment(scanModule(), null, true, null), 644877904),
                 pinned(() -> new IImportFragment(scanModule(), null, false, "s"), 644878205),
@@ -784,6 +782,18 @@ class IFragmentTest {
                         ImmutableList.of(), overloaded.annotations())),
                 Arguments.of(overloaded, new IOverloadedFunctionFragment("id", overloaded.typeParameters(),
                         overloaded.parameters(), ImmutableList.of(annotation))),
+                // overloaded functions with their variants: the function, which the variants refer to, and the
+                // variants
+                Arguments.of(new IOverloadedFunctionBlockFragment(overloaded, ImmutableList.of(variantDefinition)),
+                        new IOverloadedFunctionBlockFragment(overloadedIdentityOfScan(),
+                                ImmutableList.of(intVariantOfScan()))),
+                Arguments.of(new IOverloadedFunctionBlockFragment(overloaded, ImmutableList.of(variantDefinition)),
+                        new IOverloadedFunctionBlockFragment(overloaded, ImmutableList.of(variantDefinition,
+                                new IFunctionDeclarationFragment("id", ImmutableList.of(),
+                                        ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", bigintType)),
+                                        bigintType, ImmutableList.of(), null,
+                                        new IOverloadedFunctionFragment.Variant(overloaded,
+                                                ImmutableList.of(bigintType)))))),
                 // variant parts: the overloaded function, the type arguments
                 Arguments.of(variant, new IOverloadedFunctionFragment.Variant(new IOverloadedFunctionFragment("id",
                         overloaded.typeParameters(), overloaded.parameters(), ImmutableList.of(annotation)),
@@ -1797,6 +1807,19 @@ class IFragmentTest {
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new IOverloadedFunctionFragment.Variant(overloaded, ImmutableList.of(voidType())))
                 .isInstanceOf(IllegalArgumentException.class);
+        // an overloaded function has at least one variant, and each function of its block is a variant of it
+        assertThatThrownBy(() -> new IOverloadedFunctionBlockFragment(overloaded, ImmutableList.of()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("an overloaded function has at least one variant");
+        assertThatThrownBy(() -> new IOverloadedFunctionBlockFragment(overloadedIdentityOfScan(),
+                ImmutableList.of(intVariantDefinition())))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("the variants of an overloaded function are variants of it");
+        assertThatThrownBy(() -> new IOverloadedFunctionBlockFragment(overloaded,
+                ImmutableList.of(new IFunctionDeclarationFragment("id", ImmutableList.of(), ImmutableList.of(xOfInt),
+                        intType()))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("the variants of an overloaded function are variants of it");
         // a variant has the name of its overloaded function, no type parameters, and the parameters for its key
         final IBlockFragment xOfIntIsValue =
                 new ICheckedBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x", intType())));
@@ -2116,12 +2139,14 @@ class IFragmentTest {
 
     @Test
     void membersOfModuleBlockAreItsStatements() {
+        final IOverloadedFunctionBlockFragment id =
+                new IOverloadedFunctionBlockFragment(overloadedIdentityOfScan(), ImmutableList.of(intVariantOfScan()));
         final IModuleBlockFragment block = new IModuleBlockFragment(scanModule(),
                 ImmutableList.of(rangeOfScan(), new ITypeAliasFragment("key", intType(), scanModule()),
-                        countOfScan(), overloadedIdentityOfScan()));
+                        countOfScan(), id));
         assertThat(block.module()).isEqualTo(scanModule());
         assertThat(block.members()).containsExactly(rangeOfScan(),
-                new ITypeAliasFragment("key", intType(), scanModule()), countOfScan(), overloadedIdentityOfScan());
+                new ITypeAliasFragment("key", intType(), scanModule()), countOfScan(), id);
         // a declaration that is not a member records no module
         assertThat(rangeDeclaration().module()).isEmpty();
         assertThat(rangeOfScan().module()).contains(scanModule());
@@ -2661,7 +2686,7 @@ class IFragmentTest {
     }
 
     /**
-     * Returns {@code variant func id<int>(x: int) -> int { x }}.
+     * Returns the variant {@code variant <int> -> int { x }} of {@link #overloadedIdentity()}.
      */
     @Nonnull
     private static IFunctionDefinitionFragment intVariantDefinition() {
@@ -2733,6 +2758,19 @@ class IFragmentTest {
         return new IOverloadedFunctionFragment("id", ImmutableList.of(typeParameter("T")),
                 ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", typeParameter("T"))),
                 ImmutableList.of(), scanModule());
+    }
+
+    /**
+     * Returns the variant {@code variant <int> -> int { x }} of {@link #overloadedIdentityOfScan()}, a member of
+     * {@link #scanModule()}.
+     */
+    @Nonnull
+    private static IFunctionDefinitionFragment intVariantOfScan() {
+        return new IFunctionDefinitionFragment("id", ImmutableList.of(),
+                ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", intType())), intType(),
+                new ICheckedBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x", intType()))),
+                ImmutableList.of(), new IOverloadedFunctionFragment.Variant(overloadedIdentityOfScan(),
+                        ImmutableList.of(intType())), scanModule());
     }
 
     @Nonnull

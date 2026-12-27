@@ -90,12 +90,14 @@ class FrlIrNullableParsingTest {
      * and a function without type parameters with a nullable parameter.
      */
     private static final String DECLARATIONS = """
-            @infix("<") overloaded func lt<A, B>(_ a: A, _ b: B)
-            extern variant func lt<int, int>(_ a: int, _ b: int) -> boolean
-            extern variant func lt<int?, int?>(_ a: int?, _ b: int?) -> boolean?
-            @infix("+") overloaded func add<A, B>(_ a: A, _ b: B)
-            extern variant func add<int, int>(_ a: int, _ b: int) -> int
-            extern variant func add<int?, int?>(_ a: int?, _ b: int?) -> int?
+            @infix("<") overloaded func lt<A, B>(_ a: A, _ b: B) {
+                extern variant <int, int> -> boolean
+                extern variant <int?, int?> -> boolean?
+            }
+            @infix("+") overloaded func add<A, B>(_ a: A, _ b: B) {
+                extern variant <int, int> -> int
+                extern variant <int?, int?> -> int?
+            }
             extern func orElse<T>(_ x: T?, _ d: T) -> T
             extern func h(_ a: int?) -> boolean
             let x: int = 5
@@ -126,34 +128,43 @@ class FrlIrNullableParsingTest {
      * two shapes ({@code either}), and a boolean {@code c}.
      */
     private static final String VARIANT_DECLARATIONS = DECLARATIONS + """
-            @prefix("!") overloaded func not<A>(_ x: A)
-            extern variant func not<boolean>(_ x: boolean) -> boolean
-            extern variant func not<boolean?>(_ x: boolean?) -> boolean?
-            overloaded func n<A, B>(_ a: A, _ b: B)
-            extern variant func n<int?, int?>(_ a: int?, _ b: int?) -> int
-            extern variant func n<int?, int>(_ a: int?, _ b: int) -> int
-            overloaded func m<A, B>(_ a: A, _ b: B)
-            extern variant func m<int?, int>(_ a: int?, _ b: int) -> int
-            extern variant func m<int, int?>(_ a: int, _ b: int?) -> int
-            overloaded func p<A>(_ a: A)
-            extern variant func p<int>(_ a: int) -> int
-            extern variant func p<int?>(_ a: int?) -> int
-            overloaded func q<A, B>(_ a: A, _ b: B)
-            extern variant func q<int?, int>(_ a: int?, _ b: int) -> int
-            extern variant func q<int?, int?>(_ a: int?, _ b: int?) -> int
-            overloaded func w<A, B>(_ a: A, _ b: B)
-            extern variant func w<int, int>(_ a: int, _ b: int) -> int
-            extern variant func w<int?, int>(_ a: int?, _ b: int) -> int
-            extern variant func w<int?, int?>(_ a: int?, _ b: int?) -> int
-            overloaded func inner<A>(_ a: A)
-            extern variant func inner<int>(_ a: int) -> int?
-            extern variant func inner<int?>(_ a: int?) -> int
-            overloaded func outer<A>(_ a: A)
-            extern variant func outer<int>(_ a: int) -> int
-            extern variant func outer<int?>(_ a: int?) -> int
-            overloaded func either<A>(_ a: A)
-            extern variant func either<int>(_ a: int) -> int
-            extern variant func either<bigint>(_ a: bigint) -> int
+            @prefix("!") overloaded func not<A>(_ x: A) {
+                extern variant <boolean> -> boolean
+                extern variant <boolean?> -> boolean?
+            }
+            overloaded func n<A, B>(_ a: A, _ b: B) {
+                extern variant <int?, int?> -> int
+                extern variant <int?, int> -> int
+            }
+            overloaded func m<A, B>(_ a: A, _ b: B) {
+                extern variant <int?, int> -> int
+                extern variant <int, int?> -> int
+            }
+            overloaded func p<A>(_ a: A) {
+                extern variant <int> -> int
+                extern variant <int?> -> int
+            }
+            overloaded func q<A, B>(_ a: A, _ b: B) {
+                extern variant <int?, int> -> int
+                extern variant <int?, int?> -> int
+            }
+            overloaded func w<A, B>(_ a: A, _ b: B) {
+                extern variant <int, int> -> int
+                extern variant <int?, int> -> int
+                extern variant <int?, int?> -> int
+            }
+            overloaded func inner<A>(_ a: A) {
+                extern variant <int> -> int?
+                extern variant <int?> -> int
+            }
+            overloaded func outer<A>(_ a: A) {
+                extern variant <int> -> int
+                extern variant <int?> -> int
+            }
+            overloaded func either<A>(_ a: A) {
+                extern variant <int> -> int
+                extern variant <bigint> -> int
+            }
             let c: boolean = true
             """;
     private static final IOverloadedFunctionFragment LT = binaryOperator("lt", "<");
@@ -455,8 +466,9 @@ class FrlIrNullableParsingTest {
     void parseProgramArgumentOfOverloadedFunctionTakesValueOfSubtype() {
         // the int x is a valid argument for the int? parameter of the variant, also without type arguments
         final String pick = DECLARATIONS + """
-                overloaded func pick<A>(_ a: A, _ b: int?)
-                extern variant func pick<int>(_ a: int, _ b: int?) -> int
+                overloaded func pick<A>(_ a: A, _ b: int?) {
+                    extern variant <int> -> int
+                }
                 """;
         final IExpressionFragment call = lastExpression(pick + "let e = pick(1, x)");
         assertThat(variantKey(call)).containsExactly(INT);
@@ -577,9 +589,10 @@ class FrlIrNullableParsingTest {
         // the type of v must be a subtype of T?, so the variant of pick for a stream does not fit, and the one for an
         // int does
         final IExpressionFragment closure = lastExpression(DECLARATIONS + """
-                overloaded func pick<A>(_ a: A)
-                extern variant func pick<stream<int>>(_ a: stream<int>) -> int
-                extern variant func pick<int>(_ a: int) -> int
+                overloaded func pick<A>(_ a: A) {
+                    extern variant <stream<int>> -> int
+                    extern variant <int> -> int
+                }
                 extern func g<T>(_ x: T?) -> boolean
                 let e = { v in
                     g(v)
@@ -623,14 +636,14 @@ class FrlIrNullableParsingTest {
             "extern func some<T>(_ v: T) -> T?\nlet e = some<int?>(y)",
             "extern func all<T>(_ xs: [T?]) -> boolean\nlet e = all<int?>([])",
             "extern func apply<T>(_ f: (T?) -> int, _ v: T) -> int\nlet e = apply<int?>",
-            "overloaded func pick<A>(_ v: A?)\nextern variant func pick<int>(_ v: int?) -> int\nlet e = pick<int?>(y)",
+            "overloaded func pick<A>(_ v: A?) {\n    extern variant <int> -> int\n}\nlet e = pick<int?>(y)",
             // the inference finds the nullable type argument: null leaves T open, and y makes it an int?
             "extern func foo<T>(_ x: T?, _ y: T) -> boolean\nlet e = foo(null, y)",
             "extern func bar<T>(_ y: T, _ x: T?) -> boolean\nlet e = bar(y, null)",
             "extern func bar<T>(_ y: T, _ x: T?) -> boolean\nlet e: (int?, int?) -> boolean = bar",
             // the key of a variant
-            "overloaded func pick<A>(_ v: A?)\nextern variant func pick<int?>(_ v: int?) -> int",
-            "overloaded func pick<A>(_ v: A?)\nvariant func pick<int?>(_ v: int?) -> int { 1 }",
+            "overloaded func pick<A>(_ v: A?) {\n    extern variant <int?> -> int\n}",
+            "overloaded func pick<A>(_ v: A?) {\n    variant <int?> -> int { 1 }\n}",
     })
     void parseProgramNullableTypeArgumentForTypeParameterAsNullableFails(@Nonnull final String text) {
         assertThatThrownBy(() -> parseProgram(DECLARATIONS + text)).isInstanceOf(IllegalArgumentException.class)

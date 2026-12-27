@@ -83,11 +83,10 @@ class TypeFilterRestaurantsTest extends FDBRecordStoreTestBase {
 
             @java(class: "com.apple.foundationdb.record.runtime.frlir.ExternStreams")
             module ExternStreams {
-                overloaded func typeFilter<A, B>(_ upstream: A, _ members: B)
-                extern variant<U, T> func typeFilter<stream<U>, tag<U, T>>(_ upstream: stream<U>,
-                        _ members: tag<U, T>) -> stream<T>
-                extern variant<U, S> func typeFilter<stream<U>, tags<U, S>>(_ upstream: stream<U>,
-                        _ members: tags<U, S>) -> stream<S>
+                overloaded func typeFilter<A, B>(_ upstream: A, _ members: B) {
+                    extern variant<U, T> <stream<U>, tag<U, T>> -> stream<T>
+                    extern variant<U, S> <stream<U>, tags<U, S>> -> stream<S>
+                }
             }
 
             typealias restaurantType = record<id: int, name: string?, reviews: array<record<rating: int, opinion: string>>>

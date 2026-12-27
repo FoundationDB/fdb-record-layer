@@ -26,6 +26,7 @@ import com.apple.foundationdb.record.ir.fragments.IFunctionIdentityFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionTemplateFragment;
 import com.apple.foundationdb.record.ir.fragments.IModuleBlockFragment;
+import com.apple.foundationdb.record.ir.fragments.IOverloadedFunctionBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IRecordType;
@@ -136,9 +137,10 @@ class FrlIrModuleForwardReferenceTest {
         // that type, down to the variant for int; each instance has other type arguments, so the chain ends
         final IProgramFragment program = parseProgram("""
                 module m {
-                    overloaded func depth<A>(_ x: A)
-                    variant func depth<int>(_ x: int) -> int { 0 }
-                    variant<T> func depth<[T]>(_ x: [T]) -> int { inner(x[0]) }
+                    overloaded func depth<A>(_ x: A) {
+                        variant <int> -> int { 0 }
+                        variant<T> <[T]> -> int { inner(x[0]) }
+                    }
                     func inner<T>(_ x: T) -> int { depth(x) }
                 }
                 let d = m.depth([[1]])""");
@@ -153,14 +155,16 @@ class FrlIrModuleForwardReferenceTest {
         // F1 case A: in a module, a variant sees each other variant of its overloaded function
         final IProgramFragment program = parseProgram("""
                 module m {
-                    overloaded func h<A>(_ x: A)
-                    variant func h<int>(_ x: int) -> bigint {
-                        let b: bigint = 1
-                        return h(b)
+                    overloaded func h<A>(_ x: A) {
+                        variant <int> -> bigint {
+                            let b: bigint = 1
+                            return h(b)
+                        }
+                        variant <bigint> -> bigint { x }
                     }
-                    variant func h<bigint>(_ x: bigint) -> bigint { x }
                 }""");
-        final IFunctionDefinitionFragment hOfInt = (IFunctionDefinitionFragment)members(program).get(1);
+        final IOverloadedFunctionBlockFragment h = (IOverloadedFunctionBlockFragment)members(program).get(0);
+        final IFunctionDefinitionFragment hOfInt = (IFunctionDefinitionFragment)h.variants().get(0);
         final IReturnFragment aReturn = (IReturnFragment)hOfInt.body().statements().get(1);
         final IFunctionReferenceFragment hOfBigint =
                 (IFunctionReferenceFragment)((IFunctionCallFragment)aReturn.value().orElseThrow()).callee();
@@ -169,19 +173,20 @@ class FrlIrModuleForwardReferenceTest {
 
     @Test
     void parseProgramTemplateInstanceInModuleChoosesLaterVariant() {
-        // F1 case G in a module: the instance of q<T?> for int, which early needs, is checked after the block, in the
-        // complete module, so q(v) chooses the later variant q<int> and not the instance itself
+        // F1 case G in a module: the instance of q<T?> for int, which early needs, is checked when the module is
+        // complete, so q(v) chooses the variant q<int> and not the instance itself
         final IProgramFragment program = parseProgram("""
                 module m {
-                    overloaded func q<A>(_ x: A)
-                    variant<T> func q<T?>(_ x: T?) -> int {
-                        if let v = x {
-                            return q(v)
+                    overloaded func q<A>(_ x: A) {
+                        variant<T> <T?> -> int {
+                            if let v = x {
+                                return q(v)
+                            }
+                            return 0
                         }
-                        return 0
+                        variant <int> -> int { 1 }
                     }
                     func early(_ k: int?) -> int { q(k) }
-                    variant func q<int>(_ x: int) -> int { 1 }
                 }""");
         assertThat(program.definitions().keySet())
                 .filteredOn(IFunctionIdentityFragment::isInstance)

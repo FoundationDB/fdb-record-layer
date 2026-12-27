@@ -216,13 +216,14 @@ class FrlIrLibraryTest {
         // outside a module, the identity of a variant or of a template instance has no module, so two files, or a file
         // and a script, could declare functions with the same identity
         assertThatThrownBy(() -> load(ImmutableMap.of("com/apple/Logic.frlir", LOGIC
-                + "overloaded func q<A>(_ x: A)\nextern variant func q<int>(_ x: int) -> int")))
+                + "overloaded func q<A>(_ x: A) {\n    extern variant <int> -> int\n}")))
                 .hasMessage(message("com/apple/Logic.frlir", null, FUNCTION_OUTSIDE_MODULE));
         final String eq = """
                 package com.apple
                 module Logic {
-                    overloaded func eq<A, B>(_ a: A, _ b: B)
-                    extern variant func eq<int, int>(_ a: int, _ b: int) -> boolean
+                    overloaded func eq<A, B>(_ a: A, _ b: B) {
+                        extern variant <int, int> -> boolean
+                    }
                 }
                 """;
         assertThatThrownBy(() -> load(ImmutableMap.of("com/apple/Logic.frlir",
@@ -232,8 +233,9 @@ class FrlIrLibraryTest {
         final FrlIrLibrary library = load(ImmutableMap.of("com/apple/Logic.frlir", """
                 package com.apple
                 module Logic {
-                    overloaded func eq<A, B>(_ a: A, _ b: B)
-                    extern variant func eq<int, int>(_ a: int, _ b: int) -> boolean
+                    overloaded func eq<A, B>(_ a: A, _ b: B) {
+                        extern variant <int, int> -> boolean
+                    }
                     func same<T>(_ a: T, _ b: T) -> boolean { eq(a, b) }
                 }
                 func id<T>(_ x: T) -> T { x }

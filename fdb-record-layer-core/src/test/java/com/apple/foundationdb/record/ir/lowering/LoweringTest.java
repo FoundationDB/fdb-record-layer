@@ -126,21 +126,19 @@ class LoweringTest {
 
     @Test
     void replaceFunctionsTemplateInstanceThatCallsItselfFails() {
-        // the instance of q<T?> for int calls itself, since q<int> comes after the first call; the checker accepts the
-        // recursion, but lowering inlines each call
+        // q has no variant for int, and an int is an int?, so the instance of q<T?> for int calls itself; the checker
+        // accepts the recursion, but lowering inlines each call
         final IProgramFragment program = parseProgram("""
-                overloaded func q<A>(_ x: A)
-                variant<T> func q<T?>(_ x: T?) -> int {
-                    if let v = x {
-                        return q(v)
+                overloaded func q<A>(_ x: A) {
+                    variant<T> <T?> -> int {
+                        if let v = x {
+                            return q(v)
+                        }
+                        return 0
                     }
-                    return 0
                 }
                 let k: int? = 5
-                let early = q(k)
-                variant func q<int>(_ x: int) -> int {
-                    1
-                }""");
+                let early = q(k)""");
         assertThatThrownBy(() -> Lowering.replaceFunctions(program))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage(Lowering.RECURSION_START + "q for int calls q for int" + Lowering.RECURSION_END);
@@ -148,14 +146,19 @@ class LoweringTest {
 
     @Test
     void replaceFunctionsRecursionThroughTwoTemplateInstancesFails() {
-        // the instance of p for int calls the instance of q for int, which calls the instance of p for int again
+        // the instance of p for int calls the instance of q for int, which calls the instance of p for int again; a
+        // member of a module can refer to a later member, so the variant of p can call q
         final IProgramFragment program = parseProgram("""
-                overloaded func p<A>(_ x: A)
-                overloaded func q<A>(_ x: A)
-                variant<T> func p<T?>(_ x: T?) -> int { q(x) }
-                variant<T> func q<T?>(_ x: T?) -> int { p(x) }
+                module m {
+                    overloaded func p<A>(_ x: A) {
+                        variant<T> <T?> -> int { q(x) }
+                    }
+                    overloaded func q<A>(_ x: A) {
+                        variant<T> <T?> -> int { p(x) }
+                    }
+                }
                 let k: int? = 5
-                let a = p(k)""");
+                let a = m.p(k)""");
         assertThatThrownBy(() -> Lowering.replaceFunctions(program))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage(Lowering.RECURSION_START + "p for int calls q for int calls p for int"
@@ -504,17 +507,17 @@ class LoweringTest {
         // the instance for record<l: P, r: P> calls the instance for P twice; both return early, so both calls stay
         // calls of one shared closure each, and the body of P is not copied into the outer instance
         final IProgramFragment program = Lowering.lower(parseProgram("""
-                overloaded func eq<A, B>(_ a: A, _ b: B)
-                extern variant func eq<int, int>(_ a: int, _ b: int) -> boolean
-                variant<each F> func eq<record<repeat each F>, record<repeat each F>>(
-                        _ a: record<repeat each F>, _ b: record<repeat each F>) -> boolean {
-                    for (x, y) in repeat (each a, each b) {
-                        if eq(x, y) {
-                        } else {
-                            return false
+                overloaded func eq<A, B>(_ a: A, _ b: B) {
+                    extern variant <int, int> -> boolean
+                    variant<each F> <record<repeat each F>, record<repeat each F>> -> boolean {
+                        for (x, y) in repeat (each a, each b) {
+                            if eq(x, y) {
+                            } else {
+                                return false
+                            }
                         }
+                        return true
                     }
-                    return true
                 }
                 let p = (x: 1, y: 2)
                 let same = eq((l: p, r: p), (l: p, r: p))"""));

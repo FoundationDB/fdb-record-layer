@@ -296,18 +296,18 @@ functionSignature
         (parameter (NL* COMMA NL* parameter)* NL*)? RPAREN
     ;
 
-// `overloaded func add<A, B>(a: A, b: B)` declares an overloaded function: a name with variants, each of which is a
-// function of its own for concrete type arguments, see `variantDefinition`. The declaration states the type parameters
-// and the parameters of all variants, with their labels. It has no body and no result type, because each variant has
-// its own. It must come before its variants, which must be in the same scope. So the variants of a member of a
-// module are members of the same module: `variant func scan.add<int, int>(…)` is a variant of `scan.add`. Only the top
-// level of a program and a module can declare an overloaded function, so a block declares no overloaded function and
-// no variant.
+// `overloaded func add<A, B>(a: A, b: B) { variant <int, int> -> int { … } }` declares an overloaded function with
+// its variants: a name with variants, each of which is a function of its own for its type arguments, see `variant`.
+// The declaration states the type parameters and the parameters of all variants, with their labels. It has no result
+// type, because each variant has its own. Its block holds all variants of the function, at least one. The block is
+// complete at its closing brace: each variant sees each other variant of the block, and each call after the block sees
+// all of them. A variant of a member of a module is a member of the same module. Only the top level of a program and a
+// module can declare an overloaded function, so the block of a statement declares none. The `@infix` or `@prefix`
+// annotation of a symbolic operator belongs to the declaration, not to a variant.
 //
 // A call of the function, `add(a: x, b: y)`, calls a variant that its arguments and its context fit: the type of each
 // argument must be a subtype of the type of its parameter in the variant, and the result type of the variant must be a
-// subtype of the type that the context requires. The variants that the call sees are those declared before it, and in
-// the block of a module, all variants of the block. A literal fits every variant whose parameter type it can have. If
+// subtype of the type that the context requires. A literal fits every variant whose parameter type it can have. If
 // more than one variant fits at the end of the statement, the inference compares the solutions of the whole statement,
 // as Swift does. It takes the solutions with the fewest literals whose kind is not their default kind, such as int for
 // an integer literal and double for a floating-point literal. So with the variants `add<int, int>` and `add<bigint,
@@ -322,41 +322,38 @@ functionSignature
 // `m<int?, int>(x, x)`. A reference to the function without a call, as in `fold(xs, add)`, selects a variant in the
 // same way, from the type that its context requires.
 overloadedFunctionDeclaration
-    : (annotation NL*)* OVERLOADED NL* functionSignature
+    : (annotation NL*)* OVERLOADED NL* functionSignature NL* LBRACE separators? variant (separators variant)*
+        separators? RBRACE
     ;
 
-// `variant func add<bigint, bigint>(a: bigint, b: bigint) -> bigint { … }` defines a variant of the overloaded function
-// `add`, and `extern variant func add<int, int>(a: int, b: int) -> int` declares a variant that the runtime provides.
-// The type arguments are the key of the variant: one type for each type parameter of the overloaded function. The key is
-// concrete, without type parameters, unless the variant has type parameters of its own, see below. No two variants of
-// a function have the same key. The variant repeats the parameters of
-// the overloaded function with its type arguments in place of the type parameters, with the same names and labels, so
-// a parameter that has no type parameter in its type is the same in every variant. A variant adds its result type and
-// its implementation. Because the key identifies a variant, a type parameter that no parameter uses lets the result
-// type tell variants apart: after `overloaded func convert<A, R>(x: A)`, the variants `convert<int, double>` and
-// `convert<int, float>` take the same argument, and the context selects one of them. A type parameter that occurs as
-// `A?` in the parameters of the overloaded function cannot have a nullable type in the key, see `typeArguments`: after
-// `overloaded func pick<A>(_ v: A?)`, the key of `variant func pick<int?>(…)` would make `v` nullable twice.
+// `variant <bigint, bigint> -> bigint { … }` in the block of `add` defines a variant of `add`, and
+// `extern variant <int, int> -> int` declares a variant that the runtime provides. The type arguments are the key of
+// the variant: one type for each type parameter of the overloaded function. The key is concrete, without type
+// parameters, unless the variant has type parameters of its own, see below. No two variants of a function have the
+// same key. The parameters of the variant are those of the overloaded function with the key in place of the type
+// parameters, with the same names and labels: in the block of `overloaded func add<A, B>(a: A, b: B)`, the variant
+// `<int, bigint>` has the parameters `a: int, b: bigint`. So a parameter that has no type parameter in its type is the
+// same in every variant. A variant adds its result type and its implementation. Because the key identifies a variant, a
+// type parameter that no parameter uses lets the result type tell variants apart: in the block of
+// `overloaded func convert<A, R>(x: A)`, the variants `<int, double>` and `<int, float>` take the same argument, and
+// the context selects one of them. A type parameter that occurs as `A?` in the parameters of the overloaded function
+// cannot have a nullable type in the key, see `typeArguments`: in the block of `overloaded func pick<A>(_ v: A?)`, the
+// key `<int?>` would make `v` nullable twice.
 //
-// A variant can have type parameters of its own, after the keyword: `variant<T> func compare<[T], [T]>(…)`. Its key is
-// then a pattern, which contains these type parameters and no others, and each of them must occur in it. A call fits
-// the key if the type parameters can stand for types that make the key the type arguments of the call; a type
+// A variant can have type parameters of its own, after the keyword: `variant<T> <[T], [T]> -> ordering { … }`. Its
+// key is then a pattern, which contains these type parameters and no others, and each of them must occur in it. A call
+// fits the key if the type parameters can stand for types that make the key the type arguments of the call; a type
 // parameter can stand for a nullable type too, as in a generic function. So the key `<[T], [T]>` fits a call with two
 // arrays of the same element type, and a call with two `[string?]` arrays binds `T` to `string?`. The variant is a
 // generic function: a call of it has the types that its type parameters stand for as its type arguments. A body with a
 // call that depends on the type parameters makes the variant a template, as it makes a generic function one: the
 // checker checks the body again for each list of types that a call binds. No list of type arguments can fit the keys
 // of two variants of one function: `<[T]>` cannot be next to `<[int]>`, but it can be next to `<[T]?>` and to `<int>`.
-variantDefinition
-    : (annotation NL*)* VARIANT NL* (typeParameters NL*)? variantSignature (NL* ARROW NL* type)? NL* block
-    ;
-
-variantDeclaration
-    : (annotation NL*)* EXTERN NL* VARIANT NL* (typeParameters NL*)? variantSignature (NL* ARROW NL* type)?
-    ;
-
-variantSignature
-    : FUNC NL* declarationName NL* typeArguments NL* LPAREN NL* (parameter (NL* COMMA NL* parameter)* NL*)? RPAREN
+variant
+    : (annotation NL*)* VARIANT NL* (typeParameters NL*)? typeArguments (NL* ARROW NL* type)? NL* block
+        # variantDefinition
+    | (annotation NL*)* EXTERN NL* VARIANT NL* (typeParameters NL*)? typeArguments (NL* ARROW NL* type)?
+        # variantDeclaration
     ;
 
 // `extern type range` declares a type that the runtime provides, for the values that extern functions take and return.
@@ -502,12 +499,13 @@ typeParameter
     ;
 
 // The type arguments of a generic or an overloaded function, one type for each type parameter: in a variant,
-// `variant func add<int, int>(…)`, at a reference or a call, `id<bigint>(42)`, and at an operator, `a +<int, int> b`.
+// `variant <int, int> -> int { … }`, at a reference or a call, `id<bigint>(42)`, and at an operator,
+// `a +<int, int> b`.
 // A type argument cannot be nullable where its type parameter occurs as `T?` in the types of the function: for
 // `func foo<T>(x: T?, y: T)`, `foo<int?>` is an error, since the type of `x` would be nullable twice, as `(int?)?`
 // would be. This is the rule of a type alias, see `typeAlias`. It holds for the type arguments that a reference or a
 // call writes, for those that the inference finds, as in `foo(null, y)` with `y: int?`, and for the key of a variant,
-// see `variantDefinition`. A type parameter that occurs without the `?`, as in `id<T>(x: T)` or `[T]?`, can take a
+// see `variant`. A type parameter that occurs without the `?`, as in `id<T>(x: T)` or `[T]?`, can take a
 // nullable type argument: `id<int?>`.
 //
 // A call that writes its type arguments fixes its function, and so the types of its parameters, before its arguments
@@ -579,8 +577,6 @@ statement
     : functionDefinition               # functionDefinitionStatement
     | functionDeclaration              # functionDeclarationStatement
     | overloadedFunctionDeclaration    # overloadedFunctionStatement
-    | variantDefinition                # variantDefinitionStatement
-    | variantDeclaration               # variantDeclarationStatement
     | typeDeclaration                  # typeDeclarationStatement
     | typeAlias                        # typeAliasStatement
     | packageDeclaration               # packageStatement

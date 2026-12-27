@@ -103,9 +103,10 @@ class LinkingTest {
     @Test
     void linkVariantNamesItsOwnInitializer() {
         final ExecutableProgram program = link(PACKAGE + """
-                overloaded func size<A>(_ a: A)
-                @java(method: "sizeOfInt") extern variant func size<int>(_ a: int) -> int
-                @java(method: "sizeOfString") extern variant func size<string>(_ a: string) -> int
+                overloaded func size<A>(_ a: A) {
+                    @java(method: "sizeOfInt") extern variant <int> -> int
+                    @java(method: "sizeOfString") extern variant <string> -> int
+                }
                 let a = size(1)
                 let b = size("b")""");
         assertThat(((TestExterns.Named)program.callSite(callee(program, 0))).initializer()).isEqualTo("sizeOfInt");

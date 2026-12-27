@@ -892,8 +892,8 @@ final class TypeInference {
      * variant, and the key and the result type with these variables in place of the type parameters, as for a
      * reference to a generic function, see {@link #instantiate}. A choice that takes the variant binds the variables.
      *
-     * <p>Example: for {@code variant<T> func compare<[T], [T]>(…) -> int}, the method makes {@code vT}, and the terms
-     * are {@code [vT]}, {@code [vT]}, and {@code int}.</p>
+     * <p>Example: for the variant {@code variant<T> <[T], [T]> -> int} of {@code compare}, the method makes
+     * {@code vT}, and the terms are {@code [vT]}, {@code [vT]}, and {@code int}.</p>
      */
     @Nonnull
     private PatternInstance patternInstance(@Nonnull final IFunctionFragment variant) {

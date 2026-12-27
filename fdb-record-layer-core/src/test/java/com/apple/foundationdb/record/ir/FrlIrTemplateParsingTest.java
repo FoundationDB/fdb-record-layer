@@ -55,9 +55,10 @@ class FrlIrTemplateParsingTest {
      * parameter.
      */
     private static final String SAME = """
-            overloaded func equals<A, B>(_ a: A, _ b: B)
-            extern variant func equals<int, int>(_ a: int, _ b: int) -> boolean
-            extern variant func equals<string, string>(_ a: string, _ b: string) -> boolean
+            overloaded func equals<A, B>(_ a: A, _ b: B) {
+                extern variant <int, int> -> boolean
+                extern variant <string, string> -> boolean
+            }
             func same<T>(_ a: T, _ b: T) -> boolean {
                 equals(a, b)
             }

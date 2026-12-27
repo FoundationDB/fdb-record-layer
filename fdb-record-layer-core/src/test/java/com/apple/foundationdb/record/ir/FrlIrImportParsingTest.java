@@ -31,6 +31,7 @@ import com.apple.foundationdb.record.ir.fragments.IFunctionType;
 import com.apple.foundationdb.record.ir.fragments.IImportFragment;
 import com.apple.foundationdb.record.ir.fragments.ILiteralFragment;
 import com.apple.foundationdb.record.ir.fragments.IModuleBlockFragment;
+import com.apple.foundationdb.record.ir.fragments.IOverloadedFunctionBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IModuleFragment;
 import com.apple.foundationdb.record.ir.fragments.IPackageStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
@@ -193,18 +194,21 @@ class FrlIrImportParsingTest {
     }
 
     @Test
-    void parseProgramImportedOverloadedFunctionSeesLaterVariants() {
+    void parseProgramCallThroughImportedOverloadedFunctionSelectsVariant() {
         final List<IStatementFragment> statements = parseProgram("""
                 module math {
-                    overloaded func add<A, B>(a: A, b: B)
+                    overloaded func add<A, B>(a: A, b: B) {
+                        extern variant <int, int> -> int
+                        extern variant <bigint, bigint> -> bigint
+                    }
                 }
                 import math.add
-                extern variant func math.add<int, int>(a: int, b: int) -> int
                 let e = add(a: 1, b: 2)""").statements();
-        // the import holds the overloaded function itself, so a call through it sees the variant that the module
-        // gets after the import
-        assertThat(statements.get(3)).isEqualTo(new ILetFragment("e",
-                call((IFunctionFragment)statements.get(2), ImmutableList.of(literal(1), literal(2)))));
+        // the import names the overloaded function, so a call through it selects a variant of the block
+        final IOverloadedFunctionBlockFragment add =
+                (IOverloadedFunctionBlockFragment)((IModuleBlockFragment)statements.get(0)).members().get(0);
+        assertThat(statements.get(2)).isEqualTo(new ILetFragment("e",
+                call(add.variants().get(0), ImmutableList.of(literal(1), literal(2)))));
     }
 
     @Test
@@ -268,9 +272,6 @@ class FrlIrImportParsingTest {
             SCAN + "import com.apple.scan as s\nmodule s",
             SCAN + "import com.apple.scan as s\nlet s = 1",
             SCAN + "let s = 1\nimport com.apple.scan as s",
-            // a variant is a member of the module of its overloaded function, also of an imported one
-            "module math {\n    overloaded func add<A, B>(a: A, b: B)\n}\nimport math.add\n"
-                    + "extern variant func add<int, int>(a: int, b: int) -> int",
             // import and as are keywords
             "let import = 1",
             "let as = 1",

@@ -28,6 +28,7 @@ import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionTemplateFragment;
 import com.apple.foundationdb.record.ir.fragments.IGenericType;
 import com.apple.foundationdb.record.ir.fragments.ILetFragment;
+import com.apple.foundationdb.record.ir.fragments.IOverloadedFunctionBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
@@ -44,8 +45,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Tests for variants with pattern keys: a variant with type parameters of its own, such as
- * {@code variant<T> func size<[T]>(…)}, whose key a call fits if the type parameters can stand for types that make the
- * key the type arguments of the call. A reference to such a variant has these types as its type arguments.
+ * {@code variant<T> <[T]> -> int} in the block of {@code size}, whose key a call fits if the type parameters can stand
+ * for types that make the key the type arguments of the call. A reference to such a variant has these types as its
+ * type arguments.
  */
 class FrlIrPatternVariantParsingTest {
     private static final IType INT = new IPrimitiveType(IPrimitiveType.Kind.INT, false);
@@ -56,8 +58,9 @@ class FrlIrPatternVariantParsingTest {
      * An overloaded function with an extern variant for every array that is not nullable.
      */
     private static final String SIZE = """
-            overloaded func size<A>(_ a: A)
-            extern variant<T> func size<[T]>(_ a: [T]) -> int
+            overloaded func size<A>(_ a: A) {
+                extern variant<T> <[T]> -> int
+            }
             """;
 
     /**
@@ -65,11 +68,12 @@ class FrlIrPatternVariantParsingTest {
      * that compares the first elements, with a call that depends on its type parameter.
      */
     private static final String EQ = """
-            overloaded func eq<A, B>(_ a: A, _ b: B)
-            extern variant func eq<int, int>(_ a: int, _ b: int) -> boolean
-            extern variant func eq<string, string>(_ a: string, _ b: string) -> boolean
-            variant<T> func eq<[T], [T]>(_ a: [T], _ b: [T]) -> boolean {
-                eq(a[0], b[0])
+            overloaded func eq<A, B>(_ a: A, _ b: B) {
+                extern variant <int, int> -> boolean
+                extern variant <string, string> -> boolean
+                variant<T> <[T], [T]> -> boolean {
+                    eq(a[0], b[0])
+                }
             }
             """;
 
@@ -106,8 +110,8 @@ class FrlIrPatternVariantParsingTest {
         final IProgramFragment program = parseProgram(EQ + """
                 let xs: [int] = [1, 2]
                 let b = eq(xs, xs)""");
-        final List<IStatementFragment> statements = program.statements();
-        assertThat(statements.get(3)).isInstanceOfSatisfying(IFunctionTemplateFragment.class,
+        final IOverloadedFunctionBlockFragment eq = (IOverloadedFunctionBlockFragment)program.statements().get(0);
+        assertThat(eq.variants().get(2)).isInstanceOfSatisfying(IFunctionTemplateFragment.class,
                 template -> assertThat(template.variant().orElseThrow().typeParameters()).hasSize(1));
         final IFunctionDefinitionFragment instance =
                 (IFunctionDefinitionFragment)referencedFunction(program, reference(program, "b"));
@@ -151,9 +155,10 @@ class FrlIrPatternVariantParsingTest {
     void parseProgramNullableAndNotNullablePatternsCoexist() {
         // <[T]> and <[T]?> do not overlap; a call with [int] fits both, and the fewest nullability differences decide
         final String sizes = """
-                overloaded func size<A>(_ a: A)
-                extern variant<T> func size<[T]>(_ a: [T]) -> int
-                extern variant<T> func size<[T]?>(_ a: [T]?) -> bigint
+                overloaded func size<A>(_ a: A) {
+                    extern variant<T> <[T]> -> int
+                    extern variant<T> <[T]?> -> bigint
+                }
                 """;
         final IProgramFragment program = parseProgram(sizes + """
                 let xs: [int] = [1]
@@ -170,13 +175,18 @@ class FrlIrPatternVariantParsingTest {
 
     @Test
     void parseProgramPatternKeyCannotOverlapConcreteKey() {
-        assertThatThrownBy(() -> parseProgram(SIZE + "extern variant func size<[int]>(_ a: [int]) -> int"))
+        assertThatThrownBy(() -> parseProgram("""
+                overloaded func size<A>(_ a: A) {
+                    extern variant<T> <[T]> -> int
+                    extern variant <[int]> -> int
+                }"""))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("no list of type arguments can fit the keys of two variants of an overloaded function");
         assertThatThrownBy(() -> parseProgram("""
-                overloaded func size<A>(_ a: A)
-                extern variant func size<[int?]>(_ a: [int?]) -> int
-                extern variant<T> func size<[T]>(_ a: [T]) -> int"""))
+                overloaded func size<A>(_ a: A) {
+                    extern variant <[int?]> -> int
+                    extern variant<T> <[T]> -> int
+                }"""))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("no list of type arguments can fit the keys of two variants of an overloaded function");
     }
@@ -185,9 +195,10 @@ class FrlIrPatternVariantParsingTest {
     void parseProgramPatternKeysOverlapWhenOneTypeFitsBoth() {
         // T fits every type, and T? every nullable type, so int? fits both
         assertThatThrownBy(() -> parseProgram("""
-                overloaded func pick<A>(_ a: A)
-                extern variant<T> func pick<T>(_ a: T) -> int
-                extern variant<T> func pick<T?>(_ a: T?) -> int"""))
+                overloaded func pick<A>(_ a: A) {
+                    extern variant<T> <T> -> int
+                    extern variant<T> <T?> -> int
+                }"""))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("no list of type arguments can fit the keys of two variants of an overloaded function");
     }
@@ -196,17 +207,21 @@ class FrlIrPatternVariantParsingTest {
     void parseProgramPatternKeysThatNoTypeFitsDoNotOverlap() {
         // <T, [T]> and <[U], U> would need T = [U] and U = [T], which no type is
         final List<IStatementFragment> statements = parseProgram("""
-                overloaded func pair<A, B>(_ a: A, _ b: B)
-                extern variant<T> func pair<T, [T]>(_ a: T, _ b: [T]) -> int
-                extern variant<U> func pair<[U], U>(_ a: [U], _ b: U) -> int""").statements();
-        assertThat(statements).hasSize(3);
+                overloaded func pair<A, B>(_ a: A, _ b: B) {
+                    extern variant<T> <T, [T]> -> int
+                    extern variant<U> <[U], U> -> int
+                }""").statements();
+        assertThat(statements).singleElement()
+                .isInstanceOfSatisfying(IOverloadedFunctionBlockFragment.class,
+                        block -> assertThat(block.variants()).hasSize(2));
     }
 
     @Test
     void parseProgramTypeParameterOfVariantMustOccurInKey() {
         assertThatThrownBy(() -> parseProgram("""
-                overloaded func size<A>(_ a: A)
-                extern variant<T, U> func size<[T]>(_ a: [T]) -> int"""))
+                overloaded func size<A>(_ a: A) {
+                    extern variant<T, U> <[T]> -> int
+                }"""))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("each type parameter of a variant must occur in its type arguments");
     }

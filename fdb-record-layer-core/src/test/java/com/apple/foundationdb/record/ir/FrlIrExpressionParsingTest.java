@@ -1069,9 +1069,10 @@ class FrlIrExpressionParsingTest {
     void parseProgramMetaConstructorSelectsVariantByType() {
         // the type of a token can select the variant of an overloaded function, and so the type of its result
         final String parse = """
-                overloaded func parse<T>(_ s: string, shape: meta<T>)
-                extern variant func parse<int>(_ s: string, shape: meta<int>) -> int
-                extern variant func parse<bigint>(_ s: string, shape: meta<bigint>) -> bigint
+                overloaded func parse<T>(_ s: string, shape: meta<T>) {
+                    extern variant <int> -> int
+                    extern variant <bigint> -> bigint
+                }
                 """;
         assertThat(lastExpression(parse + "let e = parse(\"42\", shape: #meta<int>())").type()).isEqualTo(INT);
         assertThat(lastExpression(parse + "let e = parse(\"42\", shape: #meta<bigint>())").type()).isEqualTo(BIGINT);

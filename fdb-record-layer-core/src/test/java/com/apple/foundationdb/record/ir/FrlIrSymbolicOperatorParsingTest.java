@@ -38,6 +38,7 @@ import com.apple.foundationdb.record.ir.fragments.IFunctionType;
 import com.apple.foundationdb.record.ir.fragments.IGenericType;
 import com.apple.foundationdb.record.ir.fragments.IIfFragment;
 import com.apple.foundationdb.record.ir.fragments.ILiteralFragment;
+import com.apple.foundationdb.record.ir.fragments.IOverloadedFunctionBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IOverloadedFunctionFragment;
 import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
 import com.apple.foundationdb.record.ir.fragments.IRecordType;
@@ -84,10 +85,11 @@ class FrlIrSymbolicOperatorParsingTest {
      * The overloaded function of {@code +} with the three variants of the agreed table.
      */
     private static final String ADD = """
-            @infix("+") overloaded func add<A, B>(a: A, b: B)
-            extern variant func add<int, int>(a: int, b: int) -> int
-            extern variant func add<bigint, bigint>(a: bigint, b: bigint) -> bigint
-            extern variant func add<bigint, int?>(a: bigint, b: int?) -> bigint?
+            @infix("+") overloaded func add<A, B>(a: A, b: B) {
+                extern variant <int, int> -> int
+                extern variant <bigint, bigint> -> bigint
+                extern variant <bigint, int?> -> bigint?
+            }
             let i: int = 7
             let j: int = 8
             let b: bigint = 9
@@ -140,17 +142,21 @@ class FrlIrSymbolicOperatorParsingTest {
      * The overloaded function of {@code <} with two variants of the same type, which the other comparisons extend.
      */
     private static final String OVERLOADED_LESS = """
-            @infix("<") overloaded func less<A, B>(x: A, y: B)
-            extern variant func less<int, int>(x: int, y: int) -> boolean
-            extern variant func less<bigint, bigint>(x: bigint, y: bigint) -> boolean
+            @infix("<") overloaded func less<A, B>(x: A, y: B) {
+                extern variant <int, int> -> boolean
+                extern variant <bigint, bigint> -> boolean
+            }
             """;
     private static final String OVERLOADED_COMPARISONS = OVERLOADED_LESS + """
-            @infix(">") overloaded func greater<A, B>(x: A, y: B)
-            extern variant func greater<int, int>(x: int, y: int) -> boolean
-            @infix("<=") overloaded func atMost<A, B>(x: A, y: B)
-            extern variant func atMost<int, int>(x: int, y: int) -> boolean
-            @infix(">=") overloaded func atLeast<A, B>(x: A, y: B)
-            extern variant func atLeast<int, int>(x: int, y: int) -> boolean
+            @infix(">") overloaded func greater<A, B>(x: A, y: B) {
+                extern variant <int, int> -> boolean
+            }
+            @infix("<=") overloaded func atMost<A, B>(x: A, y: B) {
+                extern variant <int, int> -> boolean
+            }
+            @infix(">=") overloaded func atLeast<A, B>(x: A, y: B) {
+                extern variant <int, int> -> boolean
+            }
             """;
     private static final IOverloadedFunctionFragment LESS_FUNCTION = comparison("less", "<");
     /**
@@ -159,18 +165,28 @@ class FrlIrSymbolicOperatorParsingTest {
      * predicates over the elements of an array.
      */
     private static final String BIGINT_ONLY = """
-            overloaded func big<A>(_ x: A)
-            extern variant func big<bigint>(_ x: bigint) -> boolean
-            extern variant func big<bigint?>(_ x: bigint?) -> boolean
-            overloaded func pass<A>(_ x: A)
-            extern variant func pass<int>(_ x: int) -> int
-            extern variant func pass<bigint>(_ x: bigint) -> bigint
+            overloaded func big<A>(_ x: A) {
+                extern variant <bigint> -> boolean
+                extern variant <bigint?> -> boolean
+            }
+            overloaded func pass<A>(_ x: A) {
+                extern variant <int> -> int
+                extern variant <bigint> -> bigint
+            }
             extern func first<T>(_ a: [T], _ p: (T) -> boolean) -> T
             extern func first2<T>(_ a: [T], _ p: (T) -> boolean, _ q: (T) -> boolean) -> T
             """;
     private static final IOverloadedFunctionFragment GREATER_FUNCTION = comparison("greater", ">");
     private static final IOverloadedFunctionFragment AT_MOST_FUNCTION = comparison("atMost", "<=");
     private static final IOverloadedFunctionFragment AT_LEAST_FUNCTION = comparison("atLeast", ">=");
+    /**
+     * The start of the block of an overloaded function {@code add}, for the invalid declarations.
+     */
+    private static final String ADD_BLOCK_START = "overloaded func add<A, B>(a: A, b: B) {\n";
+    /**
+     * An overloaded function {@code add} with one variant, for the invalid declarations.
+     */
+    private static final String ADD_WITH_ONE_VARIANT = ADD_BLOCK_START + "    extern variant <int, int> -> int\n}\n";
 
     @Nonnull
     static Stream<Arguments> selectedVariants() {
@@ -246,29 +262,32 @@ class FrlIrSymbolicOperatorParsingTest {
     }
 
     @Test
-    void parseProgramCallSeesVariantsDeclaredBeforeIt() {
-        // a call sees only the variants that are declared before it, so the call fails before the first variant
+    void parseProgramCallSeesOverloadedFunctionAfterItsBlock() {
+        // at the top level, a statement sees only the declarations before it, so a call before the block fails
         assertThatThrownBy(() -> parseProgram("""
-                @infix("+") overloaded func add<A, B>(a: A, b: B)
                 let e = 1 + 2
-                extern variant func add<int, int>(a: int, b: int) -> int"""))
+                @infix("+") overloaded func add<A, B>(a: A, b: B) {
+                    extern variant <int, int> -> int
+                }"""))
                 .isInstanceOf(IllegalArgumentException.class);
-        // with one variant, a literal has only one variant to fit
+        // a call after the block sees all variants of the block, and the literals keep their default kind
         final List<IStatementFragment> statements = parseProgram("""
-                @infix("+") overloaded func add<A, B>(a: A, b: B)
-                extern variant func add<int, int>(a: int, b: int) -> int
-                let e = 1 + 2
-                extern variant func add<bigint, bigint>(a: bigint, b: bigint) -> bigint""").statements();
-        assertThat(statements.get(2)).isEqualTo(new ILetFragment("e", call(ADD_INT_INT,
+                @infix("+") overloaded func add<A, B>(a: A, b: B) {
+                    extern variant <int, int> -> int
+                    extern variant <bigint, bigint> -> bigint
+                }
+                let e = 1 + 2""").statements();
+        assertThat(statements.get(1)).isEqualTo(new ILetFragment("e", call(ADD_INT_INT,
                 ImmutableList.of(new ILiteralFragment(1, INT), new ILiteralFragment(2, INT)))));
     }
 
     @Test
     void parseProgramResultTypeOfContextSelectsVariant() {
         final String convert = """
-                overloaded func convert<A, R>(x: A)
-                extern variant func convert<int, double>(x: int) -> double
-                extern variant func convert<int, float>(x: int) -> float
+                overloaded func convert<A, R>(x: A) {
+                    extern variant <int, double> -> double
+                    extern variant <int, float> -> float
+                }
                 let i: int = 1
                 """;
         final IOverloadedFunctionFragment convertFunction = new IOverloadedFunctionFragment("convert",
@@ -292,8 +311,9 @@ class FrlIrSymbolicOperatorParsingTest {
     @Test
     void parseProgramVariantDefinitionIsCalledByItsKey() {
         final List<IStatementFragment> statements = parseProgram("""
-                @infix("+") overloaded func add<A, B>(a: A, b: B)
-                variant func add<int, int>(a: int, b: int) -> int { a }
+                @infix("+") overloaded func add<A, B>(a: A, b: B) {
+                    variant <int, int> -> int { a }
+                }
                 @infix("<") func less(_ x: int, _ y: int) -> boolean { true }
                 let e = 1 +<int, int> 2 < 3""").statements();
         final IFunctionDefinitionFragment addIntInt = new IFunctionDefinitionFragment("add", ImmutableList.of(),
@@ -301,13 +321,14 @@ class FrlIrSymbolicOperatorParsingTest {
                 new ICheckedBlockFragment(ImmutableList.of(new IVariableReferenceFragment("a", INT))),
                 ImmutableList.of(),
                 new IOverloadedFunctionFragment.Variant(ADD_FUNCTION, ImmutableList.of(INT, INT)));
-        assertThat(statements.get(0)).isEqualTo(ADD_FUNCTION);
-        assertThat(statements.get(1)).isEqualTo(addIntInt);
+        assertThat(statements.get(0))
+                .isEqualTo(new IOverloadedFunctionBlockFragment(ADD_FUNCTION, ImmutableList.of(addIntInt)));
         // + binds more strongly than <, and an @infix can be on a function with a body; the reference names the
-        // variant by its identity, which has the overloaded function of the program as the same object
-        final IFunctionDefinitionFragment parsedAddIntInt = (IFunctionDefinitionFragment)statements.get(1);
-        final IFunctionDefinitionFragment less = (IFunctionDefinitionFragment)statements.get(2);
-        assertThat(statements.get(3)).isEqualTo(new ILetFragment("e", call(less, ImmutableList.of(
+        // variant by its identity
+        final IFunctionDefinitionFragment parsedAddIntInt =
+                (IFunctionDefinitionFragment)((IOverloadedFunctionBlockFragment)statements.get(0)).variants().get(0);
+        final IFunctionDefinitionFragment less = (IFunctionDefinitionFragment)statements.get(1);
+        assertThat(statements.get(2)).isEqualTo(new ILetFragment("e", call(less, ImmutableList.of(
                 call(parsedAddIntInt, ImmutableList.of(new ILiteralFragment(1, INT), new ILiteralFragment(2, INT))),
                 new ILiteralFragment(3, INT)))));
     }
@@ -540,8 +561,8 @@ class FrlIrSymbolicOperatorParsingTest {
             "let e = inc<int>(a)",
             "let e = a<int>",
             // an operator with type arguments continues an expression only at the end of a line
-            "@infix(\"*\") overloaded func mul<A>(x: A, y: A)\n"
-                    + "extern variant func mul<int>(x: int, y: int) -> int\nlet e = a\n    *<int> b",
+            "@infix(\"*\") overloaded func mul<A>(x: A, y: A) {\n    extern variant <int> -> int\n}\n"
+                    + "let e = a\n    *<int> b",
             // `>=` is one token, so a generic type right before `=` needs a space
             "extern func xs() -> [int]\nlet e: array<int>= xs()",
     })
@@ -612,8 +633,7 @@ class FrlIrSymbolicOperatorParsingTest {
         assertThat(lastExpression(OVERLOADED_LESS + "let x = 5\nlet e = x < 1")).isEqualTo(xLessThanOne);
         // with a variant <int, int?> besides, type arguments or an operand of a fixed type select the variant, as the
         // default type of the literal does, see parseProgramLiteralAfterIntFitsSeveralVariantsTakesDefaultType
-        final String withNullableVariant =
-                OVERLOADED_LESS + "extern variant func less<int, int?>(x: int, y: int?) -> boolean\nlet x = 5\n";
+        final String withNullableVariant = lessWith("extern variant <int, int?> -> boolean") + "let x = 5\n";
         assertThat(lastExpression(withNullableVariant + "let e = x <<int, int> 1")).isEqualTo(xLessThanOne);
         assertThat(lastExpression(withNullableVariant + "let one: int = 1\nlet e = x < one"))
                 .isEqualTo(call(lessOfInts, ImmutableList.of(x, new IVariableReferenceFragment("one", INT))));
@@ -633,12 +653,13 @@ class FrlIrSymbolicOperatorParsingTest {
     @ValueSource(strings = {
             // a variant that takes an int first and another type second makes the literal fit two variants, and the
             // default type of the literal, int, selects the variant <int, int>
-            "extern variant func less<int, bigint>(x: int, y: bigint) -> boolean\nlet x = 5\nlet e = x < 1",
+            "extern variant <int, bigint> -> boolean",
             // the default type of a literal is not nullable
-            "extern variant func less<int, int?>(x: int, y: int?) -> boolean\nlet x = 5\nlet e = x < 1",
+            "extern variant <int, int?> -> boolean",
     })
-    void parseProgramLiteralAfterIntFitsSeveralVariantsTakesDefaultType(@Nonnull final String text) {
-        assertThat(lastExpression(OVERLOADED_LESS + text)).isEqualTo(call(comparisonVariant(LESS_FUNCTION, INT),
+    void parseProgramLiteralAfterIntFitsSeveralVariantsTakesDefaultType(@Nonnull final String variant) {
+        assertThat(lastExpression(lessWith(variant) + "let x = 5\nlet e = x < 1"))
+                .isEqualTo(call(comparisonVariant(LESS_FUNCTION, INT),
                 ImmutableList.of(new IVariableReferenceFragment("x", INT), new ILiteralFragment(1, INT))));
     }
 
@@ -657,8 +678,7 @@ class FrlIrSymbolicOperatorParsingTest {
     void parseProgramLiteralsOutsideTermsOfChoiceTakeDefaultTypes() {
         // only deferred subtype requirements relate the type of the operand x of < to the literals 1, 4, and 2; the
         // variants less<int, int> and less<bigint, int> fit, and only the first leaves each literal at its default kind
-        final IExpressionFragment first = lastExpression(OVERLOADED_LESS + """
-                extern variant func less<bigint, int>(x: bigint, y: int) -> boolean
+        final IExpressionFragment first = lastExpression(lessWith("extern variant <bigint, int> -> boolean") + """
                 extern func first<T>(_ a: [T], _ p: (T) -> boolean) -> T
                 let e = first([1, 4, 2], { x in x < 3 })""");
         assertThat(calleeInBody(((IFunctionCallFragment)first).arguments().get(1)))
@@ -670,8 +690,8 @@ class FrlIrSymbolicOperatorParsingTest {
         // big takes only a bigint, so no solution leaves the literals 1, 4, and 2 at their default kind; of the
         // solutions, the one with less<bigint, int> has three literals of another kind, and the one with
         // less<bigint, bigint> has four
-        final IExpressionFragment first = lastExpression(OVERLOADED_LESS + BIGINT_ONLY + """
-                extern variant func less<bigint, int>(x: bigint, y: int) -> boolean
+        final IExpressionFragment first =
+                lastExpression(lessWith("extern variant <bigint, int> -> boolean") + BIGINT_ONLY + """
                 let e = first2([1, 4, 2], { x in x < 3 }, { y in big(y) })""");
         final List<IExpressionFragment> arguments = ((IFunctionCallFragment)first).arguments();
         assertThat(key(calleeInBody(arguments.get(1)))).isEqualTo(ImmutableList.of(BIGINT, INT));
@@ -691,9 +711,10 @@ class FrlIrSymbolicOperatorParsingTest {
     void parseProgramCostCountsEachLiteral() {
         // f<bigint, int> makes the two literals of the array bigints, and f<int, bigint> makes only 3 a bigint
         final IExpressionFragment call = lastExpression("""
-                overloaded func f<A, B>(_ a: [A], _ b: B)
-                extern variant func f<bigint, int>(_ a: [bigint], _ b: int) -> int
-                extern variant func f<int, bigint>(_ a: [int], _ b: bigint) -> int
+                overloaded func f<A, B>(_ a: [A], _ b: B) {
+                    extern variant <bigint, int> -> int
+                    extern variant <int, bigint> -> int
+                }
                 let e = f([1, 2], 3)""");
         assertThat(key(callee(call))).isEqualTo(ImmutableList.of(INT, BIGINT));
     }
@@ -702,9 +723,10 @@ class FrlIrSymbolicOperatorParsingTest {
     void parseProgramLiteralsKeepTheirOwnDefaultKinds() {
         // the default kind of a literal comes from the literal itself: 3.14 is a double, and the elements stay ints
         final IExpressionFragment first = lastExpression("""
-                @infix("<") overloaded func less<A, B>(x: A, y: B)
-                extern variant func less<int, double>(x: int, y: double) -> boolean
-                extern variant func less<double, double>(x: double, y: double) -> boolean
+                @infix("<") overloaded func less<A, B>(x: A, y: B) {
+                    extern variant <int, double> -> boolean
+                    extern variant <double, double> -> boolean
+                }
                 extern func first<T>(_ a: [T], _ p: (T) -> boolean) -> T
                 let e = first([1, 4, 2], { x in x < 3.14 })""");
         assertThat(key(calleeInBody(((IFunctionCallFragment)first).arguments().get(1))))
@@ -725,40 +747,45 @@ class FrlIrSymbolicOperatorParsingTest {
                         ImmutableList.of(new ILiteralFragment(1, INT), new ILiteralFragment(2, INT)))),
                 // a floating-point literal is a double, and an integer literal an int
                 Arguments.of("""
-                        @infix("<") overloaded func less<A, B>(x: A, y: B)
-                        extern variant func less<double, double>(x: double, y: double) -> boolean
-                        extern variant func less<double, int>(x: double, y: int) -> boolean
-                        extern variant func less<float, float>(x: float, y: float) -> boolean
+                        @infix("<") overloaded func less<A, B>(x: A, y: B) {
+                            extern variant <double, double> -> boolean
+                            extern variant <double, int> -> boolean
+                            extern variant <float, float> -> boolean
+                        }
                         let e = 1.5 < 2""", call(lessVariant(DOUBLE, INT),
                         ImmutableList.of(new ILiteralFragment(1.5, DOUBLE), new ILiteralFragment(2, INT)))),
                 // the inner choice takes its variant by the default types, and that decides the outer choice
                 Arguments.of(ADD + """
-                        overloaded func show<A>(x: A)
-                        extern variant func show<int>(x: int) -> string
-                        extern variant func show<bigint>(x: bigint) -> string
+                        overloaded func show<A>(x: A) {
+                            extern variant <int> -> string
+                            extern variant <bigint> -> string
+                        }
                         let e = show(x: 1 + 2)""", call(variant(show, ImmutableList.of(INT), STRING),
                         ImmutableList.of(call(ADD_INT_INT,
                                 ImmutableList.of(new ILiteralFragment(1, INT), new ILiteralFragment(2, INT)))))),
                 // null has no default type, but it does not stop the integer literal from deciding
                 Arguments.of("""
-                        overloaded func pick<A, B>(a: A, b: B)
-                        extern variant func pick<int?, int>(a: int?, b: int) -> int
-                        extern variant func pick<int?, bigint>(a: int?, b: bigint) -> int
+                        overloaded func pick<A, B>(a: A, b: B) {
+                            extern variant <int?, int> -> int
+                            extern variant <int?, bigint> -> int
+                        }
                         let e = pick(a: null, b: 1)""", call(variant(pick, ImmutableList.of(NULLABLE_INT, INT), INT),
                         ImmutableList.of(new ILiteralFragment(null, NULLABLE_INT), new ILiteralFragment(1, INT)))),
                 // a string literal is a string that is not nullable
                 Arguments.of("""
-                        overloaded func show<A>(x: A)
-                        extern variant func show<string>(x: string) -> string
-                        extern variant func show<string?>(x: string?) -> string
+                        overloaded func show<A>(x: A) {
+                            extern variant <string> -> string
+                            extern variant <string?> -> string
+                        }
                         let e = show(x: "a")""", call(variant(show, ImmutableList.of(STRING), STRING),
                         ImmutableList.of(new ILiteralFragment("a", STRING)))),
                 // a record constructor is its record, not nullable, and its fields are literals too
                 Arguments.of("""
-                        overloaded func size<A>(r: A)
-                        extern variant func size<record<int, int>>(r: record<int, int>) -> int
-                        extern variant func size<record<int, int>?>(r: record<int, int>?) -> int
-                        extern variant func size<record<bigint, bigint>>(r: record<bigint, bigint>) -> int
+                        overloaded func size<A>(r: A) {
+                            extern variant <record<int, int>> -> int
+                            extern variant <record<int, int>?> -> int
+                            extern variant <record<bigint, bigint>> -> int
+                        }
                         let e = size(r: (1, 2))""", reference(variant(size, ImmutableList.of(pairOfInts), INT))));
     }
 
@@ -779,22 +806,25 @@ class FrlIrSymbolicOperatorParsingTest {
     @ValueSource(strings = {
             // each variant makes the literal of another kind, a bigint or a float, so both have the same cost
             """
-            @infix("<") overloaded func less<A, B>(x: A, y: B)
-            extern variant func less<int, bigint>(x: int, y: bigint) -> boolean
-            extern variant func less<int, float>(x: int, y: float) -> boolean
+            @infix("<") overloaded func less<A, B>(x: A, y: B) {
+                extern variant <int, bigint> -> boolean
+                extern variant <int, float> -> boolean
+            }
             let x = 5
             let e = x < 1""",
             // null has no default kind, so it does not count, and both variants have the same cost
             """
-            overloaded func show<A>(x: A)
-            extern variant func show<int?>(x: int?) -> string
-            extern variant func show<bigint?>(x: bigint?) -> string
+            overloaded func show<A>(x: A) {
+                extern variant <int?> -> string
+                extern variant <bigint?> -> string
+            }
             let e = show(x: null)""",
             // both variants take an int, and only the context could decide between their result types
             """
-            overloaded func convert<A, R>(x: A)
-            extern variant func convert<int, double>(x: int) -> double
-            extern variant func convert<int, float>(x: int) -> float
+            overloaded func convert<A, R>(x: A) {
+                extern variant <int, double> -> double
+                extern variant <int, float> -> float
+            }
             let e = convert(x: 1)""",
     })
     void parseProgramDefaultTypesOfLiteralsDoNotSelectVariantFails(@Nonnull final String text) {
@@ -807,39 +837,35 @@ class FrlIrSymbolicOperatorParsingTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
-            // a variant needs its overloaded function before it, in the same scope
-            "extern variant func add<int, int>(a: int, b: int) -> int",
-            "extern variant func add<int, int>(a: int, b: int) -> int\noverloaded func add<A, B>(a: A, b: B)",
-            "overloaded func add<A, B>(a: A, b: B)\n"
-                    + "func f() {\n    extern variant func add<int, int>(a: int, b: int) -> int\n}",
-            "extern func add(a: int, b: int) -> int\nextern variant func add<int, int>(a: int, b: int) -> int",
+            // a variant is in the block of its overloaded function, and the block has one variant at least
+            "extern variant <int, int> -> int",
+            "overloaded func add<A, B>(a: A, b: B)",
+            "overloaded func add<A, B>(a: A, b: B) { }",
+            ADD_WITH_ONE_VARIANT + "extern variant <bigint, bigint> -> bigint",
+            ADD_WITH_ONE_VARIANT + "func f() {\n    extern variant <bigint, bigint> -> bigint\n}",
+            // the overloaded function gives the name and the parameters of each variant
+            ADD_BLOCK_START + "    extern variant func add<int, int>(a: int, b: int) -> int\n}",
+            ADD_BLOCK_START + "    extern variant <int, int>(a: int, b: int) -> int\n}",
             // an overloaded function has type parameters, and its name is taken in its scope
-            "overloaded func add(a: int, b: int)",
-            "overloaded func add<A, B>(a: A, b: B)\nlet add = 1",
-            "overloaded func add<A, B>(a: A, b: B)\nextern func add(a: int, b: int) -> int",
-            "overloaded func add<A, B>(a: A, b: B)\noverloaded func add<A, B>(a: A, b: B)",
-            // a variant has one concrete type argument for each type parameter
-            "overloaded func add<A, B>(a: A, b: B)\nextern variant func add<int>(a: int, b: int) -> int",
-            "overloaded func add<A, B>(a: A, b: B)\nextern variant func add<int, void>(a: int, b: int) -> int",
-            "func f<T>(x: T) {\n    overloaded func add<A, B>(a: A, b: B)\n"
-                    + "    extern variant func add<T, T>(a: T, b: T) -> T\n}",
-            // a variant has the parameters of its overloaded function for its key, with the same names and labels
-            "overloaded func add<A, B>(a: A, b: B)\nextern variant func add<int, int>(a: int, b: bigint) -> int",
-            "overloaded func add<A, B>(a: A, b: B)\nextern variant func add<int, int>(_ a: int, b: int) -> int",
-            "overloaded func add<A, B>(a: A, b: B)\nextern variant func add<int, int>(a: int, c: int) -> int",
-            "overloaded func add<A, B>(a: A, b: B)\nextern variant func add<int, int>(a: int) -> int",
-            "overloaded func f<A>(x: A, digits: int)\nextern variant func f<int>(x: int, digits: bigint) -> int",
+            "overloaded func add(a: int, b: int) {\n    extern variant <int> -> int\n}",
+            ADD_WITH_ONE_VARIANT + "let add = 1",
+            ADD_WITH_ONE_VARIANT + "extern func add(a: int, b: int) -> int",
+            "extern func add(a: int, b: int) -> int\n" + ADD_WITH_ONE_VARIANT,
+            ADD_WITH_ONE_VARIANT + ADD_WITH_ONE_VARIANT,
+            // a variant has one concrete type argument for each type parameter, and the type parameters of the
+            // overloaded function are not in scope in the block
+            ADD_BLOCK_START + "    extern variant <int> -> int\n}",
+            ADD_BLOCK_START + "    extern variant <int, void> -> int\n}",
+            ADD_BLOCK_START + "    extern variant <A, B> -> int\n}",
             // no two variants have the same key
-            "overloaded func add<A, B>(a: A, b: B)\nextern variant func add<int, int>(a: int, b: int) -> int\n"
-                    + "extern variant func add<int, int>(a: int, b: int) -> bigint",
+            ADD_BLOCK_START + "    extern variant <int, int> -> int\n    extern variant <int, int> -> bigint\n}",
             // the body of a variant must have its result type
-            "overloaded func add<A, B>(a: A, b: B)\nvariant func add<int, int>(a: int, b: int) -> bigint { a }",
+            ADD_BLOCK_START + "    variant <int, int> -> bigint { a }\n}",
             // an @infix or @prefix annotation is on a function that is not a variant, with one operator of its kind,
             // and the function has one parameter for each operand
             "@infix(\"+\") extern type range",
             "@infix(\"+\") package p",
-            "overloaded func add<A, B>(a: A, b: B)\n"
-                    + "@infix(\"+\") extern variant func add<int, int>(a: int, b: int) -> int",
+            ADD_BLOCK_START + "    @infix(\"+\") extern variant <int, int> -> int\n}",
             "@infix(\"+\") extern func f(x: int) -> int",
             "@infix(\"-\") extern func f(x: int) -> int",
             "@prefix(\"-\") extern func f(x: int, y: int) -> int",
@@ -865,16 +891,18 @@ class FrlIrSymbolicOperatorParsingTest {
     void parseProgramVariantKeepsParameterWithoutTypeParameter() {
         // a parameter whose type has no type parameter is the same in every variant
         final List<IStatementFragment> statements = parseProgram("""
-                overloaded func round<A>(value: A, digits: int)
-                extern variant func round<double>(value: double, digits: int) -> double
-                extern variant func round<float>(value: float, digits: int) -> float
+                overloaded func round<A>(value: A, digits: int) {
+                    extern variant <double> -> double
+                    extern variant <float> -> float
+                }
                 let e: float = round(value: 1.5, digits: 2)""").statements();
-        final IOverloadedFunctionFragment round = (IOverloadedFunctionFragment)statements.get(0);
-        assertThat(round.parameters()).containsExactly(parameter("value", A), parameter("digits", INT));
-        final IFunctionFragment toFloat = (IFunctionFragment)statements.get(2);
+        final IOverloadedFunctionBlockFragment block = (IOverloadedFunctionBlockFragment)statements.get(0);
+        assertThat(block.function().parameters()).containsExactly(parameter("value", A), parameter("digits", INT));
+        final IFunctionFragment toFloat = block.variants().get(1);
         assertThat(toFloat.variant().map(IOverloadedFunctionFragment.Variant::typeArguments))
                 .contains(ImmutableList.of(FLOAT));
-        assertThat(statements.get(3)).isEqualTo(new ILetFragment("e", call(toFloat,
+        assertThat(toFloat.parameters()).containsExactly(parameter("value", FLOAT), parameter("digits", INT));
+        assertThat(statements.get(1)).isEqualTo(new ILetFragment("e", call(toFloat,
                 ImmutableList.of(new ILiteralFragment(1.5f, FLOAT), new ILiteralFragment(2, INT)))));
     }
 
@@ -886,6 +914,17 @@ class FrlIrSymbolicOperatorParsingTest {
         final List<IStatementFragment> statements = parseProgram(text).statements();
         final IStatementFragment last = statements.get(statements.size() - 1);
         return last instanceof ILetFragment let ? let.expression() : (IExpressionFragment)last;
+    }
+
+    /**
+     * Returns {@link #OVERLOADED_LESS} with one more variant at the end of the block of {@code less}.
+     *
+     * @param variant the declaration of the variant, on one line
+     * @return the text of the overloaded function and its variants
+     */
+    @Nonnull
+    private static String lessWith(@Nonnull final String variant) {
+        return OVERLOADED_LESS.substring(0, OVERLOADED_LESS.lastIndexOf('}')) + "    " + variant + "\n}\n";
     }
 
     /**
@@ -911,7 +950,8 @@ class FrlIrSymbolicOperatorParsingTest {
     }
 
     /**
-     * Returns the variant of {@code add} for the given key, as {@code extern variant func} declares it.
+     * Returns the variant of {@code add} for the given key, as {@code extern variant <a, b> -> resultType} in the
+     * block of {@code add} declares it.
      */
     @Nonnull
     private static IFunctionDeclarationFragment addVariant(@Nonnull final IType a, @Nonnull final IType b,
@@ -945,7 +985,7 @@ class FrlIrSymbolicOperatorParsingTest {
 
     /**
      * Returns the variant of a comparison whose two operands have the given type, as
-     * {@code extern variant func name<type, type>(x: type, y: type) -> boolean} declares it.
+     * {@code extern variant <type, type> -> boolean} in the block of the comparison declares it.
      */
     @Nonnull
     private static IFunctionDeclarationFragment comparisonVariant(@Nonnull final IOverloadedFunctionFragment comparison,
@@ -1003,9 +1043,10 @@ class FrlIrSymbolicOperatorParsingTest {
     }
 
     /**
-     * Returns the variant of an overloaded function for a key, as {@code extern variant func} declares it. Each
-     * parameter of the function has one type parameter as its type, in the order of the type parameters, so the
-     * variant has the parameters of the function with the types of the key, and the same names and labels.
+     * Returns the variant of an overloaded function for a key, as {@code extern variant <key> -> resultType} in the
+     * block of the function declares it. Each parameter of the function has one type parameter as its type, in the
+     * order of the type parameters, so the variant has the parameters of the function with the types of the key, and
+     * the same names and labels.
      */
     @Nonnull
     private static IFunctionDeclarationFragment variant(@Nonnull final IOverloadedFunctionFragment function,

@@ -36,9 +36,8 @@ import java.util.function.Supplier;
  * A function declaration, {@code extern func lookup(key: bigint) -> string?}: the signature of a function that the
  * runtime provides, like an external function in MLIR. Calls and references treat a declared function like a defined
  * one; it just has no body. Its annotations, and those of its {@linkplain #packageStatement() package}, tell a target
- * what to call. A declaration can be a variant of an overloaded function, as
- * {@code extern variant func add<int, int>(a: int, b: int) -> int} is, see {@link #variant()}, and it can be a member
- * of a module, see {@link #module()}.
+ * what to call. A declaration can be a variant of an overloaded function, as {@code extern variant <int, int> -> int}
+ * in the block of {@code add} is, see {@link #variant()}, and it can be a member of a module, see {@link #module()}.
  */
 @API(API.Status.EXPERIMENTAL)
 public final class IFunctionDeclarationFragment implements IFunctionFragment {

@@ -38,6 +38,7 @@ import com.apple.foundationdb.record.ir.fragments.IIfFragment;
 import com.apple.foundationdb.record.ir.fragments.ILiteralFragment;
 import com.apple.foundationdb.record.ir.fragments.IModuleBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IModuleFragment;
+import com.apple.foundationdb.record.ir.fragments.IOverloadedFunctionBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IOverloadedFunctionFragment;
 import com.apple.foundationdb.record.ir.fragments.IPackageStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
@@ -85,9 +86,10 @@ class FrlIrModuleParsingTest {
                 typealias key = record<id: bigint>
                 extern func everything() -> range
                 func count(r: range) -> bigint { 42 }
-                overloaded func id<T>(x: T)
-                extern variant func id<int>(x: int) -> int
-                variant func id<bigint>(x: bigint) -> bigint { x }
+                overloaded func id<T>(x: T) {
+                    extern variant <int> -> int
+                    variant <bigint> -> bigint { x }
+                }
             }""";
 
     /**
@@ -100,9 +102,10 @@ class FrlIrModuleParsingTest {
             typealias scan.key = record<id: bigint>
             extern func scan.everything() -> range
             func scan.count(r: range) -> bigint { 42 }
-            overloaded func scan.id<T>(x: T)
-            extern variant func scan.id<int>(x: int) -> int
-            variant func scan.id<bigint>(x: bigint) -> bigint { x }""";
+            overloaded func scan.id<T>(x: T) {
+                extern variant <int> -> int
+                variant <bigint> -> bigint { x }
+            }""";
 
     /**
      * A module with functions, whose qualified names the tests of expressions use, in {@code package com.apple}.
@@ -138,14 +141,15 @@ class FrlIrModuleParsingTest {
                         new IFunctionDefinitionFragment("count", ImmutableList.of(),
                                 ImmutableList.of(parameter("r", rangeType)), BIGINT,
                                 block(new ILiteralFragment(42L, BIGINT)), ImmutableList.of(), null, scan),
-                        id,
-                        new IFunctionDeclarationFragment("id", ImmutableList.of(),
-                                ImmutableList.of(parameter("x", INT)), INT, ImmutableList.of(), APPLE,
-                                new IOverloadedFunctionFragment.Variant(id, ImmutableList.of(INT)), scan),
-                        new IFunctionDefinitionFragment("id", ImmutableList.of(),
-                                ImmutableList.of(parameter("x", BIGINT)), BIGINT,
-                                block(new IVariableReferenceFragment("x", BIGINT)), ImmutableList.of(),
-                                new IOverloadedFunctionFragment.Variant(id, ImmutableList.of(BIGINT)), scan))));
+                        new IOverloadedFunctionBlockFragment(id, ImmutableList.of(
+                                new IFunctionDeclarationFragment("id", ImmutableList.of(),
+                                        ImmutableList.of(parameter("x", INT)), INT, ImmutableList.of(), APPLE,
+                                        new IOverloadedFunctionFragment.Variant(id, ImmutableList.of(INT)), scan),
+                                new IFunctionDefinitionFragment("id", ImmutableList.of(),
+                                        ImmutableList.of(parameter("x", BIGINT)), BIGINT,
+                                        block(new IVariableReferenceFragment("x", BIGINT)), ImmutableList.of(),
+                                        new IOverloadedFunctionFragment.Variant(id, ImmutableList.of(BIGINT)),
+                                        scan))))));
     }
 
     @Test
@@ -370,11 +374,9 @@ class FrlIrModuleParsingTest {
             "extern func a.b.f()",
             "typealias a.b.key = int",
             "module scan {\n    extern type a.b.c\n}",
-            // a variant is a member of the module of its overloaded function
-            "module scan {\n    overloaded func id<T>(x: T)\n}\nextern variant func id<int>(x: int) -> int",
-            "overloaded func id<T>(x: T)\nmodule scan {\n    extern variant func id<int>(x: int) -> int\n}",
-            "overloaded func id<T>(x: T)\nextern variant func scan.id<int>(x: int) -> int",
-            "overloaded func scan.id<T>(x: T)\nmodule other {\n    extern variant func id<int>(x: int) -> int\n}",
+            // a variant is in the block of its overloaded function, also in a module
+            "module scan {\n    overloaded func id<T>(x: T) {\n        extern variant <int> -> int\n    }\n"
+                    + "    extern variant <bigint> -> bigint\n}",
             // a module declares a name once among its types and once among its functions
             "module scan {\n    extern type range\n    extern type range\n}",
             "module scan {\n    extern type range\n}\ntypealias scan.range = int",
@@ -387,7 +389,7 @@ class FrlIrModuleParsingTest {
             "module scan\ntypealias scan = int",
             "func scan() { }\nmodule scan",
             "module scan\nextern func scan()",
-            "overloaded func scan<T>(x: T)\nmodule scan",
+            "overloaded func scan<T>(x: T) {\n    extern variant <int> -> int\n}\nmodule scan",
             "let scan = 1\nmodule scan",
             "module scan\nlet scan = 1",
             "extern type scan\nextern type scan.range",

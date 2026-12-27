@@ -62,6 +62,7 @@ import com.apple.foundationdb.record.ir.fragments.IModuleBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IModuleFragment;
 import com.apple.foundationdb.record.ir.fragments.INullableFieldAccessFragment;
 import com.apple.foundationdb.record.ir.fragments.INullableFragment;
+import com.apple.foundationdb.record.ir.fragments.IOverloadedFunctionBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IOverloadedFunctionFragment;
 import com.apple.foundationdb.record.ir.fragments.IPackageStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
@@ -109,7 +110,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -146,7 +146,9 @@ import java.util.stream.Collectors;
  * <p>A symbolic operator, such as {@code +}, is a call of the function that an {@code @infix} or a {@code @prefix}
  * annotation in scope gives it, so the visitor infers it as a call, without labels. A call or a reference of an
  * overloaded function refers to one of its variants, which the inference chooses from the types of the arguments and
- * the context, see {@code TypeInference.choose}.</p>
+ * the context, see {@code TypeInference.choose}. The variants are in the block of the overloaded function. The visitor
+ * first declares the function and all of its variants, and then it checks the bodies of the variants, see
+ * {@code declareOverloadedBlock}. So each variant sees each other variant of the block.</p>
  *
  * <p>A module of the runtime, {@code module scan { … }}, groups declarations and definitions of types and
  * functions. The visitor reads its members in the scope of the module, so each member records the module and is
@@ -325,8 +327,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             "a parameter pack stands for the fields of a record that is not nullable";
     private static final String TEMPLATE_OUTER_VARIABLE = "a generic function with a call that depends on its type "
             + "parameters cannot use a variable of the body around it, only its parameters, functions, and types";
-    // a template has an identity, see Scope#isTopLevelOrModule; a variant that is a template is declared in the scope
-    // of its overloaded function, which Scope#OVERLOADED_FUNCTION_PLACE restricts in the same way
+    // a template has an identity, see Scope#isTopLevelOrModule; a variant that is a template is in the block of its
+    // overloaded function, which Scope#OVERLOADED_FUNCTION_PLACE restricts in the same way
     private static final String TEMPLATE_PLACE = "only the top level of a program and a module can declare a generic "
             + "function with a call that depends on its type parameters";
     // the message of the exception if template instances are nested deeper than the limit, see
@@ -752,8 +754,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                     // the scope of the function encloses the builder, so its exit is the scope of the declaration
                     Preconditions.checkArgument(scope.exit().isTopLevelOrModule(), TEMPLATE_PLACE);
                     Preconditions.checkArgument(!result.usesOuterVariable, TEMPLATE_OUTER_VARIABLE);
-                    return template(signature, annotations, null, scope.exit(), ctx.functionSignature().parameter(),
-                            ctx.type(), ctx.block());
+                    return template(signature, annotations, null, scope.exit(),
+                            () -> parameters(ctx.functionSignature().parameter()), ctx.type(), ctx.block());
                 }
             }
             return registered(new IFunctionDefinitionFragment(signature.name(), signature.typeParameters(),
@@ -967,10 +969,11 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     /**
      * Builds a function from its signature, what a definition and a declaration have in common. The type parameters
      * are declared in a scope of the function, in which the signature is read and the function is built. The function
-     * is declared in the enclosing scope once it is built, so that a reference to it refers to the definition; a body
-     * therefore cannot call its own function, and FRL-IR has no recursion. An {@code @infix} or a {@code @prefix}
-     * annotation of the function declares its operator there too. A function with a qualified name is a member of a
-     * module, see {@link #declaration}.
+     * is declared in the enclosing scope once it is built, so that a reference to it refers to the definition. So
+     * outside the block of a module, a body cannot call its own function. A member of the block of a module and a
+     * variant can call itself, see {@link PendingFunction}, but lowering rejects the recursion. An {@code @infix} or a
+     * {@code @prefix} annotation of the function declares its operator there too. A function with a qualified name is a
+     * member of a module, see {@link #declaration}.
      *
      * @param resultType the result type of the function, or {@code null} if it returns {@code void}
      * @param builder builds the function, in the scope of the function, from the signature
@@ -1014,12 +1017,26 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     }
 
     /**
-     * Builds an overloaded function and declares it in the current scope, which its variants must then be declared in.
-     * Like a function, it reads its parameters in a scope of its type parameters. An {@code @infix} or a
-     * {@code @prefix} annotation of it declares its operator, which then calls one of its variants.
+     * Builds an overloaded function with its block of variants, a statement at the top level of a program, in both
+     * steps of the block, see {@link #declareOverloadedBlock}. The block is complete at its closing brace: each
+     * variant sees each other variant, and each statement after the block sees all of them.
      */
     @Nonnull
-    private IOverloadedFunctionFragment overloadedFunction(
+    private IOverloadedFunctionBlockFragment overloadedFunction(
+            @Nonnull final FrlIrParser.OverloadedFunctionDeclarationContext ctx) {
+        return declareOverloadedBlock(ctx).defined();
+    }
+
+    /**
+     * Declares an overloaded function and the variants of its block, in step 1 of the block. The function is declared
+     * in the current scope, and its variants with it, see {@link #declareVariant}. Like a function, it reads its
+     * parameters in a scope of its type parameters. An {@code @infix} or a {@code @prefix} annotation of it declares
+     * its operator, which then calls one of its variants. Step 2 checks the bodies of the variants, see
+     * {@link OverloadedBlock#defined}: for a statement at the top level right after step 1, and for a member of a
+     * module in step 2 of the block of the module, see {@link #moduleMembers}.
+     */
+    @Nonnull
+    private OverloadedBlock declareOverloadedBlock(
             @Nonnull final FrlIrParser.OverloadedFunctionDeclarationContext ctx) {
         final ImmutableList<IAnnotationFragment> annotations = annotations(ctx.annotation());
         final FrlIrParser.FunctionSignatureContext signature = ctx.functionSignature();
@@ -1028,103 +1045,80 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                 "an overloaded function cannot have a parameter pack, but a variant of it can");
         return declaration(signature.declarationName(), name -> {
             final Scope enclosingScope = scope;
-            return inScope(scope.enterFunction(typeParameters), () -> {
-                final IOverloadedFunctionFragment function = new IOverloadedFunctionFragment(name, typeParameters,
+            final IOverloadedFunctionFragment function = inScope(scope.enterFunction(typeParameters), () -> {
+                final IOverloadedFunctionFragment declared = new IOverloadedFunctionFragment(name, typeParameters,
                         parameters(signature.parameter()), annotations, enclosingScope.declaringModule());
                 declareSymbolicOperators(enclosingScope, annotations,
-                        enclosingScope.declareOverloadedFunction(function), function.parameters().size());
-                return function;
+                        enclosingScope.declareOverloadedFunction(declared), declared.parameters().size());
+                return declared;
             });
+            final ImmutableList.Builder<Supplier<IFunctionFragment>> variants = ImmutableList.builder();
+            for (final FrlIrParser.VariantContext variant : ctx.variant()) {
+                variants.add(declareVariant(function, enclosingScope, variant));
+            }
+            return new OverloadedBlock(function, variants.build());
         });
     }
 
     /**
-     * Builds a variant definition, which implements a variant with a body, as a function definition does. A variant
-     * with type parameters is a generic function, so its body is probed first, as the body of a generic function is,
-     * see {@link #functionDefinition}: a dependent call in it makes the variant a template, whose instances are
-     * variants with the concrete keys that calls bind, see {@link IOverloadedFunctionFragment.Variant#instance}.
-     */
-    @Nonnull
-    private IFunctionFragment variantDefinition(@Nonnull final FrlIrParser.VariantDefinitionContext ctx) {
-        final PendingFunction pending = pendingFunctions.get(ctx);
-        if (pending != null) {
-            // a member of the block of a module, whose signature step 1 of the block declared, see module
-            return defined(pending);
-        }
-        final ImmutableList<IAnnotationFragment> annotations = annotations(ctx.annotation());
-        return variant(ctx.typeParameters(), ctx.variantSignature(), ctx.type(), annotations, (signature, variant) -> {
-            if (probe != null) {
-                // a variant in a generic body that is probed: as for a function, see functionDefinition
-                probeBody(signature, ctx.block());
-                return new IFunctionDeclarationFragment(signature.name(), signature.typeParameters(),
-                        signature.parameters(), signature.resultType(), annotations, null, variant,
-                        signature.module());
-            }
-            if (!signature.typeParameters().isEmpty()) {
-                final Probe result = probe(signature, ctx.block());
-                // a body with a pack is checked for each list of fields of the pack, so it is always a template
-                if (result.isDependent || hasPack(signature.typeParameters())) {
-                    Preconditions.checkArgument(!result.usesOuterVariable, TEMPLATE_OUTER_VARIABLE);
-                    return template(signature, annotations, variant, scope.exit(),
-                            ctx.variantSignature().parameter(), ctx.type(), ctx.block());
-                }
-            }
-            return registered(new IFunctionDefinitionFragment(signature.name(), signature.typeParameters(),
-                    signature.parameters(), signature.resultType(), functionBody(signature, ctx.block()), annotations,
-                    variant, signature.module()));
-        });
-    }
-
-    /**
-     * Builds a variant declaration, a variant that the runtime provides. Like a function declaration, it records the
-     * package of the program. A variant declaration with type parameters is a generic extern function, whose call
-     * sites get the types that a call binds as type arguments.
-     */
-    @Nonnull
-    private IFunctionDeclarationFragment variantDeclaration(@Nonnull final FrlIrParser.VariantDeclarationContext ctx) {
-        final ImmutableList<IAnnotationFragment> annotations = annotations(ctx.annotation());
-        return variant(ctx.typeParameters(), ctx.variantSignature(), ctx.type(), annotations, (signature, variant) ->
-                new IFunctionDeclarationFragment(signature.name(), signature.typeParameters(), signature.parameters(),
-                        signature.resultType(), annotations, scope.packageStatement(), variant, signature.module()));
-    }
-
-    /**
-     * Builds a variant of an overloaded function. The overloaded function must be declared in the current scope, before
-     * the variant. The scope of the variant declares the type parameters of the variant, if it has any, and its key,
-     * its parameters, and its result type are read in that scope. The fragment checks that its signature is that of
-     * the overloaded function for its type arguments. The variant is added to the overloaded function once it is
-     * built, so that its body cannot call it, unless the body is checked again for an instance, see
-     * {@link #variantDefinition}. A variant of a member of a module is declared in the scope of the module, so it is a
-     * member of the same module.
+     * Declares a variant of the block of an overloaded function, in step 1 of the block: an extern variant is built,
+     * and a variant with a body is kept until step 2 checks the body, see {@link PendingFunction}. The scope of the
+     * variant declares the type parameters of the variant, and its key and its result type are read there. The
+     * parameters of the variant are those of the overloaded function, with the key in place of the type parameters,
+     * see {@link IOverloadedFunctionFragment#parametersOfVariant}. The variant is declared in the scope of the
+     * overloaded function, so each variant of the block sees each other one.
      *
-     * @param typeParametersCtx the type parameters of the variant, or {@code null} if it has none
-     * @param resultType the result type of the variant, or {@code null} if it returns {@code void}
-     * @param annotations the annotations of the variant, which cannot make it the function of an operator: the
-     *        operator of the overloaded function calls its variants
-     * @param builder builds the variant, in the scope of the variant, from the signature and the variant part
+     * @param function the overloaded function
+     * @param declaringScope the scope of the overloaded function
+     * @return gives the variant in step 2: the extern variant, or the template or the definition of the variant
      */
     @Nonnull
-    private <F extends IFunctionFragment> F variant(
-            @Nullable final FrlIrParser.TypeParametersContext typeParametersCtx,
-            @Nonnull final FrlIrParser.VariantSignatureContext ctx, @Nullable final FrlIrParser.TypeContext resultType,
-            @Nonnull final List<IAnnotationFragment> annotations,
-            @Nonnull final BiFunction<Signature, IOverloadedFunctionFragment.Variant, F> builder) {
+    private Supplier<IFunctionFragment> declareVariant(@Nonnull final IOverloadedFunctionFragment function,
+                                                       @Nonnull final Scope declaringScope,
+                                                       @Nonnull final FrlIrParser.VariantContext ctx) {
+        final List<FrlIrParser.AnnotationContext> annotationContexts;
+        final FrlIrParser.TypeParametersContext typeParametersCtx;
+        final FrlIrParser.TypeArgumentsContext typeArgumentsCtx;
+        final FrlIrParser.TypeContext resultType;
+        final FrlIrParser.BlockContext block;
+        if (ctx instanceof FrlIrParser.VariantDefinitionContext definition) {
+            annotationContexts = definition.annotation();
+            typeParametersCtx = definition.typeParameters();
+            typeArgumentsCtx = definition.typeArguments();
+            resultType = definition.type();
+            block = definition.block();
+        } else {
+            final FrlIrParser.VariantDeclarationContext declaration = (FrlIrParser.VariantDeclarationContext)ctx;
+            annotationContexts = declaration.annotation();
+            typeParametersCtx = declaration.typeParameters();
+            typeArgumentsCtx = declaration.typeArguments();
+            resultType = declaration.type();
+            block = null;
+        }
+        final ImmutableList<IAnnotationFragment> annotations = annotations(annotationContexts);
         checkNoSymbolicOperator(annotations);
         final ImmutableList<IGenericType> typeParameters = typeParameters(typeParametersCtx);
-        return declaration(ctx.declarationName(), name -> {
-            final Scope.OverloadedFunctionBinding overloadedFunction = scope.overloadedFunction(name)
-                    .orElseThrow(() -> new IllegalArgumentException(Scope.VARIANT_PLACE));
-            final Scope enclosingScope = scope;
-            return inScope(scope.enterFunction(typeParameters), () -> {
-                final IOverloadedFunctionFragment.Variant variant = new IOverloadedFunctionFragment.Variant(
-                        overloadedFunction.function(), typeParameters, typeArguments(ctx.typeArguments()));
-                checkPacksAreBound(typeParameters, variant.typeArguments());
-                final F function = builder.apply(new Signature(name, typeParameters, parameters(ctx.parameter()),
-                        resultType == null ? voidType() : type(resultType), enclosingScope.declaringModule()),
-                        variant);
-                enclosingScope.declareVariant(function);
-                return function;
-            });
+        return inDeclaringScope(declaringScope.enterFunction(typeParameters), () -> {
+            final IOverloadedFunctionFragment.Variant variant = new IOverloadedFunctionFragment.Variant(function,
+                    typeParameters, typeArguments(typeArgumentsCtx));
+            checkPacksAreBound(typeParameters, variant.typeArguments());
+            final Signature signature = new Signature(function.name(), typeParameters,
+                    ImmutableList.copyOf(function.parametersOfVariant(variant.typeArguments())),
+                    resultType == null ? voidType() : type(resultType), declaringScope.declaringModule());
+            if (block == null) {
+                final IFunctionDeclarationFragment declaration = new IFunctionDeclarationFragment(signature.name(),
+                        typeParameters, signature.parameters(), signature.resultType(), annotations,
+                        scope.packageStatement(), variant, signature.module());
+                declaringScope.declareVariant(declaration);
+                return () -> declaration;
+            }
+            // an instance of a template reads the key again in its scope, where the type parameters are concrete
+            final IFunctionDeclarationFragment declared = pending(ctx, signature, variant, annotations,
+                    () -> ImmutableList.copyOf(function.parametersOfVariant(typeArguments(typeArgumentsCtx))),
+                    resultType, block, declaringScope);
+            declaringScope.declareVariant(declared);
+            final PendingFunction pending = Objects.requireNonNull(pendingFunctions.get(ctx));
+            return () -> defined(pending);
         });
     }
 
@@ -1281,8 +1275,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      * <ol>
      *     <li>Step 1 declares the members: first the extern types and the type aliases, which read their types when a
      *     use first needs them, see {@link Scope.LazyTypeAlias}; then, in the order of the text, the overloaded
-     *     functions, the extern functions and variants, and the signatures of the functions and the variants that the
-     *     block defines, with their symbolic operators, see {@link PendingFunction}.</li>
+     *     functions with their variants, see {@link #declareOverloadedBlock}, the extern functions, and the signatures
+     *     of the functions that the block defines, with their symbolic operators, see {@link PendingFunction}.</li>
      *     <li>Step 2 checks the bodies of these functions and variants in the order of the text, see
      *     {@link #defined}. A reference to a generic function probes its body first, if no reference did before, see
      *     {@link #probed}.</li>
@@ -1296,6 +1290,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         // the parse trees are not values, so the maps compare them by identity
         final Map<FrlIrParser.StatementContext, IStatementFragment> declared = new IdentityHashMap<>();
         final Map<FrlIrParser.StatementContext, Scope.LazyTypeAlias> aliases = new IdentityHashMap<>();
+        final Map<FrlIrParser.StatementContext, OverloadedBlock> blocks = new IdentityHashMap<>();
         for (final FrlIrParser.StatementContext member : members) {
             if (member instanceof FrlIrParser.TypeDeclarationStatementContext type) {
                 declared.put(member, typeDeclaration(type.typeDeclaration()));
@@ -1305,27 +1300,26 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         }
         for (final FrlIrParser.StatementContext member : members) {
             if (member instanceof FrlIrParser.OverloadedFunctionStatementContext overloaded) {
-                declared.put(member, overloadedFunction(overloaded.overloadedFunctionDeclaration()));
+                blocks.put(member, declareOverloadedBlock(overloaded.overloadedFunctionDeclaration()));
             } else if (member instanceof FrlIrParser.FunctionDeclarationStatementContext declaration) {
                 declared.put(member, functionDeclaration(declaration.functionDeclaration()));
-            } else if (member instanceof FrlIrParser.VariantDeclarationStatementContext declaration) {
-                declared.put(member, variantDeclaration(declaration.variantDeclaration()));
             } else if (member instanceof FrlIrParser.FunctionDefinitionStatementContext definition) {
                 declarePendingFunction(definition.functionDefinition());
-            } else if (member instanceof FrlIrParser.VariantDefinitionStatementContext definition) {
-                declarePendingVariant(definition.variantDefinition());
             }
         }
         final ImmutableList.Builder<IStatementFragment> built = ImmutableList.builder();
         for (final FrlIrParser.StatementContext member : members) {
             final IStatementFragment fragment = declared.get(member);
             final Scope.LazyTypeAlias alias = aliases.get(member);
+            final OverloadedBlock block = blocks.get(member);
             if (fragment != null) {
                 built.add(fragment);
             } else if (alias != null) {
                 built.add(alias.alias());
+            } else if (block != null) {
+                built.add(block.defined());
             } else {
-                // a function or a variant that the block defines, see functionDefinition and variantDefinition
+                // a function that the block defines, see functionDefinition
                 built.add(statement(member, null).builder().get());
             }
         }
@@ -1341,19 +1335,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         final ImmutableList<IAnnotationFragment> annotations = annotations(ctx.annotation());
         final Scope declaringScope = scope;
         function(ctx.functionSignature(), ctx.type(), signature -> pending(ctx, signature, null, annotations,
-                ctx.functionSignature().parameter(), ctx.type(), ctx.block(), declaringScope));
-    }
-
-    /**
-     * Declares the signature of a variant that the block of a module defines, as {@link #declarePendingFunction} does
-     * for a function: the overloaded function has a declaration of the signature among its variants.
-     */
-    private void declarePendingVariant(@Nonnull final FrlIrParser.VariantDefinitionContext ctx) {
-        final ImmutableList<IAnnotationFragment> annotations = annotations(ctx.annotation());
-        final Scope declaringScope = scope;
-        variant(ctx.typeParameters(), ctx.variantSignature(), ctx.type(), annotations, (signature, variant) ->
-                pending(ctx, signature, variant, annotations, ctx.variantSignature().parameter(), ctx.type(),
-                        ctx.block(), declaringScope));
+                () -> parameters(ctx.functionSignature().parameter()), ctx.type(), ctx.block(), declaringScope));
     }
 
     /**
@@ -1365,14 +1347,15 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                                                  @Nonnull final Signature signature,
                                                  @Nullable final IOverloadedFunctionFragment.Variant variant,
                                                  @Nonnull final ImmutableList<IAnnotationFragment> annotations,
-                                                 @Nonnull final List<FrlIrParser.ParameterContext> parameterContexts,
+                                                 @Nonnull final Supplier<ImmutableList<IFunctionDefinitionFragment
+                                                         .Parameter>> parameters,
                                                  @Nullable final FrlIrParser.TypeContext resultType,
                                                  @Nonnull final FrlIrParser.BlockContext block,
                                                  @Nonnull final Scope declaringScope) {
         final IFunctionDeclarationFragment declared = new IFunctionDeclarationFragment(signature.name(),
                 signature.typeParameters(), signature.parameters(), signature.resultType(), annotations, null, variant,
                 signature.module());
-        final PendingFunction pending = new PendingFunction(signature, variant, annotations, parameterContexts,
+        final PendingFunction pending = new PendingFunction(signature, variant, annotations, parameters,
                 resultType, block, declaringScope, declared);
         pendingFunctions.put(ctx, pending);
         pendingBySignature.put(declared, pending);
@@ -1420,7 +1403,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             return pending.template;
         }
         final Signature signature = pending.signature;
-        final IFunctionDefinitionFragment definition = inScope(scope.enterFunction(signature.typeParameters()), () ->
+        final IFunctionDefinitionFragment definition = inDeclaringScope(
+                pending.declaringScope.enterFunction(signature.typeParameters()), () ->
                 registered(new IFunctionDefinitionFragment(signature.name(), signature.typeParameters(),
                         signature.parameters(), signature.resultType(), functionBody(signature, pending.block),
                         pending.annotations, pending.variant, signature.module())));
@@ -1504,7 +1488,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      *
      * @param variant the variant part of a template that is a variant, which each instance gets for its type arguments
      * @param declaringScope the scope that declares the template, in which the instances are checked
-     * @param parameterContexts the parameters of the template, which each instance reads again with its types
+     * @param parameters reads the parameters of the template in the current scope, which each instance does again
+     *        with its types
      * @param resultType the result type of the template, or {@code null} if it returns {@code void}
      * @param block the body of the template
      */
@@ -1513,15 +1498,15 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                                                @Nonnull final ImmutableList<IAnnotationFragment> annotations,
                                                @Nullable final IOverloadedFunctionFragment.Variant variant,
                                                @Nonnull final Scope declaringScope,
-                                               @Nonnull final List<FrlIrParser.ParameterContext> parameterContexts,
+                                               @Nonnull final Supplier<ImmutableList<IFunctionDefinitionFragment
+                                                       .Parameter>> parameters,
                                                @Nullable final FrlIrParser.TypeContext resultType,
                                                @Nonnull final FrlIrParser.BlockContext block) {
         return new IFunctionTemplateFragment(signature.name(), signature.typeParameters(), signature.parameters(),
                 signature.resultType(), annotations, variant, signature.module(),
                 instantiator(signature, declaringScope, typeArguments -> {
-                    final Signature instance = new Signature(signature.name(), ImmutableList.of(),
-                            parameters(parameterContexts), resultType == null ? voidType() : type(resultType),
-                            signature.module());
+                    final Signature instance = new Signature(signature.name(), ImmutableList.of(), parameters.get(),
+                            resultType == null ? voidType() : type(resultType), signature.module());
                     return new IFunctionDefinitionFragment(instance.name(), ImmutableList.of(), instance.parameters(),
                             instance.resultType(), functionBody(instance, block), annotations,
                             variant == null ? null : variant.instance(typeArguments), instance.module());
@@ -1530,14 +1515,12 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
 
     /**
      * Returns whether a statement can be a member of a module: a declaration or a definition of a type or a
-     * function, also of an overloaded function and of a variant.
+     * function, also of an overloaded function with its variants.
      */
     static boolean isModuleMember(@Nonnull final FrlIrParser.StatementContext ctx) {
         return ctx instanceof FrlIrParser.FunctionDefinitionStatementContext
                 || ctx instanceof FrlIrParser.FunctionDeclarationStatementContext
                 || ctx instanceof FrlIrParser.OverloadedFunctionStatementContext
-                || ctx instanceof FrlIrParser.VariantDefinitionStatementContext
-                || ctx instanceof FrlIrParser.VariantDeclarationStatementContext
                 || ctx instanceof FrlIrParser.TypeDeclarationStatementContext
                 || ctx instanceof FrlIrParser.TypeAliasStatementContext;
     }
@@ -2864,6 +2847,24 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     }
 
     /**
+     * Runs a step in a scope that need not be nested in the current scope, and then restores the current scope. Step 2
+     * of an overloaded function or of a module checks a body in a scope nested in the scope of its declaration, which
+     * is not the current scope when the check runs in a statement of the block of a module or after a declaration with
+     * a qualified name, see {@link #defined}.
+     */
+    // the step reads the scope that the method sets, which PMD does not see
+    @SuppressWarnings("PMD.UnusedAssignment")
+    private <R> R inDeclaringScope(@Nonnull final Scope otherScope, @Nonnull final Supplier<R> step) {
+        final Scope caller = scope;
+        scope = otherScope;
+        try {
+            return step.get();
+        } finally {
+            scope = caller;
+        }
+    }
+
+    /**
      * Returns the name that an identifier denotes, see {@link ParserHelpers#readName}.
      */
     @Nonnull
@@ -2936,20 +2937,6 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         public PendingStatement visitOverloadedFunctionStatement(
                 @Nonnull final FrlIrParser.OverloadedFunctionStatementContext ctx) {
             return PendingStatement.built(overloadedFunction(ctx.overloadedFunctionDeclaration()));
-        }
-
-        @Nonnull
-        @Override
-        public PendingStatement visitVariantDefinitionStatement(
-                @Nonnull final FrlIrParser.VariantDefinitionStatementContext ctx) {
-            return PendingStatement.built(variantDefinition(ctx.variantDefinition()));
-        }
-
-        @Nonnull
-        @Override
-        public PendingStatement visitVariantDeclarationStatement(
-                @Nonnull final FrlIrParser.VariantDeclarationStatementContext ctx) {
-            return PendingStatement.built(variantDeclaration(ctx.variantDeclaration()));
         }
 
         @Nonnull
@@ -4792,11 +4779,34 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     }
 
     /**
-     * A function or a variant that the block of a module defines, whose signature step 1 of the block declares before
-     * the checker checks the body, see {@link #moduleMembers}. Until step 2 defines it, see {@link #defined}, its
-     * binding holds a declaration of the signature, and a reference names it by its identity, see
-     * {@link #referenceToFunction}. A reference to a generic one needs to know whether it is a template, which the
-     * probe of its body tells, see {@link #probed}.
+     * An overloaded function whose block step 1 has declared, see {@link #declareOverloadedBlock}: the function, and
+     * for each variant of the block what gives the variant in step 2.
+     *
+     * @param function the overloaded function
+     * @param variants for each variant, in the order of the block: the extern variant, or the step that checks the
+     *        body of the variant and gives its template or its definition
+     */
+    private record OverloadedBlock(@Nonnull IOverloadedFunctionFragment function,
+                                   @Nonnull ImmutableList<Supplier<IFunctionFragment>> variants) {
+        /**
+         * Runs step 2 of the block: it checks the bodies of the variants, in the order of the block.
+         *
+         * @return the overloaded function with its variants
+         */
+        @Nonnull
+        IOverloadedFunctionBlockFragment defined() {
+            return new IOverloadedFunctionBlockFragment(function, variants.stream()
+                    .map(Supplier::get)
+                    .collect(ImmutableList.toImmutableList()));
+        }
+    }
+
+    /**
+     * A function that the block of a module defines, or a variant that the block of an overloaded function defines,
+     * whose signature step 1 of the block declares before the checker checks the body, see {@link #moduleMembers} and
+     * {@link #declareOverloadedBlock}. Until step 2 defines it, see {@link #defined}, its binding holds a declaration
+     * of the signature, and a reference names it by its identity, see {@link #referenceToFunction}. A reference to a
+     * generic one needs to know whether it is a template, which the probe of its body tells, see {@link #probed}.
      */
     private static final class PendingFunction {
         @Nonnull
@@ -4806,7 +4816,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         @Nonnull
         private final ImmutableList<IAnnotationFragment> annotations;
         @Nonnull
-        private final List<FrlIrParser.ParameterContext> parameters;
+        private final Supplier<ImmutableList<IFunctionDefinitionFragment.Parameter>> parameters;
         @Nullable
         private final FrlIrParser.TypeContext resultType;
         @Nonnull
@@ -4826,16 +4836,19 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
          * @param signature the signature of the function
          * @param variant the variant part, or {@code null} for a function that is not a variant
          * @param annotations the annotations of the function
-         * @param parameters the parameters of the function, which an instance of a template reads again
+         * @param parameters reads the parameters of the function in the current scope, as an instance of a template
+         *        does again
          * @param resultType the result type of the function, or {@code null} if it returns {@code void}
          * @param block the body of the function
-         * @param declaringScope the scope of the module
+         * @param declaringScope the scope that declares the function: the scope of the module, or the scope of the
+         *        overloaded function
          * @param declared the declaration of the signature, which the binding holds until step 2 defines the function
          */
         private PendingFunction(@Nonnull final Signature signature,
                                 @Nullable final IOverloadedFunctionFragment.Variant variant,
                                 @Nonnull final ImmutableList<IAnnotationFragment> annotations,
-                                @Nonnull final List<FrlIrParser.ParameterContext> parameters,
+                                @Nonnull final Supplier<ImmutableList<IFunctionDefinitionFragment.Parameter>>
+                                        parameters,
                                 @Nullable final FrlIrParser.TypeContext resultType,
                                 @Nonnull final FrlIrParser.BlockContext block, @Nonnull final Scope declaringScope,
                                 @Nonnull final IFunctionDeclarationFragment declared) {

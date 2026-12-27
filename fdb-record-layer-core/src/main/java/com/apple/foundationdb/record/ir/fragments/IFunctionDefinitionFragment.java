@@ -37,9 +37,11 @@ import java.util.function.Supplier;
  * block that implements it. A block of a single expression gives the result of the function, and any other block gives
  * it with returns. So a block of a function whose result type is not {@code void} is a single expression of that type,
  * or it returns a value of that type on every path. A function definition is also a statement, so functions can be
- * nested, as in Swift; a nested function sees the type parameters of the functions it is nested in. A function is in
- * scope only after its definition, so it cannot call itself: FRL-IR has no recursion. A definition can be a variant of
- * an overloaded function, as {@code variant func add<int, int>(a: int, b: int) -> int { … }} is, see
+ * nested, as in Swift; a nested function sees the type parameters of the functions it is nested in. Outside the block
+ * of a module, a function is in scope only after its definition, so it cannot call itself. The members of a module see
+ * each other, and the variants of an overloaded function see each other, so they can call themselves and each other.
+ * Lowering rejects such a recursion, since FRL-IR has no real calls yet. A definition can be a variant of an
+ * overloaded function, as {@code variant <int, int> -> int { … }} in the block of {@code add} is, see
  * {@link #variant()}, and it can be a member of a module, see {@link #module()}.
  */
 @API(API.Status.EXPERIMENTAL)

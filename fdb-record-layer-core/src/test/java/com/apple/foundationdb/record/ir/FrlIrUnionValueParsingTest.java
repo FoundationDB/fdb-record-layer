@@ -61,11 +61,10 @@ class FrlIrUnionValueParsingTest {
             typealias storeRecord = union<storeType> { .Restaurant: restaurantType, .Review: reviewType }
             extern func all() -> stream<storeRecord>
             extern func mixed() -> stream<int | string>
-            overloaded func typeFilter<A, B>(_ records: A, _ members: B)
-            extern variant<U, T> func typeFilter<stream<U>, tag<U, T>>(_ records: stream<U>, _ members: tag<U, T>)
-                    -> stream<T>
-            extern variant<U, S> func typeFilter<stream<U>, tags<U, S>>(_ records: stream<U>, _ members: tags<U, S>)
-                    -> stream<S>
+            overloaded func typeFilter<A, B>(_ records: A, _ members: B) {
+                extern variant<U, T> <stream<U>, tag<U, T>> -> stream<T>
+                extern variant<U, S> <stream<U>, tags<U, S>> -> stream<S>
+            }
             """;
     private static final IType STORE_RECORD = parseType(
             "union<enum<Restaurant, Review>> { .Restaurant: record<id: int>, .Review: record<rating: int> }");
@@ -184,30 +183,29 @@ class FrlIrUnionValueParsingTest {
     void parseProgramFrlIrTypeFilterNarrowsByTokenOfEitherKind() {
         // the body narrows by the token value, so it is an ordinary generic function, checked once, for both kinds
         final IProgramFragment program = parseProgram(STORE + """
-                overloaded func filtered<A, B>(_ records: A, _ members: B)
-                variant<U, T> func filtered<stream<U>, tag<U, T>>(_ records: stream<U>, _ members: tag<U, T>)
-                        -> stream<T> {
-                    stream {
-                        consume records {
-                            case .value(r):
-                                if let m = r by members {
-                                    yield m
-                                }
-                            case .stopped(reason):
-                                yield break reason
+                overloaded func filtered<A, B>(_ records: A, _ members: B) {
+                    variant<U, T> <stream<U>, tag<U, T>> -> stream<T> {
+                        stream {
+                            consume records {
+                                case .value(r):
+                                    if let m = r by members {
+                                        yield m
+                                    }
+                                case .stopped(reason):
+                                    yield break reason
+                            }
                         }
                     }
-                }
-                variant<U, S> func filtered<stream<U>, tags<U, S>>(_ records: stream<U>, _ members: tags<U, S>)
-                        -> stream<S> {
-                    stream {
-                        consume records {
-                            case .value(r):
-                                if let s = r by members {
-                                    yield s
-                                }
-                            case .stopped(reason):
-                                yield break reason
+                    variant<U, S> <stream<U>, tags<U, S>> -> stream<S> {
+                        stream {
+                            consume records {
+                                case .value(r):
+                                    if let s = r by members {
+                                        yield s
+                                    }
+                                case .stopped(reason):
+                                    yield break reason
+                            }
                         }
                     }
                 }

@@ -71,8 +71,8 @@ public final class IModuleBlockFragment implements IStatementFragment {
         if (statement instanceof IFunctionFragment function) {
             return function.module().orElse(null);
         }
-        if (statement instanceof IOverloadedFunctionFragment function) {
-            return function.module().orElse(null);
+        if (statement instanceof IOverloadedFunctionBlockFragment block) {
+            return block.function().module().orElse(null);
         }
         if (statement instanceof ITypeDeclarationFragment declaration) {
             return declaration.module().orElse(null);

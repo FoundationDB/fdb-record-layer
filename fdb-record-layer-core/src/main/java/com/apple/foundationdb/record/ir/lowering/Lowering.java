@@ -37,6 +37,7 @@ import com.apple.foundationdb.record.ir.fragments.IFunctionIdentityFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IIfLetFragment;
 import com.apple.foundationdb.record.ir.fragments.IModuleBlockFragment;
+import com.apple.foundationdb.record.ir.fragments.IOverloadedFunctionBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedLetFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedClosureFragment;
@@ -108,9 +109,10 @@ import java.util.stream.Collectors;
  * as it is.
  *
  * <p>A template instance can refer to itself, directly or through other functions, as {@code q} for {@code int} in
- * {@code variant<T> func q<T?>(_ x: T?) -> int { if let v = x { return q(v) } return 0 }} does. Lowering inlines each
- * call, so it cannot lower such a recursion before FRL-IR has real calls: a reference to a function whose lowering has
- * not ended fails, and the message names the functions of the recursion, see {@link #RECURSION_START}.</p>
+ * {@code overloaded func q<A>(_ x: A) { variant<T> <T?> -> int { if let v = x { return q(v) } return 0 } }} does,
+ * since an {@code int} is an {@code int?}. Lowering inlines each call, so it cannot lower such a recursion before
+ * FRL-IR has real calls: a reference to a function whose lowering has not ended fails, and the message names the
+ * functions of the recursion, see {@link #RECURSION_START}.</p>
  *
  * <p>The pass also checks the inlining depth, see {@link FrlIrOptions#maxInliningDepth()}. At each reference to a
  * function that FRL-IR defines, it counts the functions of the deepest chain of references below the reference: the
@@ -418,19 +420,18 @@ public final class Lowering extends FragmentRewriter {
 
     /**
      * Lowers a declaration. A declaration does not run, so it stays as it is. But the closure of a function uses the
-     * variables in scope at its definition, so the pass lowers the function here, also a function of a module.
+     * variables in scope at its definition, so the pass lowers the function here, also a function of a module and a
+     * variant of an overloaded function.
      */
     @Nonnull
     @Override
     protected IStatementFragment rewriteDeclaration(@Nonnull final IStatementFragment declaration) {
         if (declaration instanceof IFunctionDefinitionFragment definition) {
-            lowerFunction(definition, definition.name());
+            lowerFunction(definition, nameOf(definition));
         } else if (declaration instanceof IModuleBlockFragment moduleBlock) {
-            for (final IStatementFragment member : moduleBlock.members()) {
-                if (member instanceof IFunctionDefinitionFragment definition) {
-                    lowerFunction(definition, definition.name());
-                }
-            }
+            moduleBlock.members().forEach(this::rewriteDeclaration);
+        } else if (declaration instanceof IOverloadedFunctionBlockFragment block) {
+            block.variants().forEach(this::rewriteDeclaration);
         }
         return declaration;
     }
@@ -736,18 +737,38 @@ public final class Lowering extends FragmentRewriter {
     }
 
     /**
-     * Returns the name of the function that a reference refers to, for a message: the name, and for a template
-     * instance also the type arguments, as in {@code same for int}.
+     * Returns the name of the function that a reference refers to, for a message: the name, for a template instance
+     * also the type arguments, as in {@code same for int}, and for a variant also its key, as in {@code h<bigint>}. The
+     * variants of an overloaded function have the same name, so only the key tells them apart.
      */
     @Nonnull
     private static String nameOf(@Nonnull final IFunctionReferenceFragment reference) {
-        return reference.identity()
-                .filter(IFunctionIdentityFragment::isInstance)
-                .map(identity -> identity.name() + " for " + identity.typeArguments()
-                        .stream()
-                        .map(IType::toString)
-                        .collect(Collectors.joining(", ")))
-                .orElse(reference.name());
+        final Optional<IFunctionIdentityFragment> identity = reference.identity();
+        if (identity.isEmpty()) {
+            return reference.name();
+        }
+        if (identity.get().isInstance()) {
+            return identity.get().name() + " for " + typeList(identity.get().typeArguments());
+        }
+        return identity.get().key().isEmpty()
+                ? identity.get().name()
+                : identity.get().name() + "<" + typeList(identity.get().key()) + ">";
+    }
+
+    /**
+     * Returns the name of a function where it is defined, for a message, as {@link #nameOf(IFunctionReferenceFragment)}
+     * names it at a reference: the name, and for a variant also its key.
+     */
+    @Nonnull
+    private static String nameOf(@Nonnull final IFunctionDefinitionFragment definition) {
+        return definition.variant()
+                .map(variant -> definition.name() + "<" + typeList(variant.typeArguments()) + ">")
+                .orElse(definition.name());
+    }
+
+    @Nonnull
+    private static String typeList(@Nonnull final List<IType> types) {
+        return types.stream().map(IType::toString).collect(Collectors.joining(", "));
     }
 
     @Nonnull

@@ -37,18 +37,23 @@ import java.util.Set;
 import java.util.function.Supplier;
 
 /**
- * An overloaded function, {@code overloaded func add<A, B>(a: A, b: B)}: a name whose variants are functions of their
- * own, one for each key of concrete type arguments. The declaration states what all variants have in common: the type
- * parameters and the parameters, with their labels. It has no body and no result type, because each variant has its
- * own implementation and its own result type, see {@link Variant}. An overloaded function can be a member of a
+ * An overloaded function, {@code overloaded func add<A, B>(a: A, b: B) { … }}: a name whose variants are functions of
+ * their own, one for each key of concrete type arguments. The declaration states what all variants have in common: the
+ * type parameters and the parameters, with their labels. It has no body and no result type, because each variant has
+ * its own implementation and its own result type, see {@link Variant}. An overloaded function can be a member of a
  * module, and its variants are members of the same module, see {@link #module()}.
+ *
+ * <p>The variants are in the block of the declaration. The statement is an {@link IOverloadedFunctionBlockFragment},
+ * which holds this fragment and the variants. This fragment does not hold the variants, so the variant part of each
+ * variant can refer to it, see {@link Variant#overloadedFunction()}, and no fragment contains itself. So this fragment
+ * is not a statement of its own.</p>
  *
  * <p>A call of an overloaded function calls one of its variants. The parser selects the variant from the types of the
  * arguments and the type that the context of the call requires, so a reference to the function, an
  * {@link IFunctionReferenceFragment}, refers to the selected variant, not to this declaration.</p>
  */
 @API(API.Status.EXPERIMENTAL)
-public final class IOverloadedFunctionFragment implements IStatementFragment {
+public final class IOverloadedFunctionFragment implements IFragment {
     @Nonnull
     private final String name;
     @Nonnull
@@ -245,11 +250,6 @@ public final class IOverloadedFunctionFragment implements IStatementFragment {
     }
 
     @Override
-    public <R> R accept(@Nonnull final IStatementVisitor<R> visitor) {
-        return visitor.visitDeclaration(this);
-    }
-
-    @Override
     public boolean equals(final Object other) {
         if (this == other) {
             return true;
@@ -285,16 +285,18 @@ public final class IOverloadedFunctionFragment implements IStatementFragment {
      * {@link IOverloadedFunctionFragment#parametersOfVariant}. The result type and the implementation belong to the
      * function.
      *
-     * <p>Example: {@code variant func add<int, bigint>(a: int, b: bigint) -> bigint { … }} is the variant with the
-     * key {@code <int, bigint>} of {@code overloaded func add<A, B>(a: A, b: B)}.</p>
+     * <p>Example: {@code variant <int, bigint> -> bigint { … }} in the block of
+     * {@code overloaded func add<A, B>(a: A, b: B)} is the variant with the key {@code <int, bigint>}. Its parameters
+     * are {@code a: int} and {@code b: bigint}.</p>
      *
      * <p>A variant with type parameters has a pattern key: the key contains the type parameters of the variant, and
      * no other type parameters. A call fits the key if the type parameters of the variant can stand for types that make
-     * the key the type arguments of the call. Example: {@code variant<T> func compare<[T], [T]>(_ a: [T], _ b: [T])}
-     * is the variant for two arrays of the same element type, and a call with two {@code [string?]} arrays binds
-     * {@code T} to {@code string?}. Each type parameter of the variant must occur in the key, so that the key of a call
-     * binds it. A variant without type parameters has a concrete key. No list of type arguments fits the keys of two
-     * variants of one overloaded function, see {@link #overlaps}.</p>
+     * the key the type arguments of the call. Example: {@code variant<T> <[T], [T]> -> int} in the block of
+     * {@code overloaded func compare<A, B>(_ a: A, _ b: B)} is the variant for two arrays of the same element type,
+     * and a call with two {@code [string?]} arrays binds {@code T} to {@code string?}. Each type parameter of the
+     * variant must occur in the key, so that the key of a call binds it. A variant without type parameters has a
+     * concrete key. No list of type arguments fits the keys of two variants of one overloaded function, see
+     * {@link #overlaps}.</p>
      */
     public static final class Variant implements IFragment {
         @Nonnull

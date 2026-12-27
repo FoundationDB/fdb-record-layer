@@ -26,6 +26,7 @@ import com.apple.foundationdb.record.ir.fragments.IFunctionDefinitionFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionTemplateFragment;
 import com.apple.foundationdb.record.ir.fragments.ILetFragment;
+import com.apple.foundationdb.record.ir.fragments.IOverloadedFunctionBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IRecordType;
@@ -71,18 +72,18 @@ class FrlIrPackParsingTest {
      * and calls the variant for the types of each pair, also the variant for records on nested records.
      */
     private static final String EQ = """
-            overloaded func eq<A, B>(_ a: A, _ b: B)
-            extern variant func eq<int, int>(_ a: int, _ b: int) -> boolean
-            extern variant func eq<string, string>(_ a: string, _ b: string) -> boolean
-            variant<each F> func eq<record<repeat each F>, record<repeat each F>>(
-                    _ a: record<repeat each F>, _ b: record<repeat each F>) -> boolean {
-                for (x, y) in repeat (each a, each b) {
-                    if eq(x, y) {
-                    } else {
-                        return false
+            overloaded func eq<A, B>(_ a: A, _ b: B) {
+                extern variant <int, int> -> boolean
+                extern variant <string, string> -> boolean
+                variant<each F> <record<repeat each F>, record<repeat each F>> -> boolean {
+                    for (x, y) in repeat (each a, each b) {
+                        if eq(x, y) {
+                        } else {
+                            return false
+                        }
                     }
+                    return true
                 }
-                return true
             }
             """;
 
@@ -168,10 +169,10 @@ class FrlIrPackParsingTest {
     void parseProgramPrimitiveCallDoesNotFitRecordPattern() {
         // a pack stands for a record, so eq(1, 2) fits only eq<int, int>, also if the record variant comes first
         final IProgramFragment program = parseProgram("""
-                overloaded func eq<A, B>(_ a: A, _ b: B)
-                extern variant<each F> func eq<record<repeat each F>, record<repeat each F>>(
-                        _ a: record<repeat each F>, _ b: record<repeat each F>) -> boolean
-                extern variant func eq<int, int>(_ a: int, _ b: int) -> boolean
+                overloaded func eq<A, B>(_ a: A, _ b: B) {
+                    extern variant<each F> <record<repeat each F>, record<repeat each F>> -> boolean
+                    extern variant <int, int> -> boolean
+                }
                 let same = eq(1, 2)""");
         final IFunctionCallFragment call = (IFunctionCallFragment)let(program, "same").expression();
         assertThat(referencedFunction(program, (IFunctionReferenceFragment)call.callee()).variant().orElseThrow()
@@ -181,8 +182,9 @@ class FrlIrPackParsingTest {
     @Test
     void parseProgramExternVariantWithPackGetsRecordAsTypeArgument() {
         final IProgramFragment program = parseProgram("""
-                overloaded func size<A>(_ a: A)
-                extern variant<each F> func size<record<repeat each F>>(_ a: record<repeat each F>) -> int
+                overloaded func size<A>(_ a: A) {
+                    extern variant<each F> <record<repeat each F>> -> int
+                }
                 let n = size((a: 1, b: "x"))""");
         final IFunctionCallFragment call = (IFunctionCallFragment)let(program, "n").expression();
         assertThat(((IFunctionReferenceFragment)call.callee()).typeArguments())
@@ -193,7 +195,9 @@ class FrlIrPackParsingTest {
 
     @Test
     void parseProgramRecordPatternCanBeNextToPrimitiveKeys() {
-        assertThat(parseProgram(EQ).statements()).hasSize(4);
+        assertThat(parseProgram(EQ).statements()).singleElement()
+                .isInstanceOfSatisfying(IOverloadedFunctionBlockFragment.class,
+                        block -> assertThat(block.variants()).hasSize(3));
     }
 
     @Test

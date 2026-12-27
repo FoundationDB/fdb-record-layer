@@ -60,9 +60,9 @@ import java.util.function.Supplier;
  * object.</p>
  *
  * <p>The identity of a template instance is the identity of its template, together with the type arguments of the
- * instance, see {@link #instance}. Example: the instance of {@code variant<T> func q<T?>(_ x: T?) -> int} for
- * {@code int} is the function {@code q} outside a module, with the key {@code T?} and the type argument
- * {@code int}.</p>
+ * instance, see {@link #instance}. Example: the instance of {@code variant<T> <T?> -> int} in the block of
+ * {@code overloaded func q<A>(_ x: A)} for {@code int} is the function {@code q} outside a module, with the key
+ * {@code T?} and the type argument {@code int}.</p>
  */
 @API(API.Status.EXPERIMENTAL)
 public final class IFunctionIdentityFragment implements IFragment {

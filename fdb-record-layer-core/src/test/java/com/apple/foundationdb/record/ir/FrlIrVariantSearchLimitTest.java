@@ -55,10 +55,11 @@ class FrlIrVariantSearchLimitTest {
      * difference, so the search takes it.
      */
     private static final String THREE_VARIANTS = """
-            overloaded func m<A, B>(_ a: A, _ b: B)
-            extern variant func m<int?, int?>(_ a: int?, _ b: int?) -> int
-            extern variant func m<int, int?>(_ a: int, _ b: int?) -> int
-            extern variant func m<int, int>(_ a: int, _ b: int) -> int
+            overloaded func m<A, B>(_ a: A, _ b: B) {
+                extern variant <int?, int?> -> int
+                extern variant <int, int?> -> int
+                extern variant <int, int> -> int
+            }
             let k = 1
             let r = m(k, k)
             """;
@@ -87,9 +88,10 @@ class FrlIrVariantSearchLimitTest {
     void searchOfManyAmbiguousCallsStopsAtDefaultLimit() {
         final String calls = String.join(", ", Collections.nCopies(24, "m(k, k)"));
         assertThatThrownBy(() -> parseProgram("""
-                overloaded func m<A, B>(_ a: A, _ b: B)
-                extern variant func m<int?, int>(_ a: int?, _ b: int) -> int
-                extern variant func m<int, int?>(_ a: int, _ b: int?) -> int
+                overloaded func m<A, B>(_ a: A, _ b: B) {
+                    extern variant <int?, int> -> int
+                    extern variant <int, int?> -> int
+                }
                 let k = 1
                 let r = [""" + calls + "]"))
                 .isInstanceOf(IllegalArgumentException.class)
