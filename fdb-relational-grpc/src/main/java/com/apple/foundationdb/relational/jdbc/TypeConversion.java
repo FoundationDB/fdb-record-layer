@@ -274,6 +274,9 @@ public class TypeConversion {
                 if (elementRelationalType.getCode() == DataType.Code.VECTOR) {
                     var vectorMetadata = toVectorMetadata((DataType.VectorType)elementRelationalType);
                     columnMetadataBuilder.setVectorMetadata(vectorMetadata);
+                } else if (elementRelationalType.getCode() == DataType.Code.ENUM) {
+                    var enumMetadata = toEnumMetadata((DataType.EnumType)elementRelationalType);
+                    columnMetadataBuilder.setEnumMetadata(enumMetadata);
                 }
                 break;
             default:

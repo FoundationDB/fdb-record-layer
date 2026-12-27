@@ -273,6 +273,9 @@ class RelationalStructFacade implements RelationalStruct {
                     case UUID:
                         obj = getUUID(oneBasedColumn);
                         break;
+                    case ENUM:
+                        obj = getString(oneBasedColumn);
+                        break;
                     case VECTOR:
                         obj = getVector(oneBasedColumn, Assert.castUnchecked(columnRelationalType, DataType.VectorType.class));
                         break;

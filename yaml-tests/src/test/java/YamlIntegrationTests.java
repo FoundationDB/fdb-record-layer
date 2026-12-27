@@ -229,6 +229,11 @@ public class YamlIntegrationTests {
     }
 
     @TestTemplate
+    public void enumNestedTest(YamlTest.Runner runner) throws Exception {
+        runner.runYamsql("enum-nested.yamsql");
+    }
+
+    @TestTemplate
     public void existsInSelect(YamlTest.Runner runner) throws Exception {
         runner.runYamsql("exists-in-select.yamsql");
     }
