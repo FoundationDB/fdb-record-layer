@@ -31,6 +31,7 @@ import org.junit.jupiter.api.Test;
 
 import javax.annotation.Nullable;
 import java.sql.SQLException;
+import java.sql.Types;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -107,6 +108,32 @@ public class ParameterHelperTest {
         checkValue(null, ParameterHelper.ofObject(null), Type.NULL, Column::hasNull, Column::getNull, actual -> {
             Assertions.assertInstanceOf(NullColumn.class, actual);
         });
+    }
+
+    @Test
+    void testNullString() {
+        checkNull(ParameterHelper.ofString(null), Types.VARCHAR);
+    }
+
+    @Test
+    void testNullBytes() {
+        checkNull(ParameterHelper.ofBytes(null), Types.BINARY);
+    }
+
+    @Test
+    void testNullUUID() {
+        checkNull(ParameterHelper.ofUUID(null), Types.OTHER);
+    }
+
+    @Test
+    void testNullArray() throws SQLException {
+        checkNull(ParameterHelper.ofArray(null), Types.ARRAY);
+    }
+
+    private static void checkNull(Parameter actual, int expectedSqlType) {
+        Assertions.assertEquals(Type.NULL, actual.getMetadata().getType());
+        Assertions.assertTrue(actual.getParameter().hasNullType());
+        Assertions.assertEquals(expectedSqlType, actual.getParameter().getNullType());
     }
 
     private static void checkValue(Object value, Parameter actual, Type expectedType, Function<Column, Boolean> typeChecker, Function<Column, Object> typeGetter) {
