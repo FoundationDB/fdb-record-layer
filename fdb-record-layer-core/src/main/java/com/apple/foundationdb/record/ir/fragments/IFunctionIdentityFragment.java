@@ -113,11 +113,26 @@ public final class IFunctionIdentityFragment implements IFragment {
     public static IFunctionIdentityFragment of(@Nonnull final IFunctionFragment function) {
         Preconditions.checkArgument(isNamedByIdentity(function), "only a function that FRL-IR defines and that is a "
                 + "member of a module, a variant, or a template has an identity");
-        final ImmutableList<IType> key = function.variant()
-                .map(variant -> ImmutableList.copyOf(variant.typeArguments()))
-                .orElse(ImmutableList.of());
-        return new IFunctionIdentityFragment(function.module().map(IModuleFragment::fullyQualifiedName).orElse(null),
-                function.name(), key, ImmutableList.of());
+        return of(function.module().orElse(null), function.name(), function.variant()
+                .map(IOverloadedFunctionFragment.Variant::typeArguments)
+                .orElse(ImmutableList.of()));
+    }
+
+    /**
+     * Returns the identity of a function from its parts: the identity that {@link #of(IFunctionFragment)} gives for
+     * the function. The checker needs it for a member of a module whose body it has not checked yet, so that the
+     * definition of the function does not exist yet.
+     *
+     * @param module the module of the function, or {@code null} for a function outside a module
+     * @param name the name of the function
+     * @param key the key of a variant, or empty for a function that is not a variant
+     * @return the identity
+     */
+    @Nonnull
+    public static IFunctionIdentityFragment of(@Nullable final IModuleFragment module, @Nonnull final String name,
+                                               @Nonnull final List<IType> key) {
+        return new IFunctionIdentityFragment(module == null ? null : module.fullyQualifiedName(), name,
+                ImmutableList.copyOf(key), ImmutableList.of());
     }
 
     /**

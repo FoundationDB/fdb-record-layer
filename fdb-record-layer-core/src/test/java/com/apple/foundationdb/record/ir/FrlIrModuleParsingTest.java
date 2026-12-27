@@ -221,9 +221,10 @@ class FrlIrModuleParsingTest {
         final IExternType range = new IExternType((ITypeDeclarationFragment)statements.get(0), false);
         final List<IStatementFragment> members = ((IModuleBlockFragment)statements.get(1)).members();
         final IExternType rangeOfScan = new IExternType((ITypeDeclarationFragment)members.get(1), false);
-        // a block sees the declarations of the program before it, and a member is in scope from the next member on,
-        // where it hides the type of the program; outside of the module, the simple name is the type of the program
-        assertThat(parameterType(members.get(0))).isEqualTo(range);
+        // a block sees the declarations of the program before it, and a member is in scope in each member of the
+        // block, also in one before it, where it hides the type of the program; outside of the module, the simple name
+        // is the type of the program
+        assertThat(parameterType(members.get(0))).isEqualTo(rangeOfScan);
         assertThat(parameterType(members.get(2))).isEqualTo(rangeOfScan);
         assertThat(parameterType(statements.get(2))).isEqualTo(range);
     }
@@ -399,8 +400,7 @@ class FrlIrModuleParsingTest {
             "module scan {\n    extern type range\n}\nextern func f(r: range)",
             "module scan {\n    extern func f() -> int\n}\nlet e = f()",
             "module math {\n    @infix(\"+\") extern func plus(_ a: int, _ b: int) -> int\n}\nlet e = 1 + 2",
-            // a member is in scope from the next member on, and a module from the next statement on
-            "module scan {\n    extern func f(r: range)\n    extern type range\n}",
+            // a module is in scope from the next statement on
             "extern func f(r: scan.range)\nmodule scan {\n    extern type range\n}",
             "module a {\n    extern func f(r: b.range)\n}\nmodule b {\n    extern type range\n}",
             // a qualified type names a type of a module of the package of the program

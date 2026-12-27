@@ -47,6 +47,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 /**
  * What is in effect at a point of an FRL-IR program: the type parameters, the extern types, the type aliases, the
@@ -132,6 +133,13 @@ final class Scope {
     @Nonnull
     static final String OVERLOADED_FUNCTION_PLACE = "only the top level of a program and a module can declare an "
             + "overloaded function and its variants";
+
+    /**
+     * The message of the exception if the type of a type alias of a module needs the alias itself, directly or
+     * through other type aliases, see {@link LazyTypeAlias}.
+     */
+    @Nonnull
+    static final String TYPE_ALIAS_CYCLE = "a type alias cannot contain itself, also not through other aliases";
 
     /**
      * The message of the exception if a module and a type, a function, or a variable at the top level of a program
@@ -1126,7 +1134,7 @@ final class Scope {
      *        outermost scope not as a module
      */
     void declareExternType(@Nonnull final ITypeDeclarationFragment declaration) {
-        declareNamedType(declaration.name(), new NamedType(new IExternType(declaration, false), null));
+        declareNamedType(declaration.name(), new NamedType(new IExternType(declaration, false), null, null));
     }
 
     /**
@@ -1138,6 +1146,17 @@ final class Scope {
      */
     void declareTypeAlias(@Nonnull final ITypeAliasFragment alias) {
         declareNamedType(alias.name(), NamedType.of(alias));
+    }
+
+    /**
+     * Declares a type alias of the block of a module, whose type the checker reads when a use first needs it, see
+     * {@link LazyTypeAlias}.
+     *
+     * @param name the name of the alias, which this scope must not declare yet as a type
+     * @param alias the alias, which reads its type on first use
+     */
+    void declareLazyTypeAlias(@Nonnull final String name, @Nonnull final LazyTypeAlias alias) {
+        declareNamedType(name, new NamedType(null, null, alias));
     }
 
     private void declareNamedType(@Nonnull final String name, @Nonnull final NamedType type) {
@@ -1333,11 +1352,50 @@ final class Scope {
     }
 
     /**
-     * A function, held by its definition or its declaration, which a reference to the function refers to.
-     *
-     * @param function the definition or declaration of the function
+     * A function, held by its definition or its declaration, which a reference to the function refers to. In the block
+     * of a module, the checker declares each function before it checks the body, so that each member can refer to each
+     * other member: until then, the binding holds a declaration with the signature of the function, see
+     * {@link #define}.
      */
-    record FunctionBinding(@Nonnull IFunctionFragment function) implements CalleeBinding {
+    static final class FunctionBinding implements CalleeBinding {
+        @Nonnull
+        private IFunctionFragment function;
+
+        /**
+         * Creates the binding of a function.
+         *
+         * @param function the definition or declaration of the function, or the declaration of the signature of a
+         *        function of a module whose body the checker has not checked yet
+         */
+        FunctionBinding(@Nonnull final IFunctionFragment function) {
+            this.function = function;
+        }
+
+        /**
+         * Returns the function.
+         *
+         * @return the definition or declaration of the function, or the declaration of its signature, see
+         *         {@link FunctionBinding}
+         */
+        @Nonnull
+        IFunctionFragment function() {
+            return function;
+        }
+
+        /**
+         * Replaces the declaration of the signature of a function of a module with the function, once the checker has
+         * checked the body, see {@link FunctionBinding}.
+         *
+         * @param defined the function: its definition, or the template that it is
+         * @throws IllegalArgumentException if the function has another name or another type than the declaration
+         */
+        void define(@Nonnull final IFunctionFragment defined) {
+            Preconditions.checkArgument(defined.name().equals(function.name())
+                    && defined.type().equals(function.type()),
+                    "a function of a module is defined with the signature of its declaration");
+            this.function = defined;
+        }
+
         /**
          * Returns the type parameters of the function, which a reference to it instantiates.
          *
@@ -1415,6 +1473,21 @@ final class Scope {
             variants.add(variant);
         }
 
+        /**
+         * Replaces the declaration of the signature of a variant of a module with the variant, once the checker has
+         * checked the body, see {@link FunctionBinding#define}.
+         *
+         * @param declared the declaration of the signature of the variant, which this function has
+         * @param defined the variant: its definition, or the template that it is
+         * @throws IllegalArgumentException if this function has no such variant
+         */
+        void replaceVariant(@Nonnull final IFunctionFragment declared, @Nonnull final IFunctionFragment defined) {
+            final int index = variants.indexOf(declared);
+            Preconditions.checkArgument(index >= 0 && defined.type().equals(declared.type()),
+                    "a variant of a module is defined with the signature of its declaration");
+            variants.set(index, defined);
+        }
+
         @Nonnull
         private static IOverloadedFunctionFragment.Variant variantPart(@Nonnull final IFunctionFragment variant) {
             // only variants are added
@@ -1487,10 +1560,11 @@ final class Scope {
      *        parameters
      * @param genericAlias the generic type alias, or {@code null} for the other named types
      */
-    private record NamedType(@Nonnull IType type, @Nullable ITypeAliasFragment genericAlias) {
+    private record NamedType(@Nullable IType type, @Nullable ITypeAliasFragment genericAlias,
+                             @Nullable LazyTypeAlias lazyAlias) {
         @Nonnull
         static NamedType of(@Nonnull final ITypeAliasFragment alias) {
-            return new NamedType(alias.type(), alias.typeParameters().isEmpty() ? null : alias);
+            return new NamedType(alias.type(), alias.typeParameters().isEmpty() ? null : alias, null);
         }
 
         /**
@@ -1500,11 +1574,60 @@ final class Scope {
          */
         @Nonnull
         IType instantiate(@Nonnull final List<IType> typeArguments) {
+            if (lazyAlias != null) {
+                return of(lazyAlias.alias()).instantiate(typeArguments);
+            }
             if (genericAlias != null) {
                 return genericAlias.instantiate(typeArguments);
             }
             Preconditions.checkArgument(typeArguments.isEmpty(), TYPE_ARGUMENTS_OF_ALIAS_ONLY);
-            return type;
+            return Objects.requireNonNull(type);
+        }
+    }
+
+    /**
+     * A type alias of the block of a module, whose type the checker reads when a use first needs it: a member of a
+     * module can name a type alias that comes after it. The alias keeps the type once it has read it. A type alias
+     * whose type needs the alias itself, directly or through other type aliases, would need its type before it has
+     * it, see {@link #TYPE_ALIAS_CYCLE}.
+     */
+    static final class LazyTypeAlias {
+        @Nonnull
+        private final Supplier<ITypeAliasFragment> reader;
+        @Nullable
+        private ITypeAliasFragment alias;
+        private boolean isReading;
+
+        /**
+         * Creates a type alias whose type a reader reads on first use.
+         *
+         * @param reader reads the type of the alias, in the scope of the module, and builds the alias
+         */
+        LazyTypeAlias(@Nonnull final Supplier<ITypeAliasFragment> reader) {
+            this.reader = reader;
+        }
+
+        /**
+         * Returns the type alias, which the reader reads on the first call.
+         *
+         * @return the type alias
+         * @throws IllegalArgumentException if the type of the alias needs the alias itself, see
+         *         {@link LazyTypeAlias}
+         */
+        @Nonnull
+        // the reader can call this method again, which reads the field that the method sets, which PMD does not see
+        @SuppressWarnings("PMD.UnusedAssignment")
+        ITypeAliasFragment alias() {
+            if (alias == null) {
+                Preconditions.checkArgument(!isReading, TYPE_ALIAS_CYCLE);
+                isReading = true;
+                try {
+                    alias = reader.get();
+                } finally {
+                    isReading = false;
+                }
+            }
+            return alias;
         }
     }
 

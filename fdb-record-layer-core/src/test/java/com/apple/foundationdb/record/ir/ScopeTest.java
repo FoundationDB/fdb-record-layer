@@ -180,11 +180,12 @@ class ScopeTest {
     @Test
     void lookupValueDeclaredInEnclosingScopeFindsDeclaration() {
         final Scope outer = Scope.root();
-        outer.declareFunction(IDENTITY);
+        final Scope.FunctionBinding function = outer.declareFunction(IDENTITY);
         final Scope inner = outer.enterBlock();
         inner.declareVariable("x", INT_TERM);
         // a function is held by its declaration, which a reference to the function refers to
-        assertThat(inner.lookupValue("f")).contains(new Scope.FunctionBinding(IDENTITY));
+        assertThat(inner.lookupValue("f")).containsSame(function);
+        assertThat(function.function()).isEqualTo(IDENTITY);
         assertThat(inner.lookupValue("x")).contains(new Scope.VariableBinding(INT_TERM, null, false));
         assertThat(outer.lookupValue("x")).isEmpty();
         assertThat(inner.exit().lookupValue("x")).isEmpty();
@@ -203,11 +204,11 @@ class ScopeTest {
     @Test
     void lookupFunctionSkipsVariablesOfName() {
         final Scope outer = Scope.root();
-        outer.declareFunction(IDENTITY);
+        final Scope.FunctionBinding function = outer.declareFunction(IDENTITY);
         final Scope inner = outer.enterBlock();
         inner.declareVariable("f", INT_TERM);
         // a dot call calls a function, so a variable of the name hides the function only from other lookups
-        assertThat(inner.lookupFunction("f")).contains(new Scope.FunctionBinding(IDENTITY));
+        assertThat(inner.lookupFunction("f")).containsSame(function);
         assertThat(inner.lookupValue("f")).contains(new Scope.VariableBinding(INT_TERM, null, false));
         assertThat(Scope.root().lookupFunction("f")).isEmpty();
     }

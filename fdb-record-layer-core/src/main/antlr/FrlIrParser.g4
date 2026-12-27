@@ -269,13 +269,14 @@ integer
 //
 
 // `func map<T, U>(xs: [T], f: (T) -> U) -> [U] { }`. Without `-> type`, the function returns `void`. Unless the result
-// type is `void`, the body is a single expression of the result type, or it returns a value of that type on every
-// path. A body of a `void` function discards the value of a single expression. A function definition ends only with
-// its block, so it may be split across lines anywhere before that. The function is in scope from the next statement
-// on: FRL-IR has no recursion, so a body cannot call its own function. A generic function whose body has a call that
-// depends on its type parameters, as `eq(a, b)` with `a: T`, is a template: the checker checks the body again for each
-// list of type arguments that a call binds. Only the top level of a program and a module can declare a template, so a
-// function in a block can be generic only if it is not a template.
+// type is `void`, the body is a single expression of the result type, or it returns a value of that type on every path.
+// A body of a `void` function discards the value of a single expression. A function definition ends only with its
+// block, so it may be split across lines anywhere before that. The function is in scope from the next statement on, so
+// its body cannot call it, except in the block of a module, where each member sees each other member, see
+// `moduleDeclaration`. Such a recursion checks, but lowering cannot lower it before FRL-IR has real calls. A generic
+// function whose body has a call that depends on its type parameters, as `eq(a, b)` with `a: T`, is a template: the
+// checker checks the body again for each list of type arguments that a call binds. Only the top level of a program and
+// a module can declare a template, so a function in a block can be generic only if it is not a template.
 functionDefinition
     : (annotation NL*)* functionSignature (NL* ARROW NL* type)? NL* block
     ;
@@ -305,21 +306,21 @@ functionSignature
 //
 // A call of the function, `add(a: x, b: y)`, calls a variant that its arguments and its context fit: the type of each
 // argument must be a subtype of the type of its parameter in the variant, and the result type of the variant must be a
-// subtype of the type that the context requires. The variants that the call sees are those declared before it. A
-// literal fits every variant whose parameter type it can have. If more than one variant fits at the end of the
-// statement, the inference compares the solutions of the whole statement, as Swift does. It takes the solutions with
-// the fewest literals whose kind is not their default kind, such as int for an integer literal and double for a
-// floating-point literal. So with the variants `add<int, int>` and `add<bigint, bigint>`, `1 + 2` calls the first one,
-// and in `explode([1, 4, 2]).filter { x in x < 3 }` the elements are ints. A literal of its default kind can be
-// nullable: with the variant `add<bigint, int?>`, `1` in `b + 1` is an `int?`. Of these solutions, the inference takes
-// the ones with the fewest nullability differences in the statement, see Expressions. So with `x: int` and `y: int?`,
-// `x < x` calls `lt<int, int>`, and `x < y` calls `lt<int?, int?>`. If variants tie, the inference takes the one that
-// is nullable only where each other one is nullable too: with `c: boolean`, `let b: boolean? = !c` calls
-// `not<boolean>`, although `not<boolean?>` gives one nullability difference too. If no variant of the tie is of this
-// kind, the call fails. That is the case for the variants `m<int?, int>` and `m<int, int?>` in `m(x, x)`, and for
-// variants of different shapes. Type arguments then select a variant explicitly: `m<int?, int>(x, x)`. A reference to
-// the function without a call, as in `fold(xs, add)`, selects a variant in the same way, from the type that its
-// context requires.
+// subtype of the type that the context requires. The variants that the call sees are those declared before it, and in
+// the block of a module, all variants of the block. A literal fits every variant whose parameter type it can have. If
+// more than one variant fits at the end of the statement, the inference compares the solutions of the whole statement,
+// as Swift does. It takes the solutions with the fewest literals whose kind is not their default kind, such as int for
+// an integer literal and double for a floating-point literal. So with the variants `add<int, int>` and `add<bigint,
+// bigint>`, `1 + 2` calls the first one, and in `explode([1, 4, 2]).filter { x in x < 3 }` the elements are ints. A
+// literal of its default kind can be nullable: with the variant `add<bigint, int?>`, `1` in `b + 1` is an `int?`. Of
+// these solutions, the inference takes the ones with the fewest nullability differences in the statement, see
+// Expressions. So with `x: int` and `y: int?`, `x < x` calls `lt<int, int>`, and `x < y` calls `lt<int?, int?>`. If
+// variants tie, the inference takes the one that is nullable only where each other one is nullable too: with `c:
+// boolean`, `let b: boolean? = !c` calls `not<boolean>`, although `not<boolean?>` gives one nullability difference too.
+// If no variant of the tie is of this kind, the call fails. That is the case for the variants `m<int?, int>` and
+// `m<int, int?>` in `m(x, x)`, and for variants of different shapes. Type arguments then select a variant explicitly:
+// `m<int?, int>(x, x)`. A reference to the function without a call, as in `fold(xs, add)`, selects a variant in the
+// same way, from the type that its context requires.
 overloadedFunctionDeclaration
     : (annotation NL*)* OVERLOADED NL* functionSignature
     ;
@@ -402,10 +403,13 @@ qualifiedName
 // member has the name of the module as a part. In `package com.apple`, the member `range` of `scan` is
 // `com.apple.scan.range`, and in the program that declares or imports `scan` also `scan.range`. A module is the one
 // declaration that other files of a library can import, see `importDeclaration`. In the block, a member has its simple
-// name: it is in scope by that name from the next statement on, as at the top level, so a member cannot refer to a
-// member that comes after it. Outside of the block, a member has its qualified name, in a type (see `namedType`) and in
-// an expression (see `postfix`). The block also sees the declarations of the program before it. A block contains only
-// declarations and definitions of types and functions: no let, no expression, and no other statement.
+// name: it is in scope by that name in each member of the block, also in a member before it. The checker first declares
+// the members: the extern types and the type aliases, and then the signatures of the functions and the variants, with
+// their symbolic operators. Then it checks the bodies in the order of the text. A type alias reads its type when a use
+// first needs it, and a type alias that needs itself, also through other aliases, is an error. Outside of the block, a
+// member has its qualified name, in a type (see `namedType`) and in an expression (see `postfix`). The block also sees
+// the declarations of the program before it. A block contains only declarations and definitions of types and functions:
+// no let, no expression, and no other statement.
 //
 // A module is a statement of a program, so it cannot be in a module, a function, or a block. A program declares a
 // module once, and in a library, only one file declares it. At the top level of a file, a module and a type, a

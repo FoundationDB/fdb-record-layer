@@ -94,6 +94,7 @@ import com.apple.foundationdb.record.ir.generated.FrlIrParserBaseVisitor;
 import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
+import org.antlr.v4.runtime.ParserRuleContext;
 import org.antlr.v4.runtime.Token;
 import org.antlr.v4.runtime.tree.ParseTree;
 
@@ -102,6 +103,8 @@ import javax.annotation.Nullable;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -333,6 +336,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             + "one: ";
     // the number of the instances at the start of the chain that the message names
     private static final int INSTANTIATION_LIMIT_SHOWN = 3;
+    private static final String TYPE_ALIAS_PACK = "a type alias cannot have a parameter pack";
 
     /**
      * The message of a fragment that a probe of a generic body would build, see {@link Probe}.
@@ -568,6 +572,21 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     private int statementDepth;
 
     /**
+     * The functions and the variants of the blocks of modules, whose signatures step 1 of a block declares before the
+     * checker checks their bodies, see {@link #module}, by the parse trees of their definitions. The parse trees are
+     * not values, so the map compares them by identity.
+     */
+    @Nonnull
+    private final Map<ParserRuleContext, PendingFunction> pendingFunctions = new IdentityHashMap<>();
+
+    /**
+     * The same functions and variants, by the declarations of their signatures, which their bindings hold until the
+     * checker defines them, see {@link #referenceToFunction}.
+     */
+    @Nonnull
+    private final Map<IFunctionFragment, PendingFunction> pendingBySignature = new HashMap<>();
+
+    /**
      * Creates a visitor for a program on its own, whose imports can name only the modules that the program declares,
      * with the default options, see {@link FrlIrOptions#DEFAULT}.
      */
@@ -712,6 +731,11 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      */
     @Nonnull
     private IFunctionFragment functionDefinition(@Nonnull final FrlIrParser.FunctionDefinitionContext ctx) {
+        final PendingFunction pending = pendingFunctions.get(ctx);
+        if (pending != null) {
+            // a member of the block of a module, whose signature step 1 of the block declared, see module
+            return defined(pending);
+        }
         final ImmutableList<IAnnotationFragment> annotations = annotations(ctx.annotation());
         return function(ctx.functionSignature(), ctx.type(), signature -> {
             if (probe != null) {
@@ -728,16 +752,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                     // the scope of the function encloses the builder, so its exit is the scope of the declaration
                     Preconditions.checkArgument(scope.exit().isTopLevelOrModule(), TEMPLATE_PLACE);
                     Preconditions.checkArgument(!result.usesOuterVariable, TEMPLATE_OUTER_VARIABLE);
-                    return new IFunctionTemplateFragment(signature.name(), signature.typeParameters(),
-                            signature.parameters(), signature.resultType(), annotations, null, signature.module(),
-                            instantiator(signature, scope.exit(), typeArguments -> {
-                                final Signature instance = new Signature(signature.name(), ImmutableList.of(),
-                                        parameters(ctx.functionSignature().parameter()),
-                                        ctx.type() == null ? voidType() : type(ctx.type()), signature.module());
-                                return new IFunctionDefinitionFragment(instance.name(), ImmutableList.of(),
-                                        instance.parameters(), instance.resultType(),
-                                        functionBody(instance, ctx.block()), annotations, null, instance.module());
-                            }));
+                    return template(signature, annotations, null, scope.exit(), ctx.functionSignature().parameter(),
+                            ctx.type(), ctx.block());
                 }
             }
             return registered(new IFunctionDefinitionFragment(signature.name(), signature.typeParameters(),
@@ -1030,6 +1046,11 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      */
     @Nonnull
     private IFunctionFragment variantDefinition(@Nonnull final FrlIrParser.VariantDefinitionContext ctx) {
+        final PendingFunction pending = pendingFunctions.get(ctx);
+        if (pending != null) {
+            // a member of the block of a module, whose signature step 1 of the block declared, see module
+            return defined(pending);
+        }
         final ImmutableList<IAnnotationFragment> annotations = annotations(ctx.annotation());
         return variant(ctx.typeParameters(), ctx.variantSignature(), ctx.type(), annotations, (signature, variant) -> {
             if (probe != null) {
@@ -1044,17 +1065,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                 // a body with a pack is checked for each list of fields of the pack, so it is always a template
                 if (result.isDependent || hasPack(signature.typeParameters())) {
                     Preconditions.checkArgument(!result.usesOuterVariable, TEMPLATE_OUTER_VARIABLE);
-                    return new IFunctionTemplateFragment(signature.name(), signature.typeParameters(),
-                            signature.parameters(), signature.resultType(), annotations, variant, signature.module(),
-                            instantiator(signature, scope.exit(), typeArguments -> {
-                                final Signature instance = new Signature(signature.name(), ImmutableList.of(),
-                                        parameters(ctx.variantSignature().parameter()),
-                                        ctx.type() == null ? voidType() : type(ctx.type()), signature.module());
-                                return new IFunctionDefinitionFragment(instance.name(), ImmutableList.of(),
-                                        instance.parameters(), instance.resultType(),
-                                        functionBody(instance, ctx.block()), annotations,
-                                        variant.instance(typeArguments), instance.module());
-                            }));
+                    return template(signature, annotations, variant, scope.exit(),
+                            ctx.variantSignature().parameter(), ctx.type(), ctx.block());
                 }
             }
             return registered(new IFunctionDefinitionFragment(signature.name(), signature.typeParameters(),
@@ -1192,7 +1204,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     @Nonnull
     private ITypeAliasFragment typeAlias(@Nonnull final FrlIrParser.TypeAliasContext ctx) {
         final ImmutableList<IGenericType> typeParameters = typeParameters(ctx.typeParameters());
-        Preconditions.checkArgument(!hasPack(typeParameters), "a type alias cannot have a parameter pack");
+        Preconditions.checkArgument(!hasPack(typeParameters), TYPE_ALIAS_PACK);
         return declaration(ctx.declarationName(), name -> {
             final IType type = typeParameters.isEmpty()
                     ? type(ctx.type())
@@ -1244,8 +1256,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
 
     /**
      * Builds a module and declares it in the outermost scope: without a block, the module itself, and with a
-     * block, the module with its members. The members are inferred one by one in the scope of the module, so each
-     * member records the module, and it is in scope by its simple name from the next member on.
+     * block, the module with its members. The members are checked in the scope of the module, so each member records
+     * the module, and it is in scope by its simple name in each member of the block, see {@link #moduleMembers}.
      */
     @Nonnull
     private IStatementFragment module(@Nonnull final FrlIrParser.ModuleDeclarationContext ctx) {
@@ -1258,15 +1270,262 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         if (ctx.statements() == null) {
             return module;
         }
-        final ImmutableList<IStatementFragment> members = inScope(scope.enterModule(binding), () -> {
-            final ImmutableList.Builder<IStatementFragment> built = ImmutableList.builder();
-            for (final FrlIrParser.StatementContext member : ctx.statements().statement()) {
-                Preconditions.checkArgument(isModuleMember(member), MODULE_MEMBERS);
+        final ImmutableList<IStatementFragment> members =
+                inScope(scope.enterModule(binding), () -> moduleMembers(ctx.statements().statement()));
+        return new IModuleBlockFragment(module, members);
+    }
+
+    /**
+     * Checks the members of the block of a module in two steps, so that each member can refer to each other member of
+     * the block, also to a member that comes after it:
+     * <ol>
+     *     <li>Step 1 declares the members: first the extern types and the type aliases, which read their types when a
+     *     use first needs them, see {@link Scope.LazyTypeAlias}; then, in the order of the text, the overloaded
+     *     functions, the extern functions and variants, and the signatures of the functions and the variants that the
+     *     block defines, with their symbolic operators, see {@link PendingFunction}.</li>
+     *     <li>Step 2 checks the bodies of these functions and variants in the order of the text, see
+     *     {@link #defined}. A reference to a generic function probes its body first, if no reference did before, see
+     *     {@link #probed}.</li>
+     * </ol>
+     * The checker checks the template instances that the members need after the block, see
+     * {@link #checkNeededInstances}, so they see the complete module.
+     */
+    @Nonnull
+    private ImmutableList<IStatementFragment> moduleMembers(@Nonnull final List<FrlIrParser.StatementContext> members) {
+        members.forEach(member -> Preconditions.checkArgument(isModuleMember(member), MODULE_MEMBERS));
+        // the parse trees are not values, so the maps compare them by identity
+        final Map<FrlIrParser.StatementContext, IStatementFragment> declared = new IdentityHashMap<>();
+        final Map<FrlIrParser.StatementContext, Scope.LazyTypeAlias> aliases = new IdentityHashMap<>();
+        for (final FrlIrParser.StatementContext member : members) {
+            if (member instanceof FrlIrParser.TypeDeclarationStatementContext type) {
+                declared.put(member, typeDeclaration(type.typeDeclaration()));
+            } else if (member instanceof FrlIrParser.TypeAliasStatementContext alias) {
+                aliases.put(member, lazyTypeAlias(alias.typeAlias()));
+            }
+        }
+        for (final FrlIrParser.StatementContext member : members) {
+            if (member instanceof FrlIrParser.OverloadedFunctionStatementContext overloaded) {
+                declared.put(member, overloadedFunction(overloaded.overloadedFunctionDeclaration()));
+            } else if (member instanceof FrlIrParser.FunctionDeclarationStatementContext declaration) {
+                declared.put(member, functionDeclaration(declaration.functionDeclaration()));
+            } else if (member instanceof FrlIrParser.VariantDeclarationStatementContext declaration) {
+                declared.put(member, variantDeclaration(declaration.variantDeclaration()));
+            } else if (member instanceof FrlIrParser.FunctionDefinitionStatementContext definition) {
+                declarePendingFunction(definition.functionDefinition());
+            } else if (member instanceof FrlIrParser.VariantDefinitionStatementContext definition) {
+                declarePendingVariant(definition.variantDefinition());
+            }
+        }
+        final ImmutableList.Builder<IStatementFragment> built = ImmutableList.builder();
+        for (final FrlIrParser.StatementContext member : members) {
+            final IStatementFragment fragment = declared.get(member);
+            final Scope.LazyTypeAlias alias = aliases.get(member);
+            if (fragment != null) {
+                built.add(fragment);
+            } else if (alias != null) {
+                built.add(alias.alias());
+            } else {
+                // a function or a variant that the block defines, see functionDefinition and variantDefinition
                 built.add(statement(member, null).builder().get());
             }
-            return built.build();
+        }
+        return built.build();
+    }
+
+    /**
+     * Declares the signature of a function that the block of a module defines, in step 1 of the block, see
+     * {@link #moduleMembers}: the binding of the function holds a declaration of the signature until step 2 defines
+     * the function, see {@link #defined}.
+     */
+    private void declarePendingFunction(@Nonnull final FrlIrParser.FunctionDefinitionContext ctx) {
+        final ImmutableList<IAnnotationFragment> annotations = annotations(ctx.annotation());
+        final Scope declaringScope = scope;
+        function(ctx.functionSignature(), ctx.type(), signature -> pending(ctx, signature, null, annotations,
+                ctx.functionSignature().parameter(), ctx.type(), ctx.block(), declaringScope));
+    }
+
+    /**
+     * Declares the signature of a variant that the block of a module defines, as {@link #declarePendingFunction} does
+     * for a function: the overloaded function has a declaration of the signature among its variants.
+     */
+    private void declarePendingVariant(@Nonnull final FrlIrParser.VariantDefinitionContext ctx) {
+        final ImmutableList<IAnnotationFragment> annotations = annotations(ctx.annotation());
+        final Scope declaringScope = scope;
+        variant(ctx.typeParameters(), ctx.variantSignature(), ctx.type(), annotations, (signature, variant) ->
+                pending(ctx, signature, variant, annotations, ctx.variantSignature().parameter(), ctx.type(),
+                        ctx.block(), declaringScope));
+    }
+
+    /**
+     * Returns the declaration of the signature of a function or a variant that the block of a module defines, and
+     * keeps the function until step 2 defines it, see {@link PendingFunction}.
+     */
+    @Nonnull
+    private IFunctionDeclarationFragment pending(@Nonnull final ParserRuleContext ctx,
+                                                 @Nonnull final Signature signature,
+                                                 @Nullable final IOverloadedFunctionFragment.Variant variant,
+                                                 @Nonnull final ImmutableList<IAnnotationFragment> annotations,
+                                                 @Nonnull final List<FrlIrParser.ParameterContext> parameterContexts,
+                                                 @Nullable final FrlIrParser.TypeContext resultType,
+                                                 @Nonnull final FrlIrParser.BlockContext block,
+                                                 @Nonnull final Scope declaringScope) {
+        final IFunctionDeclarationFragment declared = new IFunctionDeclarationFragment(signature.name(),
+                signature.typeParameters(), signature.parameters(), signature.resultType(), annotations, null, variant,
+                signature.module());
+        final PendingFunction pending = new PendingFunction(signature, variant, annotations, parameterContexts,
+                resultType, block, declaringScope, declared);
+        pendingFunctions.put(ctx, pending);
+        pendingBySignature.put(declared, pending);
+        return declared;
+    }
+
+    /**
+     * Declares a type alias of the block of a module in step 1 of the block, see {@link #moduleMembers}: the alias
+     * reads its type in the scope of the module when a use first needs it, as {@link #typeAlias} reads it.
+     */
+    @Nonnull
+    // the reader reads the scope that it sets, which PMD does not see
+    @SuppressWarnings("PMD.UnusedAssignment")
+    private Scope.LazyTypeAlias lazyTypeAlias(@Nonnull final FrlIrParser.TypeAliasContext ctx) {
+        final ImmutableList<IGenericType> typeParameters = typeParameters(ctx.typeParameters());
+        Preconditions.checkArgument(!hasPack(typeParameters), TYPE_ALIAS_PACK);
+        final Scope moduleScope = scope;
+        return declaration(ctx.declarationName(), name -> {
+            final Scope.LazyTypeAlias alias = new Scope.LazyTypeAlias(() -> {
+                final Scope caller = scope;
+                scope = moduleScope;
+                try {
+                    final IType type = typeParameters.isEmpty()
+                            ? type(ctx.type())
+                            : inScope(scope.enterFunction(typeParameters), () -> type(ctx.type()));
+                    return new ITypeAliasFragment(name, typeParameters, type, moduleScope.declaringModule());
+                } finally {
+                    scope = caller;
+                }
+            });
+            scope.declareLazyTypeAlias(name, alias);
+            return alias;
         });
-        return new IModuleBlockFragment(module, members);
+    }
+
+    /**
+     * Defines a function or a variant of the block of a module in step 2 of the block, see {@link #moduleMembers}: the
+     * template that its probe finds, or the definition with its checked body. The binding then holds it, see
+     * {@link #define}.
+     */
+    @Nonnull
+    private IFunctionFragment defined(@Nonnull final PendingFunction pending) {
+        probed(pending, false);
+        if (pending.template != null) {
+            return pending.template;
+        }
+        final Signature signature = pending.signature;
+        final IFunctionDefinitionFragment definition = inScope(scope.enterFunction(signature.typeParameters()), () ->
+                registered(new IFunctionDefinitionFragment(signature.name(), signature.typeParameters(),
+                        signature.parameters(), signature.resultType(), functionBody(signature, pending.block),
+                        pending.annotations, pending.variant, signature.module())));
+        define(pending, definition);
+        return definition;
+    }
+
+    /**
+     * Probes the body of a generic function or variant of the block of a module once, see {@link Probe}: in step 2 of
+     * the block, see {@link #defined}, or before, when a reference needs to know whether the function is a template. A
+     * template gets its fragment at once, which its binding then holds, see {@link #define}. A probe that a reference
+     * starts runs during the check of another member, so the message of an exception names the function.
+     *
+     * @param byReference whether a reference starts the probe
+     */
+    // the probe reads the scope and the probe that the method sets, which PMD does not see
+    @SuppressWarnings("PMD.UnusedAssignment")
+    private void probed(@Nonnull final PendingFunction pending, final boolean byReference) {
+        if (pending.probeState != ProbeState.NOT_PROBED || pending.signature.typeParameters().isEmpty()) {
+            return;
+        }
+        pending.probeState = ProbeState.PROBING;
+        final Scope caller = scope;
+        final Probe callerProbe = probe;
+        scope = pending.declaringScope.enterFunction(pending.signature.typeParameters());
+        probe = null;
+        try {
+            final Probe result = probe(pending.signature, pending.block);
+            // a body with a pack is checked for each list of fields of the pack, so it is always a template
+            if (result.isDependent || hasPack(pending.signature.typeParameters())) {
+                Preconditions.checkArgument(!result.usesOuterVariable, TEMPLATE_OUTER_VARIABLE);
+                pending.template = template(pending.signature, pending.annotations, pending.variant,
+                        pending.declaringScope, pending.parameters, pending.resultType, pending.block);
+                define(pending, pending.template);
+            }
+        } catch (final IllegalArgumentException e) {
+            if (!byReference) {
+                throw e;
+            }
+            throw new IllegalArgumentException(e.getMessage() + " (in the body of " + pending.signature.name() + ")",
+                    e);
+        } finally {
+            scope = caller;
+            probe = callerProbe;
+            pending.probeState = ProbeState.PROBED;
+        }
+    }
+
+    /**
+     * Gives the binding of a function or a variant of the block of a module its definition or its template in place of
+     * the declaration of its signature, see {@link PendingFunction}.
+     */
+    private static void define(@Nonnull final PendingFunction pending, @Nonnull final IFunctionFragment defined) {
+        final String name = pending.declared.name();
+        if (pending.variant == null) {
+            ((Scope.FunctionBinding)pending.declaringScope.lookupFunction(name).orElseThrow()).define(defined);
+        } else {
+            pending.declaringScope.overloadedFunction(name).orElseThrow().replaceVariant(pending.declared, defined);
+        }
+    }
+
+    /**
+     * Returns whether a reference to a function refers to a template, for a probe, see {@link Probe}. A generic
+     * function of the block of a module whose probe has not run gets its probe now, see {@link #probed}. A function
+     * whose probe runs counts as a template: its body refers to the function that the probe of the reference probes,
+     * so the probe cannot tell yet whether it is one.
+     */
+    private boolean isTemplate(@Nonnull final IFunctionFragment function) {
+        final PendingFunction pending = pendingBySignature.get(function);
+        if (pending == null) {
+            return function instanceof IFunctionTemplateFragment;
+        }
+        probed(pending, true);
+        return pending.probeState == ProbeState.PROBING || pending.template != null;
+    }
+
+    /**
+     * Returns a template of a generic function whose body has a dependent call: the fragment has the signature of the
+     * function, and its instantiator checks the body for the type arguments of each instance, see
+     * {@link #instantiator}.
+     *
+     * @param variant the variant part of a template that is a variant, which each instance gets for its type arguments
+     * @param declaringScope the scope that declares the template, in which the instances are checked
+     * @param parameterContexts the parameters of the template, which each instance reads again with its types
+     * @param resultType the result type of the template, or {@code null} if it returns {@code void}
+     * @param block the body of the template
+     */
+    @Nonnull
+    private IFunctionTemplateFragment template(@Nonnull final Signature signature,
+                                               @Nonnull final ImmutableList<IAnnotationFragment> annotations,
+                                               @Nullable final IOverloadedFunctionFragment.Variant variant,
+                                               @Nonnull final Scope declaringScope,
+                                               @Nonnull final List<FrlIrParser.ParameterContext> parameterContexts,
+                                               @Nullable final FrlIrParser.TypeContext resultType,
+                                               @Nonnull final FrlIrParser.BlockContext block) {
+        return new IFunctionTemplateFragment(signature.name(), signature.typeParameters(), signature.parameters(),
+                signature.resultType(), annotations, variant, signature.module(),
+                instantiator(signature, declaringScope, typeArguments -> {
+                    final Signature instance = new Signature(signature.name(), ImmutableList.of(),
+                            parameters(parameterContexts), resultType == null ? voidType() : type(resultType),
+                            signature.module());
+                    return new IFunctionDefinitionFragment(instance.name(), ImmutableList.of(), instance.parameters(),
+                            instance.resultType(), functionBody(instance, block), annotations,
+                            variant == null ? null : variant.instance(typeArguments), instance.module());
+                }));
     }
 
     /**
@@ -1901,7 +2160,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         final TypeInference.Instantiation instantiation =
                 inference().instantiate(function.typeParameters(), function.type());
         fixTypeArguments(instantiation, typeArguments);
-        if (probe != null && function.function() instanceof IFunctionTemplateFragment) {
+        if (probe != null && isTemplate(function.function())) {
             // a reference to a template in a generic body makes that body a template too, if its type arguments
             // depend on the type parameters of the body, see Probe
             probe.templateReferences.add(instantiation.typeArguments());
@@ -1914,13 +2173,41 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                     .collect(ImmutableList.toImmutableList());
             checkPackArguments(function.typeParameters(), resolvedArguments);
             final IFunctionType type = (IFunctionType)TypeInference.resolve(instantiation.type());
-            if (function.function() instanceof IFunctionTemplateFragment template) {
-                // a reference to a template refers to its instance for the type arguments, see
-                // IFunctionTemplateFragment
-                return instanceReference(template, resolvedArguments, type);
-            }
-            return referenceTo(function.function(), resolvedArguments, type);
+            return referenceToFunction(function.function(), resolvedArguments, type);
         }, function.function().parameters());
+    }
+
+    /**
+     * Returns a reference to a function: to its instance for a template, see {@link #instanceReference}, and else see
+     * {@link #referenceTo}. A function or a variant of the block of a module whose body the checker has not checked
+     * yet has the declaration of its signature in place of its fragment, see {@link PendingFunction}: the reference
+     * names it by its identity, with that signature, unless the probe of a generic one finds a template.
+     *
+     * @param typeArguments the types for the type parameters of the function
+     * @param type the type of the function for these type arguments
+     */
+    @Nonnull
+    private IFunctionReferenceFragment referenceToFunction(@Nonnull final IFunctionFragment function,
+                                                           @Nonnull final List<IType> typeArguments,
+                                                           @Nonnull final IFunctionType type) {
+        final PendingFunction pending = pendingBySignature.get(function);
+        if (pending == null) {
+            return function instanceof IFunctionTemplateFragment template
+                    ? instanceReference(template, typeArguments, type)
+                    : referenceTo(function, typeArguments, type);
+        }
+        probed(pending, true);
+        // a probe builds no reference, so no probe runs here
+        Preconditions.checkState(pending.probeState != ProbeState.PROBING, PROBE_BUILDS_NOTHING);
+        if (pending.template != null) {
+            return instanceReference(pending.template, typeArguments, type);
+        }
+        final IFunctionIdentityFragment identity = IFunctionIdentityFragment.of(pending.signature.module(),
+                function.name(), function.variant()
+                        .map(IOverloadedFunctionFragment.Variant::typeArguments)
+                        .orElse(ImmutableList.of()));
+        return new IFunctionReferenceFragment(identity, function.typeParameters(), function.parameters(),
+                function.resultType(), typeArguments, type);
     }
 
     /**
@@ -1996,7 +2283,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         return new Inferred(instantiation.type(), () -> {
             final IFunctionFragment variant = choice.chosen();
             if (variant.typeParameters().isEmpty()) {
-                return referenceTo(variant, ImmutableList.of(), variant.type());
+                return referenceToFunction(variant, ImmutableList.of(), variant.type());
             }
             // a variant with a pattern key: the types that the call binds are the type arguments of the reference
             final ImmutableList<IType> patternArguments = choice.patternArguments()
@@ -2005,10 +2292,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                     .collect(ImmutableList.toImmutableList());
             checkPackArguments(variant.typeParameters(), patternArguments);
             final IFunctionType type = (IFunctionType)TypeInference.resolve(instantiation.type());
-            if (variant instanceof IFunctionTemplateFragment template) {
-                return instanceReference(template, patternArguments, type);
-            }
-            return referenceTo(variant, patternArguments, type);
+            return referenceToFunction(variant, patternArguments, type);
         }, function.parameters());
     }
 
@@ -4505,6 +4789,83 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                                   @Nonnull IFunctionTemplateFragment template,
                                   @Nonnull ImmutableList<IType> typeArguments, int level,
                                   @Nullable NeededInstance neededBy) {
+    }
+
+    /**
+     * A function or a variant that the block of a module defines, whose signature step 1 of the block declares before
+     * the checker checks the body, see {@link #moduleMembers}. Until step 2 defines it, see {@link #defined}, its
+     * binding holds a declaration of the signature, and a reference names it by its identity, see
+     * {@link #referenceToFunction}. A reference to a generic one needs to know whether it is a template, which the
+     * probe of its body tells, see {@link #probed}.
+     */
+    private static final class PendingFunction {
+        @Nonnull
+        private final Signature signature;
+        @Nullable
+        private final IOverloadedFunctionFragment.Variant variant;
+        @Nonnull
+        private final ImmutableList<IAnnotationFragment> annotations;
+        @Nonnull
+        private final List<FrlIrParser.ParameterContext> parameters;
+        @Nullable
+        private final FrlIrParser.TypeContext resultType;
+        @Nonnull
+        private final FrlIrParser.BlockContext block;
+        @Nonnull
+        private final Scope declaringScope;
+        @Nonnull
+        private final IFunctionDeclarationFragment declared;
+        @Nonnull
+        private ProbeState probeState = ProbeState.NOT_PROBED;
+        @Nullable
+        private IFunctionTemplateFragment template;
+
+        /**
+         * Keeps a function or a variant that the block of a module defines.
+         *
+         * @param signature the signature of the function
+         * @param variant the variant part, or {@code null} for a function that is not a variant
+         * @param annotations the annotations of the function
+         * @param parameters the parameters of the function, which an instance of a template reads again
+         * @param resultType the result type of the function, or {@code null} if it returns {@code void}
+         * @param block the body of the function
+         * @param declaringScope the scope of the module
+         * @param declared the declaration of the signature, which the binding holds until step 2 defines the function
+         */
+        private PendingFunction(@Nonnull final Signature signature,
+                                @Nullable final IOverloadedFunctionFragment.Variant variant,
+                                @Nonnull final ImmutableList<IAnnotationFragment> annotations,
+                                @Nonnull final List<FrlIrParser.ParameterContext> parameters,
+                                @Nullable final FrlIrParser.TypeContext resultType,
+                                @Nonnull final FrlIrParser.BlockContext block, @Nonnull final Scope declaringScope,
+                                @Nonnull final IFunctionDeclarationFragment declared) {
+            this.signature = signature;
+            this.variant = variant;
+            this.annotations = annotations;
+            this.parameters = parameters;
+            this.resultType = resultType;
+            this.block = block;
+            this.declaringScope = declaringScope;
+            this.declared = declared;
+        }
+    }
+
+    /**
+     * The state of the probe of a generic function or variant of the block of a module, see {@link #probed}.
+     */
+    private enum ProbeState {
+        /**
+         * The probe has not run.
+         */
+        NOT_PROBED,
+        /**
+         * The probe runs: a reference to the function counts as a reference to a template.
+         */
+        PROBING,
+        /**
+         * The probe has run, and the function is a template or not.
+         */
+        PROBED
     }
 
     /**
