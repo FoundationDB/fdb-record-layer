@@ -20,6 +20,8 @@
 
 package com.apple.foundationdb.relational.recordlayer;
 
+import com.apple.foundationdb.record.RecordCursor;
+import com.apple.foundationdb.relational.api.Continuation;
 import com.apple.foundationdb.relational.api.RelationalStructMetaData;
 import com.apple.foundationdb.relational.api.Row;
 import com.apple.foundationdb.relational.api.exceptions.ErrorCode;
@@ -76,6 +78,45 @@ class RecordLayerResultSetTest {
     void nextFalse() throws RelationalException, SQLException {
         mockNext(false);
         Assertions.assertFalse(resultSet.next());
+    }
+
+    @Test
+    void getContinuationAfterExhaustionIncludesReason() throws RelationalException, SQLException {
+        mockNext(false);
+        Mockito.when(cursor.getContinuation()).thenReturn(ContinuationImpl.END);
+        Mockito.when(cursor.getNoNextReason()).thenReturn(RecordCursor.NoNextReason.SOURCE_EXHAUSTED);
+
+        assertThat(resultSet.next()).isFalse();
+        final Continuation continuation = resultSet.getContinuation();
+        assertThat(continuation.atEnd()).isTrue();
+        assertThat(continuation.getReason()).isEqualTo(Continuation.Reason.CURSOR_AFTER_LAST);
+    }
+
+    @Test
+    void getContinuationAfterRowLimitIncludesReason() throws RelationalException, SQLException {
+        mockNext(false);
+        final Continuation original = ContinuationImpl.fromInt(10);
+        Mockito.when(cursor.getContinuation()).thenReturn(original);
+        Mockito.when(cursor.getNoNextReason()).thenReturn(RecordCursor.NoNextReason.RETURN_LIMIT_REACHED);
+
+        assertThat(resultSet.next()).isFalse();
+        final Continuation continuation = resultSet.getContinuation();
+        assertThat(continuation.getExecutionState()).isEqualTo(original.getExecutionState());
+        assertThat(continuation.getReason()).isEqualTo(Continuation.Reason.QUERY_EXECUTION_LIMIT_REACHED);
+    }
+
+    @Test
+    void getContinuationAfterTransactionLimitIncludesReason() throws RelationalException, SQLException {
+        mockNext(false);
+        final Continuation original = ContinuationImpl.fromInt(10);
+        Mockito.when(cursor.getContinuation()).thenReturn(original);
+        Mockito.when(cursor.getNoNextReason()).thenReturn(RecordCursor.NoNextReason.SCAN_LIMIT_REACHED);
+        Mockito.when(cursor.terminatedEarly()).thenReturn(true);
+
+        assertThat(resultSet.next()).isFalse();
+        final Continuation continuation = resultSet.getContinuation();
+        assertThat(continuation.getExecutionState()).isEqualTo(original.getExecutionState());
+        assertThat(continuation.getReason()).isEqualTo(Continuation.Reason.TRANSACTION_LIMIT_REACHED);
     }
 
     @Test

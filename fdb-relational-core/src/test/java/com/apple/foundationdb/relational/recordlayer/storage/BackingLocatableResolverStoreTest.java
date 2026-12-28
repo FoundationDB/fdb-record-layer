@@ -268,8 +268,9 @@ public class BackingLocatableResolverStoreTest {
                                 .hasNoNextRow();
                         continuation = resultSet.getContinuation();
                         Assertions.assertThat(continuation.getReason())
-                                .as("Continuation reasons are all erroneously null due to: https://github.com/FoundationDB/fdb-record-layer/issues/3227")
-                                .isNull();
+                                .isEqualTo(continuation.atEnd()
+                                        ? Continuation.Reason.CURSOR_AFTER_LAST
+                                        : Continuation.Reason.QUERY_EXECUTION_LIMIT_REACHED);
                     }
                 }
             }
@@ -500,8 +501,7 @@ public class BackingLocatableResolverStoreTest {
                     Assertions.assertThat(continuation.atEnd())
                             .isFalse();
                     Assertions.assertThat(continuation.getReason())
-                            .as("Continuation reasons are all erroneously null due to: https://github.com/FoundationDB/fdb-record-layer/issues/3227")
-                            .isNull();
+                            .isEqualTo(Continuation.Reason.QUERY_EXECUTION_LIMIT_REACHED);
                 }
                 // There's always only a single record, so just assert that there is not another row returned
                 // when resumed from a continuation
@@ -514,8 +514,7 @@ public class BackingLocatableResolverStoreTest {
                     Assertions.assertThat(continuation.atEnd())
                             .isTrue();
                     Assertions.assertThat(continuation.getReason())
-                            .as("Continuation reasons are all erroneously null due to: https://github.com/FoundationDB/fdb-record-layer/issues/3227")
-                            .isNull();
+                            .isEqualTo(Continuation.Reason.CURSOR_AFTER_LAST);
                 }
             }
         }

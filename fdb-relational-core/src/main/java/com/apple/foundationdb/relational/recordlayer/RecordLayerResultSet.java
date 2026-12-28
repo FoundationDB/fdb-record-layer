@@ -55,7 +55,8 @@ public class RecordLayerResultSet extends AbstractRecordLayerResultSet {
     public RecordLayerResultSet(@Nonnull StructMetaData metaData,
                                 @Nonnull final ResumableIterator<Row> iterator,
                                 @Nullable final EmbeddedRelationalConnection connection) {
-        this(metaData, iterator, connection, EnrichContinuationFunction.identity());
+        this(metaData, iterator, connection,
+                (continuation, reason) -> ContinuationImpl.copyOf(continuation).asBuilder().withReason(reason).build());
     }
 
     public RecordLayerResultSet(@Nonnull StructMetaData metaData,
