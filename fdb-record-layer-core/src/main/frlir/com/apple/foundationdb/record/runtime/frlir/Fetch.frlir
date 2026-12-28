@@ -35,5 +35,5 @@ module Fetch {
     // QueryResult.fromQueriedRecord makes it, and the outcome keeps the queried record. The fetch does not decide what
     // a missing record means: Try.values fails the run, as a Cascades plan does for an index entry, and Try.successes
     // drops the key, as RecordQueryLoadByKeysPlan does.
-    extern func fetch<K, R>(upstream: stream<K>, shape: meta<R>) -> stream<Try.of<R>>
+    extern func fetch<K, R>(_ upstream: stream<K>, shape: meta<R>) -> stream<Try.of<R>>
 }

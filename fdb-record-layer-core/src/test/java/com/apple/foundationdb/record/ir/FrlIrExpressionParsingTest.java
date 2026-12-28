@@ -462,9 +462,9 @@ class FrlIrExpressionParsingTest {
 
     @Nonnull
     static Stream<Arguments> dotCallsAndTrailingClosures() {
-        final String inc = "extern func inc(x: int) -> int\n";
+        final String inc = "extern func inc(_ x: int) -> int\n";
         final IFunctionDeclarationFragment incFunction =
-                declaration("inc", ImmutableList.of(), ImmutableList.of(parameter("x", INT)), INT);
+                declaration("inc", ImmutableList.of(), ImmutableList.of(unlabeled("x", INT)), INT);
         final IFunctionCallFragment incOfIncOfOne = new IFunctionCallFragment(reference(incFunction), ImmutableList.of(
                 new IFunctionCallFragment(reference(incFunction), ImmutableList.of(new ILiteralFragment(1, INT)))));
         final IFunctionType intToInt = function(ImmutableList.of(INT), INT);
@@ -473,18 +473,19 @@ class FrlIrExpressionParsingTest {
         final IClosureFragment.Parameter y = new IClosureFragment.Parameter("y", INT);
         return Stream.of(
                 // a dot call calls the function with the expression before the dot as its first argument, which has no
-                // label; the other arguments have the labels of their parameters
+                // label, so the first parameter has none; the other arguments have the labels of their parameters
                 Arguments.of(inc + "let e = 1.inc()",
                         new IFunctionCallFragment(reference(incFunction),
                                 ImmutableList.of(new ILiteralFragment(1, INT)))),
                 Arguments.of(inc + "let e = 1.inc().inc()", incOfIncOfOne),
-                Arguments.of("extern func f(x: int, y: bigint) -> string\nlet e = 1.f(y: 2)",
+                Arguments.of("extern func f(_ x: int, y: bigint) -> string\nlet e = 1.f(y: 2)",
                         new IFunctionCallFragment(reference(declaration("f", ImmutableList.of(),
-                                ImmutableList.of(parameter("x", INT), parameter("y", BIGINT)), STRING)),
+                                ImmutableList.of(unlabeled("x", INT), parameter("y", BIGINT)), STRING)),
                                 ImmutableList.of(new ILiteralFragment(1, INT), new ILiteralFragment(2L, BIGINT)))),
                 // the context of the call reaches the first argument through the type parameter
-                Arguments.of(ID + "let e: bigint = 42.id()",
-                        new IFunctionCallFragment(reference(ID_FUNCTION, ImmutableList.of(BIGINT),
+                Arguments.of("extern func id<T>(_ x: T) -> T\nlet e: bigint = 42.id()",
+                        new IFunctionCallFragment(reference(declaration("id", ImmutableList.of(T),
+                                ImmutableList.of(unlabeled("x", T)), T), ImmutableList.of(BIGINT),
                                 function(ImmutableList.of(BIGINT), BIGINT)),
                                 ImmutableList.of(new ILiteralFragment(42L, BIGINT)))),
                 // a dot call can start a line, also after a blank line or a comment
@@ -493,9 +494,9 @@ class FrlIrExpressionParsingTest {
                 Arguments.of(inc + "let e = -1.inc()",
                         new IFunctionCallFragment(reference(incFunction),
                                 ImmutableList.of(new ILiteralFragment(-1, INT)))),
-                Arguments.of("extern func floor(x: double) -> int\nlet e = 1.5.floor()",
+                Arguments.of("extern func floor(_ x: double) -> int\nlet e = 1.5.floor()",
                         new IFunctionCallFragment(reference(declaration("floor", ImmutableList.of(),
-                                ImmutableList.of(parameter("x", DOUBLE)), INT)),
+                                ImmutableList.of(unlabeled("x", DOUBLE)), INT)),
                                 ImmutableList.of(new ILiteralFragment(1.5, DOUBLE)))),
                 // a trailing closure is the last argument, without a label, and without other arguments the parentheses
                 // can go
@@ -515,19 +516,19 @@ class FrlIrExpressionParsingTest {
                                 closure(ImmutableList.of(new IClosureFragment.Parameter("z", INT)), INT,
                                         new IVariableReferenceFragment("z", INT))))),
                 // a dot call can take arguments and a trailing closure
-                Arguments.of("extern func combine(x: int, y: int, f: (int, int) -> int) -> int\n"
+                Arguments.of("extern func combine(_ x: int, y: int, f: (int, int) -> int) -> int\n"
                                 + "let e = 1.combine(y: 2) { a, b in a }",
                         new IFunctionCallFragment(reference(declaration("combine", ImmutableList.of(),
-                                ImmutableList.of(parameter("x", INT), parameter("y", INT),
+                                ImmutableList.of(unlabeled("x", INT), parameter("y", INT),
                                         parameter("f", function(ImmutableList.of(INT, INT), INT))), INT)),
                                 ImmutableList.of(new ILiteralFragment(1, INT), new ILiteralFragment(2, INT),
                                         closure(ImmutableList.of(new IClosureFragment.Parameter("a", INT),
                                                 new IClosureFragment.Parameter("b", INT)), INT,
                                                 new IVariableReferenceFragment("a", INT))))),
                 // the trailing closure of a generic function takes its types from the other arguments
-                Arguments.of("extern func map<T, U>(x: T, f: (T) -> U) -> U\nlet e = 1.map { x in x }",
+                Arguments.of("extern func map<T, U>(_ x: T, f: (T) -> U) -> U\nlet e = 1.map { x in x }",
                         new IFunctionCallFragment(reference(declaration("map", ImmutableList.of(T, U),
-                                        ImmutableList.of(parameter("x", T),
+                                        ImmutableList.of(unlabeled("x", T),
                                                 parameter("f", function(ImmutableList.of(T), U))), U),
                                 ImmutableList.of(INT, INT), function(ImmutableList.of(INT, intToInt), INT)),
                                 ImmutableList.of(new ILiteralFragment(1, INT), closure(ImmutableList.of(
@@ -539,10 +540,10 @@ class FrlIrExpressionParsingTest {
                                 function(ImmutableList.of(), INT)), INT)),
                                 ImmutableList.of(closure(ImmutableList.of(), INT, new ILiteralFragment(1, INT))))),
                 // a dot call looks up functions only, so a variable of the name does not hide the function
-                Arguments.of("extern func next(x: int) -> int\nlet e = { (next: int) in next.next() }",
+                Arguments.of("extern func next(_ x: int) -> int\nlet e = { (next: int) in next.next() }",
                         closure(ImmutableList.of(new IClosureFragment.Parameter("next", INT)), INT,
                                 new IFunctionCallFragment(reference(declaration("next", ImmutableList.of(),
-                                        ImmutableList.of(parameter("x", INT)), INT)),
+                                        ImmutableList.of(unlabeled("x", INT)), INT)),
                                         ImmutableList.of(new IVariableReferenceFragment("next", INT))))));
     }
 
@@ -558,10 +559,10 @@ class FrlIrExpressionParsingTest {
         final String text = """
                 extern type row
                 extern func scan() -> stream<row>
-                extern func filter<T>(upstream: stream<T>, predicate: (T) -> boolean) -> stream<T>
-                extern func map<T, R>(upstream: stream<T>, result: (T) -> R) -> stream<R>
-                extern func isGood(r: row) -> boolean
-                extern func score(r: row) -> int
+                extern func filter<T>(_ upstream: stream<T>, predicate: (T) -> boolean) -> stream<T>
+                extern func map<T, R>(_ upstream: stream<T>, result: (T) -> R) -> stream<R>
+                extern func isGood(_ r: row) -> boolean
+                extern func score(_ r: row) -> int
                 let e = scan()
                     .filter { r in r.isGood() }
                     .map { r in r.score() }""";
@@ -570,15 +571,15 @@ class FrlIrExpressionParsingTest {
         final IFunctionDeclarationFragment scan =
                 declaration("scan", ImmutableList.of(), ImmutableList.of(), new IStreamType(row));
         final IFunctionDeclarationFragment filter = declaration("filter", ImmutableList.of(T),
-                ImmutableList.of(parameter("upstream", new IStreamType(T)),
+                ImmutableList.of(unlabeled("upstream", new IStreamType(T)),
                         parameter("predicate", function(ImmutableList.of(T), BOOLEAN))), new IStreamType(T));
         final IFunctionDeclarationFragment map = declaration("map", ImmutableList.of(T, r),
-                ImmutableList.of(parameter("upstream", new IStreamType(T)),
+                ImmutableList.of(unlabeled("upstream", new IStreamType(T)),
                         parameter("result", function(ImmutableList.of(T), r))), new IStreamType(r));
         final IFunctionDeclarationFragment isGood =
-                declaration("isGood", ImmutableList.of(), ImmutableList.of(parameter("r", row)), BOOLEAN);
+                declaration("isGood", ImmutableList.of(), ImmutableList.of(unlabeled("r", row)), BOOLEAN);
         final IFunctionDeclarationFragment score =
-                declaration("score", ImmutableList.of(), ImmutableList.of(parameter("r", row)), INT);
+                declaration("score", ImmutableList.of(), ImmutableList.of(unlabeled("r", row)), INT);
         final IClosureFragment.Parameter rowParameter = new IClosureFragment.Parameter("r", row);
         final IVariableReferenceFragment rowReference = new IVariableReferenceFragment("r", row);
         final IFunctionCallFragment filtered = new IFunctionCallFragment(reference(filter, ImmutableList.of(row),
@@ -1210,15 +1211,18 @@ class FrlIrExpressionParsingTest {
             "let e = 1.",
             "let e = .5",
             // without arguments or a trailing closure, a dot is a field access, not a call, and 1 is not a record
-            "extern func inc(x: int) -> int\nlet e = 1.inc",
+            "extern func inc(_ x: int) -> int\nlet e = 1.inc",
             // a dot call calls a function in scope, not a variable of function type
             "let e = 1.inc()",
             "let inc = { (x: int) -> int in x }\nlet e = 1.inc()",
             // a statement cannot start with a dot, and the name stays on the line of the dot
-            "extern func inc(x: int) -> int\nlet e = 1;.inc()",
-            "extern func inc(x: int) -> int\nlet e = 1.\ninc()",
+            "extern func inc(_ x: int) -> int\nlet e = 1;.inc()",
+            "extern func inc(_ x: int) -> int\nlet e = 1.\ninc()",
             // a dot call needs the arguments of all the other parameters
-            "extern func f(x: int, y: int) -> int\nlet e = 1.f()",
+            "extern func f(_ x: int, y: int) -> int\nlet e = 1.f()",
+            // a dot call calls only a function whose first parameter has no label
+            "extern func inc(x: int) -> int\nlet e = 1.inc()",
+            "extern func f(x: int, y: int) -> int\nlet e = 1.f(y: 2)",
             // a trailing closure is an argument like any other: it must be of the type of the last parameter
             "extern func inc(x: int) -> int\nlet e = inc { 1 }",
             // a call has one trailing closure at most; a second one calls the result of the call
@@ -1403,6 +1407,16 @@ class FrlIrExpressionParsingTest {
     private static IFunctionDefinitionFragment.Parameter parameter(@Nonnull final String name,
                                                                    @Nonnull final IType type) {
         return new IFunctionDefinitionFragment.Parameter(name, type);
+    }
+
+    /**
+     * Returns a parameter without a label, as {@code _ x: int} declares it, which a dot call can give its first
+     * argument.
+     */
+    @Nonnull
+    private static IFunctionDefinitionFragment.Parameter unlabeled(@Nonnull final String name,
+                                                                   @Nonnull final IType type) {
+        return new IFunctionDefinitionFragment.Parameter(null, name, type);
     }
 
     /**

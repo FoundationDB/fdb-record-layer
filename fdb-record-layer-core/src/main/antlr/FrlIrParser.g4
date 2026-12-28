@@ -276,7 +276,9 @@ integer
 // `moduleDeclaration`. Such a recursion checks, but lowering cannot lower it before FRL-IR has real calls. A generic
 // function whose body has a call that depends on its type parameters, as `eq(a, b)` with `a: T`, is a template: the
 // checker checks the body again for each list of type arguments that a call binds. Only the top level of a program and
-// a module can declare a template, so a function in a block can be generic only if it is not a template.
+// a module can declare a template, so a function in a block can be generic only if it is not a template. As in Swift,
+// one scope can declare several functions of a name if the labels of their parameters differ, `f(x:)` and `f(y:)`,
+// see `functionLabels`; a variable and a function cannot have the same name in one scope.
 functionDefinition
     : (annotation NL*)* functionSignature (NL* ARROW NL* type)? NL* block
     ;
@@ -449,7 +451,9 @@ declarationName
 // the whole name, or else a member of the module of the name without its last part. An import is a statement of a
 // program, so it cannot be in a module, a function, or a block. It is in effect from the next statement on, so the
 // blocks of modules after it see what it imports. An imported name is a name of the top level: it cannot be the name of
-// a declaration of the top level, of another import, or of a module. Only a fully qualified name names a module by its
+// a declaration of the top level, of another import, or of a module. Functions are the exception, as in a scope: an
+// import of a name imports all functions of the name, and they join the functions of that name at the top level, as
+// long as no two of them have the same labels, see `functionLabels`. Only a fully qualified name names a module by its
 // own name, so `com.apple.s.range` does not name the member. `as` gives another name to resolve a clash, but two
 // imports of the same symbolic operator always clash. The name of an import cannot contain a line break, and `as`
 // stays on the line of the name.
@@ -859,8 +863,9 @@ prefixOperator
 // Parentheses group an expression, `(a + b) * c`, and nothing else: `(e)` has the type of `e`, and the context of
 // `(e)` is the context of `e`. So the postfixes and the operators around it apply to the value of `e`, as in
 // `(x.f)(1)`, which calls a field of a function type. Parentheses are transparent for labels too: `(f)(x: 1)` needs the
-// label of `f`, as in Swift. A line break may follow the `(` and precede the `)`. Within the parentheses, the line
-// breaks follow the rules of other expressions, so `(a` followed by a line `    - b)` is a subtraction, and a
+// label of `f`, as in Swift. A name in parentheses is a value, though, so it names one function: `(f)` needs a name of
+// one function, see `functionLabels`. A line break may follow the `(` and precede the `)`. Within the parentheses, the
+// line breaks follow the rules of other expressions, so `(a` followed by a line `    - b)` is a subtraction, and a
 // condition in parentheses can take a trailing closure, `if (xs.contains { x in x == 1 }) { }`. Parentheses around
 // more than one expression, or around one expression with a label, construct a record, see `recordConstructor`. `()`
 // is not an expression. Brackets construct an array, see `arrayConstructor`.
@@ -994,10 +999,12 @@ nullableConstructor
     ;
 
 // The postfixes of an expression apply from left to right, each to the expression before it.
-// - A call, `f(1)`. Anything of a function type can be called, `f(1)(2)` and `{ (x: int) in x }(1)` included.
-// - A dot call: `x.f(1)` calls the function `f` with `x` as its first argument. The first argument has no label, also
-//   if the first parameter has one. The name after the `.` is looked up among the functions only, so that a variable
-//   cannot hide a function there. So `x.f(1)` is a dot call also if the record `x` has a field `f`.
+// - A call, `f(1)`. Anything of a function type can be called, `f(1)(2)` and `{ (x: int) in x }(1)` included. A call
+//   of a name of functions chooses one of them by its labels and the number of its arguments, see `callArguments`.
+// - A dot call: `x.f(1)` calls the function `f` with `x` as its first argument, which has no label. So a dot call can
+//   only call a function whose first parameter has no label, as `func f(_ x: int, _ y: int)`. The name after the `.`
+//   is looked up among the functions only, so that a variable cannot hide a function there. So `x.f(1)` is a dot call
+//   also if the record `x` has a field `f`.
 // - A field access by name, `x.name`, or by ordinal, `x.0`. The ordinal is the position of the field in the record
 //   type, named or not. So `x.0` is the field at position 0, and `x._0` is the field with the name `_0`. The type of
 //   `x` must be a record type that is not nullable, and it must be known at the access. The lexer reads `0.1` in
@@ -1050,6 +1057,27 @@ postfix
 callArguments
     : arguments closure?
     | closure
+    | functionLabels
+    ;
+
+// `f(x:y:)` names one function of the name `f` as a value: the one whose parameters have the labels `x` and `y`, as
+// Swift writes it. `_` stands for a parameter without a label, `f(_:)`, and `` `_` `` for the label `_`. As in Swift,
+// a scope can declare several functions of one name if their labels differ, and the full name of a function is its
+// name with these labels: `range(low:high:)`, `lt(_:_:)`, or `next()` for a function without parameters. The messages
+// of the checker name a function by its full name.
+//
+// A call chooses among the functions of its name before the types of its arguments are known: by its labels and the
+// number of its arguments. A trailing closure fits the last parameter, whatever its label, if the type of that
+// parameter is a function type or a type parameter. A dot call fits a function whose first parameter has no label,
+// see `postfix`. A call that fits no function or more than one is an error. The nearest scope that declares functions
+// of the name gives all of them, so an inner function hides the functions of its name in the scopes around it, as an
+// inner variable does. A name without labels names a function as a value only if the name has one function, so
+// `fold(xs, add)` needs `add(a:b:)` if there are several `add`. A function without parameters next to other functions
+// of its name has no such name, because `next()` is a call; a closure can call it, `{ next() }`. The labels follow the
+// type arguments, `id<int>(_:)`, and the name of a function of a module, `scan.next(after:)`. Only these names take
+// labels without arguments: a dot call and a call of a value have arguments.
+functionLabels
+    : LPAREN (identifier COLON)+ RPAREN
     ;
 
 // The arguments between the parentheses of a call. As in Swift, an argument has the label of its parameter, `f(x: 1)`,

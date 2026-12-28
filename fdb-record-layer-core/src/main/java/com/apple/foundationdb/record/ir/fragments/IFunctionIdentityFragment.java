@@ -40,17 +40,17 @@ import java.util.function.Supplier;
  * <p>A reference can name a function by its identity before the definition of the function exists: a template
  * instance can refer to itself from its own body.</p>
  *
- * <p>An identity has four parts: the fully qualified name of the module of the function, or none outside a module;
- * the name of the function; the key of the function if it is a variant; and the type arguments if it is a template
- * instance. These parts identify one function, because the checker allows a function with an identity only where
- * they are unique:</p>
+ * <p>An identity has five parts: the fully qualified name of the module of the function, or none outside a module;
+ * the name of the function; the labels of its parameters, see {@link IFunctionFragment#labels}; the key of the
+ * function if it is a variant; and the type arguments if it is a template instance. These parts identify one
+ * function, because the checker allows a function with an identity only where they are unique:</p>
  *
  * <ul>
- *     <li>A module has one member of a name, an overloaded function has one variant of a key, and a module belongs to
- *     one file.</li>
- *     <li>The top level of a program declares a name only once. A block cannot declare an overloaded function or a
- *     template, and a variant is declared in the scope of its overloaded function. So each variant and each template
- *     is at the top level of a program or in a module.</li>
+ *     <li>A module has one member of a full name, the name with the labels, an overloaded function has one variant of
+ *     a key, and a module belongs to one file.</li>
+ *     <li>The top level of a program declares a full name only once. A block cannot declare an overloaded function or
+ *     a template, and a variant is in the block of its overloaded function. So each variant and each template is at
+ *     the top level of a program or in a module.</li>
  *     <li>A file of a library declares overloaded functions, variants, and templates only in modules. So two files of
  *     a library, or a file and a script, cannot declare two functions with the same identity.</li>
  * </ul>
@@ -71,6 +71,8 @@ public final class IFunctionIdentityFragment implements IFragment {
     @Nonnull
     private final String name;
     @Nonnull
+    private final ImmutableList<String> labels;
+    @Nonnull
     private final ImmutableList<IType> key;
     @Nonnull
     private final ImmutableList<IType> typeArguments;
@@ -78,10 +80,12 @@ public final class IFunctionIdentityFragment implements IFragment {
     private final Supplier<Integer> hashCodeSupplier = Suppliers.memoize(this::computeHashCode);
 
     private IFunctionIdentityFragment(@Nullable final ImmutableList<String> module, @Nonnull final String name,
+                                      @Nonnull final ImmutableList<String> labels,
                                       @Nonnull final ImmutableList<IType> key,
                                       @Nonnull final ImmutableList<IType> typeArguments) {
         this.module = module;
         this.name = Objects.requireNonNull(name);
+        this.labels = labels;
         this.key = key;
         this.typeArguments = typeArguments;
     }
@@ -113,7 +117,7 @@ public final class IFunctionIdentityFragment implements IFragment {
     public static IFunctionIdentityFragment of(@Nonnull final IFunctionFragment function) {
         Preconditions.checkArgument(isNamedByIdentity(function), "only a function that FRL-IR defines and that is a "
                 + "member of a module, a variant, or a template has an identity");
-        return of(function.module().orElse(null), function.name(), function.variant()
+        return of(function.module().orElse(null), function.name(), function.parameters(), function.variant()
                 .map(IOverloadedFunctionFragment.Variant::typeArguments)
                 .orElse(ImmutableList.of()));
     }
@@ -125,14 +129,16 @@ public final class IFunctionIdentityFragment implements IFragment {
      *
      * @param module the module of the function, or {@code null} for a function outside a module
      * @param name the name of the function
+     * @param parameters the parameters of the function, whose labels are a part of the identity
      * @param key the key of a variant, or empty for a function that is not a variant
      * @return the identity
      */
     @Nonnull
     public static IFunctionIdentityFragment of(@Nullable final IModuleFragment module, @Nonnull final String name,
+                                               @Nonnull final List<IFunctionDefinitionFragment.Parameter> parameters,
                                                @Nonnull final List<IType> key) {
         return new IFunctionIdentityFragment(module == null ? null : module.fullyQualifiedName(), name,
-                ImmutableList.copyOf(key), ImmutableList.of());
+                IFunctionFragment.labels(parameters), ImmutableList.copyOf(key), ImmutableList.of());
     }
 
     /**
@@ -148,7 +154,7 @@ public final class IFunctionIdentityFragment implements IFragment {
     public IFunctionIdentityFragment instance(@Nonnull final List<IType> typeArguments) {
         Preconditions.checkArgument(this.typeArguments.isEmpty(), "an instance of a template is not a template");
         Preconditions.checkArgument(!typeArguments.isEmpty(), "a template has at least one type parameter");
-        return new IFunctionIdentityFragment(module, name, key, ImmutableList.copyOf(typeArguments));
+        return new IFunctionIdentityFragment(module, name, labels, key, ImmutableList.copyOf(typeArguments));
     }
 
     /**
@@ -166,6 +172,24 @@ public final class IFunctionIdentityFragment implements IFragment {
     @Nonnull
     public String name() {
         return name;
+    }
+
+    /**
+     * {@return the labels of the parameters of the function, as a full name writes them, see
+     * {@link IFunctionFragment#labels}}
+     */
+    @Nonnull
+    public List<String> labels() {
+        return labels;
+    }
+
+    /**
+     * {@return the full name of the function: its name and the labels of its parameters, as in {@code f(x:)}, see
+     * {@link IFunctionFragment#fullName(String, List)}}
+     */
+    @Nonnull
+    public String fullName() {
+        return IFunctionFragment.fullName(name, labels);
     }
 
     /**
@@ -200,8 +224,8 @@ public final class IFunctionIdentityFragment implements IFragment {
         }
         // the hash codes are memoized: if they differ, the identities differ, and the parts are not compared
         return other instanceof IFunctionIdentityFragment that && hashCode() == that.hashCode()
-                && Objects.equals(module, that.module) && name.equals(that.name) && key.equals(that.key)
-                && typeArguments.equals(that.typeArguments);
+                && Objects.equals(module, that.module) && name.equals(that.name) && labels.equals(that.labels)
+                && key.equals(that.key) && typeArguments.equals(that.typeArguments);
     }
 
     @Override
@@ -210,13 +234,13 @@ public final class IFunctionIdentityFragment implements IFragment {
     }
 
     private int computeHashCode() {
-        return Objects.hash("function identity", module, name, key, typeArguments);
+        return Objects.hash("function identity", module, name, labels, key, typeArguments);
     }
 
     @Nonnull
     @Override
     public String toString() {
-        return "IFunctionIdentityFragment[module=" + (module == null ? "none" : module) + ", name=" + name + ", key="
-                + key + ", typeArguments=" + typeArguments + "]";
+        return "IFunctionIdentityFragment[module=" + (module == null ? "none" : module) + ", name=" + name
+                + ", labels=" + labels + ", key=" + key + ", typeArguments=" + typeArguments + "]";
     }
 }

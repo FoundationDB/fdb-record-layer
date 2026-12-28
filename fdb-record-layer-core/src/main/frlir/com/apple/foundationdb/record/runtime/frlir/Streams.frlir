@@ -59,7 +59,7 @@ module Streams {
 
     // map gives the result of each element, as RecordQueryMapPlan does. Each result keeps the other parts of its
     // element, see withComputed.
-    func map<T, R>(upstream: stream<T>, result: (T) -> R) -> stream<R> {
+    func map<T, R>(_ upstream: stream<T>, result: (T) -> R) -> stream<R> {
         stream {
             consume upstream {
                 case .value(next):
@@ -72,7 +72,7 @@ module Streams {
 
     // filter keeps the elements for which the predicate is true, as RecordQueryFilterPlan keeps the records that meet
     // its filter.
-    func filter<T>(upstream: stream<T>, predicate: (T) -> boolean) -> stream<T> {
+    func filter<T>(_ upstream: stream<T>, predicate: (T) -> boolean) -> stream<T> {
         stream {
             consume upstream {
                 case .value(next):
@@ -127,7 +127,7 @@ module Streams {
     // the guard, the rest of the inner elements would come from the inner stream of the old copy.
     // FlatMapPipelinedCursor drops them too if it has a check function. RecordQueryFlatMapPlan gives it none, so it
     // continues the old inner stream with the first outer element that it reads.
-    func flatmap<T1, R>(outer: stream<T1>, innerProducer: (T1) -> stream<R>) -> stream<R> {
+    func flatmap<T1, R>(_ outer: stream<T1>, innerProducer: (T1) -> stream<R>) -> stream<R> {
         stream {
             guarded consume outer {
                 case .value(nextOuter):
@@ -172,7 +172,7 @@ module Streams {
     // The yield is the last statement of the case. So a continuation after the yield holds the next group, and not the
     // element: a resume reads the element after it. AggregateCursor reads the first element of the next group again
     // instead. The consume is not guarded, because no result follows the yield in the case.
-    func aggregate<T, K, P, R>(upstream: stream<T>, key: (T) -> K, partial: (T) -> P, combine: (P, P) -> P,
+    func aggregate<T, K, P, R>(_ upstream: stream<T>, key: (T) -> K, partial: (T) -> P, combine: (P, P) -> P,
                                result: (K, P) -> R) -> stream<R> {
         stream {
             var group: record<key: K, state: P>? = null
@@ -205,7 +205,7 @@ module Streams {
     // isEmpty says whether the upstream had no element so far. The case changes it before the yield, so the yield is the
     // last statement of the case, and a continuation does not hold the element. The elements of the upstream are not
     // nullable, since T occurs as T?.
-    func onEmpty<T>(upstream: stream<T>, value: () -> T?) -> stream<T?> {
+    func onEmpty<T>(_ upstream: stream<T>, value: () -> T?) -> stream<T?> {
         stream {
             var isEmpty = true
             consume upstream {

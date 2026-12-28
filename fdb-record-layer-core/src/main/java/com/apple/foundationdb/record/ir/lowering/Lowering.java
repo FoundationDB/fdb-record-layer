@@ -33,11 +33,13 @@ import com.apple.foundationdb.record.ir.fragments.IConsumeFragment;
 import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
 import com.apple.foundationdb.record.ir.fragments.IForFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionDefinitionFragment;
+import com.apple.foundationdb.record.ir.fragments.IFunctionFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionIdentityFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IIfLetFragment;
 import com.apple.foundationdb.record.ir.fragments.IModuleBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IOverloadedFunctionBlockFragment;
+import com.apple.foundationdb.record.ir.fragments.IOverloadedFunctionFragment;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedLetFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedClosureFragment;
@@ -55,6 +57,7 @@ import com.apple.foundationdb.record.ir.fragments.IMetaType;
 import com.apple.foundationdb.record.ir.fragments.IRecordType;
 import com.apple.foundationdb.record.ir.fragments.IStreamType;
 import com.apple.foundationdb.record.ir.fragments.IType;
+import com.apple.foundationdb.record.ir.fragments.ParserHelpers;
 import com.apple.foundationdb.record.ir.resolution.FragmentRewriter;
 import com.google.common.collect.ImmutableList;
 
@@ -737,33 +740,48 @@ public final class Lowering extends FragmentRewriter {
     }
 
     /**
-     * Returns the name of the function that a reference refers to, for a message: the name, for a template instance
-     * also the type arguments, as in {@code same for int}, and for a variant also its key, as in {@code h<bigint>}. The
-     * variants of an overloaded function have the same name, so only the key tells them apart.
+     * Returns the name of the function that a reference refers to, for a message: the full name, see
+     * {@link IFunctionFragment#fullName(String, List)}, for a template instance with the type arguments, as in
+     * {@code same(_:_:) for int}, and for a variant with its key, where a reference writes type arguments, as in
+     * {@code h<bigint>(_:)}. The variants of an overloaded function have the same full name, so only the key tells them
+     * apart.
      */
     @Nonnull
     private static String nameOf(@Nonnull final IFunctionReferenceFragment reference) {
         final Optional<IFunctionIdentityFragment> identity = reference.identity();
         if (identity.isEmpty()) {
-            return reference.name();
+            return IFunctionFragment.fullName(reference.name(), IFunctionFragment.labels(reference.parameters()));
         }
         if (identity.get().isInstance()) {
-            return identity.get().name() + " for " + typeList(identity.get().typeArguments());
+            return identity.get().fullName() + " for " + typeList(identity.get().typeArguments());
         }
-        return identity.get().key().isEmpty()
-                ? identity.get().name()
-                : identity.get().name() + "<" + typeList(identity.get().key()) + ">";
+        return variantName(identity.get().name(), identity.get().key(), identity.get().labels());
     }
 
     /**
      * Returns the name of a function where it is defined, for a message, as {@link #nameOf(IFunctionReferenceFragment)}
-     * names it at a reference: the name, and for a variant also its key.
+     * names it at a reference: the full name, and for a variant also its key.
      */
     @Nonnull
     private static String nameOf(@Nonnull final IFunctionDefinitionFragment definition) {
-        return definition.variant()
-                .map(variant -> definition.name() + "<" + typeList(variant.typeArguments()) + ">")
-                .orElse(definition.name());
+        return variantName(definition.name(), definition.variant()
+                .map(IOverloadedFunctionFragment.Variant::typeArguments)
+                .orElse(ImmutableList.of()), IFunctionFragment.labels(definition.parameters()));
+    }
+
+    /**
+     * Returns the full name of a function with the key of a variant between the name and the labels, as a reference
+     * with type arguments writes it, {@code h<bigint>(_:)}, or the full name alone without a key.
+     */
+    @Nonnull
+    private static String variantName(@Nonnull final String name, @Nonnull final List<IType> key,
+                                      @Nonnull final List<String> labels) {
+        final String fullName = IFunctionFragment.fullName(name, labels);
+        if (key.isEmpty()) {
+            return fullName;
+        }
+        final String writtenName = ParserHelpers.writeName(name);
+        return writtenName + "<" + typeList(key) + ">" + fullName.substring(writtenName.length());
     }
 
     @Nonnull

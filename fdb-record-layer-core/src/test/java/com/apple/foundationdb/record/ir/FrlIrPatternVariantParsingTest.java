@@ -148,7 +148,7 @@ class FrlIrPatternVariantParsingTest {
                 let b = eq(xs, xs)"""))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("no variant of the overloaded function fits the types of the call or the reference "
-                        + "(in the instance of eq for double)");
+                        + "(in the instance of eq(_:_:) for double)");
     }
 
     @Test

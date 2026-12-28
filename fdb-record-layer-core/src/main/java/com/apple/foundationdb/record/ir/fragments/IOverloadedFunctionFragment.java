@@ -118,6 +118,15 @@ public final class IOverloadedFunctionFragment implements IFragment {
     }
 
     /**
+     * {@return the full name of the function and of its variants: the name and the labels of the parameters, as in
+     * {@code add(a:b:)}, see {@link IFunctionFragment#fullName(String, List)}}
+     */
+    @Nonnull
+    public String fullName() {
+        return IFunctionFragment.fullName(name, IFunctionFragment.labels(parameters));
+    }
+
+    /**
      * {@return the type parameters, in order}
      */
     @Nonnull

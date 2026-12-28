@@ -73,6 +73,7 @@ import javax.annotation.Nullable;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -80,6 +81,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
@@ -174,6 +176,7 @@ public final class ExecutableProgram {
             addTypes(type, types, cascadesTypes, seen);
         }
         final TypeRepository typeRepository = types.build();
+        checkJavaMethods(scan.references);
         final ImmutableMap.Builder<IFunctionReferenceFragment, CallSite> callSites = ImmutableMap.builder();
         for (final IFunctionReferenceFragment reference : scan.references) {
             final CallSite callSite = initialize(reference, typeRepository);
@@ -336,6 +339,46 @@ public final class ExecutableProgram {
             throw new IllegalStateException("linking registers every enum type of the program");
         }
         return Objects.requireNonNull(typeRepository.getEnumDescriptor(cascadesType).findValueByNumber(value.number()));
+    }
+
+    /**
+     * Checks that two extern functions call two Java methods, unless they are variants of one overloaded function,
+     * whose variants share the method of the overloaded function. A Java method is named after its function, see
+     * {@link JavaCoordinates#function}, and two functions of one name can differ in their labels, as
+     * {@code lookup(key:)} and {@code lookup(_:)}. A {@code @java(method: …)} annotation then names a method for each
+     * of them.
+     *
+     * @param references the references to extern functions of the program
+     * @throws FrlIrLinkingException if two such functions call the same Java method
+     */
+    private static void checkJavaMethods(@Nonnull final Set<IFunctionReferenceFragment> references) {
+        final Map<JavaCoordinates.Method, IFunctionDeclarationFragment> functions = new HashMap<>();
+        for (final IFunctionReferenceFragment reference : references) {
+            if (!(reference.function().orElse(null) instanceof IFunctionDeclarationFragment declaration)) {
+                continue;
+            }
+            final Optional<JavaCoordinates.Method> method = JavaCoordinates.function(declaration);
+            if (method.isEmpty()) {
+                // the initialization of the call site reports the missing class
+                continue;
+            }
+            final IFunctionDeclarationFragment other = functions.putIfAbsent(method.get(), declaration);
+            if (other != null && !other.equals(declaration) && !areVariantsOfOneFunction(other, declaration)) {
+                throw new FrlIrLinkingException("two extern functions that are not variants of one overloaded "
+                        + "function call the same Java method; @java(method: …) names a method for each of them")
+                        .addLogInfo(LogMessageKeys.FUNCTION, other.fullName() + ", " + declaration.fullName())
+                        .addLogInfo("method", method.get().className() + "." + method.get().methodName());
+            }
+        }
+    }
+
+    /**
+     * Returns whether two functions are variants of the same overloaded function.
+     */
+    private static boolean areVariantsOfOneFunction(@Nonnull final IFunctionDeclarationFragment first,
+                                                    @Nonnull final IFunctionDeclarationFragment second) {
+        return first.variant().isPresent() && second.variant().isPresent()
+                && first.variant().get().overloadedFunction().equals(second.variant().get().overloadedFunction());
     }
 
     /**

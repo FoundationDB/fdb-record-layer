@@ -43,7 +43,7 @@ module Try {
     // The values of the outcomes of the upstream. The first failure fails the run, as the fetch of an index entry
     // whose record is missing does in a Cascades plan. A value keeps the other parts of its outcome, see
     // Streams.withComputed, such as the queried record that a fetch gives.
-    func values<T>(upstream: stream<of<T>>) -> stream<T> {
+    func values<T>(_ upstream: stream<of<T>>) -> stream<T> {
         stream {
             consume upstream {
                 case .value(next):
@@ -56,7 +56,7 @@ module Try {
 
     // The values of the successes of the upstream. A failure is dropped, as RecordQueryLoadByKeysPlan drops a primary
     // key that has no record.
-    func successes<T>(upstream: stream<of<T>>) -> stream<T> {
+    func successes<T>(_ upstream: stream<of<T>>) -> stream<T> {
         stream {
             consume upstream {
                 case .value(next):

@@ -551,10 +551,10 @@ class IFragmentTest {
                 pinned(() -> withStateType(resolvedConsumeWithState(), intType()), -1160283372),
                 pinned(() -> withStateType(resolvedConsumeWithState(), intType().withNullability(true)),
                         -1669329608),
-                pinned(IFragmentTest::memberIdentity, -424164075),
-                pinned(() -> memberIdentity().instance(ImmutableList.of(intType())), 1523033707),
-                pinned(IFragmentTest::memberReference, -653114451),
-                pinned(IFragmentTest::programWithDefinitions, -2007577613),
+                pinned(IFragmentTest::memberIdentity, -264040286),
+                pinned(() -> memberIdentity().instance(ImmutableList.of(intType())), 1683157496),
+                pinned(IFragmentTest::memberReference, -92723136),
+                pinned(IFragmentTest::programWithDefinitions, -39156397),
                 // a template is a value: two templates with equal parts are equal
                 pinned(IFragmentTest::sameTemplate, 1763135974));
     }
@@ -1149,7 +1149,7 @@ class IFragmentTest {
         final IFunctionIdentityFragment variant = IFunctionIdentityFragment.of(variantOf(id, intType()));
         final IFunctionIdentityFragment equalVariant = IFunctionIdentityFragment.of(variantOf(equalId, intType()));
         assertThat(equalVariant).isNotSameAs(variant).isEqualTo(variant);
-        assertThat(equalVariant.hashCode()).isEqualTo(variant.hashCode()).isEqualTo(866029962);
+        assertThat(equalVariant.hashCode()).isEqualTo(variant.hashCode()).isEqualTo(-1635436447);
         assertThat(variant.module()).isEmpty();
         assertThat(variant.name()).isEqualTo("id");
         assertThat(variant.key()).containsExactly(intType());
@@ -1160,7 +1160,7 @@ class IFragmentTest {
         final IFunctionIdentityFragment equalInstance =
                 IFunctionIdentityFragment.of(sameTemplate()).instance(ImmutableList.of(intType()));
         assertThat(equalInstance).isNotSameAs(instance).isEqualTo(instance);
-        assertThat(equalInstance.hashCode()).isEqualTo(instance.hashCode()).isEqualTo(1666725377);
+        assertThat(equalInstance.hashCode()).isEqualTo(instance.hashCode()).isEqualTo(1846394285);
         assertThat(instance.module()).isEmpty();
         assertThat(instance.name()).isEqualTo("same");
         assertThat(instance.key()).isEmpty();
@@ -2644,7 +2644,7 @@ class IFragmentTest {
     }
 
     /**
-     * Returns the template {@code func same<T>(_ a: T, _ b: T) -> boolean}, outside a module, without instances.
+     * Returns the template {@code func same<T>(a: T, b: T) -> boolean}, outside a module, without instances.
      */
     @Nonnull
     private static IFunctionTemplateFragment sameTemplate() {
@@ -2652,7 +2652,7 @@ class IFragmentTest {
     }
 
     /**
-     * Returns a template {@code func name<T>(_ a: T, _ b: T) -> boolean}, without instances.
+     * Returns a template {@code func name<T>(a: T, b: T) -> boolean}, without instances.
      *
      * @param name the name of the template
      * @param module the module of the template, or {@code null} for a template outside a module

@@ -324,7 +324,7 @@ class FrlIrFunctionIdentityParsingTest {
         assertThat(parseProgram(outer).definitions()).isEmpty();
         assertThatThrownBy(() -> parseProgram(outer + "let y = outer(1)"))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage(TEMPLATE_PLACE + " (in the instance of outer for int)");
+                .hasMessage(TEMPLATE_PLACE + " (in the instance of outer(_:) for int)");
     }
 
     @Nonnull

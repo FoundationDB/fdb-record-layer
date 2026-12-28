@@ -38,6 +38,7 @@ import org.junit.jupiter.api.Test;
 
 import javax.annotation.Nonnull;
 import java.util.List;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -184,7 +185,7 @@ class ScopeTest {
         final Scope inner = outer.enterBlock();
         inner.declareVariable("x", INT_TERM);
         // a function is held by its declaration, which a reference to the function refers to
-        assertThat(inner.lookupValue("f")).containsSame(function);
+        assertThat(functions(inner.lookupValue("f"))).singleElement().isSameAs(function);
         assertThat(function.function()).isEqualTo(IDENTITY);
         assertThat(inner.lookupValue("x")).contains(new Scope.VariableBinding(INT_TERM, null, false));
         assertThat(outer.lookupValue("x")).isEmpty();
@@ -208,7 +209,7 @@ class ScopeTest {
         final Scope inner = outer.enterBlock();
         inner.declareVariable("f", INT_TERM);
         // a dot call calls a function, so a variable of the name hides the function only from other lookups
-        assertThat(inner.lookupFunction("f")).containsSame(function);
+        assertThat(functions(inner.lookupFunction("f"))).singleElement().isSameAs(function);
         assertThat(inner.lookupValue("f")).contains(new Scope.VariableBinding(INT_TERM, null, false));
         assertThat(Scope.root().lookupFunction("f")).isEmpty();
     }
@@ -346,14 +347,14 @@ class ScopeTest {
         scope.declareVariant(stringVariant);
         assertThat(beforeStringVariant).containsExactly(intVariant);
         assertThat(binding.variants()).containsExactly(intVariant, stringVariant);
-        assertThat(scope.lookupValue("id")).containsSame(binding);
-        assertThat(scope.enterBlock().lookupFunction("id")).containsSame(binding);
+        assertThat(functions(scope.lookupValue("id"))).singleElement().isSameAs(binding);
+        assertThat(functions(scope.enterBlock().lookupFunction("id"))).singleElement().isSameAs(binding);
         // the scope of a statement declares into the scope that encloses it
         final Scope statement = Scope.root().enterStatement(new TypeInference());
         final Scope.OverloadedFunctionBinding statementBinding = statement.declareOverloadedFunction(OVERLOADED_ID);
         statement.declareVariant(intVariant);
-        assertThat(statement.overloadedFunction("id")).containsSame(statementBinding);
-        assertThat(statement.exit().overloadedFunction("id")).containsSame(statementBinding);
+        assertThat(statement.overloadedFunction(OVERLOADED_ID)).containsSame(statementBinding);
+        assertThat(statement.exit().overloadedFunction(OVERLOADED_ID)).containsSame(statementBinding);
         assertThat(statementBinding.variants()).containsExactly(intVariant);
     }
 
@@ -447,7 +448,7 @@ class ScopeTest {
         // in the scope of the module, a member is in scope by its simple name, and the scope has no inference, so
         // that each member is typed on its own
         assertThat(block.lookupType("range")).contains(new IExternType(rangeOfScan, false));
-        assertThat(block.lookupFunction("plus")).containsSame(plus);
+        assertThat(functions(block.lookupFunction("plus"))).singleElement().isSameAs(plus);
         assertThat(block.lookupSymbolicOperator(SymbolicOperator.ADD)).containsSame(plus);
         assertThat(block.inference()).isNull();
         // outside of the module, it is not
@@ -472,11 +473,11 @@ class ScopeTest {
         final Scope.FunctionBinding plus = block.declareFunction(function("plus", INT));
         final Scope.OverloadedFunctionBinding id = block.declareOverloadedFunction(OVERLOADED_ID);
         block.declareExternType(new ITypeDeclarationFragment("range", ImmutableList.of(), null, binding.module()));
-        assertThat(binding.memberFunction("plus")).containsSame(plus);
-        assertThat(binding.memberFunction("id")).containsSame(id);
+        assertThat(functions(binding.memberFunctions("plus"))).singleElement().isSameAs(plus);
+        assertThat(functions(binding.memberFunctions("id"))).singleElement().isSameAs(id);
         // a type of the module is not a function
-        assertThat(binding.memberFunction("range")).isEmpty();
-        assertThat(binding.memberFunction("other")).isEmpty();
+        assertThat(binding.memberFunctions("range")).isEmpty();
+        assertThat(binding.memberFunctions("other")).isEmpty();
     }
 
     @Test
@@ -494,7 +495,7 @@ class ScopeTest {
         // the outermost scope holds the bindings of the module by the new name, and the symbolic operator by its
         // symbol
         assertThat(root.lookupType("interval")).contains(new IExternType(rangeOfScan, false));
-        assertThat(root.lookupFunction("interval")).containsSame(range);
+        assertThat(functions(root.lookupFunction("interval"))).singleElement().isSameAs(range);
         assertThat(root.lookupSymbolicOperator(SymbolicOperator.ADD)).containsSame(range);
         assertThat(root.lookupType("range")).isEmpty();
         // the module must have a member of the name, and the new names must be new at the top level
@@ -517,7 +518,7 @@ class ScopeTest {
         root.importAllMembers(binding);
         block.declareFunction(function("later", INT));
         assertThat(root.lookupType("range")).isPresent();
-        assertThat(root.lookupFunction("count")).containsSame(count);
+        assertThat(functions(root.lookupFunction("count"))).singleElement().isSameAs(count);
         // a member that the module gets after the import is not imported
         assertThat(root.lookupFunction("later")).isEmpty();
     }
@@ -704,5 +705,13 @@ class ScopeTest {
         return new IFunctionDeclarationFragment("id", ImmutableList.of(),
                 ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", type)), type, ImmutableList.of(), null,
                 new IOverloadedFunctionFragment.Variant(OVERLOADED_ID, ImmutableList.of(type)));
+    }
+
+    /**
+     * Returns the functions of a binding of the functions of a name, in the order of their declaration.
+     */
+    @Nonnull
+    private static List<Scope.CalleeBinding> functions(@Nonnull final Optional<? extends Scope.Binding> binding) {
+        return ((Scope.FunctionsBinding)binding.orElseThrow()).functions();
     }
 }

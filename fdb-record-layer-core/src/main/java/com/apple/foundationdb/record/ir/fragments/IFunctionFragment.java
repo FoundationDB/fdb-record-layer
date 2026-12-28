@@ -26,6 +26,7 @@ import com.google.common.collect.ImmutableList;
 import javax.annotation.Nonnull;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 /**
  * A function that a name can stand for: one that FRL-IR defines, an {@link IFunctionDefinitionFragment}, or one that
@@ -37,6 +38,11 @@ import java.util.Optional;
 @API(API.Status.EXPERIMENTAL)
 public sealed interface IFunctionFragment extends IStatementFragment
         permits IFunctionDefinitionFragment, IFunctionDeclarationFragment, IFunctionTemplateFragment {
+    /**
+     * How a full name writes a parameter without a label, see {@link #labels}.
+     */
+    @Nonnull
+    String NO_LABEL = "_";
 
     /**
      * Returns the name of the function.
@@ -106,5 +112,60 @@ public sealed interface IFunctionFragment extends IStatementFragment
         return new IFunctionType(false, parameters().stream()
                 .map(IFunctionDefinitionFragment.Parameter::type)
                 .collect(ImmutableList.toImmutableList()), resultType());
+    }
+
+    /**
+     * Returns the full name of the function, see {@link #fullName(String, List)}: the name and the labels of the
+     * parameters, as in {@code range(low:high:)}.
+     *
+     * @return the full name
+     */
+    @Nonnull
+    default String fullName() {
+        return fullName(name(), labels(parameters()));
+    }
+
+    /**
+     * Returns the labels of parameters as a full name writes them, see {@link #fullName(String, List)}: each label as
+     * FRL-IR writes a name, and {@code _} for a parameter without a label. A label {@code _} is written in backticks,
+     * {@code `_`}, so that it differs from no label. One scope can declare several functions of one name if they
+     * differ in these labels.
+     *
+     * @param parameters the parameters, in order
+     * @return the labels, one for each parameter
+     */
+    @Nonnull
+    static ImmutableList<String> labels(@Nonnull final List<IFunctionDefinitionFragment.Parameter> parameters) {
+        return parameters.stream()
+                .map(parameter -> parameter.label().map(IFunctionFragment::writeLabel).orElse(NO_LABEL))
+                .collect(ImmutableList.toImmutableList());
+    }
+
+    /**
+     * Returns a label as a full name writes it, see {@link #labels}.
+     *
+     * @param label the label of a parameter
+     * @return the label as FRL-IR writes a name, and in backticks if it is {@code _}
+     */
+    @Nonnull
+    static String writeLabel(@Nonnull final String label) {
+        return NO_LABEL.equals(label) ? "`" + NO_LABEL + "`" : ParserHelpers.writeName(label);
+    }
+
+    /**
+     * Returns the full name of a function, as Swift writes it: the name, and in parentheses the label of each
+     * parameter followed by a colon, with {@code _} for a parameter without a label. Examples:
+     * {@code range(low:high:)}, {@code lt(_:_:)}, and {@code next()}. One scope can declare several functions of one
+     * name, and their full names differ. The messages of the checker and of lowering name a function by its full name.
+     *
+     * @param name the name of the function
+     * @param labels the labels of its parameters, as {@link #labels} gives them
+     * @return the full name
+     */
+    @Nonnull
+    static String fullName(@Nonnull final String name, @Nonnull final List<String> labels) {
+        return ParserHelpers.writeName(name) + labels.stream()
+                .map(label -> label + ":")
+                .collect(Collectors.joining("", "(", ")"));
     }
 }

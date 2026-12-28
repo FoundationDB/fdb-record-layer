@@ -323,8 +323,8 @@ class FrlIrProgramParsingTest {
             "let e = { (x: int) -> int in x }(x: 1)",
             // a closure parameter has no label
             "let e: (int) -> int = { (to x: int) in x }",
-            // labels do not make overloading possible
-            "extern func f(x: int)\nextern func f(y: int)",
+            // two functions of a name in one scope differ in their labels
+            "extern func f(x: int)\nextern func f(x: bigint)",
             // the parameters still have distinct names
             "extern func f(a x: int, b x: int)",
     })
@@ -613,7 +613,7 @@ class FrlIrProgramParsingTest {
         final IBlockFragment one = block(ImmutableList.of(new ILiteralFragment(1, INT)));
         final IBlockFragment two = block(ImmutableList.of(new ILiteralFragment(2, INT)));
         final IFunctionDeclarationFragment not = new IFunctionDeclarationFragment("not", ImmutableList.of(),
-                ImmutableList.of(parameter("b", BOOLEAN)), BOOLEAN);
+                ImmutableList.of(new IFunctionDefinitionFragment.Parameter(null, "b", BOOLEAN)), BOOLEAN);
         final IIfFragment ifNotC = new IIfFragment(new IFunctionCallFragment(
                 new IFunctionReferenceFragment(not, ImmutableList.of(), not.type()), ImmutableList.of(c)), one, null);
         return Stream.of(
@@ -629,9 +629,9 @@ class FrlIrProgramParsingTest {
                                 new IIfFragment(new IVariableReferenceFragment("d", BOOLEAN), two, null))))),
                 // the condition is an expression whose calls take no trailing closure; the block may start on the next
                 // line, since the if cannot end before it
-                Arguments.of("extern func not(b: boolean) -> boolean\nfunc f(c: boolean) { if not(b: c) { 1 } }",
+                Arguments.of("extern func not(_ b: boolean) -> boolean\nfunc f(c: boolean) { if not(c) { 1 } }",
                         ifNotC),
-                Arguments.of("extern func not(b: boolean) -> boolean\nfunc f(c: boolean) { if c.not()\n{ 1 } }",
+                Arguments.of("extern func not(_ b: boolean) -> boolean\nfunc f(c: boolean) { if c.not()\n{ 1 } }",
                         ifNotC),
                 // in a function body, the statements of the blocks are typed one by one, as the statements around the
                 // if are, so 42 has the default type of its literal

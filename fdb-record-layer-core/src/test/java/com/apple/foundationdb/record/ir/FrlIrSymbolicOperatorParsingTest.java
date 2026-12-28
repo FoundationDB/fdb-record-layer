@@ -219,9 +219,8 @@ class FrlIrSymbolicOperatorParsingTest {
                         ImmutableList.of(new ILiteralFragment(5L, BIGINT), new ILiteralFragment(3, NULLABLE_INT)))),
                 Arguments.of("let e = add<bigint, bigint>(a: 1, b: 2)", call(ADD_BIGINT_BIGINT,
                         ImmutableList.of(new ILiteralFragment(1L, BIGINT), new ILiteralFragment(2L, BIGINT)))),
-                // the call form has the labels of the overloaded function, and the dot call too
+                // the call form has the labels of the overloaded function
                 Arguments.of("let e = add(a: i, b: j)", call(ADD_INT_INT, ImmutableList.of(i, j))),
-                Arguments.of("let e = i.add(b: j)", call(ADD_INT_INT, ImmutableList.of(i, j))),
                 // a reference without a call takes its variant from its context
                 Arguments.of("let e: (bigint, bigint) -> bigint = add", reference(ADD_BIGINT_BIGINT)),
                 // an operation is an operand like any other: the inner one selects its variant first
@@ -249,9 +248,11 @@ class FrlIrSymbolicOperatorParsingTest {
             // type arguments are one for each type parameter
             "let e = i +<int> j",
             "let e = add<int, int, int>(a: i, b: j)",
-            // the call form has the labels of the overloaded function, the operator form has none
+            // the call form has the labels of the overloaded function, the operator form has none, and a dot call
+            // calls only a function whose first parameter has no label
             "let e = add(i, j)",
             "let e = add(b: j, a: i)",
+            "let e = i.add(b: j)",
             // no function is the function of these operators
             "let e = i - j",
             "let e = -i",
@@ -508,16 +509,16 @@ class FrlIrSymbolicOperatorParsingTest {
     void parseProgramTypeArgumentsFixTypeParametersOfGenericFunction() {
         final IGenericType t = new IGenericType("T", false);
         final IFunctionDeclarationFragment id = new IFunctionDeclarationFragment("id", ImmutableList.of(t),
-                ImmutableList.of(parameter("x", t)), t);
+                ImmutableList.of(unlabeled("x", t)), t);
         final IFunctionType bigintToBigint = new IFunctionType(false, ImmutableList.of(BIGINT), BIGINT);
-        assertThat(lastExpression("extern func id<T>(x: T) -> T\nlet e = id<bigint>(x: 42)")).isEqualTo(
+        assertThat(lastExpression("extern func id<T>(_ x: T) -> T\nlet e = id<bigint>(42)")).isEqualTo(
                 new IFunctionCallFragment(new IFunctionReferenceFragment(id, ImmutableList.of(BIGINT), bigintToBigint),
                         ImmutableList.of(new ILiteralFragment(42L, BIGINT))));
         // a reference with type arguments needs no context
-        assertThat(lastExpression("extern func id<T>(x: T) -> T\nlet e = id<bigint>"))
+        assertThat(lastExpression("extern func id<T>(_ x: T) -> T\nlet e = id<bigint>"))
                 .isEqualTo(new IFunctionReferenceFragment(id, ImmutableList.of(BIGINT), bigintToBigint));
         // and a dot call can take them too
-        assertThat(lastExpression("extern func id<T>(x: T) -> T\nlet e = 42.id<bigint>()")).isEqualTo(
+        assertThat(lastExpression("extern func id<T>(_ x: T) -> T\nlet e = 42.id<bigint>()")).isEqualTo(
                 new IFunctionCallFragment(new IFunctionReferenceFragment(id, ImmutableList.of(BIGINT), bigintToBigint),
                         ImmutableList.of(new ILiteralFragment(42L, BIGINT))));
     }

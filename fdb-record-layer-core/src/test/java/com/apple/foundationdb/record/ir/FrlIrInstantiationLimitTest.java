@@ -70,7 +70,7 @@ class FrlIrInstantiationLimitTest {
         assertThatThrownBy(() -> parseProgram(GROW + "let n = grow(1)"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage(LIMIT_START + FrlIrOptions.DEFAULT_MAX_INSTANTIATION_DEPTH + LIMIT_END
-                        + "grow for int; grow for [int]; grow for [[int]]; …");
+                        + "grow(_:) for int; grow(_:) for [int]; grow(_:) for [[int]]; …");
     }
 
     @Test
@@ -93,7 +93,8 @@ class FrlIrInstantiationLimitTest {
         // all of them
         assertThatThrownBy(() -> parseProgram(DEPTH, FrlIrOptions.newBuilder().setMaxInstantiationDepth(2).build()))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage(LIMIT_START + 2 + LIMIT_END + "depth for [[int]]; depth for [int]; depth for int");
+                .hasMessage(LIMIT_START + 2 + LIMIT_END
+                        + "depth(_:) for [[int]]; depth(_:) for [int]; depth(_:) for int");
     }
 
     @Test
@@ -109,7 +110,7 @@ class FrlIrInstantiationLimitTest {
                 let x = both(1.5, 2.5)"""))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("no variant of the overloaded function fits the types of the call or the reference "
-                        + "(in the instance of same for double) (in the instance of both for double)");
+                        + "(in the instance of same(_:_:) for double) (in the instance of both(_:_:) for double)");
     }
 
     @Test

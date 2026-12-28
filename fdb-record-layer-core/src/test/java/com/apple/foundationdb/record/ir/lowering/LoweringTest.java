@@ -103,7 +103,8 @@ class LoweringTest {
         assertThatThrownBy(() -> Lowering.replaceFunctions(parseProgram(CHAIN),
                 FrlIrOptions.newBuilder().setMaxInliningDepth(2).build()))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage(Lowering.INLINING_LIMIT_START + 2 + Lowering.INLINING_LIMIT_END + "f calls g calls h");
+                .hasMessage(Lowering.INLINING_LIMIT_START + 2 + Lowering.INLINING_LIMIT_END
+                        + "f(_:) calls g(_:) calls h(_:)");
     }
 
     @Test
@@ -121,7 +122,7 @@ class LoweringTest {
                 FrlIrOptions.newBuilder().setMaxInliningDepth(3).build()))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage(Lowering.INLINING_LIMIT_START + 3 + Lowering.INLINING_LIMIT_END
-                        + "h1 calls h2 calls h3 calls h4 calls …");
+                        + "h1(_:) calls h2(_:) calls h3(_:) calls h4(_:) calls …");
     }
 
     @Test
@@ -141,7 +142,7 @@ class LoweringTest {
                 let early = q(k)""");
         assertThatThrownBy(() -> Lowering.replaceFunctions(program))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage(Lowering.RECURSION_START + "q for int calls q for int" + Lowering.RECURSION_END);
+                .hasMessage(Lowering.RECURSION_START + "q(_:) for int calls q(_:) for int" + Lowering.RECURSION_END);
     }
 
     @Test
@@ -161,7 +162,7 @@ class LoweringTest {
                 let a = m.p(k)""");
         assertThatThrownBy(() -> Lowering.replaceFunctions(program))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage(Lowering.RECURSION_START + "p for int calls q for int calls p for int"
+                .hasMessage(Lowering.RECURSION_START + "p(_:) for int calls q(_:) for int calls p(_:) for int"
                         + Lowering.RECURSION_END);
     }
 

@@ -197,6 +197,53 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     private static final String FUNCTION_VALUE_LABELS = "the arguments of a call of a function value have no labels";
 
     /**
+     * The message of the exception if a dot call calls a function whose first parameter has a label: the value before
+     * the dot is the first argument, which has no label.
+     */
+    @Nonnull
+    private static final String DOT_CALL_LABEL = "a dot call calls only a function whose first parameter has no "
+            + "label, since the value before the dot is the first argument, without a label";
+
+    /**
+     * The start of the message of the exception if the labels and the number of the arguments of a call fit no
+     * function of its name, see {@link #chooseFunction}. The full names of the functions of the name follow.
+     */
+    @Nonnull
+    private static final String NO_FUNCTION_FITS = "the labels and the number of the arguments fit no function of the "
+            + "name of the call: ";
+
+    /**
+     * The start of the message of the exception if the labels and the number of the arguments of a call fit more than
+     * one function of its name, see {@link #chooseFunction}. The full names of these functions follow.
+     */
+    @Nonnull
+    private static final String AMBIGUOUS_CALL = "the labels and the number of the arguments fit more than one "
+            + "function of the name of the call: ";
+
+    /**
+     * The start of the message of the exception if a name without labels names a function as a value, but the name has
+     * more than one function, see {@link #onlyFunction}. The full names of the functions of the name follow.
+     */
+    @Nonnull
+    private static final String AMBIGUOUS_REFERENCE = "more than one function has the name of the reference, so its "
+            + "full name must name one: ";
+
+    /**
+     * The start of the message of the exception if a full name, {@code f(x:)}, names no function, see
+     * {@link #labeledFunction}. The full name follows, and then the full names of the functions of the name.
+     */
+    @Nonnull
+    private static final String NO_SUCH_FULL_NAME = "no function has the full name ";
+
+    /**
+     * The message of the exception if labels without arguments, {@code (x:)}, follow something other than the name of
+     * a function, see {@code functionLabels} in the grammar.
+     */
+    @Nonnull
+    private static final String LABELS_PLACE = "only the name of a function takes its labels without arguments, as "
+            + "f(x:) does; a dot call and a call of a value have arguments";
+
+    /**
      * The label that means "no label" in a parameter, {@code _} without backticks.
      */
     @Nonnull
@@ -832,7 +879,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         try {
             return build.apply(typeArguments);
         } catch (final IllegalArgumentException e) {
-            throw new IllegalArgumentException(e.getMessage() + instanceSuffix(signature.name(), typeArguments), e);
+            throw new IllegalArgumentException(e.getMessage() + instanceSuffix(signature.fullName(), typeArguments),
+                    e);
         } finally {
             scope = caller;
             probe = callerProbe;
@@ -841,20 +889,24 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
 
     /**
      * Returns the part of the message of an exception that names the template instance in whose check the exception
-     * happened, as in {@code (in the instance of same for double)}.
+     * happened, as in {@code (in the instance of same(_:_:) for double)}.
+     *
+     * @param fullName the full name of the template, see {@link IFunctionFragment#fullName(String, List)}
      */
     @Nonnull
-    private static String instanceSuffix(@Nonnull final String name, @Nonnull final List<IType> typeArguments) {
-        return " (in the instance of " + instanceName(name, typeArguments) + ")";
+    private static String instanceSuffix(@Nonnull final String fullName, @Nonnull final List<IType> typeArguments) {
+        return " (in the instance of " + instanceName(fullName, typeArguments) + ")";
     }
 
     /**
-     * Returns the name of a template instance in a message: the name of the template and the type arguments of the
-     * instance, as in {@code same for double}.
+     * Returns the name of a template instance in a message: the full name of the template and the type arguments of
+     * the instance, as in {@code same(_:_:) for double}.
+     *
+     * @param fullName the full name of the template, see {@link IFunctionFragment#fullName(String, List)}
      */
     @Nonnull
-    private static String instanceName(@Nonnull final String name, @Nonnull final List<IType> typeArguments) {
-        return name + " for " + typeArguments.stream().map(IType::toString).collect(Collectors.joining(", "));
+    private static String instanceName(@Nonnull final String fullName, @Nonnull final List<IType> typeArguments) {
+        return fullName + " for " + typeArguments.stream().map(IType::toString).collect(Collectors.joining(", "));
     }
 
     /**
@@ -910,7 +962,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             }
             final StringBuilder message = new StringBuilder(e.getMessage());
             for (NeededInstance outer = needed.neededBy(); outer != null; outer = outer.neededBy()) {
-                message.append(instanceSuffix(outer.identity().name(), outer.typeArguments()));
+                message.append(instanceSuffix(outer.identity().fullName(), outer.typeArguments()));
             }
             throw new IllegalArgumentException(message.toString(), e);
         } finally {
@@ -926,7 +978,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     private static String startOfChain(@Nonnull final NeededInstance deepest) {
         final Deque<String> names = new ArrayDeque<>();
         for (NeededInstance instance = deepest; instance != null; instance = instance.neededBy()) {
-            names.push(instanceName(instance.identity().name(), instance.typeArguments()));
+            names.push(instanceName(instance.identity().fullName(), instance.typeArguments()));
         }
         final String shown = names.stream().limit(INSTANTIATION_LIMIT_SHOWN).collect(Collectors.joining("; "));
         return names.size() > INSTANTIATION_LIMIT_SHOWN ? shown + "; …" : shown;
@@ -1390,8 +1442,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             if (!byReference) {
                 throw e;
             }
-            throw new IllegalArgumentException(e.getMessage() + " (in the body of " + pending.signature.name() + ")",
-                    e);
+            throw new IllegalArgumentException(e.getMessage() + " (in the body of " + pending.signature.fullName()
+                    + ")", e);
         } finally {
             scope = caller;
             probe = callerProbe;
@@ -1404,11 +1456,12 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      * the declaration of its signature, see {@link PendingFunction}.
      */
     private static void define(@Nonnull final PendingFunction pending, @Nonnull final IFunctionFragment defined) {
-        final String name = pending.declared.name();
         if (pending.variant == null) {
-            ((Scope.FunctionBinding)pending.declaringScope.lookupFunction(name).orElseThrow()).define(defined);
+            ((Scope.FunctionBinding)pending.declaringScope.declaredFunction(pending.declared.name(),
+                    IFunctionFragment.labels(pending.declared.parameters())).orElseThrow()).define(defined);
         } else {
-            pending.declaringScope.overloadedFunction(name).orElseThrow().replaceVariant(pending.declared, defined);
+            pending.declaringScope.overloadedFunction(pending.variant.overloadedFunction()).orElseThrow()
+                    .replaceVariant(pending.declared, defined);
         }
     }
 
@@ -1820,7 +1873,9 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      * one, is the context of the expression: the type stated for a variable, the type of a parameter, or the result
      * type of a body. It is the context of the last postfix, the one whose result the expression is. If the primary
      * expression and the first postfixes are a qualified name of a function of a module, {@code scan.foo(x)}, the
-     * postfix that names the function calls it or refers to it, see {@link #memberName}.
+     * postfix that names the function calls it or refers to it, see {@link #memberName}. If the primary expression is
+     * a name of functions, a call after it chooses one of them by its labels, see {@link #chooseFunction}, and labels
+     * without arguments after it name one of them, {@code f(x:)}, see {@link #labeledFunction}.
      *
      * @param postfixes the postfixes, of the {@code postfix} or the {@code conditionPostfix} rule
      * @param mismatch the message of the exception if the expression cannot have the expected type
@@ -1837,7 +1892,31 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         // what a postfix applies to has no context of its own: its type follows from the call
         Inferred expression;
         int next;
-        if (member == null) {
+        final Scope.FunctionsBinding functions = member == null ? functionsOf(primary) : null;
+        if (functions != null) {
+            final List<IType> typeArguments =
+                    optionalTypeArguments(((FrlIrParser.NameExpressionContext)primary).typeArguments());
+            final ParseTree first = postfixes.get(0);
+            final FrlIrParser.FunctionLabelsContext labels = first instanceof FrlIrParser.CallPostfixContext call
+                    ? call.callArguments().functionLabels()
+                    : null;
+            if (labels == null) {
+                final List<CallArgument> arguments = callArgumentsOf(first);
+                expression = reference(arguments == null
+                        ? onlyFunction(functions)
+                        : chooseFunction(functions, arguments, false), typeArguments);
+                next = 0;
+            } else {
+                // f(x:) names one function of the name by its full name; as in Swift, it is a function value, whose
+                // call has no labels
+                final Inferred reference = reference(labeledFunction(functions, labels), typeArguments);
+                expression = new Inferred(reference.type(), reference.builder());
+                if (last == 0 && expected != null) {
+                    inference().requireSubtype(expression.type(), expected, mismatch);
+                }
+                next = 1;
+            }
+        } else if (member == null) {
             expression = new ExpressionInferenceVisitor(null, mismatch).visit(primary);
             next = 0;
         } else {
@@ -1850,6 +1929,37 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                     .visit(postfixes.get(i));
         }
         return expression;
+    }
+
+    /**
+     * Returns the functions of the name that a primary expression is, if it is the name of functions in scope, see
+     * {@link Scope.FunctionsBinding}.
+     *
+     * @return the functions of the name, or {@code null} if the primary expression is not the name of functions
+     */
+    @Nullable
+    private Scope.FunctionsBinding functionsOf(@Nonnull final FrlIrParser.PrimaryExpressionContext primary) {
+        if (!(primary instanceof FrlIrParser.NameExpressionContext nameExpression)) {
+            return null;
+        }
+        return scope.lookupValue(name(nameExpression.identifier())).orElse(null) instanceof Scope.FunctionsBinding
+                functions ? functions : null;
+    }
+
+    /**
+     * Returns the arguments of a postfix that is a call, of the {@code postfix} or the {@code conditionPostfix} rule.
+     *
+     * @return the arguments, or {@code null} if the postfix is not a call
+     */
+    @Nullable
+    private List<CallArgument> callArgumentsOf(@Nonnull final ParseTree postfix) {
+        if (postfix instanceof FrlIrParser.CallPostfixContext call) {
+            return callArguments(call.callArguments());
+        }
+        if (postfix instanceof FrlIrParser.ConditionCallPostfixContext call) {
+            return callArguments(call.arguments());
+        }
+        return null;
     }
 
     /**
@@ -2020,12 +2130,140 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     }
 
     /**
+     * Chooses the function that a call calls among the functions of its name, before inference, as Swift does: by the
+     * labels and the number of its arguments, see {@link #fits}. A name of one function needs no choice: the call
+     * calls that function, and a wrong label fails in the check of the labels, see {@link #checkLabels}. A dot call
+     * calls only a function whose first parameter has no label, see {@link #DOT_CALL_LABEL}.
+     *
+     * <p>Example: with {@code func f(x: int) -> int} and {@code func f(y: int) -> int}, {@code f(y: 1)} calls the
+     * second function, and {@code f(1)} fits neither.</p>
+     *
+     * @param functions the functions of the name that the call names
+     * @param arguments the arguments of the call, without the value before the dot of a dot call
+     * @param isDotCall whether the call is a dot call, whose first argument is the value before the dot
+     * @return the function
+     * @throws IllegalArgumentException if no function or more than one function of the name fits the call
+     */
+    @Nonnull
+    private static Scope.CalleeBinding chooseFunction(@Nonnull final Scope.FunctionsBinding functions,
+                                                      @Nonnull final List<CallArgument> arguments,
+                                                      final boolean isDotCall) {
+        final ImmutableList<Scope.CalleeBinding> candidates = functions.functions();
+        if (candidates.size() == 1) {
+            final Scope.CalleeBinding function = candidates.get(0);
+            Preconditions.checkArgument(!isDotCall || !hasLabeledFirstParameter(function), DOT_CALL_LABEL);
+            return function;
+        }
+        final ImmutableList<Scope.CalleeBinding> fitting = candidates.stream()
+                .filter(function -> fits(function.parameters(), arguments, isDotCall, true))
+                .collect(ImmutableList.toImmutableList());
+        if (fitting.size() == 1) {
+            return fitting.get(0);
+        }
+        if (!fitting.isEmpty()) {
+            throw new IllegalArgumentException(AMBIGUOUS_CALL + fullNames(fitting));
+        }
+        // a function that fits but for the label of its first parameter cannot take the value before a dot
+        Preconditions.checkArgument(!isDotCall || candidates.stream()
+                .noneMatch(function -> fits(function.parameters(), arguments, true, false)), DOT_CALL_LABEL);
+        throw new IllegalArgumentException(NO_FUNCTION_FITS + fullNames(candidates));
+    }
+
+    /**
+     * Returns whether the parameters of a function fit the arguments of a call by their labels and their number: each
+     * argument has the label of its parameter, and no label if the parameter has none. A trailing closure fits the last
+     * parameter, whatever its label, if the type of the parameter is a function type or a type parameter, as in Swift.
+     * The value before the dot of a dot call is the first argument, which fits a first parameter without a label.
+     *
+     * @param arguments the arguments of the call, without the value before the dot of a dot call
+     * @param isDotCall whether the call is a dot call
+     * @param checkFirstLabel whether the first parameter of a dot call must have no label
+     */
+    private static boolean fits(@Nonnull final List<IFunctionDefinitionFragment.Parameter> parameters,
+                                @Nonnull final List<CallArgument> arguments, final boolean isDotCall,
+                                final boolean checkFirstLabel) {
+        final int offset = isDotCall ? 1 : 0;
+        if (parameters.size() != arguments.size() + offset
+                || isDotCall && checkFirstLabel && parameters.get(0).label().isPresent()) {
+            return false;
+        }
+        for (int i = 0; i < arguments.size(); i++) {
+            final CallArgument argument = arguments.get(i);
+            final IFunctionDefinitionFragment.Parameter parameter = parameters.get(i + offset);
+            final boolean fitsParameter = argument.isTrailingClosure()
+                    ? parameter.type() instanceof IFunctionType || parameter.type() instanceof IGenericType
+                    : Objects.equals(argument.label(), parameter.label().orElse(null));
+            if (!fitsParameter) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Returns whether the first parameter of a function has a label, which a dot call cannot give, see
+     * {@link #DOT_CALL_LABEL}. A function without parameters has none.
+     */
+    private static boolean hasLabeledFirstParameter(@Nonnull final Scope.CalleeBinding function) {
+        return !function.parameters().isEmpty() && function.parameters().get(0).label().isPresent();
+    }
+
+    /**
+     * Returns the function that a name without labels names as a value: the only function of the name. As in Swift, a
+     * reference to one of several functions of a name needs its full name, {@code f(x:)}, see {@link #labeledFunction}.
+     *
+     * @param functions the functions of the name
+     * @return the function
+     * @throws IllegalArgumentException if the name has more than one function
+     */
+    @Nonnull
+    private static Scope.CalleeBinding onlyFunction(@Nonnull final Scope.FunctionsBinding functions) {
+        final ImmutableList<Scope.CalleeBinding> candidates = functions.functions();
+        if (candidates.size() != 1) {
+            throw new IllegalArgumentException(AMBIGUOUS_REFERENCE + fullNames(candidates));
+        }
+        return candidates.get(0);
+    }
+
+    /**
+     * Returns the function of a name that a full name names, {@code f(x:)}, see {@code functionLabels} in the grammar:
+     * the function whose parameters have these labels. The label {@code _} without backticks stands for a parameter
+     * without a label.
+     *
+     * @param functions the functions of the name
+     * @param ctx the labels after the name
+     * @return the function
+     * @throws IllegalArgumentException if no function of the name has these labels
+     */
+    @Nonnull
+    private static Scope.CalleeBinding labeledFunction(@Nonnull final Scope.FunctionsBinding functions,
+                                                       @Nonnull final FrlIrParser.FunctionLabelsContext ctx) {
+        final ImmutableList<String> labels = ctx.identifier()
+                .stream()
+                .map(label -> isNoLabel(label) ? IFunctionFragment.NO_LABEL : IFunctionFragment.writeLabel(name(label)))
+                .collect(ImmutableList.toImmutableList());
+        return functions.function(labels).orElseThrow(() -> new IllegalArgumentException(NO_SUCH_FULL_NAME
+                + IFunctionFragment.fullName(functions.name(), labels) + "; the functions of its name are "
+                + fullNames(functions.functions())));
+    }
+
+    /**
+     * Returns the full names of functions for a message, see {@link IFunctionFragment#fullName(String, List)}.
+     */
+    @Nonnull
+    private static String fullNames(@Nonnull final List<Scope.CalleeBinding> functions) {
+        return functions.stream().map(Scope.CalleeBinding::fullName).collect(Collectors.joining(", "));
+    }
+
+    /**
      * Returns the arguments of a call: those between the parentheses, if there are parentheses, followed by the
      * trailing closure, if there is one. Each argument is inferred with the type of its parameter as its context, so a
      * trailing closure, like every closure, has that type before its body is inferred.
      */
     @Nonnull
     private ImmutableList<CallArgument> callArguments(@Nonnull final FrlIrParser.CallArgumentsContext ctx) {
+        // the labels of a function name, f(x:), follow only a name of functions, see infer
+        Preconditions.checkArgument(ctx.functionLabels() == null, LABELS_PLACE);
         final ImmutableList.Builder<CallArgument> arguments = ImmutableList.builder();
         if (ctx.arguments() != null) {
             arguments.addAll(callArguments(ctx.arguments()));
@@ -2132,7 +2370,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             return instanceReference(pending.template, typeArguments, type);
         }
         final IFunctionIdentityFragment identity = IFunctionIdentityFragment.of(pending.signature.module(),
-                function.name(), function.variant()
+                function.name(), function.parameters(), function.variant()
                         .map(IOverloadedFunctionFragment.Variant::typeArguments)
                         .orElse(ImmutableList.of()));
         return new IFunctionReferenceFragment(identity, function.typeParameters(), function.parameters(),
@@ -3713,8 +3951,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                 return requireSubtypeOfExpected(
                         new Inferred(type, () -> new IVariableReferenceFragment(name, TypeInference.resolve(type))));
             }
-            return requireSubtypeOfExpected(
-                    reference((Scope.CalleeBinding)binding, optionalTypeArguments(ctx.typeArguments())));
+            return requireSubtypeOfExpected(reference(onlyFunction((Scope.FunctionsBinding)binding),
+                    optionalTypeArguments(ctx.typeArguments())));
         }
 
         @Nonnull
@@ -4449,8 +4687,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
          * Infers a dot call, {@code x.f(1)}, which calls the function {@code f} with {@code x} as its first argument. The
          * name is looked up among the functions only, so that a variable of the name does not hide the function.
          * {@code x} is inferred before the function is known, so its type gets no context from the function's first
-         * parameter until it is unified with that parameter. The first argument has no label, also if the first
-         * parameter has a label. The other arguments have the labels of the other parameters.
+         * parameter until it is unified with that parameter. The first argument has no label, so the first parameter
+         * must have none, see {@link #DOT_CALL_LABEL}. The other arguments have the labels of the other parameters.
          *
          * @param typeArguments the type arguments after the name of the function, or {@code null} if there are none
          * @param arguments the arguments after the first one, in order
@@ -4459,9 +4697,10 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         private Inferred dotCall(@Nonnull final FrlIrParser.NameAfterDotContext function,
                                  @Nullable final FrlIrParser.TypeArgumentsContext typeArguments,
                                  @Nonnull final List<CallArgument> arguments) {
-            final Scope.CalleeBinding binding = scope.lookupFunction(name(function))
+            final Scope.FunctionsBinding functions = scope.lookupFunction(name(function))
                     .orElseThrow(() -> new IllegalArgumentException("unknown function"));
-            final Inferred callee = reference(binding, optionalTypeArguments(typeArguments));
+            final Inferred callee = reference(chooseFunction(functions, arguments, true),
+                    optionalTypeArguments(typeArguments));
             // a reference to a declared function has the parameters of the function
             final List<IFunctionDefinitionFragment.Parameter> parameters = Objects.requireNonNull(callee.parameters());
             checkLabels(parameters.isEmpty() ? parameters : parameters.subList(1, parameters.size()), arguments);
@@ -4521,6 +4760,13 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         @Nonnull
         @Override
         public Inferred visitDotCallPostfix(@Nonnull final FrlIrParser.DotCallPostfixContext ctx) {
+            final FrlIrParser.FunctionLabelsContext labels = ctx.callArguments().functionLabels();
+            if (labels != null) {
+                // scan.f(x:) names a function of the module by its full name, a function value
+                final Inferred reference = reference(labeledFunction(members(ctx.nameAfterDot()), labels),
+                        optionalTypeArguments(ctx.typeArguments()));
+                return expected(new Inferred(reference.type(), reference.builder()));
+            }
             return memberCall(ctx.nameAfterDot(), ctx.typeArguments(), callArguments(ctx.callArguments()));
         }
 
@@ -4538,11 +4784,18 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
 
         /**
          * Infers a reference to a function of the module. If the context requires a type, the reference must have
-         * it, as a reference by a simple name must.
+         * it, as a reference by a simple name must. The name must have one function, see {@link #onlyFunction}.
          */
         @Nonnull
         private Inferred memberReference(@Nonnull final FrlIrParser.NameAfterDotContext name) {
-            final Inferred reference = reference(member(name), null);
+            return expected(reference(onlyFunction(members(name)), null));
+        }
+
+        /**
+         * Requires the type of a reference to be a subtype of the type that the context requires, if it requires one.
+         */
+        @Nonnull
+        private Inferred expected(@Nonnull final Inferred reference) {
             if (expected != null) {
                 inference().requireSubtype(reference.type(), expected, mismatch);
             }
@@ -4559,14 +4812,15 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         private Inferred memberCall(@Nonnull final FrlIrParser.NameAfterDotContext name,
                                     @Nullable final FrlIrParser.TypeArgumentsContext typeArguments,
                                     @Nonnull final List<CallArgument> arguments) {
-            final Inferred callee = reference(member(name), optionalTypeArguments(typeArguments));
+            final Inferred callee = reference(chooseFunction(members(name), arguments, false),
+                    optionalTypeArguments(typeArguments));
             checkLabels(callee.parameters(), arguments);
             return inferCall(callee, arguments, expected, mismatch);
         }
 
         @Nonnull
-        private Scope.CalleeBinding member(@Nonnull final FrlIrParser.NameAfterDotContext name) {
-            return module.memberFunction(name(name)).orElseThrow(() -> new IllegalArgumentException(NO_SUCH_MEMBER));
+        private Scope.FunctionsBinding members(@Nonnull final FrlIrParser.NameAfterDotContext name) {
+            return module.memberFunctions(name(name)).orElseThrow(() -> new IllegalArgumentException(NO_SUCH_MEMBER));
         }
     }
 
@@ -4705,6 +4959,15 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     private record Signature(@Nonnull String name, @Nonnull ImmutableList<IGenericType> typeParameters,
                              @Nonnull ImmutableList<IFunctionDefinitionFragment.Parameter> parameters,
                              @Nonnull IType resultType, @Nullable IModuleFragment module) {
+        /**
+         * Returns the full name of the function, for a message, see {@link IFunctionFragment#fullName(String, List)}.
+         *
+         * @return the name and the labels of the parameters
+         */
+        @Nonnull
+        String fullName() {
+            return IFunctionFragment.fullName(name, IFunctionFragment.labels(parameters));
+        }
     }
 
     /**

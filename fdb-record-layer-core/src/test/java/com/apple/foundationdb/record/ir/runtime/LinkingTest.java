@@ -115,6 +115,33 @@ class LinkingTest {
     }
 
     @Test
+    void linkFunctionsOfOneNameWithOwnMethodsCallTheirMethods() {
+        // two functions of one name differ in their labels, and each names its own Java method
+        final ExecutableProgram program = link(PACKAGE + """
+                @java(method: "sizeOfInt") extern func size(_ a: int) -> int
+                @java(method: "sizeOfString") extern func size(text a: string) -> int
+                let a = size(1)
+                let b = size(text: "b")""");
+        assertThat(((TestExterns.Named)program.callSite(callee(program, 0))).initializer()).isEqualTo("sizeOfInt");
+        assertThat(((TestExterns.Named)program.callSite(callee(program, 1))).initializer())
+                .isEqualTo("sizeOfString");
+    }
+
+    @Test
+    void linkFunctionsOfOneNameWithOneMethodFails() {
+        // without @java(method: …), both functions of the name size call the Java method size; the variants of one
+        // overloaded function share their method, see linkVariantNamesItsOwnInitializer
+        assertThatThrownBy(() -> link(PACKAGE + """
+                extern func size(_ a: int) -> int
+                extern func size(text a: string) -> int
+                let a = size(1)
+                let b = size(text: "b")"""))
+                .isInstanceOf(FrlIrLinkingException.class)
+                .hasMessageStartingWith("two extern functions that are not variants of one overloaded function call "
+                        + "the same Java method; @java(method: …) names a method for each of them");
+    }
+
+    @Test
     void linkRegistersRecordAndEnumTypes() {
         final ExecutableProgram program = link("""
                 typealias color = enum<RED = 0, GREEN = 1>

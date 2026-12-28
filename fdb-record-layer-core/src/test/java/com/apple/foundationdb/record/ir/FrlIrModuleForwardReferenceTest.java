@@ -128,7 +128,7 @@ class FrlIrModuleForwardReferenceTest {
         final IProgramFragment program = parseProgram(module + "let n = m.a(1)");
         assertThatThrownBy(() -> Lowering.lower(program))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("the recursion a for int calls b for int calls a for int" + RECURSION_END);
+                .hasMessage("the recursion a(_:) for int calls b(_:) for int calls a(_:) for int" + RECURSION_END);
     }
 
     @Test
@@ -210,7 +210,7 @@ class FrlIrModuleForwardReferenceTest {
                 }"""))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("the expression of a let must be of the type stated for the variable or of a subtype of it "
-                        + "(in the body of g)");
+                        + "(in the body of g(_:))");
     }
 
     @Test
@@ -224,14 +224,14 @@ class FrlIrModuleForwardReferenceTest {
                 let y = m.f(1)""");
         assertThatThrownBy(() -> Lowering.lower(cycle))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("the recursion f calls g calls f" + RECURSION_END);
+                .hasMessage("the recursion f(_:) calls g(_:) calls f(_:)" + RECURSION_END);
         final IProgramFragment itself = parseProgram("""
                 module m {
                     func f(_ x: int) -> int { f(x) }
                 }""");
         assertThatThrownBy(() -> Lowering.lower(itself))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("the recursion f calls f" + RECURSION_END);
+                .hasMessage("the recursion f(_:) calls f(_:)" + RECURSION_END);
     }
 
     @Nonnull

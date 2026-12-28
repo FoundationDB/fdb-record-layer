@@ -210,7 +210,7 @@ class FrlIrPackParsingTest {
                 pairs((a: 1, b: 2), (c: 3))"""))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("the records of a pack loop must have the same number of fields (in the instance of "
-                        + "pairs for record<a: int, b: int>, record<c: int>)");
+                        + "pairs(_:_:) for record<a: int, b: int>, record<c: int>)");
     }
 
     @Test

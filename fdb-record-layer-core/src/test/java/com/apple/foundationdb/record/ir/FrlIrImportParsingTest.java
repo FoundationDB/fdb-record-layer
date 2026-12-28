@@ -244,12 +244,13 @@ class FrlIrImportParsingTest {
             // a block before an import does not see what it imports
             "module a {\n    extern type range\n}\nmodule b {\n    extern func f(r: range)\n}\nimport a.range",
             // an imported name is a name of the top level, so it clashes with a declaration of the name, before or
-            // after it, with another import of the name, and with a module of the name
+            // after it, with another import of the name, and with a module of the name; a function clashes with a
+            // function of the same full name, the name with the labels
             SCAN + "extern type range\nimport com.apple.scan.range",
-            SCAN + "func range() { }\nimport com.apple.scan.range",
+            SCAN + "func range(low: int, high: int) { }\nimport com.apple.scan.range",
             SCAN + "import com.apple.scan.range\nlet range = 1",
             SCAN + "import com.apple.scan.range\nimport com.apple.scan.range",
-            SCAN + "extern func count()\nimport com.apple.scan.*",
+            SCAN + "extern func count(r: int)\nimport com.apple.scan.*",
             SCAN + "module count { }\nimport com.apple.scan.count",
             SCAN + "import com.apple.scan.count\nmodule count { }",
             "module scan {\n    extern func scan()\n}\nimport scan.scan",

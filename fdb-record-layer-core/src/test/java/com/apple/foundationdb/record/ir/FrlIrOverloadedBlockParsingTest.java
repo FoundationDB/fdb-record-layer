@@ -130,7 +130,7 @@ class FrlIrOverloadedBlockParsingTest {
                 let y = h(1)""");
         assertThatThrownBy(() -> Lowering.lower(program))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("the recursion h<int> calls h<bigint> calls h<int>" + RECURSION_END);
+                .hasMessage("the recursion h<int>(_:) calls h<bigint>(_:) calls h<int>(_:)" + RECURSION_END);
     }
 
     @Test

@@ -21,6 +21,7 @@
 package com.apple.foundationdb.record.ir;
 
 import com.apple.foundationdb.record.ir.fragments.IExternType;
+import com.apple.foundationdb.record.ir.fragments.IFunctionDefinitionFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionType;
 import com.apple.foundationdb.record.ir.fragments.IGenericType;
@@ -132,6 +133,13 @@ final class Scope {
      */
     @Nonnull
     static final String TYPE_ALIAS_CYCLE = "a type alias cannot contain itself, also not through other aliases";
+
+    /**
+     * The message of the exception if a scope declares a name twice: two variables, a variable and a function, or two
+     * types of the name. Functions of a name can differ in their labels, see {@link FunctionsBinding}.
+     */
+    @Nonnull
+    private static final String NAME_DECLARED_TWICE = "a name can be declared only once in a scope";
 
     /**
      * The message of the exception if a module and a type, a function, or a variable at the top level of a program
@@ -820,18 +828,18 @@ final class Scope {
             return;
         }
         final Optional<NamedType> type = module.memberType(member);
-        final Optional<CalleeBinding> function = module.memberFunction(member);
-        Preconditions.checkArgument(type.isPresent() || function.isPresent(), IMPORT_MEMBER);
+        final Optional<FunctionsBinding> functions = module.memberFunctions(member);
+        Preconditions.checkArgument(type.isPresent() || functions.isPresent(), IMPORT_MEMBER);
         type.ifPresent(memberType -> declareNamedType(name, memberType));
-        function.ifPresent(memberFunction -> {
-            declare(name, memberFunction);
+        functions.ifPresent(memberFunctions -> memberFunctions.functions().forEach(memberFunction -> {
+            declareCallee(name, memberFunction);
             // a symbolic operator keeps its symbol, which a renaming does not change
             module.symbolicOperators.forEach((symbol, callee) -> {
                 if (callee.equals(memberFunction)) {
                     declareSymbolicOperator(symbol, memberFunction);
                 }
             });
-        });
+        }));
         qualifiedModules.putIfAbsent(module.module().fullyQualifiedName(), module);
     }
 
@@ -970,16 +978,17 @@ final class Scope {
 
     /**
      * Declares a function in this scope. A function is declared once its definition is built, so that a reference to it
-     * can refer to the definition; its body therefore cannot call it.
+     * can refer to the definition; its body therefore cannot call it. The scope can declare other functions of the name
+     * with other labels, see {@link FunctionsBinding}.
      *
-     * @param function the definition or declaration of the function, whose name this scope must not declare yet, and
-     *        the outermost scope not as a module
+     * @param function the definition or declaration of the function, whose name this scope must not declare as a
+     *        variable, nor as a function with the same labels, and the outermost scope not as a module
      * @return the binding of the function
      */
     @Nonnull
     FunctionBinding declareFunction(@Nonnull final IFunctionFragment function) {
         final FunctionBinding binding = new FunctionBinding(function);
-        declare(function.name(), binding);
+        declareCallee(function.name(), binding);
         return binding;
     }
 
@@ -997,27 +1006,40 @@ final class Scope {
     OverloadedFunctionBinding declareOverloadedFunction(@Nonnull final IOverloadedFunctionFragment function) {
         Preconditions.checkArgument(isTopLevelOrModule(), OVERLOADED_FUNCTION_PLACE);
         final OverloadedFunctionBinding binding = new OverloadedFunctionBinding(function);
-        declare(function.name(), binding);
+        declareCallee(function.name(), binding);
         return binding;
     }
 
     /**
-     * Returns the overloaded function of the given name that this scope declares. Only in that scope can a variant of
-     * the function be declared. The scope of a statement looks in the scope that encloses it, which its declarations
-     * go to.
+     * Returns the function of the given name and labels that this scope declares, also an overloaded one. The scope of
+     * a statement looks in the scope that encloses it, which its declarations go to.
      *
-     * @param name the name of the overloaded function
-     * @return the overloaded function, or empty if this scope declares no overloaded function of this name
+     * @param name the name of the function
+     * @param labels the labels of its parameters, see {@link IFunctionFragment#labels}
+     * @return the function, or empty if this scope declares no function of this name and these labels
      */
     @Nonnull
-    Optional<OverloadedFunctionBinding> overloadedFunction(@Nonnull final String name) {
+    Optional<CalleeBinding> declaredFunction(@Nonnull final String name, @Nonnull final List<String> labels) {
         if (isStatement) {
             // the scope of a statement always has an enclosing scope
-            return Objects.requireNonNull(enclosing).overloadedFunction(name);
+            return Objects.requireNonNull(enclosing).declaredFunction(name, labels);
         }
-        return values.get(name) instanceof OverloadedFunctionBinding function
-                ? Optional.of(function)
-                : Optional.empty();
+        return values.get(name) instanceof FunctionsBinding functions ? functions.function(labels) : Optional.empty();
+    }
+
+    /**
+     * Returns the binding of an overloaded function that this scope declares. Only in that scope can a variant of the
+     * function be declared.
+     *
+     * @param function the overloaded function
+     * @return the binding, or empty if this scope does not declare the overloaded function
+     */
+    @Nonnull
+    Optional<OverloadedFunctionBinding> overloadedFunction(@Nonnull final IOverloadedFunctionFragment function) {
+        return declaredFunction(function.name(), IFunctionFragment.labels(function.parameters()))
+                .filter(OverloadedFunctionBinding.class::isInstance)
+                .map(OverloadedFunctionBinding.class::cast)
+                .filter(binding -> binding.function().equals(function));
     }
 
     /**
@@ -1032,8 +1054,7 @@ final class Scope {
         final IOverloadedFunctionFragment overloadedFunction = variant.variant()
                 .orElseThrow(() -> new IllegalArgumentException("only a variant can be declared as a variant"))
                 .overloadedFunction();
-        overloadedFunction(variant.name())
-                .filter(function -> function.function().equals(overloadedFunction))
+        overloadedFunction(overloadedFunction)
                 .orElseThrow(() -> new IllegalArgumentException("the scope of an overloaded function declares its "
                         + "variants"))
                 .addVariant(variant);
@@ -1079,8 +1100,24 @@ final class Scope {
             return;
         }
         checkNoModuleNamed(name);
-        Preconditions.checkArgument(values.putIfAbsent(name, binding) == null,
-                "a name can be declared only once in a scope");
+        Preconditions.checkArgument(values.putIfAbsent(name, binding) == null, NAME_DECLARED_TWICE);
+    }
+
+    /**
+     * Declares a function or an overloaded function in this scope among the functions of its name, see
+     * {@link FunctionsBinding}. A variable of the name in this scope is an error, and so is a function of the name with
+     * the same labels.
+     */
+    private void declareCallee(@Nonnull final String name, @Nonnull final CalleeBinding callee) {
+        if (isStatement) {
+            // the scope of a statement always has an enclosing scope
+            Objects.requireNonNull(enclosing).declareCallee(name, callee);
+            return;
+        }
+        checkNoModuleNamed(name);
+        final Binding binding = values.computeIfAbsent(name, FunctionsBinding::new);
+        Preconditions.checkArgument(binding instanceof FunctionsBinding, NAME_DECLARED_TWICE);
+        ((FunctionsBinding)binding).add(callee);
     }
 
     /**
@@ -1251,31 +1288,103 @@ final class Scope {
     }
 
     /**
-     * Returns the function of the given name that is declared in this scope or, if there is none, in the nearest
-     * enclosing scope that declares one. Unlike {@link #lookupValue}, the lookup skips variables of the name: a dot call,
-     * {@code x.f(1)}, calls a function, so a variable {@code f} must not hide the function there.
+     * Returns the functions of the given name that this scope declares or, if it declares none, the nearest enclosing
+     * scope that declares functions of the name. Unlike {@link #lookupValue}, the lookup skips variables of the name: a
+     * dot call, {@code x.f(1)}, calls a function, so a variable {@code f} must not hide the function there.
      *
-     * @param name the name of the function
-     * @return the function, which can be overloaded, or empty if no function of this name is in scope
+     * @param name the name of the functions
+     * @return the functions of the name in that scope, or empty if no function of this name is in scope
      */
     @Nonnull
-    Optional<CalleeBinding> lookupFunction(@Nonnull final String name) {
-        if (values.get(name) instanceof CalleeBinding function) {
-            return Optional.of(function);
+    Optional<FunctionsBinding> lookupFunction(@Nonnull final String name) {
+        if (values.get(name) instanceof FunctionsBinding functions) {
+            return Optional.of(functions);
         }
         return enclosing == null ? Optional.empty() : enclosing.lookupFunction(name);
     }
 
     /**
-     * What the name of a value stands for: a variable or a function, which can be overloaded.
+     * What the name of a value stands for in a scope: a variable, or the functions of the name, see
+     * {@link FunctionsBinding}.
      */
-    sealed interface Binding permits VariableBinding, CalleeBinding {
+    sealed interface Binding permits VariableBinding, FunctionsBinding {
     }
 
     /**
-     * What a call can name: a function, or an overloaded function, whose call calls one of its variants.
+     * What a call can call: a function, or an overloaded function, whose call calls one of its variants.
      */
-    sealed interface CalleeBinding extends Binding permits FunctionBinding, OverloadedFunctionBinding {
+    sealed interface CalleeBinding permits FunctionBinding, OverloadedFunctionBinding {
+        /**
+         * Returns the parameters of the function, with their labels.
+         *
+         * @return the parameters in order
+         */
+        @Nonnull
+        List<IFunctionDefinitionFragment.Parameter> parameters();
+
+        /**
+         * Returns the full name of the function, see {@link IFunctionFragment#fullName(String, List)}.
+         *
+         * @return the name and the labels of the function, as in {@code f(x:)}
+         */
+        @Nonnull
+        String fullName();
+    }
+
+    /**
+     * The functions of one name that a scope declares, also overloaded ones, by the labels of their parameters, see
+     * {@link IFunctionFragment#labels}. As in Swift, a scope can declare several functions of a name if their labels
+     * differ, so their full names differ: {@code f(x:)} and {@code f(y:)}. A call chooses one of them by its labels and
+     * the number of its arguments, see {@code FrlIrFragmentVisitor}. The nearest scope that declares functions of the
+     * name gives all of them, so these functions hide the functions of the name in the scopes around it. The functions
+     * are added as the statements of the scope are inferred, so the binding is a mutable part of the scope.
+     */
+    static final class FunctionsBinding implements Binding {
+        @Nonnull
+        private final String name;
+        @Nonnull
+        private final Map<List<String>, CalleeBinding> functions = new LinkedHashMap<>();
+
+        private FunctionsBinding(@Nonnull final String name) {
+            this.name = name;
+        }
+
+        /**
+         * Returns the name of the functions.
+         *
+         * @return the name
+         */
+        @Nonnull
+        String name() {
+            return name;
+        }
+
+        /**
+         * Returns the functions of the name.
+         *
+         * @return the functions in the order of their declaration
+         */
+        @Nonnull
+        ImmutableList<CalleeBinding> functions() {
+            return ImmutableList.copyOf(functions.values());
+        }
+
+        /**
+         * Returns the function of the name whose parameters have the given labels.
+         *
+         * @param labels the labels, as {@link IFunctionFragment#labels} gives them
+         * @return the function, or empty if no function of the name has these labels
+         */
+        @Nonnull
+        Optional<CalleeBinding> function(@Nonnull final List<String> labels) {
+            return Optional.ofNullable(functions.get(labels));
+        }
+
+        private void add(@Nonnull final CalleeBinding function) {
+            Preconditions.checkArgument(
+                    functions.putIfAbsent(IFunctionFragment.labels(function.parameters()), function) == null,
+                    "a scope can declare a function of a name and of labels only once");
+        }
     }
 
     /**
@@ -1380,6 +1489,18 @@ final class Scope {
         IFunctionType type() {
             return function.type();
         }
+
+        @Nonnull
+        @Override
+        public List<IFunctionDefinitionFragment.Parameter> parameters() {
+            return function.parameters();
+        }
+
+        @Nonnull
+        @Override
+        public String fullName() {
+            return function.fullName();
+        }
     }
 
     /**
@@ -1395,6 +1516,18 @@ final class Scope {
 
         OverloadedFunctionBinding(@Nonnull final IOverloadedFunctionFragment function) {
             this.function = function;
+        }
+
+        @Nonnull
+        @Override
+        public List<IFunctionDefinitionFragment.Parameter> parameters() {
+            return function.parameters();
+        }
+
+        @Nonnull
+        @Override
+        public String fullName() {
+            return function.fullName();
         }
 
         /**
@@ -1504,15 +1637,15 @@ final class Scope {
         }
 
         /**
-         * Returns the function of the given name that is a member of the module, also an overloaded one.
+         * Returns the functions of the given name that are members of the module, also overloaded ones.
          *
-         * @param name the simple name of the member
-         * @return the function, or empty if the module has no function of this name
+         * @param name the simple name of the members
+         * @return the functions, or empty if the module has no function of this name
          */
         @Nonnull
-        Optional<CalleeBinding> memberFunction(@Nonnull final String name) {
+        Optional<FunctionsBinding> memberFunctions(@Nonnull final String name) {
             // the members of a module are types and functions, so its values are functions
-            return values.get(name) instanceof CalleeBinding function ? Optional.of(function) : Optional.empty();
+            return values.get(name) instanceof FunctionsBinding functions ? Optional.of(functions) : Optional.empty();
         }
     }
 

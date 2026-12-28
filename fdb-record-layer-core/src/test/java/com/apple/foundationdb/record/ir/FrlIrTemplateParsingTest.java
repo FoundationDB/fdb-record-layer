@@ -106,7 +106,7 @@ class FrlIrTemplateParsingTest {
         assertThatThrownBy(() -> parseProgram(SAME + "let x = same(1.5, 2.5)"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("no variant of the overloaded function fits the types of the call or the reference "
-                        + "(in the instance of same for double)");
+                        + "(in the instance of same(_:_:) for double)");
     }
 
     @Test

@@ -68,7 +68,7 @@ public final class Fetch {
 
     /**
      * Returns the call site of
-     * {@code fetch<K, R>(upstream: stream<K>, shape: meta<R>) -> stream<Try.of<R>>}. A call gives a stream that
+     * {@code fetch<K, R>(_ upstream: stream<K>, shape: meta<R>) -> stream<Try.of<R>>}. A call gives a stream that
      * reads nothing yet. Each cursor on the stream opens a cursor on the upstream, from the same continuation, and
      * loads the record of each of its keys:
      * <ol>

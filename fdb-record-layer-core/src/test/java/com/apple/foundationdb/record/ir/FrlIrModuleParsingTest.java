@@ -518,7 +518,7 @@ class FrlIrModuleParsingTest {
     @Test
     void parseProgramPostfixAfterFunctionOfModuleAppliesAsUsual() {
         final List<IStatementFragment> statements = parseProgram(SCAN + """
-                extern func size(r: scan.range) -> int
+                extern func size(_ r: scan.range) -> int
                 let n = scan.everything().size()""").statements();
         // after the function, a dot call calls a function that its simple name names, with the call as its receiver
         assertThat(statements.get(3)).isEqualTo(new ILetFragment("n", call((IFunctionFragment)statements.get(2),
@@ -528,7 +528,7 @@ class FrlIrModuleParsingTest {
     @Test
     void parseProgramFunctionDoesNotHideModuleInQualifiedName() {
         final List<IStatementFragment> statements = parseProgram(SCAN + """
-                extern func twice(f: () -> int) -> int
+                extern func twice(_ f: () -> int) -> int
                 func f() -> bigint {
                     func scan() -> int { 1 }
                     let one = scan()
@@ -568,7 +568,7 @@ class FrlIrModuleParsingTest {
     @Test
     void parseProgramVariableHidesModuleInQualifiedName() {
         final List<IStatementFragment> statements = parseProgram(SCAN + """
-                extern func count(x: int) -> int
+                extern func count(_ x: int) -> int
                 func f(scan: int) -> int {
                     return scan.count()
                 }""").statements();
