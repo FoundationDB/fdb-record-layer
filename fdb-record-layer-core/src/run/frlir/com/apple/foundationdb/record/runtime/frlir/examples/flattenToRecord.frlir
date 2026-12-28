@@ -1,0 +1,69 @@
+//
+// flattenToRecord.frlir
+//
+// This source file is part of the FoundationDB open source project
+//
+// Copyright 2015-2026 Apple Inc. and the FoundationDB project authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+
+package com.apple.foundationdb.record.runtime.frlir.examples
+
+import com.apple.foundationdb.record.runtime.frlir.Streams.explode
+
+//
+// A flatten that gives a record: a record of records of ints gives one record with all the ints, in order and with
+// their names. flatten(((a: 1, b: 2), (c: 3, d: 4), (e: 5))) gives (a: 1, b: 2, c: 3, d: 4, e: 5). The inner records
+// are the fields of the outer record, without names.
+//
+// The key of each variant binds one pack to the fields of each inner record, and the result type expands these packs in
+// order: for two inner records, the key record<record<repeat each F>, record<repeat each G>> binds F and G, and the
+// result type is record<repeat each F, repeat each G>. The record constructor #record(repeat each first, repeat each
+// second) gives the fields of both inner records. The fields of the result must have distinct names, so
+// flatten(((a: 1), (a: 2))) does not check.
+//
+// The version in flatten.frlir gives a stream, and it takes records that are nested to any depth, because each of its
+// variants has the result type stream<int>, whatever the nesting is. The type of a record depends on the nesting, and a
+// variant states its result type as a type over its own type parameters. A key can bind packs only to the fields of
+// records at fixed places, and a field without a name at a fixed place is a field of a fixed number of fields. So this
+// version has one variant for each number of inner records, and it flattens one level: an inner record that contains a
+// record keeps that record as a field.
+//
+overloaded func flatten<A>(_ x: A) {
+    // one inner record: its fields
+    variant<each F> <record<record<repeat each F>>> -> record<repeat each F> {
+        let first = x.0
+        return #record(repeat each first)
+    }
+
+    // two inner records: the fields of the first one, and then the fields of the second one
+    variant<each F, each G> <record<record<repeat each F>, record<repeat each G>>>
+            -> record<repeat each F, repeat each G> {
+        let first = x.0
+        let second = x.1
+        return #record(repeat each first, repeat each second)
+    }
+
+    // three inner records
+    variant<each F, each G, each H> <record<record<repeat each F>, record<repeat each G>, record<repeat each H>>>
+            -> record<repeat each F, repeat each G, repeat each H> {
+        let first = x.0
+        let second = x.1
+        let third = x.2
+        return #record(repeat each first, repeat each second, repeat each third)
+    }
+}
+
+// The result of the script: the ints of three inner records, as one record.
+explode([flatten(((a: 1, b: 2), (c: 3, d: 4), (e: 5)))])
