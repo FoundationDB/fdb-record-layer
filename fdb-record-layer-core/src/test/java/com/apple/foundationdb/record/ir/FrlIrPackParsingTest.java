@@ -97,6 +97,25 @@ class FrlIrPackParsingTest {
             }
             """;
 
+    /**
+     * An overloaded function with a variant for a record of one record, and a variant for a record of two records
+     * whose result type concatenates the packs of both records.
+     */
+    private static final String GROUPS = """
+            overloaded func flatten<A>(_ x: A) {
+                variant<each F> <record<record<repeat each F>>> -> record<repeat each F> {
+                    let first = x.0
+                    return #record(repeat each first)
+                }
+                variant<each F, each G> <record<record<repeat each F>, record<repeat each G>>>
+                        -> record<repeat each F, repeat each G> {
+                    let first = x.0
+                    let second = x.1
+                    return #record(repeat each first, repeat each second)
+                }
+            }
+            """;
+
     @Test
     void parseProgramFunctionWithPackIsTemplate() {
         final List<IStatementFragment> statements = parseProgram(COUNT).statements();
@@ -226,6 +245,38 @@ class FrlIrPackParsingTest {
         assertThatThrownBy(() -> parseProgram(CONCAT + "let r = concat((x: 1), (x: 2))"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("the fields of a record that expands packs must have distinct names and field numbers");
+    }
+
+    @Test
+    void parseProgramVariantNextToVariantWithConcatenation() {
+        // the call takes the variant for one record; the pattern instance of the other variant has a concatenation
+        // whose packs no choice binds, and the choice removes it, so that it does not stay deferred
+        final IProgramFragment program = parseProgram(GROUPS + "let r = flatten(#record((a: 1)))");
+        assertThat(letType(program, "r")).isEqualTo(new IRecordType(false, ImmutableList.of(
+                new IRecordType.Field(INT, Optional.of("a"), Optional.empty()))));
+    }
+
+    @Test
+    void parseProgramVariantWithConcatenationIsChosen() {
+        final IProgramFragment program = parseProgram(GROUPS + "let r = flatten(((a: 1), (b: \"s\")))");
+        assertThat(letType(program, "r")).isEqualTo(new IRecordType(false, ImmutableList.of(
+                new IRecordType.Field(INT, Optional.of("a"), Optional.empty()),
+                new IRecordType.Field(STRING, Optional.of("b"), Optional.empty()))));
+    }
+
+    @Test
+    void parseProgramDependentCallOfVariantWithConcatenation() {
+        // in the probe of the template, the call depends on F and G, so its choice gets no variant, and the
+        // concatenations of the pattern instances of both variants are removed
+        final IProgramFragment program = parseProgram(GROUPS + """
+                func pairs<each F, each G>(_ x: record<record<repeat each F>, record<repeat each G>>)
+                        -> record<repeat each F, repeat each G> {
+                    return flatten(x)
+                }
+                let r = pairs(((a: 1), (b: 2)))""");
+        assertThat(letType(program, "r")).isEqualTo(new IRecordType(false, ImmutableList.of(
+                new IRecordType.Field(INT, Optional.of("a"), Optional.empty()),
+                new IRecordType.Field(INT, Optional.of("b"), Optional.empty()))));
     }
 
     @Test

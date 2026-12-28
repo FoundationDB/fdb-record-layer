@@ -487,7 +487,8 @@ final class TypeInference {
     /**
      * Marks each open choice whose type arguments depend on a type parameter as dependent, see {@link #DEPENDENT}. No
      * variant can fit such a choice, since the key of a variant is concrete. So the choice gets no variant, and its
-     * result type becomes dependent.
+     * result type becomes dependent. The deferred concatenations of the pattern instances of its variants are removed,
+     * see {@link #dropConcatenationsOfOtherVariants}.
      */
     private void markDependentChoices() {
         for (final Choice choice : choices) {
@@ -495,6 +496,7 @@ final class TypeInference {
                 remember(() -> choice.isDependent = false);
                 choice.isDependent = true;
                 absorb(choice.resultType);
+                dropConcatenationsOfOtherVariants(choice, null);
             }
         }
     }
@@ -891,6 +893,9 @@ final class TypeInference {
      * Returns the terms of a variant with a pattern key for one choice: a new variable for each type parameter of the
      * variant, and the key and the result type with these variables in place of the type parameters, as for a
      * reference to a generic function, see {@link #instantiate}. A choice that takes the variant binds the variables.
+     * A type that expands a pack together with other fields or packs makes a deferred concatenation, see
+     * {@link #concatenation}. The pattern instance keeps these concatenations, so that a choice that does not take the
+     * variant can remove them, see {@link #dropConcatenationsOfOtherVariants}.
      *
      * <p>Example: for the variant {@code variant<T> <[T], [T]> -> int} of {@code compare}, the method makes
      * {@code vT}, and the terms are {@code [vT]}, {@code [vT]}, and {@code int}.</p>
@@ -899,11 +904,14 @@ final class TypeInference {
     private PatternInstance patternInstance(@Nonnull final IFunctionFragment variant) {
         final List<IGenericType> typeParameters = variant.typeParameters();
         final Map<String, Variable> substitution = substitution(typeParameters);
+        final int concatenationsBefore = deferredConcatenations.size();
         final ImmutableList<Term> terms = variantTypes(variant)
                 .stream()
                 .map(type -> toTerm(type, substitution))
                 .collect(ImmutableList.toImmutableList());
-        return new PatternInstance(terms, typeArguments(typeParameters, substitution));
+        final ImmutableList<DeferredConcatenation> concatenations = ImmutableList.copyOf(
+                deferredConcatenations.subList(concatenationsBefore, deferredConcatenations.size()));
+        return new PatternInstance(terms, typeArguments(typeParameters, substitution), concatenations);
     }
 
     /**
@@ -1396,7 +1404,8 @@ final class TypeInference {
 
     /**
      * Binds the terms of a choice to the types of a variant, which a trial unification found to fit, and records the
-     * variant as the choice.
+     * variant as the choice. The deferred concatenations of the pattern instances of the other variants are removed,
+     * see {@link #dropConcatenationsOfOtherVariants}.
      */
     private void commit(@Nonnull final Choice choice, @Nonnull final IFunctionFragment variant) {
         final List<Term> terms = choice.terms();
@@ -1408,6 +1417,44 @@ final class TypeInference {
         final IFunctionFragment previous = choice.chosen;
         remember(() -> choice.chosen = previous);
         choice.chosen = variant;
+        dropConcatenationsOfOtherVariants(choice, variant);
+    }
+
+    /**
+     * Removes the deferred concatenations of the pattern instances of the variants that a choice does not take, see
+     * {@link #patternInstance}: for a choice that takes a variant, those of the other variants, and for a dependent
+     * choice, those of all variants. Only a choice that takes a variant binds the variables of the pattern instance of
+     * that variant. So the packs of the other pattern instances get no fields, and their concatenations would stay
+     * deferred to the end of the statement, where a deferred concatenation is an error, see
+     * {@link #CONCATENATION_OPEN}. The trail records each removal, so that a trial can undo it.
+     *
+     * <p>Example: the block of {@code overloaded func flatten<A>(_ x: A)} has the variants
+     * {@code variant<each F> <record<record<repeat each F>>> -> record<repeat each F>} and
+     * {@code variant<each F, each G> <record<record<repeat each F>, record<repeat each G>>>
+     * -> record<repeat each F, repeat each G>}. A call with a record of one record takes the first variant, and the
+     * concatenation of {@code vF} and {@code vG} of the pattern instance of the second variant is removed.</p>
+     *
+     * @param taken the variant that the choice takes, or {@code null} for a dependent choice
+     */
+    private void dropConcatenationsOfOtherVariants(@Nonnull final Choice choice,
+                                                   @Nullable final IFunctionFragment taken) {
+        choice.patterns.forEach((variant, pattern) -> {
+            if (!variant.equals(taken)) {
+                pattern.concatenations().forEach(this::dropConcatenation);
+            }
+        });
+    }
+
+    /**
+     * Removes a concatenation from the deferred concatenations if it is there still, and records the removal on the
+     * trail. A concatenation whose packs have fields is not there any more, see {@link #checkDeferredConcatenations}.
+     */
+    private void dropConcatenation(@Nonnull final DeferredConcatenation concatenation) {
+        final int index = deferredConcatenations.indexOf(concatenation);
+        if (index >= 0) {
+            deferredConcatenations.remove(index);
+            remember(() -> deferredConcatenations.add(index, concatenation));
+        }
     }
 
     /**
@@ -3043,8 +3090,11 @@ final class TypeInference {
      * @param terms the terms of the key and of the result type, in the order of {@link Choice#terms()}
      * @param typeArguments the variables of the type parameters of the variant, in order, which become the type
      *        arguments of the reference once the choice takes the variant
+     * @param concatenations the deferred concatenations that the terms made, which a choice that does not take the
+     *        variant removes, see {@link TypeInference#dropConcatenationsOfOtherVariants}
      */
-    private record PatternInstance(@Nonnull ImmutableList<Term> terms, @Nonnull ImmutableList<Term> typeArguments) {
+    private record PatternInstance(@Nonnull ImmutableList<Term> terms, @Nonnull ImmutableList<Term> typeArguments,
+                                   @Nonnull ImmutableList<DeferredConcatenation> concatenations) {
     }
 
     /**
