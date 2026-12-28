@@ -1,0 +1,65 @@
+//
+// flatten.frlir
+//
+// This source file is part of the FoundationDB open source project
+//
+// Copyright 2015-2026 Apple Inc. and the FoundationDB project authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+
+package com.apple.foundationdb.record.runtime.frlir.examples
+
+//
+// A flatten of records that are nested to any depth: flatten gives the leaves of a record as a stream, in the order in
+// which they occur in the record. flatten((a: 1, b: (c: 2, d: (e: 3, f: 4)), g: 5)) gives 1, 2, 3, 4, 5. A leaf is an
+// int, so a record with a leaf of another type does not check: no variant of flatten takes a string.
+//
+// flatten is an overloaded function with a variant for a leaf and a variant for a record. The key of the variant for a
+// record is the pattern record<repeat each F>, so a call binds the pack F to the fields of the record. The pack loop
+// runs its block once for each field, and the block yields each leaf of flatten of the field. The call of flatten in
+// the block depends on the type of the field, so the variant is a template: the checker checks its body again for each
+// record type that a call needs, and in each template instance, the pack loop has one copy of its block for each
+// field. So the checker makes one template instance for each record type of the nesting, and no function calls itself
+// at run time.
+//
+// Each variant has the result type stream<int>, whatever the nesting is. A flatten that gives a flat record would need
+// a result type that depends on the nesting, record<int, int, int, int, int> for the record above. A variant states its
+// result type as a type over its own type parameters, and no such type can follow a nesting of any depth.
+//
+overloaded func flatten<A>(_ x: A) {
+    // a leaf: a stream of the leaf itself
+    variant <int> -> stream<int> {
+        stream {
+            yield x
+        }
+    }
+
+    // a record: the leaves of each field, in the order of the fields; a stop of the stream of a field stops this
+    // stream too, so that a resume continues in that field
+    variant<each F> <record<repeat each F>> -> stream<int> {
+        stream {
+            for field in repeat each x {
+                consume flatten(field) {
+                    case .value(leaf):
+                        yield leaf
+                    case .stopped(reason):
+                        yield break reason
+                }
+            }
+        }
+    }
+}
+
+// The result of the script: the leaves of a record of three levels.
+flatten((a: 1, b: (c: 2, d: (e: 3, f: 4)), g: 5))
