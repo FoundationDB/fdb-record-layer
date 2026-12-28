@@ -1,0 +1,79 @@
+//
+// flattenArrays.frlir
+//
+// This source file is part of the FoundationDB open source project
+//
+// Copyright 2015-2026 Apple Inc. and the FoundationDB project authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+
+package com.apple.foundationdb.record.runtime.frlir.examples
+
+//
+// A flatten of records and arrays that are nested in each other to any depth: flatten gives the int values as a
+// stream, in the order in which they occur. flatten([(a: 1, b: [2, 3]), (a: 4, b: [])]) gives 1, 2, 3, 4.
+//
+// flatten has three variants: one for an int, one for a record, and one for an array. The key of the variant for an
+// array is the pattern [T], so a call binds T to the element type of the array: for the call below, first to
+// record<a: int, b: [int]>, and then, for the field b, to int. The key of the variant for a record binds the pack F to
+// the fields of the record, as in flatten.frlir. Both variants call flatten again for each part, and the call depends
+// on T or on F, so both variants are templates: the checker makes a template instance for each array type and for each
+// record type of the nesting, and no function calls itself at run time.
+//
+// All elements of an array have one type, so the variant for an array uses a for loop, which runs at run time. The
+// fields of a record can have different types, so the variant for a record uses a pack loop, which the checker unrolls
+// into one block for each field. The three keys <int>, <record<repeat each F>>, and <[T]> do not overlap, so each call
+// fits exactly one variant. A key matches types only, and the type of an array has no length, so no variant can tell
+// arrays of different lengths apart.
+//
+overloaded func flatten<A>(_ x: A) {
+    // an int: a stream of the int itself
+    variant <int> -> stream<int> {
+        stream {
+            yield x
+        }
+    }
+
+    // a record: the values of each field, in the order of the fields
+    variant<each F> <record<repeat each F>> -> stream<int> {
+        stream {
+            for field in repeat each x {
+                consume flatten(field) {
+                    case .value(leaf):
+                        yield leaf
+                    case .stopped(reason):
+                        yield break reason
+                }
+            }
+        }
+    }
+
+    // an array: the values of each element, in the order of the elements; a stop of the stream of an element stops
+    // this stream too, so that a resume continues in that element
+    variant<T> <[T]> -> stream<int> {
+        stream {
+            for element in x {
+                consume flatten(element) {
+                    case .value(leaf):
+                        yield leaf
+                    case .stopped(reason):
+                        yield break reason
+                }
+            }
+        }
+    }
+}
+
+// The result of the script: the values of an array of records with arrays in them.
+flatten([(a: 1, b: [2, 3]), (a: 4, b: [])])
