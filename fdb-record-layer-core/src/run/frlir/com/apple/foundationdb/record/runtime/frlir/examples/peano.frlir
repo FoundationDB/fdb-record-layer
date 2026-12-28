@@ -1,0 +1,170 @@
+//
+// peano.frlir
+//
+// This source file is part of the FoundationDB open source project
+//
+// Copyright 2015-2026 Apple Inc. and the FoundationDB project authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+
+package com.apple.foundationdb.record.runtime.frlir.examples
+
+import com.apple.foundationdb.record.runtime.frlir.Streams.explode
+
+//
+// Peano numbers: zero is a number, and the successor of a number is a number. Each number is zero or the successor of
+// one other number. The functions on numbers follow this structure: they have one case for zero and one case for a
+// successor, and the case for a successor uses the result for the predecessor.
+//
+// FRL-IR has no recursive types and no recursion at run time. So in this script, each number is a type of its own:
+// zero is the empty record, of the type record<>, and the successor of a number of the type N is a record with one
+// field, pred, of the type N. The value successor(successor(zero)) is of the type
+// record<pred: record<pred: record<>>>.
+//
+// A function on numbers is an overloaded function with a variant for zero and a variant for a successor. The key of
+// the variant for a successor is the pattern record<pred: M>, so a call binds M to the type of the predecessor. That
+// variant calls the function again for the predecessor. The call depends on M, so the variant is a template, and the
+// checker checks its body again for each type of M that a call binds: toInt(four) needs the template instance for the
+// predecessor three, that template instance needs the one for two, and so on, down to the variant for zero, which is
+// not a template. So the recursion of the definitions happens in the checker, with one template instance for each
+// number, and lowering inlines the chain of calls. The program has no recursion at run time.
+//
+// The checker limits how deeply template instances nest, see FrlIrOptions.maxInstantiationDepth, 64 by default. So a
+// call such as toInt(n) does not check for a number n with more than 64 successors.
+//
+module Peano {
+    // The sum of two ints, for the int values of the numbers. The runtime library has no arithmetic of ints yet, so the
+    // tests give the Java method, see TestExterns.plus.
+    @java(class: "com.apple.foundationdb.record.ir.runtime.TestExterns")
+    @infix("+") extern func plus(_ a: int, _ b: int) -> int
+
+    // The successor of a number. The function is generic, but it is not a template: its body has no call that depends
+    // on N, so the checker checks it once.
+    func successor<N>(_ n: N) -> record<pred: N> {
+        (pred: n)
+    }
+
+    // The predecessor of a successor. Zero is the successor of no number, so predecessor(zero) does not check: the
+    // empty record has no field pred.
+    func predecessor<N>(_ n: record<pred: N>) -> N {
+        n.pred
+    }
+
+    // The int value of a number: 0 for zero, and 1 + toInt(m) for the successor of m.
+    overloaded func toInt<N>(_ n: N) {
+        variant <record<>> -> int {
+            0
+        }
+        variant<M> <record<pred: M>> -> int {
+            1 + toInt(n.pred)
+        }
+    }
+
+    // Whether a number is even, and whether it is odd: zero is even, and a successor is even if its predecessor is odd.
+    // Each member of a module can refer to each other member, also to a later one, so isEven can call isOdd, and isOdd
+    // can call isEven.
+    overloaded func isEven<N>(_ n: N) {
+        variant <record<>> -> boolean {
+            true
+        }
+        variant<M> <record<pred: M>> -> boolean {
+            isOdd(n.pred)
+        }
+    }
+
+    overloaded func isOdd<N>(_ n: N) {
+        variant <record<>> -> boolean {
+            false
+        }
+        variant<M> <record<pred: M>> -> boolean {
+            isEven(n.pred)
+        }
+    }
+
+    // Whether two numbers are equal: zero equals zero, zero equals no successor, and two successors are equal if their
+    // predecessors are equal. No two of the four keys overlap, so a call with two numbers fits exactly one variant.
+    overloaded func same<A, B>(_ a: A, _ b: B) {
+        variant <record<>, record<>> -> boolean {
+            true
+        }
+        variant<M> <record<pred: M>, record<>> -> boolean {
+            false
+        }
+        variant<N> <record<>, record<pred: N>> -> boolean {
+            false
+        }
+        variant<M, N> <record<pred: M>, record<pred: N>> -> boolean {
+            same(a.pred, b.pred)
+        }
+    }
+
+    // Whether a is less than b: zero is less than each successor, no number is less than zero, and a successor is less
+    // than another successor if its predecessor is less than the predecessor of the other one.
+    overloaded func less<A, B>(_ a: A, _ b: B) {
+        variant<N> <record<>, record<pred: N>> -> boolean {
+            true
+        }
+        variant<M> <M, record<>> -> boolean {
+            false
+        }
+        variant<M, N> <record<pred: M>, record<pred: N>> -> boolean {
+            less(a.pred, b.pred)
+        }
+    }
+
+    // The sum of two numbers, by the definition of Peano: 0 + b = b, and successor(m) + b = successor(m + b). The
+    // result is the int value of the sum: a variant states its result type, and the type of successor(m + b) is not a
+    // type that a variant can state, since a type in FRL-IR cannot contain a call.
+    overloaded func sum<A, B>(_ a: A, _ b: B) {
+        variant<N> <record<>, N> -> int {
+            toInt(b)
+        }
+        variant<M, N> <record<pred: M>, N> -> int {
+            1 + sum(a.pred, b)
+        }
+    }
+
+    // The product of two numbers, by the definition of Peano: 0 * b = 0, and successor(m) * b = m * b + b. The result
+    // is the int value of the product, as for sum.
+    overloaded func product<A, B>(_ a: A, _ b: B) {
+        variant<N> <record<>, N> -> int {
+            0
+        }
+        variant<M, N> <record<pred: M>, N> -> int {
+            product(a.pred, b) + toInt(b)
+        }
+    }
+}
+
+import com.apple.foundationdb.record.runtime.frlir.examples.Peano.*
+
+// The numbers from zero to four. #record() is the empty record, of the type record<>.
+let zero = #record()
+let one = successor(zero)
+let two = successor(one)
+let three = successor(two)
+let four = successor(three)
+
+// The result of the script: one record, with a field for each computation.
+explode([(
+        four: toInt(four),
+        twoPlusThree: sum(two, three),
+        twoTimesThree: product(two, three),
+        predecessorOfThree: toInt(predecessor(three)),
+        threeIsEven: isEven(three),
+        fourIsEven: isEven(four),
+        twoIsTwo: same(two, two),
+        twoIsThree: same(two, three),
+        twoIsLessThanThree: less(two, three),
+        threeIsLessThanTwo: less(three, two))])
