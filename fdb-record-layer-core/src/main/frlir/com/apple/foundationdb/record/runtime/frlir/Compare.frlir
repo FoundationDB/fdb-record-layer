@@ -36,9 +36,9 @@ import com.apple.foundationdb.record.runtime.frlir.Logic.*
 //   which compares the fields pair by pair, in order, and stops at the first pair that is not equal;
 // - no variant for arrays yet, since that needs the size of an array and the sum of two ints.
 //
-// The variants for nullable types and records call compare on values whose types they know only in an instance, so
-// they are templates: the checker checks them again for each list of types that a call binds, and a nested record or a
-// nullable field calls another instance. The functions equal to greaterOrEqual are templates too.
+// The variants for nullable types and records call compare on values whose types they know only in a template instance,
+// so they are templates: the checker checks them again for each list of types that a call binds, and a nested record or
+// a nullable field calls another template instance. The functions equal to greaterOrEqual are templates too.
 module Compare {
     // The result of compare. The numbers of the values are those of a comparison in Java, whose compare and compareTo
     // return -1, 0, or 1 for less, equal, and greater, and of Foundation's ComparisonResult in Swift and of Ordering in

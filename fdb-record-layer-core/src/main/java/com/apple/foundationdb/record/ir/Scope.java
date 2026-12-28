@@ -72,9 +72,10 @@ import java.util.function.Supplier;
  * <p>The outermost scope holds the modules of the program, see {@link ModuleBinding}. Each module has tables of
  * its members: types, values, and symbolic operators. The scope of a module, see {@link #enterModule}, declares
  * into these tables, and a lookup in it searches them first, so a member is in scope there by its simple name. The
- * tables outlive the scope: a later scope of the same module sees the members that are declared before it. Outside
- * the module, a qualified name names a member: a type, see {@link #lookupType(List)}, and in an expression a
- * function, see {@link ModuleBinding#memberFunction}.</p>
+ * tables outlive the scope: a qualified name after the block of the module, and a template instance that the checker
+ * checks after the block, find the members there. Outside the module, a qualified name names a member: a type, see
+ * {@link #lookupType(List)}, and in an expression the functions of a name, see
+ * {@link ModuleBinding#memberFunctions}.</p>
  *
  * <p>Modules have a namespace of their own, but at the top level of a program, a module and a type, a function,
  * or a variable cannot have the same name, so that a name there has one meaning. The outermost scope checks this in
@@ -222,15 +223,16 @@ final class Scope {
     private final boolean isBody;
 
     /**
-     * The type arguments of the instance of a template whose scope this is, by the names of the type parameters of the
-     * template, see {@link #enterInstance}; empty for every other scope. In the scope of an instance, the name of a
-     * type parameter stands for its concrete type, so that the checker checks the body of the template for these types.
+     * The type arguments of the template instance whose scope this is, by the names of the type parameters of the
+     * template, see {@link #enterInstance}; empty for every other scope. In the scope of a template instance, the name
+     * of a type parameter stands for its concrete type, so that the checker checks the body of the template for these
+     * types.
      */
     @Nonnull
     private ImmutableMap<String, IType> instanceTypes = ImmutableMap.of();
     /**
-     * The names of the packs among the type parameters of an instance, whose types in {@link #instanceTypes} are the
-     * records of their fields.
+     * The names of the packs among the type parameters of a template instance, whose types in {@link #instanceTypes}
+     * are the records of their fields.
      */
     @Nonnull
     private ImmutableSet<String> instancePacks = ImmutableSet.of();
@@ -372,7 +374,7 @@ final class Scope {
     }
 
     /**
-     * Returns the scope of an instance of a template nested in this one, the scope in which the template was declared,
+     * Returns the scope of a template instance nested in this one, the scope in which the template was declared,
      * see {@link com.apple.foundationdb.record.ir.fragments.IFunctionTemplateFragment}. It is the scope of a function
      * without type parameters: the name of each type parameter of the template stands for its type argument instead, so
      * the checker checks the body of the template for these concrete types.
@@ -384,7 +386,7 @@ final class Scope {
     @Nonnull
     Scope enterInstance(@Nonnull final List<IGenericType> typeParameters, @Nonnull final List<IType> typeArguments) {
         Preconditions.checkArgument(typeParameters.size() == typeArguments.size(),
-                "an instance needs one type argument for each type parameter");
+                "a template instance needs one type argument for each type parameter");
         final Scope instance = new Scope(this, ImmutableMap.of(), null, false, null, null, null, LoopKind.NONE, true,
                 null);
         final ImmutableMap.Builder<String, IType> types = ImmutableMap.builder();
@@ -401,7 +403,7 @@ final class Scope {
 
     /**
      * Returns what the name of a parameter pack stands for, where it is expanded, as in {@code record<repeat each F>}:
-     * in an instance of a template, the record of the fields of the pack, and elsewhere the pack itself.
+     * in a template instance, the record of the fields of the pack, and elsewhere the pack itself.
      *
      * @param name the name of the pack
      * @return the record of the fields or the pack, or empty if the name is not a pack in this scope
@@ -809,12 +811,13 @@ final class Scope {
 
     /**
      * Imports the members of a module that have the given name into the outermost scope, under the given name: the
-     * type of the name, the function of the name, and the symbolic operators of that function, as
+     * type of the name, all functions of the name, and the symbolic operators of these functions, as
      * {@code import com.apple.scan.range} does. The outermost scope then holds the bindings of the module, so a
-     * reference through the import refers to the member itself, and a call of an imported overloaded function sees
-     * the variants that the module declares before the call. The names are names of the top level, so each must be
-     * new there, and none can be the name of a module. The module is then also available by its fully qualified
-     * name.
+     * reference through the import refers to the member itself, and a call of an imported overloaded function can
+     * choose each variant of its block. The names are names of the top level, so a type name must be new there, and
+     * no name can be the name of a module. The imported functions are added to the functions of the name at the top
+     * level, unless two of them have the same labels, see {@link #declareCallee}. The module is then also available
+     * by its fully qualified name.
      *
      * @param module the module
      * @param member the simple name of the members in the module, which has a type or a function of this name
@@ -844,8 +847,9 @@ final class Scope {
     }
 
     /**
-     * Imports every member that a module has at this point into the outermost scope, each under its own name, as
-     * {@code import com.apple.scan.*} does. A member that the module gets later is not imported. The module is
+     * Imports every member of a module into the outermost scope, each under its own name, as
+     * {@code import com.apple.scan.*} does. An import names a module that the program declares before the import, or
+     * a module of another file, so the block of the module is complete, and the import gets all members. The module is
      * then also available by its fully qualified name.
      *
      * @param module the module
@@ -1261,7 +1265,7 @@ final class Scope {
     @Nonnull
     Optional<IGenericType> lookupTypeParameter(@Nonnull final String name) {
         if (instanceTypes.containsKey(name)) {
-            // in an instance, the name of a type parameter stands for a concrete type
+            // in a template instance, the name of a type parameter stands for a concrete type
             return Optional.empty();
         }
         final IGenericType typeParameter = typeParameters.get(name);
@@ -1504,9 +1508,9 @@ final class Scope {
     }
 
     /**
-     * An overloaded function, with the variants that its scope declares after it. The variants are added as the
-     * statements of the scope are inferred, so a binding is a mutable part of a scope, as the names are. A call sees
-     * only the variants declared before it, so it takes a copy of them, see {@link #variants()}.
+     * An overloaded function, with its variants. Step 1 of the block of the function adds all variants, see
+     * {@code FrlIrFragmentVisitor.declareOverloadedBlock}, before the checker checks the body of a variant or a
+     * statement after the block. So a call can choose each variant of the block, see {@link #variants()}.
      */
     static final class OverloadedFunctionBinding implements CalleeBinding {
         @Nonnull

@@ -38,7 +38,7 @@ import java.util.function.Supplier;
  *
  * <p>The value has the union of the token as its type, or the nullable version of it. The union can be a type parameter,
  * as in the body of a generic function that takes a token of type {@code tag<U, T>}: the type of the narrowing is then
- * {@code T?}, which needs no instance of the function.</p>
+ * {@code T?}, which needs no template instance of the function.</p>
  */
 @API(API.Status.EXPERIMENTAL)
 public final class INarrowingFragment implements IExpressionFragment {

@@ -45,7 +45,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * Tests for templates: generic functions whose bodies have a call that depends on their type parameters, as a call of
  * an overloaded function on a value of a type parameter. The checker checks such a body for each list of concrete
  * type arguments that a reference gives, as a compiler of C++ checks a template, and the reference refers to that
- * instance.
+ * template instance.
  */
 class FrlIrTemplateParsingTest {
     private static final IType INT = new IPrimitiveType(IPrimitiveType.Kind.INT, false);
@@ -80,7 +80,7 @@ class FrlIrTemplateParsingTest {
 
     @Test
     void parseProgramReferenceToTemplateRefersToInstance() {
-        // each list of type arguments has one instance, which the checker checks for the concrete types
+        // each list of type arguments has one template instance, which the checker checks for the concrete types
         final IProgramFragment program = parseProgram(SAME + """
                 let x = same(1, 2)
                 let y = same("a", "b")
@@ -92,21 +92,21 @@ class FrlIrTemplateParsingTest {
                 .containsExactly(INT, INT);
         assertThat(forStrings.parameters()).extracting(IFunctionDefinitionFragment.Parameter::type)
                 .containsExactly(STRING, STRING);
-        // the instance calls the variant for its types
+        // the template instance calls the variant for its types
         final IFunctionCallFragment call = (IFunctionCallFragment)forInts.body().statements().get(0);
         assertThat(referencedFunction(program, (IFunctionReferenceFragment)call.callee()).variant().orElseThrow()
                 .typeArguments()).containsExactly(INT, INT);
-        // the same type arguments give the same instance
+        // the same type arguments give the same template instance
         assertThat(calledFunction(program, "z")).isSameAs(forInts);
     }
 
     @Test
     void parseProgramTemplateIsCheckedForEachInstance() {
-        // no variant takes two doubles, which the instance shows, with the template and its types
+        // no variant takes two doubles, which the template instance shows, with the template and its types
         assertThatThrownBy(() -> parseProgram(SAME + "let x = same(1.5, 2.5)"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("no variant of the overloaded function fits the types of the call or the reference "
-                        + "(in the instance of same(_:_:) for double)");
+                        + "(in the template instance of same(_:_:) for double)");
     }
 
     @Test
@@ -121,7 +121,7 @@ class FrlIrTemplateParsingTest {
 
     @Test
     void parseProgramTemplateChecksPartsThatDoNotDependOnTypeParameters() {
-        // the let does not depend on T, so its error comes from the definition, without an instance
+        // the let does not depend on T, so its error comes from the definition, without a template instance
         assertThatThrownBy(() -> parseProgram(SAME + """
                 func wrong<T>(_ a: T) -> boolean {
                     let n: int = "not an int"
@@ -133,7 +133,8 @@ class FrlIrTemplateParsingTest {
 
     @Test
     void parseProgramDependentValuesFlowThroughLetsAndConditions() {
-        // the value of a dependent call is dependent, so a let of it and an if on it are checked in each instance
+        // the value of a dependent call is dependent, so a let of it and an if on it are checked in each template
+        // instance
         final IProgramFragment program = parseProgram(SAME + """
                 func count<T>(_ a: T, _ b: T) -> int {
                     let isSame = equals(a, b)
@@ -152,7 +153,7 @@ class FrlIrTemplateParsingTest {
 
     @Test
     void parseProgramGenericFunctionThatCallsTemplateGenericallyIsTemplate() {
-        // same(a, a) has type arguments that depend on U, so the instance of twice instantiates same in turn
+        // same(a, a) has type arguments that depend on U, so the template instance of twice instantiates same in turn
         final IProgramFragment program = parseProgram(SAME + """
                 func twice<U>(_ a: U) -> boolean {
                     same(a, a)

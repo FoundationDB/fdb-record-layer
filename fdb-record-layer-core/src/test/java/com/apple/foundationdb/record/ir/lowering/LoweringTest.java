@@ -127,8 +127,8 @@ class LoweringTest {
 
     @Test
     void replaceFunctionsTemplateInstanceThatCallsItselfFails() {
-        // q has no variant for int, and an int is an int?, so the instance of q<T?> for int calls itself; the checker
-        // accepts the recursion, but lowering inlines each call
+        // q has no variant for int, and an int is an int?, so the template instance of q<T?> for int calls itself; the
+        // checker accepts the recursion, but lowering inlines each call
         final IProgramFragment program = parseProgram("""
                 overloaded func q<A>(_ x: A) {
                     variant<T> <T?> -> int {
@@ -147,8 +147,8 @@ class LoweringTest {
 
     @Test
     void replaceFunctionsRecursionThroughTwoTemplateInstancesFails() {
-        // the instance of p for int calls the instance of q for int, which calls the instance of p for int again; a
-        // member of a module can refer to a later member, so the variant of p can call q
+        // the template instance of p for int calls the template instance of q for int, which calls the template
+        // instance of p for int again; a member of a module can refer to a later member, so the variant of p can call q
         final IProgramFragment program = parseProgram("""
                 module m {
                     overloaded func p<A>(_ x: A) {
@@ -505,8 +505,9 @@ class LoweringTest {
 
     @Test
     void lowerSharesInstancesOfTemplateForNestedRecords() {
-        // the instance for record<l: P, r: P> calls the instance for P twice; both return early, so both calls stay
-        // calls of one shared closure each, and the body of P is not copied into the outer instance
+        // the template instance for record<l: P, r: P> calls the template instance for P twice; both return early, so
+        // both calls stay calls of one shared closure each, and the body of P is not copied into the outer template
+        // instance
         final IProgramFragment program = Lowering.lower(parseProgram("""
                 overloaded func eq<A, B>(_ a: A, _ b: B) {
                     extern variant <int, int> -> boolean
@@ -524,7 +525,8 @@ class LoweringTest {
                 let same = eq((l: p, r: p), (l: p, r: p))"""));
         final List<ILetFragment> lets = hoistedLets(program);
         assertThat(lets).hasSize(2);
-        // the let of the instance for P comes first, since the closure of the outer instance names its variable
+        // the let of the template instance for P comes first, since the closure of the outer template instance names
+        // its variable
         assertThat(lets.get(1).expression().toString()).contains(lets.get(0).name());
     }
 

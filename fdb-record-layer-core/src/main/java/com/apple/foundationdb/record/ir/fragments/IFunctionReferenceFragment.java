@@ -42,17 +42,17 @@ import java.util.function.Supplier;
  *     of a module, a variant, or a template instance. The reference has the signature of the function, and the table
  *     of definitions of the program has the definition, see {@link IProgramFragment#definitions()}. So the reference
  *     does not contain the body of the function, and it can exist before the definition, as a reference from the body
- *     of a template instance to the instance itself does.</li>
+ *     of a template instance to the template instance itself does.</li>
  *     <li>By its fragment, see {@link #function()}: an extern function, whose declaration says what to call, and a
  *     function outside a module that is neither a variant nor a template, whose definition lowering compiles.</li>
  * </ul>
  *
  * <p>A reference to a generic function fixes its type arguments, which are inferred from where the reference is used:
  * in {@code id(42)} for {@code func id<T>(x: T) -> T}, the reference is to {@code id} with the type argument
- * {@code int}, and its type is {@code (int) -> int}. A reference to a template refers to the instance of the template
- * for the type arguments: the identity of the instance has the type arguments, and the reference has none, because
- * the instance has no type parameters. A reference to an overloaded function, also as the function of a symbolic
- * operator, refers to the variant that the parser selected.</p>
+ * {@code int}, and its type is {@code (int) -> int}. A reference to a template refers to the template instance of the
+ * template for the type arguments: the identity of the template instance has the type arguments, and the reference has
+ * none, because the template instance has no type parameters. A reference to an overloaded function, also as the
+ * function of a symbolic operator, refers to the variant that the parser selected.</p>
  */
 @API(API.Status.EXPERIMENTAL)
 public final class IFunctionReferenceFragment implements IExpressionFragment {
@@ -137,14 +137,14 @@ public final class IFunctionReferenceFragment implements IExpressionFragment {
     }
 
     /**
-     * Creates a reference to a template instance by its identity. The signature of the instance is that of the
-     * template, with the types of the instance: each parameter has the name and the label of the parameter of the
-     * template, and the type of the instance type at its position.
+     * Creates a reference to a template instance by its identity. The signature of the template instance is that of the
+     * template, with the types of the template instance: each parameter has the name and the label of the parameter of
+     * the template, and the parameter type of the type of the template instance at its position.
      *
-     * @param identity the identity of the instance, see {@link IFunctionIdentityFragment#instance}
+     * @param identity the identity of the template instance, see {@link IFunctionIdentityFragment#instance}
      * @param templateParameters the parameters of the template, in order
-     * @param type the type of the instance: the type of the template with the type arguments of the instance in place
-     *        of the type parameters
+     * @param type the type of the template instance: the type of the template with the type arguments of the template
+     *        instance in place of the type parameters
      * @return the reference, which has no type arguments
      */
     @Nonnull
@@ -154,7 +154,7 @@ public final class IFunctionReferenceFragment implements IExpressionFragment {
             @Nonnull final IFunctionType type) {
         Preconditions.checkArgument(identity.isInstance(), "the identity must be that of a template instance");
         Preconditions.checkArgument(templateParameters.size() == type.parameterTypes().size(),
-                "the type of an instance has one parameter type for each parameter of the template");
+                "the type of a template instance has one parameter type for each parameter of the template");
         final ImmutableList.Builder<IFunctionDefinitionFragment.Parameter> parameters = ImmutableList.builder();
         for (int i = 0; i < templateParameters.size(); i++) {
             final IFunctionDefinitionFragment.Parameter parameter = templateParameters.get(i);

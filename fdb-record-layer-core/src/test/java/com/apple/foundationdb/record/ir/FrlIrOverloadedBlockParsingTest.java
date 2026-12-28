@@ -135,8 +135,8 @@ class FrlIrOverloadedBlockParsingTest {
 
     @Test
     void parseProgramTemplateInstanceChoosesVariantOfBlockAtTopLevel() {
-        // F1 case G at the top level: the block is complete before the checker checks the instance of q<T?> for int,
-        // so q(v) chooses the variant q<int>, and the instance does not call itself
+        // F1 case G at the top level: the block is complete before the checker checks the template instance of q<T?>
+        // for int, so q(v) chooses the variant q<int>, and the template instance does not call itself
         final IProgramFragment program = parseProgram("""
                 overloaded func q<A>(_ x: A) {
                     variant<T> <T?> -> int {

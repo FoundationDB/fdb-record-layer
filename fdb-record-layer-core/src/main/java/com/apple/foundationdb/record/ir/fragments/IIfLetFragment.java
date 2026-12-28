@@ -56,7 +56,7 @@ public final class IIfLetFragment implements IControlFlowFragment {
     /**
      * Creates an optional binding.
      *
-     * @param variable the name of the variable that the then block sees
+     * @param variable the name of the variable that is visible in the then block
      * @param value the value, which must be of a nullable type
      * @param thenBlock the block that runs if the value is not null
      * @param elseBlock the block that runs if the value is null, or {@code null} if there is none
@@ -71,7 +71,7 @@ public final class IIfLetFragment implements IControlFlowFragment {
     }
 
     /**
-     * {@return the name of the variable that the then block sees}
+     * {@return the name of the variable that is visible in the then block}
      */
     @Nonnull
     public String variable() {

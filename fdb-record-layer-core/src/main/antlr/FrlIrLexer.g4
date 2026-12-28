@@ -159,7 +159,7 @@ BANG_EQUAL  : '!=';
 // as in Swift. In `x` followed by a line `    - y`, the two lines hold one subtraction, `x - y`. In `x` followed by a
 // line `-y`, the second line is a statement of its own, the negation `-y`. The lexer folds the line breaks before such
 // an operator into the operator, with the blank lines and the comments between them, so that the parser gets no line
-// break there; the token has the type of the operator. The rule is here because only the lexer sees whitespace. A line
+// break there; the token has the type of the operator. The rule is here because the parser gets no whitespace. A line
 // break after the operator does not count, because it can end a statement, as after the `>` of `record<…>` at the start
 // of a line. An operator with type arguments, `+<int, int>`, is followed by its `<`, so it continues an expression only
 // at the end of a line.

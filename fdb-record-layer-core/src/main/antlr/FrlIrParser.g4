@@ -272,13 +272,18 @@ integer
 // type is `void`, the body is a single expression of the result type, or it returns a value of that type on every path.
 // A body of a `void` function discards the value of a single expression. A function definition ends only with its
 // block, so it may be split across lines anywhere before that. The function is in scope from the next statement on, so
-// its body cannot call it, except in the block of a module, where each member sees each other member, see
-// `moduleDeclaration`. Such a recursion checks, but lowering cannot lower it before FRL-IR has real calls. A generic
-// function whose body has a call that depends on its type parameters, as `eq(a, b)` with `a: T`, is a template: the
-// checker checks the body again for each list of type arguments that a call binds. Only the top level of a program and
-// a module can declare a template, so a function in a block can be generic only if it is not a template. As in Swift,
-// one scope can declare several functions of a name if the labels of their parameters differ, `f(x:)` and `f(y:)`,
-// see `functionLabels`; a variable and a function cannot have the same name in one scope.
+// its body cannot call it, except in the block of a module, where each member can refer to each other member, see
+// `moduleDeclaration`, and in the block of an overloaded function, where each variant can refer to each other variant.
+// Such a recursion checks, but lowering cannot lower it before FRL-IR has real calls: lowering inlines each call of a
+// function that FRL-IR defines, and it fails for a recursion and for calls nested deeper than the inlining depth of the
+// options of the compiler, `maxInliningDepth`, 64 by default. A generic function whose body has a call that depends on
+// its type parameters, as `eq(a, b)` with `a: T`, is a template: the checker checks the body again for each list of
+// type arguments that a call binds, a template instance. A template instance whose check needs another one, which needs
+// another one, and so on, fails after `maxInstantiationDepth` levels, 64 by default, as
+// `func grow<T>(_ x: T) -> int { grow([x]) }` would without end. Only the top level of a program and a module can
+// declare a template, so a function in a block can be generic only if it is not a template. As in Swift, one scope can
+// declare several functions of a name if the labels of their parameters differ, `f(x:)` and `f(y:)`, see
+// `functionLabels`; a variable and a function cannot have the same name in one scope.
 functionDefinition
     : (annotation NL*)* functionSignature (NL* ARROW NL* type)? NL* block
     ;
@@ -302,10 +307,10 @@ functionSignature
 // its variants: a name with variants, each of which is a function of its own for its type arguments, see `variant`.
 // The declaration states the type parameters and the parameters of all variants, with their labels. It has no result
 // type, because each variant has its own. Its block holds all variants of the function, at least one. The block is
-// complete at its closing brace: each variant sees each other variant of the block, and each call after the block sees
-// all of them. A variant of a member of a module is a member of the same module. Only the top level of a program and a
-// module can declare an overloaded function, so the block of a statement declares none. The `@infix` or `@prefix`
-// annotation of a symbolic operator belongs to the declaration, not to a variant.
+// complete at its closing brace: each variant can refer to each other variant of the block, and each call after the
+// block can choose each of them. A variant of a member of a module is a member of the same module. Only the top level
+// of a program and a module can declare an overloaded function, so the block of a statement declares none. The `@infix`
+// or `@prefix` annotation of a symbolic operator belongs to the declaration, not to a variant.
 //
 // A call of the function, `add(a: x, b: y)`, calls a variant that its arguments and its context fit: the type of each
 // argument must be a subtype of the type of its parameter in the variant, and the result type of the variant must be a
@@ -322,7 +327,9 @@ functionSignature
 // If no variant of the tie is of this kind, the call fails. That is the case for the variants `m<int?, int>` and
 // `m<int, int?>` in `m(x, x)`, and for variants of different shapes. Type arguments then select a variant explicitly:
 // `m<int?, int>(x, x)`. A reference to the function without a call, as in `fold(xs, add)`, selects a variant in the
-// same way, from the type that its context requires.
+// same way, from the type that its context requires. The search over the solutions of a statement stops after
+// `maxVariantSearchNodes` steps of the options of the compiler, 1,024 by default; type arguments then select the
+// variants.
 overloadedFunctionDeclaration
     : (annotation NL*)* OVERLOADED NL* functionSignature NL* LBRACE separators? variant (separators variant)*
         separators? RBRACE
@@ -406,9 +413,9 @@ qualifiedName
 // the members: the extern types and the type aliases, and then the signatures of the functions and the variants, with
 // their symbolic operators. Then it checks the bodies in the order of the text. A type alias reads its type when a use
 // first needs it, and a type alias that needs itself, also through other aliases, is an error. Outside of the block, a
-// member has its qualified name, in a type (see `namedType`) and in an expression (see `postfix`). The block also sees
-// the declarations of the program before it. A block contains only declarations and definitions of types and functions:
-// no let, no expression, and no other statement.
+// member has its qualified name, in a type (see `namedType`) and in an expression (see `postfix`). The block can also
+// refer to the declarations of the program before it. A block contains only declarations and definitions of types and
+// functions: no let, no expression, and no other statement.
 //
 // A module is a statement of a program, so it cannot be in a module, a function, or a block. A program declares a
 // module once, and in a library, only one file declares it. At the top level of a file, a module and a type, a
@@ -424,10 +431,10 @@ moduleDeclaration
 // The name of a declaration or a definition of a type or a function: a simple name, also at the top level of a
 // program. A member of a module is declared in the block of the module, `module scan { extern func foo() }`, and not
 // by a qualified name, `extern func scan.foo()`. So the block holds all members of the module, and each member and
-// each template instance of a template of the module sees the same members: a member that a later statement added
-// could hide a declaration of the program for a template instance, but not for the members that the checker checks at
-// the block. The package of a member is the package of the program. The rule accepts a qualified name, so that the
-// error can say why the name is wrong.
+// each template instance of a template of the module can refer to the same members: a member that a later statement
+// added could hide a declaration of the program for a template instance, but not for the members that the checker
+// checks at the block. The package of a member is the package of the program. The rule accepts a qualified name, so
+// that the error can say why the name is wrong.
 declarationName
     : qualifiedName
     ;
@@ -450,13 +457,13 @@ declarationName
 // let a module and a package have the same name, so the modules decide what the name of an import names: the module of
 // the whole name, or else a member of the module of the name without its last part. An import is a statement of a
 // program, so it cannot be in a module, a function, or a block. It is in effect from the next statement on, so the
-// blocks of modules after it see what it imports. An imported name is a name of the top level: it cannot be the name of
-// a declaration of the top level, of another import, or of a module. Functions are the exception, as in a scope: an
-// import of a name imports all functions of the name, and they join the functions of that name at the top level, as
-// long as no two of them have the same labels, see `functionLabels`. Only a fully qualified name names a module by its
-// own name, so `com.apple.s.range` does not name the member. `as` gives another name to resolve a clash, but two
-// imports of the same symbolic operator always clash. The name of an import cannot contain a line break, and `as`
-// stays on the line of the name.
+// blocks of modules after it can refer to what it imports. An imported name is a name of the top level: it cannot be
+// the name of a declaration of the top level, of another import, or of a module. Functions are the exception, as in a
+// scope: an import of a name imports all functions of the name, and the checker adds them to the functions of that name
+// at the top level, as long as no two of them have the same labels, see `functionLabels`. Only a fully qualified name
+// names a module by its own name, so `com.apple.s.range` does not name the member. `as` gives another name to resolve a
+// clash, but two imports of the same symbolic operator always clash. The name of an import cannot contain a line break,
+// and `as` stays on the line of the name.
 importDeclaration
     : IMPORT NL* qualifiedName (DOT STAR)? (AS NL* alias=identifier)?
     ;
@@ -710,8 +717,8 @@ whileLoop
 // fields at the same position of `a` and `b`, which must have the same number of fields. A cross product needs nested
 // loops. The type of `x` can differ from field to field, so the checker checks the block once for each field: the loop
 // is unrolled into one block statement for each field, which runs once, in order, in a scope of its own. In a
-// template, the records have the fields of packs, which an instance knows. Outside of a template, each record must
-// have a known record type. The block cannot contain a break or a continue of the loop, but it can return.
+// template, the records have the fields of packs, which a template instance knows. Outside of a template, each record
+// must have a known record type. The block cannot contain a break or a continue of the loop, but it can return.
 packLoop
     : FOR NL* (variables+=identifier | LPAREN NL* variables+=identifier (NL* COMMA NL* variables+=identifier)+ NL* RPAREN)
         NL* IN NL* REPEAT NL*
@@ -733,12 +740,12 @@ packLoop
 // therefore be only where a yield can be. A case does not fall through to the next one, and the statements of a
 // `.value` or an `.end` case may be empty.
 //
-// `consume s with total: bigint = 0 { … }` gives the loop a state: a variable that every case sees, which has the given
-// value before the first element. A type after the name must be the type of the value, as for `let`, and it is how
-// `null` gets a type: `with group: record<key: int, count: bigint>? = null`. On every path, the value case ends with
-// `continue x`, which makes `x` the state for the next element, or with a yield break. The end case and the stopped
-// case see the last state. The state is a value that a loop carries from one element to the next, as a var before the
-// consume can. So a continuation of the stream block includes it, as the continuation of an AggregateCursor includes
+// `consume s with total: bigint = 0 { … }` gives the loop a state: a variable that is visible in every case, which
+// has the given value before the first element. A type after the name must be the type of the value, as for `let`, and
+// it is how `null` gets a type: `with group: record<key: int, count: bigint>? = null`. On every path, the value case
+// ends with `continue x`, which makes `x` the state for the next element, or with a yield break. In the end case and
+// the stopped case, the state has its last value. A var before the consume can also keep a value from one element to
+// the next. A continuation of the stream block includes the state, as the continuation of an AggregateCursor includes
 // the partial aggregate of its group.
 //
 // A continuation of a position in `.value(x)` holds `x`. A resume finishes the case with that `x`, and then the loop

@@ -40,7 +40,7 @@ import java.util.function.Supplier;
  *     the next element.</li>
  *     <li>The end case, if there is one, runs once the stream has no more elements, and then the loop is left. Without
  *     an end case, the loop is left at the end of the stream.</li>
- *     <li>The stopped case runs if the stream stops before its end, at a time, scan, or byte limit for instance, with
+ *     <li>The stopped case runs if the stream stops before its end, at a time, scan, or byte limit for example, with
  *     the reason, a {@linkplain #STOP_REASON_TYPE stopReason}, as the value of its binding. Every consume has one, and
  *     its statements end with a yield break on every path, because the reason has to be communicated outward: a yield
  *     break with a reason stops the stream block that the consume is in, and one without a reason ends its stream. A
@@ -51,11 +51,10 @@ import java.util.function.Supplier;
  * Only a stream block can stop and be resumed, so a consume is a statement of a stream block, in the places where a
  * yield can be.
  *
- * <p>A consume can have a state, {@code consume s with total: bigint = 0 { … }}, see {@link State}: a value that every
- * case sees, and that the loop carries from one element to the next. Then the value case ends on every path with a
- * continue, which gives the state for the next element, see {@link IContinueFragment}, or with a yield break. The end
- * case and the stopped case see the last state, and they have no continue. A consume without a state has no
- * continue.</p>
+ * <p>A consume can have a state, {@code consume s with total: bigint = 0 { … }}, see {@link State}: a value that is
+ * visible in every case. Then the value case ends on every path with a continue, which gives the state for the next
+ * element, see {@link IContinueFragment}, or with a yield break. In the end case and the stopped case, the state has
+ * its last value, and these cases have no continue. A consume without a state has no continue.</p>
  *
  * <p>A consume can be guarded, {@code guarded consume s { … }}. A continuation of a position in the value case holds
  * the element of the case. A resume finishes the value case with that element, and then the loop pulls the element
@@ -122,9 +121,9 @@ public final class IConsumeFragment implements IControlFlowFragment {
      * Creates a consume.
      *
      * @param stream the stream whose elements the consume pulls, which must be of a stream type
-     * @param state the state that the loop carries from one element to the next, or {@code null} if it has none; with
-     *        a state, the statements of the value case end with a continue of the type of the state or a yield break on
-     *        every path
+     * @param state the state, which each continue of the value case sets for the next element, or {@code null} if it
+     *        has none; with a state, the statements of the value case end with a continue of the type of the state or a
+     *        yield break on every path
      * @param valueCase the case that runs for every element, which binds the element
      * @param endCase the case that runs at the end of the stream, which binds nothing, or {@code null} if there is none
      * @param stoppedCase the case that runs if the stream stops before its end, which binds the reason, and whose
@@ -140,9 +139,9 @@ public final class IConsumeFragment implements IControlFlowFragment {
      * Creates a consume that can be guarded.
      *
      * @param stream the stream whose elements the consume pulls, which must be of a stream type
-     * @param state the state that the loop carries from one element to the next, or {@code null} if it has none; with
-     *        a state, the statements of the value case end with a continue of the type of the state or a yield break on
-     *        every path
+     * @param state the state, which each continue of the value case sets for the next element, or {@code null} if it
+     *        has none; with a state, the statements of the value case end with a continue of the type of the state or a
+     *        yield break on every path
      * @param valueCase the case that runs for every element, which binds the element
      * @param endCase the case that runs at the end of the stream, which binds nothing, or {@code null} if there is none
      * @param stoppedCase the case that runs if the stream stops before its end, which binds the reason, and whose
@@ -176,7 +175,7 @@ public final class IConsumeFragment implements IControlFlowFragment {
     }
 
     /**
-     * {@return the state that the loop carries from one element to the next, or empty if it has none}
+     * {@return the state, which each continue of the value case sets for the next element, or empty if it has none}
      */
     @Nonnull
     public Optional<State> state() {
@@ -275,10 +274,9 @@ public final class IConsumeFragment implements IControlFlowFragment {
     }
 
     /**
-     * The state of a consume, {@code with total: bigint = 0}: a variable that every case of the consume sees, with the
-     * initial value before the first element. A continue in the value case gives the state for the next element. The
-     * state is the only value that a loop carries from one element to the next, since FRL-IR cannot assign a new value
-     * to a variable, so a continuation of the stream block includes it, as the continuation of an
+     * The state of a consume, {@code with total: bigint = 0}: a variable that is visible in every case of the consume,
+     * with the initial value before the first element. A continue in the value case gives the state for the next
+     * element. A continuation of the stream block includes the state, as the continuation of an
      * {@code AggregateCursor} includes the partial aggregate of its group.
      *
      * <p>The type of the state is the type that the text states, or else the type of the initial value. The initial

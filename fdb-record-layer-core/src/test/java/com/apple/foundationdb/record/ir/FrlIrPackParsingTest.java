@@ -47,7 +47,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /**
  * Tests for parameter packs: {@code each F} stands for the fields of a record, {@code record<repeat each F>} expands
  * them, a pack loop runs a block once for each field, and a record constructor can expand records. A function or a
- * variant with a pack is a template, and the checker unrolls its pack loops in each instance.
+ * variant with a pack is a template, and the checker unrolls its pack loops in each template instance.
  */
 class FrlIrPackParsingTest {
     private static final IType INT = new IPrimitiveType(IPrimitiveType.Kind.INT, false);
@@ -151,7 +151,7 @@ class FrlIrPackParsingTest {
 
     @Test
     void parseProgramRecordVariantCallsVariantOfEachPair() {
-        // the instance for record<a: int, b: string> calls eq<int, int> and eq<string, string>
+        // the template instance for record<a: int, b: string> calls eq<int, int> and eq<string, string>
         final IProgramFragment program = parseProgram(EQ + "let same = eq((a: 1, b: \"x\"), (a: 1, b: \"y\"))");
         final IFunctionDefinitionFragment instance = calledFunction(program, "same");
         assertThat(instance.variant().orElseThrow().typeParameters()).isEmpty();
@@ -161,7 +161,7 @@ class FrlIrPackParsingTest {
 
     @Test
     void parseProgramRecordVariantOnNestedRecordsCallsItself() {
-        // a field that is a record calls the instance of the record variant for the record of that field
+        // a field that is a record calls the template instance of the record variant for the record of that field
         parseProgram(EQ + "let same = eq((a: 1, b: (c: \"x\", d: 2)), (a: 1, b: (c: \"x\", d: 3)))");
     }
 
@@ -209,8 +209,8 @@ class FrlIrPackParsingTest {
                 }
                 pairs((a: 1, b: 2), (c: 3))"""))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("the records of a pack loop must have the same number of fields (in the instance of "
-                        + "pairs(_:_:) for record<a: int, b: int>, record<c: int>)");
+                .hasMessage("the records of a pack loop must have the same number of fields (in the template "
+                        + "instance of pairs(_:_:) for record<a: int, b: int>, record<c: int>)");
     }
 
     @Test

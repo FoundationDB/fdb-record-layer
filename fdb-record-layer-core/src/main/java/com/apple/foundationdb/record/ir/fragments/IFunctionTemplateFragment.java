@@ -36,25 +36,27 @@ import java.util.function.Supplier;
  * A template: a generic function whose body has a call that depends on its type parameters, as {@code equals(a, b)}
  * with {@code a: T} in {@code func same<T>(_ a: T, _ b: T) -> boolean}. Such a call has a variant only for concrete
  * types, so the checker checks the body for each list of concrete type arguments that a reference gives, as a
- * compiler of C++ checks a template for each instance. The fragment has the signature of the function, but no body. A
- * reference with concrete type arguments refers to an instance instead, an {@link IFunctionDefinitionFragment}
- * without type parameters, which {@link #instantiate} gives. The reference names the instance by its identity, see
- * {@link IFunctionIdentityFragment#instance}, and the table of definitions of the program has the instance.
+ * compiler of C++ checks a template for each template instance. The fragment has the signature of the function, but no
+ * body. A reference with concrete type arguments refers to a template instance instead, an
+ * {@link IFunctionDefinitionFragment} without type parameters, which {@link #instantiate} gives. The reference names
+ * the template instance by its identity, see {@link IFunctionIdentityFragment#instance}, and the table of definitions
+ * of the program has the template instance.
  *
- * <p>A template is a declaration: it does not run. Resolution drops it, and lowering lowers only its instances. Only
- * the top level of a program and a module can declare a template, so its module and its name identify it in a
- * program, see {@link IFunctionIdentityFragment}. Two templates are equal if their signatures, their annotations, their
- * variants, and their modules are equal. {@link #equals} compares the hash codes first, which are memoized, and then
- * the parts. The instantiator is not a part, and the hash code comes from the parts, so it is stable.</p>
+ * <p>A template is a declaration: it does not run. Resolution drops it, and lowering lowers only its template
+ * instances. Only the top level of a program and a module can declare a template, so its module, its name with the
+ * labels, and for a variant its key identify it in a program, see {@link IFunctionIdentityFragment}. Two templates are
+ * equal if their signatures, their annotations, their variants, and their modules are equal. {@link #equals} compares
+ * the hash codes first, which are memoized, and then the parts. The instantiator is not a part, and the hash code comes
+ * from the parts, so it is stable.</p>
  *
  * <p>The fragment does not contain the body, so two templates with different bodies can be equal. In one check, this
  * has no effect: two templates of one program always differ in their modules, their names, or their keys. A reference
- * names a template instance, and the table of definitions contains the instance with its checked body, so two programs
- * whose template instances have different bodies are not equal. But a template that its program does not call has no
- * instance in the table. So two equal programs from two checks can still differ in the body of such a template.
- * Example: two versions of a file of a library whose template {@code less} differs only in its body give equal
- * programs, but the scripts that call {@code less} get different results. The equality of the programs of two checks
- * therefore does not show a change in the body of a template that the programs do not call.</p>
+ * names a template instance, and the table of definitions contains the template instance with its checked body, so two
+ * programs whose template instances have different bodies are not equal. But a template that its program does not call
+ * has no template instance in the table. So two equal programs from two checks can still differ in the body of such a
+ * template. Example: two versions of a file of a library whose template {@code less} differs only in its body give
+ * equal programs, but the scripts that call {@code less} get different results. The equality of the programs of two
+ * checks therefore does not show a change in the body of a template that the programs do not call.</p>
  */
 @API(API.Status.EXPERIMENTAL)
 public final class IFunctionTemplateFragment implements IFunctionFragment {
@@ -78,19 +80,19 @@ public final class IFunctionTemplateFragment implements IFunctionFragment {
     private final Supplier<Integer> hashCodeSupplier = Suppliers.memoize(this::computeHashCode);
 
     /**
-     * Gives the instance of a template for concrete type arguments: the function that the checker checks for these
-     * types. The checker implements it, since it checks the body of the template for each instance. The checker asks
-     * for each instance once, after the statement that needs it, so that no check of an instance runs inside the check
-     * of another one.
+     * Gives the template instance of a template for concrete type arguments: the function that the checker checks for
+     * these types. The checker implements it, since it checks the body of the template for each template instance. The
+     * checker asks for each template instance once, after the statement that needs it, so that no check of a template
+     * instance runs inside the check of another one.
      */
     @FunctionalInterface
     public interface Instantiator {
         /**
-         * Checks the body of the template for the given type arguments, and returns the instance.
+         * Checks the body of the template for the given type arguments, and returns the template instance.
          *
          * @param typeArguments one concrete type for each type parameter of the template, in order
-         * @return the instance: a function definition without type parameters, whose types are those of the template
-         *         with the type arguments in place of the type parameters
+         * @return the template instance: a function definition without type parameters, whose types are those of the
+         *         template with the type arguments in place of the type parameters
          * @throws IllegalArgumentException if the body of the template does not check for these types
          */
         @Nonnull
@@ -108,7 +110,7 @@ public final class IFunctionTemplateFragment implements IFunctionFragment {
      * @param variant the overloaded function that the template is a variant of, with its pattern key, or
      *        {@code null} if the template is not a variant; the type parameters of the template are those of the key
      * @param module the module that the function is a member of, or {@code null} if it is none
-     * @param instantiator gives the instance for concrete type arguments
+     * @param instantiator gives the template instance for concrete type arguments
      */
     public IFunctionTemplateFragment(@Nonnull final String name, @Nonnull final List<IGenericType> typeParameters,
                                      @Nonnull final List<IFunctionDefinitionFragment.Parameter> parameters,
@@ -133,11 +135,11 @@ public final class IFunctionTemplateFragment implements IFunctionFragment {
     }
 
     /**
-     * Checks the body of the template for concrete type arguments, and returns the instance, see
+     * Checks the body of the template for concrete type arguments, and returns the template instance, see
      * {@link Instantiator#instantiate}.
      *
      * @param typeArguments one concrete type for each type parameter, in order
-     * @return the instance
+     * @return the template instance
      * @throws IllegalArgumentException if the number of the type arguments is wrong, or if the body of the template
      *         does not check for these types
      */
@@ -180,7 +182,8 @@ public final class IFunctionTemplateFragment implements IFunctionFragment {
 
     /**
      * {@return the overloaded function that the template is a variant of, with its pattern key, or empty if it is not
-     * a variant; its instances are variants with concrete keys, see {@link IOverloadedFunctionFragment.Variant#instance}}
+     * a variant; its template instances are variants with concrete keys, see
+     * {@link IOverloadedFunctionFragment.Variant#instance}}
      */
     @Nonnull
     @Override

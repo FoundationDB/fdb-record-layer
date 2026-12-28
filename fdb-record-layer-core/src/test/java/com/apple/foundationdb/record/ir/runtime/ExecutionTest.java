@@ -1468,7 +1468,7 @@ class ExecutionTest extends FDBRecordStoreTestBase {
 
     @Test
     void executeInstancesOfTemplate() throws Exception {
-        // the instances for ints and for strings call the variants for their types
+        // the template instances for ints and for strings call the variants for their types
         assertThat(run(EXTERNS + SAME + "same(4, 4)")).isEqualTo(true);
         assertThat(run(EXTERNS + SAME + "same(\"a\", \"b\")")).isEqualTo(false);
     }
@@ -1489,10 +1489,10 @@ class ExecutionTest extends FDBRecordStoreTestBase {
 
     @Test
     void executeInstancesOfPatternVariant() throws Exception {
-        // each element type has its instance, which calls the variant for that type
+        // each element type has its template instance, which calls the variant for that type
         assertThat(run(EXTERNS + SAME_FIRST + "eq([1, 2], [1, 3])")).isEqualTo(true);
         assertThat(run(EXTERNS + SAME_FIRST + "eq([\"a\"], [\"b\"])")).isEqualTo(false);
-        // the instance for arrays of arrays calls the instance for arrays of ints
+        // the template instance for arrays of arrays calls the template instance for arrays of ints
         assertThat(run(EXTERNS + SAME_FIRST + "eq([[4, 1]], [[4, 2]])")).isEqualTo(true);
         assertThat(run(EXTERNS + SAME_FIRST + "eq([[4]], [[5]])")).isEqualTo(false);
     }
@@ -1814,7 +1814,7 @@ class ExecutionTest extends FDBRecordStoreTestBase {
 
     @Test
     void executeInstanceOfTemplateInStreamResumesAfterEveryResult() throws Exception {
-        // the stream block calls the instance for ints in each value case; a resume runs it again for the rest
+        // the stream block calls the template instance for ints in each value case; a resume runs it again for the rest
         TestExterns.putTable("same rows", ImmutableMap.of(1, 1, 2, 5, 3, 3, 4, 0));
         final ExecutableProgram program = link(EXTERNS + SAME + """
                 let t = stream {

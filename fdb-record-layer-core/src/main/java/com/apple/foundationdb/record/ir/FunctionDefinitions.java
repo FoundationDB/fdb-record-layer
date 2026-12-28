@@ -51,8 +51,8 @@ import java.util.concurrent.ConcurrentHashMap;
  * the files before it. Each script of the library gets a collection of its own, which also finds the definitions of
  * the library, see {@link #child}. So the template instances that a script needs stay out of the collection of the
  * library, except those that the body of a template of the library needs, which the visitor of the library file
- * checks. The collection is safe for concurrent use, since scripts can need instances of the templates of one library
- * at the same time.</p>
+ * checks. The collection is safe for concurrent use, since scripts can need template instances of the templates of one
+ * library at the same time.</p>
  */
 final class FunctionDefinitions {
     @Nullable
@@ -133,18 +133,18 @@ final class FunctionDefinitions {
     }
 
     /**
-     * A walk over the statements of a program that collects the table of definitions, see {@link #tableOf}. It
-     * changes nothing. Unlike a rewriting, it walks the bodies of the function definitions too.
+     * A rewriter that collects the table of definitions from the statements of a program, see {@link #tableOf}. It
+     * changes nothing. Unlike a rewriting, it also visits the bodies of the function definitions.
      */
     private final class TableCollector extends FragmentRewriter {
         @Nonnull
         private final Map<IFunctionIdentityFragment, IFunctionDefinitionFragment> table = new LinkedHashMap<>();
         /**
-         * The definitions whose bodies the walk has walked. Two equal definitions have equal references, so the walk
-         * walks only one of them.
+         * The definitions whose bodies the collector has visited. Two equal definitions have equal references, so the
+         * collector visits the body of only one of them.
          */
         @Nonnull
-        private final Set<IFunctionDefinitionFragment> walked = new HashSet<>();
+        private final Set<IFunctionDefinitionFragment> visited = new HashSet<>();
 
         private void collect(@Nonnull final List<IStatementFragment> statements) {
             rewriteStatements(statements);
@@ -154,7 +154,7 @@ final class FunctionDefinitions {
         @Override
         protected IStatementFragment rewriteDeclaration(@Nonnull final IStatementFragment declaration) {
             if (declaration instanceof IFunctionDefinitionFragment definition) {
-                walk(definition);
+                visitBody(definition);
             } else if (declaration instanceof IModuleBlockFragment moduleBlock) {
                 moduleBlock.members().forEach(this::rewriteDeclaration);
             } else if (declaration instanceof IOverloadedFunctionBlockFragment block) {
@@ -171,19 +171,20 @@ final class FunctionDefinitions {
                 final IFunctionDefinitionFragment definition = lookup(identity.get()).orElseThrow(() ->
                         new IllegalStateException("the checker keeps the definition of each function that a "
                                 + "reference names by its identity"));
-                // into the table before the walk, so that a reference of the body to its own function ends the walk
+                // into the table before the visit of the body, so that a reference of the body to its own function
+                // finds the identity in the table, and the collector does not visit the body again
                 table.put(identity.get(), definition);
-                walk(definition);
+                visitBody(definition);
             }
             reference.function()
                     .filter(IFunctionDefinitionFragment.class::isInstance)
                     .map(IFunctionDefinitionFragment.class::cast)
-                    .ifPresent(this::walk);
+                    .ifPresent(this::visitBody);
             return reference;
         }
 
-        private void walk(@Nonnull final IFunctionDefinitionFragment definition) {
-            if (walked.add(definition)) {
+        private void visitBody(@Nonnull final IFunctionDefinitionFragment definition) {
+            if (visited.add(definition)) {
                 rewriteBlock(definition.body());
             }
         }

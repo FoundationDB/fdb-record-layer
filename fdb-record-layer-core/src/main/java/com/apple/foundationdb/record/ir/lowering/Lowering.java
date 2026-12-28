@@ -517,7 +517,7 @@ public final class Lowering extends FragmentRewriter {
      * Returns the definition of the function that a reference refers to: from the table of definitions of the program
      * for a reference by identity, see {@link IProgramFragment#definition}, and the fragment of the reference for each
      * other reference to a function that FRL-IR defines. A reference to an extern function has no definition. A
-     * reference to a template refers to an instance by its identity, see {@code IFunctionTemplateFragment}.
+     * reference to a template refers to a template instance by its identity, see {@code IFunctionTemplateFragment}.
      */
     @Nonnull
     private Optional<IFunctionDefinitionFragment> definitionOf(@Nonnull final IFunctionReferenceFragment reference) {

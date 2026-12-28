@@ -124,7 +124,7 @@ class FrlIrModuleForwardReferenceTest {
                 }
                 """;
         assertThat(members(parseProgram(module))).allMatch(IFunctionTemplateFragment.class::isInstance);
-        // their instances for int need each other, which checks, but lowering cannot inline the recursion
+        // their template instances for int need each other, which checks, but lowering cannot inline the recursion
         final IProgramFragment program = parseProgram(module + "let n = m.a(1)");
         assertThatThrownBy(() -> Lowering.lower(program))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -134,7 +134,7 @@ class FrlIrModuleForwardReferenceTest {
     @Test
     void parseProgramMutualReferencesWithoutCycleOfInstancesLower() {
         // as compare on nested records: depth for an array calls inner for the element type, which calls depth for
-        // that type, down to the variant for int; each instance has other type arguments, so the chain ends
+        // that type, down to the variant for int; each template instance has other type arguments, so the chain ends
         final IProgramFragment program = parseProgram("""
                 module m {
                     overloaded func depth<A>(_ x: A) {
@@ -173,8 +173,8 @@ class FrlIrModuleForwardReferenceTest {
 
     @Test
     void parseProgramTemplateInstanceInModuleChoosesLaterVariant() {
-        // F1 case G in a module: the instance of q<T?> for int, which early needs, is checked when the module is
-        // complete, so q(v) chooses the variant q<int> and not the instance itself
+        // F1 case G in a module: the template instance of q<T?> for int, which early needs, is checked when the module
+        // is complete, so q(v) chooses the variant q<int> and not the template instance itself
         final IProgramFragment program = parseProgram("""
                 module m {
                     overloaded func q<A>(_ x: A) {

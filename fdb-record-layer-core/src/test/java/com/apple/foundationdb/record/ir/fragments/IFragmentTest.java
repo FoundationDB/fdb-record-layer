@@ -920,7 +920,7 @@ class IFragmentTest {
                         new IResolvedCaptureReferenceFragment(bigintType, 0)),
                 Arguments.of(new IResolvedCaptureReferenceFragment(intType, 0),
                         new IResolvedCaptureReferenceFragment(intType, 1)),
-                // identities: the module, the name, the type arguments of an instance; the key of a variant
+                // identities: the module, the name, the type arguments of a template instance; the key of a variant
                 Arguments.of(memberIdentity(), IFunctionIdentityFragment.of(member("next", "scans"))),
                 Arguments.of(memberIdentity(), IFunctionIdentityFragment.of(member("first", "scan"))),
                 Arguments.of(memberIdentity().instance(ImmutableList.of(intType())),
@@ -1153,7 +1153,7 @@ class IFragmentTest {
         assertThat(variant.module()).isEmpty();
         assertThat(variant.name()).isEqualTo("id");
         assertThat(variant.key()).containsExactly(intType());
-        // the same holds for two equal templates and the identities of their instances
+        // the same holds for two equal templates and the identities of their template instances
         final IFunctionTemplateFragment same = sameTemplate();
         final IFunctionIdentityFragment instance =
                 IFunctionIdentityFragment.of(same).instance(ImmutableList.of(intType()));
@@ -1181,7 +1181,7 @@ class IFragmentTest {
         assertThatThrownBy(() -> memberIdentity().instance(ImmutableList.of(intType())).instance(
                 ImmutableList.of(intType())))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("an instance of a template is not a template");
+                .hasMessage("a template instance is not a template");
     }
 
     @Test
@@ -2644,7 +2644,7 @@ class IFragmentTest {
     }
 
     /**
-     * Returns the template {@code func same<T>(a: T, b: T) -> boolean}, outside a module, without instances.
+     * Returns the template {@code func same<T>(a: T, b: T) -> boolean}, outside a module, without template instances.
      */
     @Nonnull
     private static IFunctionTemplateFragment sameTemplate() {
@@ -2652,7 +2652,7 @@ class IFragmentTest {
     }
 
     /**
-     * Returns a template {@code func name<T>(a: T, b: T) -> boolean}, without instances.
+     * Returns a template {@code func name<T>(a: T, b: T) -> boolean}, without template instances.
      *
      * @param name the name of the template
      * @param module the module of the template, or {@code null} for a template outside a module

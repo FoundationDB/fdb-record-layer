@@ -60,9 +60,9 @@ import java.util.function.Supplier;
  * object.</p>
  *
  * <p>The identity of a template instance is the identity of its template, together with the type arguments of the
- * instance, see {@link #instance}. Example: the instance of {@code variant<T> <T?> -> int} in the block of
- * {@code overloaded func q<A>(_ x: A)} for {@code int} is the function {@code q} outside a module, with the key
- * {@code T?} and the type argument {@code int}.</p>
+ * template instance, see {@link #instance}. Example: the template instance of {@code variant<T> <T?> -> int} in the
+ * block of {@code overloaded func q<A>(_ x: A)} for {@code int} is the function {@code q} outside a module, with the
+ * key {@code T?} and the type argument {@code int}.</p>
  */
 @API(API.Status.EXPERIMENTAL)
 public final class IFunctionIdentityFragment implements IFragment {
@@ -106,7 +106,7 @@ public final class IFunctionIdentityFragment implements IFragment {
 
     /**
      * Returns the identity of a function that a reference names by its identity, see {@link #isNamedByIdentity}. For a
-     * template, this is the identity of the template, whose instances extend it with their type arguments, see
+     * template, this is the identity of the template, whose template instances extend it with their type arguments, see
      * {@link #instance}.
      *
      * @param function the function
@@ -142,17 +142,17 @@ public final class IFunctionIdentityFragment implements IFragment {
     }
 
     /**
-     * Returns the identity of the instance of this template for type arguments: this identity, with the type
+     * Returns the identity of the template instance of this template for type arguments: this identity, with the type
      * arguments.
      *
      * @param typeArguments one concrete type for each type parameter of the template, in order
-     * @return the identity of the instance
-     * @throws IllegalArgumentException if this identity is already that of an instance, or if there are no type
+     * @return the identity of the template instance
+     * @throws IllegalArgumentException if this identity is already that of a template instance, or if there are no type
      *         arguments, since a template has at least one type parameter
      */
     @Nonnull
     public IFunctionIdentityFragment instance(@Nonnull final List<IType> typeArguments) {
-        Preconditions.checkArgument(this.typeArguments.isEmpty(), "an instance of a template is not a template");
+        Preconditions.checkArgument(this.typeArguments.isEmpty(), "a template instance is not a template");
         Preconditions.checkArgument(!typeArguments.isEmpty(), "a template has at least one type parameter");
         return new IFunctionIdentityFragment(module, name, labels, key, ImmutableList.copyOf(typeArguments));
     }

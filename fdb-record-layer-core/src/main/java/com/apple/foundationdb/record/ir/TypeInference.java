@@ -211,14 +211,14 @@ final class TypeInference {
      * The dependent type: the type of a call of an overloaded function whose argument types depend on a type parameter
      * of the generic function around the call, as {@code equals(a, b)} with {@code a: T} in
      * {@code func same<T>(_ a: T, _ b: T)}. No variant can fit such a call before the type parameter has a concrete
-     * type, so the variant of the call, and the type of the call, are known only in an instance of the function, as in a
-     * template of C++. Within the generic body, the dependent type absorbs each requirement that involves it: an
-     * equation or a subtype requirement with it holds, and it binds each open variable of the other term to the
-     * dependent type, so that a value computed from a dependent value is dependent too. A field of a dependent record is
-     * dependent, and a call whose argument types are dependent is a dependent call. The checker checks such a body only
-     * for the parts that do not depend on the type parameters, and it builds no fragments for it, see
-     * {@code FrlIrFragmentVisitor}. The dependent type is a type parameter of its own name, so that it passes from one
-     * statement to the next as a known type.
+     * type, so the variant of the call, and the type of the call, are known only in a template instance of the
+     * function, as in a template of C++. Within the generic body, the dependent type absorbs each requirement that
+     * involves it: an equation or a subtype requirement with it holds, and it binds each open variable of the other
+     * term to the dependent type, so that a value computed from a dependent value is dependent too. A field of a
+     * dependent record is dependent, and a call whose argument types are dependent is a dependent call. The checker
+     * checks such a body only for the parts that do not depend on the type parameters, and it builds no fragments for
+     * it, see {@code FrlIrFragmentVisitor}. The dependent type is a type parameter of its own name, so that it passes
+     * from one statement to the next as a known type.
      */
     static final IGenericType DEPENDENT = new IGenericType(DEPENDENT_NAME, false);
 
@@ -1882,12 +1882,12 @@ final class TypeInference {
     }
 
     /**
-     * Returns whether a term denotes a record whose fields are not known before an instance: the dependent type, or a
-     * record type with a field that stands for the fields of a pack, as a parameter {@code a: record<repeat each F>} has
-     * in the body of a template, see {@link IGenericType}.
+     * Returns whether a term denotes a record whose fields are not known before a template instance: the dependent
+     * type, or a record type with a field that stands for the fields of a pack, as a parameter
+     * {@code a: record<repeat each F>} has in the body of a template, see {@link IGenericType}.
      *
      * @param term the term
-     * @return whether the fields of the record are known only in an instance
+     * @return whether the fields of the record are known only in a template instance
      */
     static boolean isPackRecord(@Nonnull final Term term) {
         final Term pruned = prune(term);
@@ -2866,7 +2866,7 @@ final class TypeInference {
         private IFunctionFragment chosen;
         /**
          * Whether the type arguments of the choice depend on a type parameter, so that the choice has no variant until
-         * an instance of the generic function around it, see {@link TypeInference#DEPENDENT}.
+         * a template instance of the generic function around it, see {@link TypeInference#DEPENDENT}.
          */
         private boolean isDependent;
 
@@ -2902,8 +2902,8 @@ final class TypeInference {
          */
         @Nonnull
         IFunctionFragment chosen() {
-            Preconditions.checkState(!isDependent, "a dependent call has a variant only in an instance of its generic "
-                    + "function");
+            Preconditions.checkState(!isDependent, "a dependent call has a variant only in a template instance of its "
+                    + "generic function");
             if (chosen == null) {
                 throw new IllegalStateException("the variant of an overloaded function is chosen when its inference "
                         + "is solved");

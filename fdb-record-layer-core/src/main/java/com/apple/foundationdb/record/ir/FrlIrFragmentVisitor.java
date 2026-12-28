@@ -148,7 +148,7 @@ import java.util.stream.Collectors;
  * overloaded function refers to one of its variants, which the inference chooses from the types of the arguments and
  * the context, see {@code TypeInference.choose}. The variants are in the block of the overloaded function. The visitor
  * first declares the function and all of its variants, and then it checks the bodies of the variants, see
- * {@code declareOverloadedBlock}. So each variant sees each other variant of the block.</p>
+ * {@code declareOverloadedBlock}. So each variant can refer to each other variant of the block.</p>
  *
  * <p>A module of the runtime, {@code module scan { … }}, groups declarations and definitions of types and
  * functions. The visitor reads its members in the scope of the module, so each member records the module and is
@@ -378,11 +378,12 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     private static final String TEMPLATE_PLACE = "only the top level of a program and a module can declare a generic "
             + "function with a call that depends on its type parameters";
     // the message of the exception if template instances are nested deeper than the limit, see
-    // FrlIrOptions#maxInstantiationDepth: the limit is between these parts, and the first instances of the chain follow
+    // FrlIrOptions#maxInstantiationDepth: the limit is between these parts, and the first template instances of the
+    // chain follow
     private static final String INSTANTIATION_LIMIT_START = "the template instances are nested more than ";
     private static final String INSTANTIATION_LIMIT_END = " levels deep, and the check of each one needs the next "
             + "one: ";
-    // the number of the instances at the start of the chain that the message names
+    // the number of the template instances at the start of the chain that the message names
     private static final int INSTANTIATION_LIMIT_SHOWN = 3;
     private static final String TYPE_ALIAS_PACK = "a type alias cannot have a parameter pack";
 
@@ -459,7 +460,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     /**
      * The message of the exception if a declaration has a qualified name, as {@code extern func scan.foo()} has. A
      * member of a module is declared in the block of the module. So the block holds all members of the module, and
-     * each member and each template instance of a template of the module sees the same members, see
+     * each member and each template instance of a template of the module can refer to the same members, see
      * {@link #moduleMembers}.
      */
     @Nonnull
@@ -581,8 +582,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     private final Deque<NeededInstance> neededInstances = new ArrayDeque<>();
 
     /**
-     * The needed template instance whose body the checker checks, or {@code null} outside such a check. The instances
-     * that the references of its body need are one level deeper.
+     * The needed template instance whose body the checker checks, or {@code null} outside such a check. The template
+     * instances that the references of its body need are one level deeper.
      */
     @Nullable
     private NeededInstance checkedInstance;
@@ -655,7 +656,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     @Override
     public IProgramFragment visitProgram(@Nonnull final FrlIrParser.ProgramContext ctx) {
         final List<IStatementFragment> statements = statements(ctx.statements(), null).builder().get();
-        // each outermost statement has checked the instances that it needs already, so the list is empty here
+        // each outermost statement has checked the template instances that it needs already, so the list is empty here
         checkNeededInstances();
         return new IProgramFragment(statements, definitions.tableOf(statements));
     }
@@ -792,8 +793,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
 
     /**
      * Keeps a definition that references name by its identity, a member of a module or a variant, in the collection
-     * of definitions, see {@link FunctionDefinitions}. A template instance is kept under the identity of the instance
-     * instead, see {@link #checkNeededInstances}.
+     * of definitions, see {@link FunctionDefinitions}. A template instance is kept under the identity of the template
+     * instance instead, see {@link #checkNeededInstances}.
      *
      * @return the definition
      */
@@ -844,13 +845,13 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      * Returns the instantiator of a template: it checks the body of the template again for a list of concrete type
      * arguments, in the scope in which the template is declared, see {@link IFunctionTemplateFragment}. A body checked
      * for concrete types has no dependent call, so the check builds an ordinary function definition without type
-     * parameters. The checker asks for each instance once, see {@link #checkNeededInstances}, so the instantiator
-     * keeps no instances.
+     * parameters. The checker asks for each template instance once, see {@link #checkNeededInstances}, so the
+     * instantiator keeps no template instances.
      *
      * @param signature the signature of the template
      * @param declarationScope the scope in which the template is declared
-     * @param build reads the signature and the body again and builds the instance, in the scope of the instance, see
-     *        {@link #instantiate}
+     * @param build reads the signature and the body again and builds the template instance, in the scope of the
+     *        template instance, see {@link #instantiate}
      */
     @Nonnull
     private IFunctionTemplateFragment.Instantiator instantiator(
@@ -861,8 +862,9 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
 
     /**
      * Checks the body of a template for concrete type arguments, see {@link #instantiator}. The check runs after the
-     * statement that needs the instance, see {@link #checkNeededInstances}, so it saves the current scope and probe,
-     * and it restores them. In the scope of the instance, the names of the type parameters are the concrete types.
+     * statement that needs the template instance, see {@link #checkNeededInstances}, so it saves the current scope and
+     * probe, and it restores them. In the scope of the template instance, the names of the type parameters are the
+     * concrete types.
      */
     @Nonnull
     // the builder reads the scope and the probe that the method sets, which PMD does not see
@@ -889,18 +891,18 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
 
     /**
      * Returns the part of the message of an exception that names the template instance in whose check the exception
-     * happened, as in {@code (in the instance of same(_:_:) for double)}.
+     * happened, as in {@code (in the template instance of same(_:_:) for double)}.
      *
      * @param fullName the full name of the template, see {@link IFunctionFragment#fullName(String, List)}
      */
     @Nonnull
     private static String instanceSuffix(@Nonnull final String fullName, @Nonnull final List<IType> typeArguments) {
-        return " (in the instance of " + instanceName(fullName, typeArguments) + ")";
+        return " (in the template instance of " + instanceName(fullName, typeArguments) + ")";
     }
 
     /**
      * Returns the name of a template instance in a message: the full name of the template and the type arguments of
-     * the instance, as in {@code same(_:_:) for double}.
+     * the template instance, as in {@code same(_:_:) for double}.
      *
      * @param fullName the full name of the template, see {@link IFunctionFragment#fullName(String, List)}
      */
@@ -911,16 +913,16 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
 
     /**
      * Checks the template instances that the references of the outermost statement need, in the order of the
-     * references, see {@link #instanceReference}. The check of an instance can need more instances, one level deeper:
-     * they come after the instances before them. So no check of an instance runs inside the check of another one, and
-     * a chain of instances that does not end, such as an instance for {@code T} that needs the instance for
-     * {@code [T]}, ends at the limit of the nesting, see {@link FrlIrOptions#maxInstantiationDepth()}. The checker
-     * checks an instance once: an instance that the collection of definitions has, also from the library, needs no
-     * check. So a reference from the body of an instance to the instance itself finds the instance there after the
-     * check.
+     * references, see {@link #instanceReference}. The check of a template instance can need more template instances,
+     * one level deeper: they come after the template instances before them. So no check of a template instance runs
+     * inside the check of another one, and a chain of template instances that does not end, such as a template instance
+     * for {@code T} that needs the template instance for {@code [T]}, ends at the limit of the nesting, see
+     * {@link FrlIrOptions#maxInstantiationDepth()}. The checker checks a template instance once: a template instance
+     * that the collection of definitions has, also from the library, needs no check. So a reference from the body of a
+     * template instance to the template instance itself finds the template instance there after the check.
      *
-     * @throws IllegalArgumentException if the body of an instance does not check, or if the instances are nested
-     *         deeper than the limit
+     * @throws IllegalArgumentException if the body of a template instance does not check, or if the template instances
+     *         are nested deeper than the limit
      */
     private void checkNeededInstances() {
         if (checksNeededInstances) {
@@ -942,10 +944,11 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
 
     /**
      * Checks one needed template instance, see {@link #checkNeededInstances}, and keeps it in the collection of
-     * definitions. A check of the instance that fails gets the names of the instances that need it, as a check inside
-     * the check of each of them would.
+     * definitions. A check of the template instance that fails gets the names of the template instances that need it,
+     * as a check inside the check of each of them would.
      */
-    // the references of the body of the instance read the needed instance that the method sets, which PMD does not see
+    // the references of the body of the template instance read the needed template instance that the method sets, which
+    // PMD does not see
     @SuppressWarnings("PMD.UnusedAssignment")
     private void checkNeededInstance(@Nonnull final NeededInstance needed) {
         final int limit = options.maxInstantiationDepth();
@@ -971,8 +974,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     }
 
     /**
-     * Returns the start of the chain of the template instances that end with a needed instance, for the message of
-     * the exception of the limit of the nesting: the first instances, outermost first.
+     * Returns the start of the chain of the template instances that end with a needed template instance, for the
+     * message of the exception of the limit of the nesting: the first template instances, outermost first.
      */
     @Nonnull
     private static String startOfChain(@Nonnull final NeededInstance deepest) {
@@ -1048,7 +1051,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     /**
      * Builds an overloaded function with its block of variants, a statement at the top level of a program, in both
      * steps of the block, see {@link #declareOverloadedBlock}. The block is complete at its closing brace: each
-     * variant sees each other variant, and each statement after the block sees all of them.
+     * variant can refer to each other variant, and each statement after the block can choose each of them.
      */
     @Nonnull
     private IOverloadedFunctionBlockFragment overloadedFunction(
@@ -1094,7 +1097,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      * variant declares the type parameters of the variant, and its key and its result type are read there. The
      * parameters of the variant are those of the overloaded function, with the key in place of the type parameters,
      * see {@link IOverloadedFunctionFragment#parametersOfVariant}. The variant is declared in the scope of the
-     * overloaded function, so each variant of the block sees each other one.
+     * overloaded function, so each variant of the block can refer to each other one.
      *
      * @param function the overloaded function
      * @param declaringScope the scope of the overloaded function
@@ -1140,7 +1143,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                 declaringScope.declareVariant(declaration);
                 return () -> declaration;
             }
-            // an instance of a template reads the key again in its scope, where the type parameters are concrete
+            // a template instance reads the key again in its scope, where the type parameters are concrete
             final IFunctionDeclarationFragment declared = pending(ctx, signature, variant, annotations,
                     () -> ImmutableList.copyOf(function.parametersOfVariant(typeArguments(typeArgumentsCtx))),
                     resultType, block, declaringScope);
@@ -1281,7 +1284,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      *     {@link #probed}.</li>
      * </ol>
      * The checker checks the template instances that the members need after the block, see
-     * {@link #checkNeededInstances}, so they see the complete module.
+     * {@link #checkNeededInstances}, so they can refer to each member of the module.
      */
     @Nonnull
     private ImmutableList<IStatementFragment> moduleMembers(@Nonnull final List<FrlIrParser.StatementContext> members) {
@@ -1390,9 +1393,9 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     }
 
     /**
-     * Defines a function or a variant of the block of a module in step 2 of the block, see {@link #moduleMembers}: the
-     * template that its probe finds, or the definition with its checked body. The binding then holds it, see
-     * {@link #define}.
+     * Defines a function of the block of a module or a variant of the block of an overloaded function in step 2 of the
+     * block, see {@link #moduleMembers} and {@link #declareOverloadedBlock}: the template that its probe finds, or the
+     * definition with its checked body. The binding then holds it, see {@link #define}.
      */
     @Nonnull
     private IFunctionFragment defined(@Nonnull final PendingFunction pending) {
@@ -1411,8 +1414,9 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     }
 
     /**
-     * Probes the body of a generic function or variant of the block of a module once, see {@link Probe}: in step 2 of
-     * the block, see {@link #defined}, or before, when a reference needs to know whether the function is a template. A
+     * Probes the body of a generic function of the block of a module or of a generic variant once, see {@link Probe}:
+     * in step 2 of the block, see {@link #defined}, or before, when a reference needs to know whether the function is a
+     * template. A
      * template gets its fragment at once, which its binding then holds, see {@link #define}. A probe that a reference
      * starts runs during the check of another member, so the message of an exception names the function.
      *
@@ -1452,8 +1456,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     }
 
     /**
-     * Gives the binding of a function or a variant of the block of a module its definition or its template in place of
-     * the declaration of its signature, see {@link PendingFunction}.
+     * Gives the binding of a function of the block of a module or of a variant its definition or its template in place
+     * of the declaration of its signature, see {@link PendingFunction}.
      */
     private static void define(@Nonnull final PendingFunction pending, @Nonnull final IFunctionFragment defined) {
         if (pending.variant == null) {
@@ -1467,7 +1471,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
 
     /**
      * Returns whether a reference to a function refers to a template, for a probe, see {@link Probe}. A generic
-     * function of the block of a module whose probe has not run gets its probe now, see {@link #probed}. A function
+     * function of the block of a module or a generic variant whose probe has not run gets its probe now, see
+     * {@link #probed}. A function
      * whose probe runs counts as a template: its body refers to the function that the probe of the reference probes,
      * so the probe cannot tell yet whether it is one.
      */
@@ -1482,13 +1487,14 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
 
     /**
      * Returns a template of a generic function whose body has a dependent call: the fragment has the signature of the
-     * function, and its instantiator checks the body for the type arguments of each instance, see
+     * function, and its instantiator checks the body for the type arguments of each template instance, see
      * {@link #instantiator}.
      *
-     * @param variant the variant part of a template that is a variant, which each instance gets for its type arguments
-     * @param declaringScope the scope that declares the template, in which the instances are checked
-     * @param parameters reads the parameters of the template in the current scope, which each instance does again
-     *        with its types
+     * @param variant the variant part of a template that is a variant, which each template instance gets for its type
+     *        arguments
+     * @param declaringScope the scope that declares the template, in which the template instances are checked
+     * @param parameters reads the parameters of the template in the current scope, which each template instance does
+     *        again with its types
      * @param resultType the result type of the template, or {@code null} if it returns {@code void}
      * @param block the body of the template
      */
@@ -2309,10 +2315,10 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     }
 
     /**
-     * Returns the type of a reference to a function, in which new inference variables stand for the type parameters of
-     * the function; what they are solved as becomes the type arguments of the reference. The reference refers to the
-     * function that the name stands for where the reference is. Type arguments that the reference gives, as in
-     * {@code id<bigint>}, fix these variables.
+     * Returns the type of a reference to a function, in which a new inference variable takes the place of each type
+     * parameter of the function; the solutions of the variables become the type arguments of the reference. The
+     * reference refers to the function that the name denotes where the reference is. Type arguments that the reference
+     * gives, as in {@code id<bigint>}, fix these variables.
      *
      * @param typeArguments the type arguments that the reference gives, or {@code null} if it gives none
      */
@@ -2345,10 +2351,10 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     }
 
     /**
-     * Returns a reference to a function: to its instance for a template, see {@link #instanceReference}, and else see
-     * {@link #referenceTo}. A function or a variant of the block of a module whose body the checker has not checked
-     * yet has the declaration of its signature in place of its fragment, see {@link PendingFunction}: the reference
-     * names it by its identity, with that signature, unless the probe of a generic one finds a template.
+     * Returns a reference to a function: to its template instance for a template, see {@link #instanceReference}, and
+     * else see {@link #referenceTo}. A function of the block of a module or a variant whose body the checker has not
+     * checked yet has the declaration of its signature in place of its fragment, see {@link PendingFunction}: the
+     * reference names it by its identity, with that signature, unless the probe of a generic one finds a template.
      *
      * @param typeArguments the types for the type parameters of the function
      * @param type the type of the function for these type arguments
@@ -2396,11 +2402,12 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     }
 
     /**
-     * Returns a reference to the instance of a template for type arguments, which names the instance by its identity,
-     * see {@link IFunctionIdentityFragment#instance}. The reference needs only the identity and the type, so the
-     * checker checks the instance later, after the outermost statement, see {@link #checkNeededInstances}: the
-     * reference adds the instance to the needed instances, unless the collection of definitions has it already. The
-     * instance is one level deeper than the instance whose body has the reference.
+     * Returns a reference to the template instance of a template for type arguments, which names the template instance
+     * by its identity, see {@link IFunctionIdentityFragment#instance}. The reference needs only the identity and the
+     * type, so the checker checks the template instance later, after the outermost statement, see
+     * {@link #checkNeededInstances}: the reference adds the template instance to the needed template instances, unless
+     * the collection of definitions has it already. The template instance is one level deeper than the template
+     * instance whose body has the reference.
      *
      * @param typeArguments one concrete type for each type parameter of the template
      * @param type the type of the reference: the type of the template with the type arguments in place of the type
@@ -2422,9 +2429,9 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     /**
      * Returns the type of a reference to an overloaded function. Its type has new inference variables for the type
      * parameters, as for a generic function, and a new variable for the result type. The inference then chooses the
-     * variant whose key and result type fit these variables, see {@code TypeInference.choose}, from the variants
-     * declared before the reference. The reference refers to that variant. Type arguments that the reference gives, as
-     * in {@code add<int, int>}, fix the variables before the choice.
+     * variant whose key and result type fit these variables, see {@code TypeInference.choose}, from the variants of the
+     * block of the overloaded function. The reference refers to that variant. Type arguments that the reference gives,
+     * as in {@code add<int, int>}, fix the variables before the choice.
      *
      * @param typeArguments the type arguments that the reference gives, or {@code null} if it gives none
      */
@@ -2529,8 +2536,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     /**
      * Infers the value of {@code each a} in a pack loop or in a record constructor: a variable or a parameter, whose
      * type is a record. The record is unrolled over its fields, so its type needs a known record structure, see
-     * {@code TypeInference.packFields}, unless the fields are those of a pack, which only an instance knows, see
-     * {@code TypeInference.isPackRecord}.
+     * {@code TypeInference.packFields}, unless the fields are those of a pack, which only a template instance knows,
+     * see {@code TypeInference.isPackRecord}.
      */
     @Nonnull
     private Inferred packValue(@Nonnull final FrlIrParser.IdentifierContext ctx) {
@@ -2860,7 +2867,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                 fields.add(visitRecordField(field));
                 continue;
             }
-            // the expansion of a pack: in an instance, the fields of the record of the pack, and else the pack
+            // the expansion of a pack: in a template instance, the fields of the record of the pack, and else the pack
             final IType pack = scope.lookupPack(name(field.pack))
                     .orElseThrow(() -> new IllegalArgumentException("only a parameter pack can be expanded"));
             if (pack instanceof IRecordType packFields) {
@@ -4974,12 +4981,13 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      * A template instance that a reference needs, which the checker checks after the outermost statement, see
      * {@link #checkNeededInstances}.
      *
-     * @param identity the identity of the instance
+     * @param identity the identity of the template instance
      * @param template the template
-     * @param typeArguments the type arguments of the instance
-     * @param level 1 for an instance that a statement of the program needs, and one more than the level of the
-     *        instance whose body needs it
-     * @param neededBy the instance whose body needs the instance, or {@code null} for a statement of the program
+     * @param typeArguments the type arguments of the template instance
+     * @param level 1 for a template instance that a statement of the program needs, and one more than the level of the
+     *        template instance whose body needs it
+     * @param neededBy the template instance whose body needs the template instance, or {@code null} for a statement of
+     *        the program
      */
     private record NeededInstance(@Nonnull IFunctionIdentityFragment identity,
                                   @Nonnull IFunctionTemplateFragment template,
@@ -5040,13 +5048,14 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         private IFunctionTemplateFragment template;
 
         /**
-         * Keeps a function or a variant that the block of a module defines.
+         * Keeps a function that the block of a module defines, or a variant that the block of an overloaded function
+         * defines.
          *
          * @param signature the signature of the function
          * @param variant the variant part, or {@code null} for a function that is not a variant
          * @param annotations the annotations of the function
-         * @param parameters reads the parameters of the function in the current scope, as an instance of a template
-         *        does again
+         * @param parameters reads the parameters of the function in the current scope, as a template instance does
+         *        again
          * @param resultType the result type of the function, or {@code null} if it returns {@code void}
          * @param block the body of the function
          * @param declaringScope the scope that declares the function: the scope of the module, or the scope of the
@@ -5073,7 +5082,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     }
 
     /**
-     * The state of the probe of a generic function or variant of the block of a module, see {@link #probed}.
+     * The state of the probe of a generic function of the block of a module or of a generic variant, see
+     * {@link #probed}.
      */
     private enum ProbeState {
         /**
@@ -5093,11 +5103,11 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     /**
      * The probe of the body of a generic function: the checker infers the statements of the body, also of the
      * functions and closures in it, but builds no fragments. A call of an overloaded function whose argument types
-     * depend on a type parameter is a dependent call, see {@code TypeInference.DEPENDENT}: it has no variant before an
-     * instance, so its fragments cannot be built. A body with such a call, or with a reference to a template whose type
-     * arguments depend on a type parameter, makes the function a template, see {@link IFunctionTemplateFragment}. A
-     * body without one is checked again, and built as before. The probe also notes whether the body uses a variable of
-     * the body around the function, which a template cannot do.
+     * depend on a type parameter is a dependent call, see {@code TypeInference.DEPENDENT}: it has no variant before a
+     * template instance, so its fragments cannot be built. A body with such a call, or with a reference to a template
+     * whose type arguments depend on a type parameter, makes the function a template, see
+     * {@link IFunctionTemplateFragment}. A body without one is checked again, and built as before. The probe also notes
+     * whether the body uses a variable of the body around the function, which a template cannot do.
      */
     private static final class Probe {
         /**

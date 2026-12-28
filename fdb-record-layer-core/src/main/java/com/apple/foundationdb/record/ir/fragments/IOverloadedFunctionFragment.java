@@ -396,10 +396,10 @@ public final class IOverloadedFunctionFragment implements IFragment {
         }
 
         /**
-         * Returns the variant part of an instance of this variant: the key with the given types in place of the type
-         * parameters of the variant, which is a concrete key.
+         * Returns the variant part of a template instance of this variant: the key with the given types in place of the
+         * type parameters of the variant, which is a concrete key.
          *
-         * <p>Example: for the key {@code <[T], [T]>} and {@code T := int}, the instance has the key
+         * <p>Example: for the key {@code <[T], [T]>} and {@code T := int}, the template instance has the key
          * {@code <[int], [int]>}.</p>
          *
          * @param typeArguments one concrete type for each type parameter of the variant, in order
@@ -408,7 +408,7 @@ public final class IOverloadedFunctionFragment implements IFragment {
         @Nonnull
         public Variant instance(@Nonnull final List<IType> typeArguments) {
             Preconditions.checkArgument(typeArguments.size() == typeParameters.size(),
-                    "an instance of a variant needs one type for each type parameter of the variant");
+                    "a template instance of a variant needs one type for each type parameter of the variant");
             final ImmutableMap.Builder<String, IType> substitution = ImmutableMap.builder();
             for (int i = 0; i < typeParameters.size(); i++) {
                 substitution.put(typeParameters.get(i).name(), typeArguments.get(i));

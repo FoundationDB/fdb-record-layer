@@ -138,7 +138,7 @@ class FrlIrFunctionIdentityParsingTest {
         assertThat(identity.key()).isEmpty();
         assertThat(identity.typeArguments()).containsExactly(INT);
         assertThat(x.typeArguments()).isEmpty();
-        // the same type arguments give the same instance, which the table has once
+        // the same type arguments give the same template instance, which the table has once
         assertThat(callee(let(program, "z")).identity()).contains(identity);
         assertThat(program.definitions()).containsOnlyKeys(identity);
         assertThat(program.definition(identity).typeParameters()).isEmpty();
@@ -146,8 +146,8 @@ class FrlIrFunctionIdentityParsingTest {
 
     @Test
     void parseProgramTemplateInstanceThatRefersToItselfChecks() {
-        // q has no variant for int, and an int is an int?, so the instance of q<T?> for int calls itself; its body
-        // names the instance by its identity, so the check of the instance does not start again
+        // q has no variant for int, and an int is an int?, so the template instance of q<T?> for int calls itself; its
+        // body names the template instance by its identity, so the check of the template instance does not start again
         final IProgramFragment program = parseProgram("""
                 overloaded func q<A>(_ x: A) {
                     variant<T> <T?> -> int {
@@ -314,7 +314,7 @@ class FrlIrFunctionIdentityParsingTest {
     @Test
     void parseProgramTemplateInBodyOfTemplateFailsWithFirstInstance() {
         // the checker checks the body of a template for each template instance, so the function same in it is a
-        // template only when the checker checks the instance of outer for int
+        // template only when the checker checks the template instance of outer for int
         final String outer = EQ + """
                 func outer<T>(_ x: T) -> boolean {
                     func same<U>(_ a: U, _ b: U) -> boolean { eq(a, b) }
@@ -324,7 +324,7 @@ class FrlIrFunctionIdentityParsingTest {
         assertThat(parseProgram(outer).definitions()).isEmpty();
         assertThatThrownBy(() -> parseProgram(outer + "let y = outer(1)"))
                 .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage(TEMPLATE_PLACE + " (in the instance of outer(_:) for int)");
+                .hasMessage(TEMPLATE_PLACE + " (in the template instance of outer(_:) for int)");
     }
 
     @Nonnull

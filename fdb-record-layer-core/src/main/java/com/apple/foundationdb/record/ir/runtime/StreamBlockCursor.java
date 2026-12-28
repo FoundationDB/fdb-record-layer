@@ -98,7 +98,7 @@ final class StreamBlockCursor implements RecordCursor<QueryResult> {
 
     @Override
     public boolean accept(@Nonnull final RecordCursorVisitor visitor) {
-        // the cursors of the consumes change as the block runs, so the visitor sees this cursor only
+        // the cursors of the consumes change as the block runs, so the visitor visits this cursor only
         visitor.visitEnter(this);
         return visitor.visitLeave(this);
     }

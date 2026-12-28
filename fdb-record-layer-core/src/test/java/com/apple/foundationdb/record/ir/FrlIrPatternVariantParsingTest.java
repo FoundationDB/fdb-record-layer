@@ -106,7 +106,8 @@ class FrlIrPatternVariantParsingTest {
 
     @Test
     void parseProgramPatternVariantWithDependentCallIsTemplate() {
-        // eq(a[0], b[0]) depends on T, so the variant is a template, and a call refers to the instance for its types
+        // eq(a[0], b[0]) depends on T, so the variant is a template, and a call refers to the template instance for its
+        // types
         final IProgramFragment program = parseProgram(EQ + """
                 let xs: [int] = [1, 2]
                 let b = eq(xs, xs)""");
@@ -117,7 +118,7 @@ class FrlIrPatternVariantParsingTest {
                 (IFunctionDefinitionFragment)referencedFunction(program, reference(program, "b"));
         assertThat(instance.typeParameters()).isEmpty();
         assertThat(instance.resultType()).isEqualTo(BOOLEAN);
-        // the instance is the variant with the concrete key of its types
+        // the template instance is the variant with the concrete key of its types
         assertThat(instance.variant().orElseThrow().typeArguments())
                 .containsExactly(new IArrayType(false, INT), new IArrayType(false, INT));
         final IFunctionCallFragment inner = (IFunctionCallFragment)instance.body().statements().get(0);
@@ -127,7 +128,8 @@ class FrlIrPatternVariantParsingTest {
 
     @Test
     void parseProgramInstanceOfPatternVariantCallsAnotherInstance() {
-        // for arrays of arrays, the instance for T = [int] calls eq on two [int], which is the instance for T = int
+        // for arrays of arrays, the template instance for T = [int] calls eq on two [int], which is the template
+        // instance for T = int
         final IProgramFragment program = parseProgram(EQ + """
                 let xs: [[int]] = [[1], [2]]
                 let b = eq(xs, xs)""");
@@ -142,13 +144,13 @@ class FrlIrPatternVariantParsingTest {
 
     @Test
     void parseProgramPatternVariantInstanceIsCheckedForItsTypes() {
-        // no variant of eq takes two doubles, which only the instance for T = double shows
+        // no variant of eq takes two doubles, which only the template instance for T = double shows
         assertThatThrownBy(() -> parseProgram(EQ + """
                 let xs: [double] = [1.5]
                 let b = eq(xs, xs)"""))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("no variant of the overloaded function fits the types of the call or the reference "
-                        + "(in the instance of eq(_:_:) for double)");
+                        + "(in the template instance of eq(_:_:) for double)");
     }
 
     @Test

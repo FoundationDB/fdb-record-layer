@@ -37,8 +37,9 @@ import java.util.Objects;
  *     statement whose choices the minimum cut cannot make. The number of combinations can grow exponentially with the
  *     number of such calls.</li>
  *     <li>{@link #maxInstantiationDepth()}: the checker makes a template instance for each list of type arguments of a
- *     reference to a template. A template instance whose type arguments grow at each level, such as an instance for
- *     {@code T} that refers to the instance for {@code [T]}, makes new template instances without end.</li>
+ *     reference to a template. A template instance whose type arguments grow at each level, such as a template instance
+ *     for {@code T} that refers to the template instance for {@code [T]}, makes new template instances without
+ *     end.</li>
  *     <li>{@link #maxInliningDepth()}: lowering inlines the calls of the functions that FRL-IR defines. A chain of
  *     calls, each one inlined into the body of the one before it, makes the inlined code grow with the length of the
  *     chain. A cycle of calls is a recursion, which lowering rejects before it inlines, see
@@ -98,8 +99,8 @@ public final class FrlIrOptions {
 
     /**
      * Returns the limit of the nesting of template instances: the number of template instances of which each one needs
-     * the next one for its check. The checker checks the instances that a statement needs after the statement, one
-     * level after the other, and a chain of instances deeper than the limit fails.
+     * the next one for its check. The checker checks the template instances that a statement needs after the statement,
+     * one level after the other, and a chain of template instances deeper than the limit fails.
      *
      * @return the largest nesting of template instances, at least 1
      */

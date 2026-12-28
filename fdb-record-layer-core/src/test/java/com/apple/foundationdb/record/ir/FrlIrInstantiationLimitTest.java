@@ -35,13 +35,13 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Tests for the limit of the nesting of template instances, see {@link FrlIrOptions#maxInstantiationDepth()}. The
- * checker checks the instances that a statement needs after the statement, level by level, so a chain of instances
- * that does not end fails at the limit instead of without end.
+ * checker checks the template instances that a statement needs after the statement, level by level, so a chain of
+ * template instances that does not end fails at the limit instead of without end.
  */
 class FrlIrInstantiationLimitTest {
     /**
-     * A variant whose instance for {@code T} needs the instance for {@code [T]}, so the chain of instances does not
-     * end.
+     * A variant whose template instance for {@code T} needs the template instance for {@code [T]}, so the chain of
+     * template instances does not end.
      */
     private static final String GROW = """
             overloaded func grow<A>(_ x: A) {
@@ -50,8 +50,8 @@ class FrlIrInstantiationLimitTest {
             """;
 
     /**
-     * Variants whose instance for an array needs the instance for the element type, down to the concrete variant for
-     * {@code int}: a call with {@code [[[1]]]} needs three nested instances.
+     * Variants whose template instance for an array needs the template instance for the element type, down to the
+     * concrete variant for {@code int}: a call with {@code [[[1]]]} needs three nested template instances.
      */
     private static final String DEPTH = """
             overloaded func depth<A>(_ x: A) {
@@ -66,7 +66,7 @@ class FrlIrInstantiationLimitTest {
     @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
     void parseProgramChainOfInstancesWithoutEndFailsAtLimit() {
-        // the message names the first instances of the chain
+        // the message names the first template instances of the chain
         assertThatThrownBy(() -> parseProgram(GROW + "let n = grow(1)"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage(LIMIT_START + FrlIrOptions.DEFAULT_MAX_INSTANTIATION_DEPTH + LIMIT_END
@@ -75,8 +75,8 @@ class FrlIrInstantiationLimitTest {
 
     @Test
     void parseProgramChainOfInstancesWithinLimitChecks() {
-        // the three instances are nested three levels deep, which a limit of 3 allows; the table also has the
-        // concrete variant for int, which is no instance
+        // the three template instances are nested three levels deep, which a limit of 3 allows; the table also has the
+        // concrete variant for int, which is no template instance
         final IProgramFragment program =
                 parseProgram(DEPTH, FrlIrOptions.newBuilder().setMaxInstantiationDepth(3).build());
         assertThat(program.definitions().keySet().stream()
@@ -89,8 +89,8 @@ class FrlIrInstantiationLimitTest {
 
     @Test
     void parseProgramChainOfInstancesAboveLimitFails() {
-        // the chain has three instances, the two that the limit allows and the one above it, and the message names
-        // all of them
+        // the chain has three template instances, the two that the limit allows and the one above it, and the message
+        // names all of them
         assertThatThrownBy(() -> parseProgram(DEPTH, FrlIrOptions.newBuilder().setMaxInstantiationDepth(2).build()))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage(LIMIT_START + 2 + LIMIT_END
@@ -99,8 +99,8 @@ class FrlIrInstantiationLimitTest {
 
     @Test
     void parseProgramErrorInNeededInstanceNamesInstancesThatNeedIt() {
-        // the instance of same for double is checked after the instance of both for double, which needs it, and not
-        // inside that check; the message names both instances, the inner one first
+        // the template instance of same for double is checked after the template instance of both for double, which
+        // needs it, and not inside that check; the message names both template instances, the inner one first
         assertThatThrownBy(() -> parseProgram("""
                 overloaded func eq<A, B>(_ a: A, _ b: B) {
                     extern variant <int, int> -> boolean
@@ -110,13 +110,14 @@ class FrlIrInstantiationLimitTest {
                 let x = both(1.5, 2.5)"""))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("no variant of the overloaded function fits the types of the call or the reference "
-                        + "(in the instance of same(_:_:) for double) (in the instance of both(_:_:) for double)");
+                        + "(in the template instance of same(_:_:) for double) "
+                        + "(in the template instance of both(_:_:) for double)");
     }
 
     @Test
     void parseProgramErrorOfStatementComesBeforeErrorOfInstance() {
-        // the statement binds the value of a function without a result, which fails before the check of the instance
-        // that the statement needs, whose pack loop needs two records of the same length
+        // the statement binds the value of a function without a result, which fails before the check of the template
+        // instance that the statement needs, whose pack loop needs two records of the same length
         assertThatThrownBy(() -> parseProgram("""
                 func pairs<each A, each B>(_ a: record<repeat each A>, _ b: record<repeat each B>) {
                     for (x, y) in repeat (each a, each b) {

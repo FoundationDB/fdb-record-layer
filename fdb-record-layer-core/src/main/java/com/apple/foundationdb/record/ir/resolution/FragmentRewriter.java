@@ -440,8 +440,8 @@ public class FragmentRewriter {
 
     /**
      * Rewrites statements in their order. A subclass can rely on the order: in FRL-IR, a declaration is in scope from
-     * the next statement on, so a subclass that tracks declarations sees each statement after the statements before
-     * it.
+     * the next statement on, so a subclass that tracks declarations visits each statement after the statements
+     * before it.
      *
      * @param statements the statements
      * @return the rewritten statements, in the same order
