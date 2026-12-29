@@ -114,12 +114,10 @@ class FrlIrInferredTemplateResultTypeParsingTest {
     private static final String REFERENCE = "a template that does not state its result type, or an overloaded function "
             + "with such a variant, can only be called, because the checker infers the result type of a template "
             + "instance at its call";
-    private static final String RECURSIVE = "the result type of a template instance that the checker infers cannot "
-            + "depend on that template instance itself: one of the functions must state its result type";
+    private static final String RECURSIVE = "the result type that the checker infers for a function or a template "
+            + "instance cannot depend on itself: one of the functions must state its result type";
     private static final String SEPARATE_CALL_VALUE = "a call of a template that does not state its result type can "
             + "use a value of the statement around the call only once its type is known";
-    private static final String VARIANT = "a variant that is not a template states its result type, and -> void if it "
-            + "gives no value: the checker does not infer the result type of such a variant yet";
 
     @Test
     void parseProgramTemplateInfersResultTypeOfEachInstance() {
@@ -234,9 +232,7 @@ class FrlIrInferredTemplateResultTypeParsingTest {
                 Arguments.of(SAME + "let f = { x in same(x, 1) }", SEPARATE_CALL_VALUE),
                 // a template instance cannot need its own result type
                 Arguments.of("overloaded func f<A>(_ x: A) {\n    variant<T> <[T]> { return f(x) }\n}\nlet y = f([1])",
-                        RECURSIVE + " (in the template instance of f(_:) for int)"),
-                // a pattern variant that is not a template states its result type
-                Arguments.of("overloaded func g<A>(_ a: A) {\n    variant<T> <[T]> { return a }\n}", VARIANT));
+                        RECURSIVE + " (in the template instance of f(_:) for int)"));
     }
 
     @ParameterizedTest

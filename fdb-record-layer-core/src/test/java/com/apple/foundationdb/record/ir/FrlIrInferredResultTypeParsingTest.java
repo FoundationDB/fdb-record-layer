@@ -73,10 +73,6 @@ class FrlIrInferredResultTypeParsingTest {
             + "type";
     private static final String NESTED = "a function in a block states its result type, and -> void if it gives no "
             + "value";
-    private static final String MEMBER = "a member of a module states its result type, and -> void if it gives no "
-            + "value: the checker does not infer the result type of a member of a module yet";
-    private static final String VARIANT = "a variant that is not a template states its result type, and -> void if it "
-            + "gives no value: the checker does not infer the result type of such a variant yet";
     private static final String EXTERN = "an extern function and an extern variant state their result type, and "
             + "-> void if they give no value";
 
@@ -188,10 +184,9 @@ class FrlIrInferredResultTypeParsingTest {
                 Arguments.of("func f() -> void {\n    func g() { return 1 }\n}", NESTED),
                 Arguments.of("let h = { () -> int in\n    func g() { return 1 }\n    return g()\n}", NESTED),
                 Arguments.of("let c = true\nif c {\n    func g() { return 1 }\n}", NESTED),
-                // a member of a module, a variant that is not a template, and an extern function state their result
-                // type; a template does not need to, see FrlIrInferredTemplateResultTypeParsingTest
-                Arguments.of("module m {\n    func f() { return 1 }\n}", MEMBER),
-                Arguments.of("overloaded func g<A>(_ a: A) {\n    variant <int> { return a }\n}", VARIANT),
+                // an extern function and an extern variant state their result type; templates, members of modules,
+                // and variants do not need to, see FrlIrInferredTemplateResultTypeParsingTest and
+                // FrlIrInferredMemberResultTypeParsingTest
                 Arguments.of("extern func f()", EXTERN),
                 Arguments.of("overloaded func g<A>(_ a: A) {\n    extern variant <int>\n}", EXTERN));
     }

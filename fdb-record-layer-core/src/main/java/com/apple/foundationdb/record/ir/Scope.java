@@ -24,6 +24,7 @@ import com.apple.foundationdb.record.ir.fragments.IExternType;
 import com.apple.foundationdb.record.ir.fragments.IFunctionDefinitionFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionType;
+import com.apple.foundationdb.record.ir.fragments.IFunctionTemplateFragment;
 import com.apple.foundationdb.record.ir.fragments.IGenericType;
 import com.apple.foundationdb.record.ir.fragments.IModuleFragment;
 import com.apple.foundationdb.record.ir.fragments.IOverloadedFunctionFragment;
@@ -703,6 +704,23 @@ final class Scope {
     }
 
     /**
+     * Returns whether a function has the signature of the declaration of its signature, see {@link FunctionBinding}:
+     * the same type. A declaration of a function that does not state its result type has a marker for it, see
+     * {@link IFunctionTemplateFragment#INFERRED_RESULT_TYPE}, so the function needs only the same parameter types.
+     *
+     * @param defined the function: its definition, or the template that it is
+     * @param declared the declaration of its signature
+     * @return whether the function has the signature of the declaration
+     */
+    private static boolean hasSignatureOf(@Nonnull final IFunctionFragment defined,
+                                          @Nonnull final IFunctionFragment declared) {
+        if (IFunctionTemplateFragment.isInferredResultType(declared.resultType())) {
+            return defined.type().parameterTypes().equals(declared.type().parameterTypes());
+        }
+        return defined.type().equals(declared.type());
+    }
+
+    /**
      * Declares a module of the program. The outermost scope holds the modules, since a module is a statement
      * of a program.
      *
@@ -1073,10 +1091,13 @@ final class Scope {
         final IOverloadedFunctionFragment overloadedFunction = variant.variant()
                 .orElseThrow(() -> new IllegalArgumentException("only a variant can be declared as a variant"))
                 .overloadedFunction();
-        overloadedFunction(overloadedFunction)
+        final OverloadedFunctionBinding binding = overloadedFunction(overloadedFunction)
                 .orElseThrow(() -> new IllegalArgumentException("the scope of an overloaded function declares its "
-                        + "variants"))
-                .addVariant(variant);
+                        + "variants"));
+        binding.addVariant(variant);
+        if (IFunctionTemplateFragment.isInferredResultType(variant.resultType())) {
+            binding.infersResultTypes = true;
+        }
     }
 
     /**
@@ -1483,8 +1504,7 @@ final class Scope {
          * @throws IllegalArgumentException if the function has another name or another type than the declaration
          */
         void define(@Nonnull final IFunctionFragment defined) {
-            Preconditions.checkArgument(defined.name().equals(function.name())
-                    && defined.type().equals(function.type()),
+            Preconditions.checkArgument(defined.name().equals(function.name()) && hasSignatureOf(defined, function),
                     "a function of a module is defined with the signature of its declaration");
             this.function = defined;
         }
@@ -1532,6 +1552,7 @@ final class Scope {
         private final IOverloadedFunctionFragment function;
         @Nonnull
         private final List<IFunctionFragment> variants = new ArrayList<>();
+        private boolean infersResultTypes;
 
         OverloadedFunctionBinding(@Nonnull final IOverloadedFunctionFragment function) {
             this.function = function;
@@ -1570,6 +1591,18 @@ final class Scope {
         }
 
         /**
+         * Returns whether a variant of the function does not state its result type. A call of such a function has an
+         * inference of its own, so the key and the arguments alone choose its variant, see
+         * {@code FrlIrFragmentVisitor.separateCall}. This is a property of the text of the block, so it holds also
+         * after the checker has inferred the result types of the variants.
+         *
+         * @return whether a variant of the function does not state its result type
+         */
+        boolean infersResultTypes() {
+            return infersResultTypes;
+        }
+
+        /**
          * Adds a variant. No list of type arguments fits the keys of two variants of a function, see
          * {@link IOverloadedFunctionFragment.Variant#overlaps}, so a call with type arguments selects one variant at
          * most. For two concrete keys, this means that they are not equal. A pattern key such as {@code <[T]>} cannot
@@ -1600,7 +1633,7 @@ final class Scope {
          */
         void replaceVariant(@Nonnull final IFunctionFragment declared, @Nonnull final IFunctionFragment defined) {
             final int index = variants.indexOf(declared);
-            Preconditions.checkArgument(index >= 0 && defined.type().equals(declared.type()),
+            Preconditions.checkArgument(index >= 0 && hasSignatureOf(defined, declared),
                     "a variant of a module is defined with the signature of its declaration");
             variants.set(index, defined);
         }

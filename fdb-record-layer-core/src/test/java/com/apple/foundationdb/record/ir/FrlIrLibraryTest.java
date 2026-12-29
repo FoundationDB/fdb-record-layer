@@ -26,6 +26,7 @@ import com.apple.foundationdb.record.ir.fragments.IFunctionFragment;
 import com.apple.foundationdb.record.ir.fragments.IFunctionReferenceFragment;
 import com.apple.foundationdb.record.ir.fragments.IImportFragment;
 import com.apple.foundationdb.record.ir.fragments.IModuleBlockFragment;
+import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
 import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
 import com.google.common.collect.ImmutableMap;
@@ -358,6 +359,30 @@ class FrlIrLibraryTest {
         final Map<Path, IProgramFragment> checked = library.checkScripts(scripts);
         assertThat(checked)
                 .containsOnlyKeys(Path.of("com/apple/run/First.frlir"), Path.of("com/apple/run/Second.frlir"));
+    }
+
+    @Test
+    void checkScriptsCallsMemberOfLibraryWithInferredResultType() throws IOException {
+        // the members of a module of the library do not state their result types: twice needs the result type of inc,
+        // which comes after it, and a script calls twice as any other member
+        final FrlIrLibrary library = load(ImmutableMap.of("com/apple/Util.frlir", """
+                package com.apple
+                module Util {
+                    func twice(_ x: int) { return inc(inc(x)) }
+                    func inc(_ x: int) { return x }
+                }"""));
+        final Path scripts = write("scripts", ImmutableMap.of("com/apple/run/Uses.frlir", """
+                package com.apple.run
+                import com.apple.Util.*
+                stream {
+                    yield twice(1)
+                }"""));
+        assertThat(library.checkScripts(scripts)).containsOnlyKeys(Path.of("com/apple/run/Uses.frlir"));
+        final List<IStatementFragment> util = ((IModuleBlockFragment)library.programs()
+                .get(Path.of("com/apple/Util.frlir")).statements().get(1)).members();
+        assertThat(util).extracting(member -> ((IFunctionDefinitionFragment)member).resultType())
+                .containsExactly(new IPrimitiveType(IPrimitiveType.Kind.INT, false),
+                        new IPrimitiveType(IPrimitiveType.Kind.INT, false));
     }
 
     @Test

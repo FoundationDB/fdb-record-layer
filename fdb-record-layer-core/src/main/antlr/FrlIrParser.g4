@@ -283,25 +283,27 @@ integer
 // type arguments, and the context of the call cannot change them. So for a template `func first<T>(_ x: T) { … }`, the
 // call `first(1)` gives `T = int`, also where the context needs a `bigint`, and `first<bigint>(1)` gives `T = bigint`.
 // A variable of the statement around such a call needs a known type. A reference to such a template must be a call, and
-// a template instance that needs its own result type is an error. Every other function states its result type, also
-// `-> void`: a function in a block, also in a body, a member of a module, and a variant that is not a template. The
-// checker does not infer the result type of the last two yet. Unless the result type is `void`, the body returns a
-// value of that type with `return` on every path. So `func one() -> int { return 1 }` checks, and
-// `func one() -> int { 1 }` does not. A body of a `void` function needs no return at its end, and it discards the value
-// of an expression statement. A function definition ends only with its block, so it may be split across lines anywhere
-// before that. The function is in scope from the next statement on, so its body cannot call it, except in the block of
-// a module, where each member can refer to each other member, see `moduleDeclaration`, and in the block of an
-// overloaded function, where each variant can refer to each other variant. Such a recursion checks, but lowering cannot
-// lower it before FRL-IR has real calls: lowering inlines each call of a function that FRL-IR defines, and it fails for
-// a recursion and for calls nested deeper than the inlining depth of the options of the compiler, `maxInliningDepth`,
-// 64 by default. A generic function whose body has a call that depends on its type parameters, as `eq(a, b)` with
-// `a: T`, is a template: the checker checks the body again for each list of type arguments that a call binds, a
-// template instance. A template instance whose check needs another one, which needs another one, and so on, fails after
-// `maxInstantiationDepth` levels, 64 by default, as `func grow<T>(_ x: T) -> int { return grow([x]) }` would without
-// end. Only the top level of a program and a module can declare a template, so a function in a block can be generic
-// only if it is not a template. As in Swift, one scope can declare several functions of a name if the labels of their
-// parameters differ, `f(x:)` and `f(y:)`, see `functionLabels`; a variable and a function cannot have the same name in
-// one scope.
+// a template instance that needs its own result type is an error. A member of a module and a variant can leave out
+// `-> type` as well. The checker checks the body of such a function in step 2 of its block, or before, at the first
+// reference that needs the result type, see `moduleDeclaration`. Functions that need each other's result types are an
+// error, as `isEven` and `isOdd` that call each other, unless one of them states its result type. Only a function in a
+// block, also in a body, and an extern function always state their result type, also `-> void`. Unless the result type
+// is `void`, the body returns a value of that type with `return` on every path. So `func one() -> int { return 1 }`
+// checks, and `func one() -> int { 1 }` does not. A body of a `void` function needs no return at its end, and it
+// discards the value of an expression statement. A function definition ends only with its block, so it may be split
+// across lines anywhere before that. The function is in scope from the next statement on, so its body cannot call it,
+// except in the block of a module, where each member can refer to each other member, see `moduleDeclaration`, and in
+// the block of an overloaded function, where each variant can refer to each other variant. Such a recursion checks, but
+// lowering cannot lower it before FRL-IR has real calls: lowering inlines each call of a function that FRL-IR defines,
+// and it fails for a recursion and for calls nested deeper than the inlining depth of the options of the compiler,
+// `maxInliningDepth`, 64 by default. A generic function whose body has a call that depends on its type parameters, as
+// `eq(a, b)` with `a: T`, is a template: the checker checks the body again for each list of type arguments that a call
+// binds, a template instance. A template instance whose check needs another one, which needs another one, and so on,
+// fails after `maxInstantiationDepth` levels, 64 by default, as `func grow<T>(_ x: T) -> int { return grow([x]) }`
+// would without end. Only the top level of a program and a module can declare a template, so a function in a block can
+// be generic only if it is not a template. As in Swift, one scope can declare several functions of a name if the labels
+// of their parameters differ, `f(x:)` and `f(y:)`, see `functionLabels`; a variable and a function cannot have the same
+// name in one scope.
 functionDefinition
     : (annotation NL*)* functionSignature (NL* ARROW NL* type)? NL* block
     ;
@@ -362,14 +364,15 @@ overloadedFunctionDeclaration
 // parameters, with the same names and labels: in the block of `overloaded func add<A, B>(a: A, b: B)`, the variant
 // `<int, bigint>` has the parameters `a: int, b: bigint`. So a parameter that has no type parameter in its type is the
 // same in every variant. A variant adds its result type, also `-> void`, and its implementation, which gives its value
-// with `return`, as the body of a function does. A pattern variant that is a template can leave out its result type, as
-// a template can. A call of the overloaded function then has an inference of its own, so the key and the arguments
-// alone choose its variant, without a context. The checker does not infer the result type of another variant yet.
-// Because the key identifies a variant, a type parameter that no parameter uses lets the result type tell variants
-// apart: in the block of `overloaded func convert<A, R>(x: A)`, the variants `<int, double>` and `<int, float>` take
-// the same argument, and the context selects one of them. A type parameter that occurs as `A?` in the parameters of the
-// overloaded function cannot have a nullable type in the key, see `typeArguments`: in the block of
-// `overloaded func pick<A>(_ v: A?)`, the key `<int?>` would make `v` nullable twice.
+// with `return`, as the body of a function does. A variant with a body can leave out its result type. A call of the
+// overloaded function then has an inference of its own, so the key and the arguments alone choose its variant, without
+// a context. If the call needs the result type of the chosen variant before step 2 of the block reaches it, the checker
+// checks that body first. A pattern variant that is a template gets a result type for each template instance, as a
+// template does. Because the key identifies a variant, a type parameter that no parameter uses lets the result type
+// tell variants apart: in the block of `overloaded func convert<A, R>(x: A)`, the variants `<int, double>` and
+// `<int, float>` take the same argument, and the context selects one of them. A type parameter that occurs as `A?` in
+// the parameters of the overloaded function cannot have a nullable type in the key, see `typeArguments`: in the block
+// of `overloaded func pick<A>(_ v: A?)`, the key `<int?>` would make `v` nullable twice.
 //
 // A variant can have type parameters of its own, after the keyword: `variant<T> <[T], [T]> -> ordering { … }`. Its
 // key is then a pattern, which contains these type parameters and no others, and each of them must occur in it. A call
@@ -433,11 +436,12 @@ qualifiedName
 // declaration that other files of a library can import, see `importDeclaration`. In the block, a member has its simple
 // name: it is in scope by that name in each member of the block, also in a member before it. The checker first declares
 // the members: the extern types and the type aliases, and then the signatures of the functions and the variants, with
-// their symbolic operators. Then it checks the bodies in the order of the text. A type alias reads its type when a use
-// first needs it, and a type alias that needs itself, also through other aliases, is an error. Outside of the block, a
-// member has its qualified name, in a type (see `namedType`) and in an expression (see `postfix`). The block can also
-// refer to the declarations of the program before it. A block contains only declarations and definitions of types and
-// functions: no let, no expression, and no other statement.
+// their symbolic operators. Then it checks the bodies in the order of the text. A function that does not state its
+// result type gets its check earlier, at the first reference that needs its result type, and step 2 then keeps that
+// definition. A type alias reads its type when a use first needs it, and a type alias that needs itself, also through
+// other aliases, is an error. Outside of the block, a member has its qualified name, in a type (see `namedType`) and in
+// an expression (see `postfix`). The block can also refer to the declarations of the program before it. A block
+// contains only declarations and definitions of types and functions: no let, no expression, and no other statement.
 //
 // A module is a statement of a program, so it cannot be in a module, a function, or a block. A program declares a
 // module once, and in a library, only one file declares it. At the top level of a file, a module and a type, a
