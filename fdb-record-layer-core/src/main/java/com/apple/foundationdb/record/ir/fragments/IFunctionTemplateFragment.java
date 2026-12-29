@@ -60,6 +60,17 @@ import java.util.function.Supplier;
  */
 @API(API.Status.EXPERIMENTAL)
 public final class IFunctionTemplateFragment implements IFunctionFragment {
+    /**
+     * The result type of a template that does not state its result type: the checker infers the result type of each
+     * template instance from the returns of its body, at the call that needs the template instance, see
+     * {@link #infersResultType()}. It is a type parameter of a name that no program is expected to give a type
+     * parameter, as the dependent type of the checker. A name between backticks can hold almost any text, so no name
+     * is reserved.
+     */
+    @Nonnull
+    public static final IGenericType INFERRED_RESULT_TYPE =
+            new IGenericType("the result type of each template instance", false);
+
     @Nonnull
     private final String name;
     @Nonnull
@@ -82,8 +93,9 @@ public final class IFunctionTemplateFragment implements IFunctionFragment {
     /**
      * Gives the template instance of a template for concrete type arguments: the function that the checker checks for
      * these types. The checker implements it, since it checks the body of the template for each template instance. The
-     * checker asks for each template instance once, after the statement that needs it, so that no check of a template
-     * instance runs inside the check of another one.
+     * checker asks for each template instance once. For a template that states its result type, it asks after the
+     * statement that needs the template instance, so that this check does not run inside the check of another template
+     * instance. For a template that does not state it, it asks at the call, because the call needs the result type.
      */
     @FunctionalInterface
     public interface Instantiator {
@@ -105,7 +117,7 @@ public final class IFunctionTemplateFragment implements IFunctionFragment {
      * @param name the name of the function
      * @param typeParameters the type parameters, which a template has at least one of
      * @param parameters the parameters in order, with distinct names
-     * @param resultType the result type, which is {@code void} if the template does not state one
+     * @param resultType the result type, or {@link #INFERRED_RESULT_TYPE} if the template does not state one
      * @param annotations the annotations of the function
      * @param variant the overloaded function that the template is a variant of, with its pattern key, or
      *        {@code null} if the template is not a variant; the type parameters of the template are those of the key
@@ -172,6 +184,27 @@ public final class IFunctionTemplateFragment implements IFunctionFragment {
     @Override
     public IType resultType() {
         return resultType;
+    }
+
+    /**
+     * Returns whether the template states no result type, so that the checker infers the result type of each template
+     * instance, see {@link #INFERRED_RESULT_TYPE}.
+     *
+     * @return whether the result type of the template is {@link #INFERRED_RESULT_TYPE}
+     */
+    public boolean infersResultType() {
+        return isInferredResultType(resultType);
+    }
+
+    /**
+     * Returns whether a result type is the result type of a template that does not state its result type, see
+     * {@link #INFERRED_RESULT_TYPE}. The signature of a variant that the checker has not probed yet can have it too.
+     *
+     * @param type a result type
+     * @return whether the type is {@link #INFERRED_RESULT_TYPE}
+     */
+    public static boolean isInferredResultType(@Nonnull final IType type) {
+        return INFERRED_RESULT_TYPE.equals(type);
     }
 
     @Nonnull

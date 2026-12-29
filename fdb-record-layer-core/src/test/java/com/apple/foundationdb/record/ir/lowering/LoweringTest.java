@@ -23,6 +23,7 @@ package com.apple.foundationdb.record.ir.lowering;
 import com.apple.foundationdb.record.ir.FrlIrOptions;
 import com.apple.foundationdb.record.ir.fragments.IArrayConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.IArrayType;
+import com.apple.foundationdb.record.ir.fragments.IFunctionTemplateFragment;
 import com.apple.foundationdb.record.ir.fragments.ILetFragment;
 import com.apple.foundationdb.record.ir.fragments.ICheckedBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
@@ -448,6 +449,19 @@ class LoweringTest {
     }
 
     @Test
+    void lowerGivesSameInstanceForTemplateWithInferredAndStatedResultType() {
+        // a template instance whose result type the checker infers is the same function as the template instance of a
+        // template that states that result type, so the lowered programs differ only in the templates, which do not run
+        final String equals = "overloaded func equals<A, B>(_ a: A, _ b: B) {\n"
+                + "    extern variant <int, int> -> boolean\n}\n";
+        final IProgramFragment inferred = Lowering.lower(parseProgram(equals
+                + "func same<T>(_ a: T, _ b: T) { return equals(a, b) }\nlet x = same(1, 2)"));
+        final IProgramFragment stated = Lowering.lower(parseProgram(equals
+                + "func same<T>(_ a: T, _ b: T) -> boolean { return equals(a, b) }\nlet x = same(1, 2)"));
+        assertThat(withoutTemplates(inferred)).isEqualTo(withoutTemplates(stated));
+    }
+
+    @Test
     void lowerInlinesCallOfFunctionInBlockOfCall() {
         final IProgramFragment program = Lowering.lower(parseProgram("""
                 extern func plus(_ a: int, _ b: int) -> int
@@ -804,6 +818,17 @@ class LoweringTest {
     @Nonnull
     private static IExpressionFragment callee(@Nonnull final IStatementFragment let) {
         return ((IFunctionCallFragment)((ILetFragment)let).expression()).callee();
+    }
+
+    /**
+     * Returns the statements of a program without its templates, which do not run.
+     */
+    @Nonnull
+    private static List<IStatementFragment> withoutTemplates(@Nonnull final IProgramFragment program) {
+        return program.statements()
+                .stream()
+                .filter(statement -> !(statement instanceof IFunctionTemplateFragment))
+                .collect(ImmutableList.toImmutableList());
     }
 
     /**

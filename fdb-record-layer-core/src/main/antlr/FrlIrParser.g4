@@ -277,25 +277,31 @@ integer
 // and constructors, take the result type as their context. If no value has a type of its own, the types of the other
 // values without a context give the result type, as in a `let`. So `func one() { return 1 }` gives an `int`. With
 // `x: bigint`, the returns `return x` and `return 0` give a `bigint`. An `int` and a `bigint` have no common type. A
-// function without `-> type` must give a value with `return`, and a function without a value states `-> void`. Every
-// other function states its result type, also `-> void`: a function in a block, also in a body, a template, a member of
-// a module, and a variant. The checker does not infer the result type of the last three yet. Unless the result type is
-// `void`, the body returns a value of that type with `return` on every path. So `func one() -> int { return 1 }`
-// checks, and `func one() -> int { 1 }` does not. A body of a `void` function needs no return at its end, and it
-// discards the value of an expression statement. A function definition ends only with its block, so it may be split
-// across lines anywhere before that. The function is in scope from the next statement on, so its body cannot call it,
-// except in the block of a module, where each member can refer to each other member, see `moduleDeclaration`, and in
-// the block of an overloaded function, where each variant can refer to each other variant. Such a recursion checks, but
-// lowering cannot lower it before FRL-IR has real calls: lowering inlines each call of a function that FRL-IR defines,
-// and it fails for a recursion and for calls nested deeper than the inlining depth of the options of the compiler,
-// `maxInliningDepth`, 64 by default. A generic function whose body has a call that depends on its type parameters, as
-// `eq(a, b)` with `a: T`, is a template: the checker checks the body again for each list of type arguments that a call
-// binds, a template instance. A template instance whose check needs another one, which needs another one, and so on,
-// fails after `maxInstantiationDepth` levels, 64 by default, as `func grow<T>(_ x: T) -> int { return grow([x]) }`
-// would without end. Only the top level of a program and a module can declare a template, so a function in a block can
-// be generic only if it is not a template. As in Swift, one scope can declare several functions of a name if the labels
-// of their parameters differ, `f(x:)` and `f(y:)`, see `functionLabels`; a variable and a function cannot have the same
-// name in one scope.
+// function without `-> type` must give a value with `return`, and a function without a value states `-> void`. A
+// template at the top level of a program can leave out `-> type` too. The checker then infers the result type of each
+// template instance, at the call that needs it. Such a call has an inference of its own: its arguments alone give the
+// type arguments, and the context of the call cannot change them. So for a template `func first<T>(_ x: T) { … }`, the
+// call `first(1)` gives `T = int`, also where the context needs a `bigint`, and `first<bigint>(1)` gives `T = bigint`.
+// A variable of the statement around such a call needs a known type. A reference to such a template must be a call, and
+// a template instance that needs its own result type is an error. Every other function states its result type, also
+// `-> void`: a function in a block, also in a body, a member of a module, and a variant that is not a template. The
+// checker does not infer the result type of the last two yet. Unless the result type is `void`, the body returns a
+// value of that type with `return` on every path. So `func one() -> int { return 1 }` checks, and
+// `func one() -> int { 1 }` does not. A body of a `void` function needs no return at its end, and it discards the value
+// of an expression statement. A function definition ends only with its block, so it may be split across lines anywhere
+// before that. The function is in scope from the next statement on, so its body cannot call it, except in the block of
+// a module, where each member can refer to each other member, see `moduleDeclaration`, and in the block of an
+// overloaded function, where each variant can refer to each other variant. Such a recursion checks, but lowering cannot
+// lower it before FRL-IR has real calls: lowering inlines each call of a function that FRL-IR defines, and it fails for
+// a recursion and for calls nested deeper than the inlining depth of the options of the compiler, `maxInliningDepth`,
+// 64 by default. A generic function whose body has a call that depends on its type parameters, as `eq(a, b)` with
+// `a: T`, is a template: the checker checks the body again for each list of type arguments that a call binds, a
+// template instance. A template instance whose check needs another one, which needs another one, and so on, fails after
+// `maxInstantiationDepth` levels, 64 by default, as `func grow<T>(_ x: T) -> int { return grow([x]) }` would without
+// end. Only the top level of a program and a module can declare a template, so a function in a block can be generic
+// only if it is not a template. As in Swift, one scope can declare several functions of a name if the labels of their
+// parameters differ, `f(x:)` and `f(y:)`, see `functionLabels`; a variable and a function cannot have the same name in
+// one scope.
 functionDefinition
     : (annotation NL*)* functionSignature (NL* ARROW NL* type)? NL* block
     ;
@@ -327,22 +333,22 @@ functionSignature
 //
 // A call of the function, `add(a: x, b: y)`, calls a variant that its arguments and its context fit: the type of each
 // argument must be a subtype of the type of its parameter in the variant, and the result type of the variant must be a
-// subtype of the type that the context requires. A literal fits every variant whose parameter type it can have. If
-// more than one variant fits at the end of the statement, the inference compares the solutions of the whole statement,
-// as Swift does. It takes the solutions with the fewest literals whose kind is not their default kind, such as int for
-// an integer literal and double for a floating-point literal. So with the variants `add<int, int>` and `add<bigint,
-// bigint>`, `1 + 2` calls the first one, and in `explode([1, 4, 2]).filter { x in x < 3 }` the elements are ints. A
-// literal of its default kind can be nullable: with the variant `add<bigint, int?>`, `1` in `b + 1` is an `int?`. Of
-// these solutions, the inference takes the ones with the fewest nullability differences in the statement, see
-// Expressions. So with `x: int` and `y: int?`, `x < x` calls `lt<int, int>`, and `x < y` calls `lt<int?, int?>`. If
-// variants tie, the inference takes the one that is nullable only where each other one is nullable too: with `c:
-// boolean`, `let b: boolean? = !c` calls `not<boolean>`, although `not<boolean?>` gives one nullability difference too.
-// If no variant of the tie is of this kind, the call fails. That is the case for the variants `m<int?, int>` and
-// `m<int, int?>` in `m(x, x)`, and for variants of different shapes. Type arguments then select a variant explicitly:
-// `m<int?, int>(x, x)`. A reference to the function without a call, as in `fold(xs, add)`, selects a variant in the
-// same way, from the type that its context requires. The search over the solutions of a statement stops after
-// `maxVariantSearchNodes` steps of the options of the compiler, 1,024 by default; type arguments then select the
-// variants.
+// subtype of the type that the context requires, unless a variant of the function does not state its result type, see
+// `variant`. A literal fits every variant whose parameter type it can have. If more than one variant fits at the end of
+// the statement, the inference compares the solutions of the whole statement, as Swift does. It takes the solutions
+// with the fewest literals whose kind is not their default kind, such as int for an integer literal and double for a
+// floating-point literal. So with the variants `add<int, int>` and `add<bigint, bigint>`, `1 + 2` calls the first one,
+// and in `explode([1, 4, 2]).filter { x in x < 3 }` the elements are ints. A literal of its default kind can be
+// nullable: with the variant `add<bigint, int?>`, `1` in `b + 1` is an `int?`. Of these solutions, the inference takes
+// the ones with the fewest nullability differences in the statement, see Expressions. So with `x: int` and `y: int?`,
+// `x < x` calls `lt<int, int>`, and `x < y` calls `lt<int?, int?>`. If variants tie, the inference takes the one that
+// is nullable only where each other one is nullable too: with `c: boolean`, `let b: boolean? = !c` calls
+// `not<boolean>`, although `not<boolean?>` gives one nullability difference too. If no variant of the tie is of this
+// kind, the call fails. That is the case for the variants `m<int?, int>` and `m<int, int?>` in `m(x, x)`, and for
+// variants of different shapes. Type arguments then select a variant explicitly: `m<int?, int>(x, x)`. A reference to
+// the function without a call, as in `fold(xs, add)`, selects a variant in the same way, from the type that its context
+// requires. The search over the solutions of a statement stops after `maxVariantSearchNodes` steps of the options of
+// the compiler, 1,024 by default; type arguments then select the variants.
 overloadedFunctionDeclaration
     : (annotation NL*)* OVERLOADED NL* functionSignature NL* LBRACE separators? variant (separators variant)*
         separators? RBRACE
@@ -356,10 +362,12 @@ overloadedFunctionDeclaration
 // parameters, with the same names and labels: in the block of `overloaded func add<A, B>(a: A, b: B)`, the variant
 // `<int, bigint>` has the parameters `a: int, b: bigint`. So a parameter that has no type parameter in its type is the
 // same in every variant. A variant adds its result type, also `-> void`, and its implementation, which gives its value
-// with `return`, as the body of a function does. The checker does not infer the result type of a variant yet. Because
-// the key identifies a variant, a type parameter that no parameter uses lets the result type tell variants apart: in
-// the block of `overloaded func convert<A, R>(x: A)`, the variants `<int, double>` and `<int, float>` take the same
-// argument, and the context selects one of them. A type parameter that occurs as `A?` in the parameters of the
+// with `return`, as the body of a function does. A pattern variant that is a template can leave out its result type, as
+// a template can. A call of the overloaded function then has an inference of its own, so the key and the arguments
+// alone choose its variant, without a context. The checker does not infer the result type of another variant yet.
+// Because the key identifies a variant, a type parameter that no parameter uses lets the result type tell variants
+// apart: in the block of `overloaded func convert<A, R>(x: A)`, the variants `<int, double>` and `<int, float>` take
+// the same argument, and the context selects one of them. A type parameter that occurs as `A?` in the parameters of the
 // overloaded function cannot have a nullable type in the key, see `typeArguments`: in the block of
 // `overloaded func pick<A>(_ v: A?)`, the key `<int?>` would make `v` nullable twice.
 //

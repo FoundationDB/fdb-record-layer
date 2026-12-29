@@ -551,6 +551,21 @@ final class Scope {
     }
 
     /**
+     * Returns the scope of a call that has an inference of its own, as a call of a template that does not state its
+     * result type: the callee and the arguments are inferred and solved before the statement around the call goes on.
+     * A variable of the statement around the call has another inference, so the call can use it only once its type is
+     * known. The scope declares nothing, and a return, a yield, a continue, and a break in the call belong to a closure
+     * or a stream block in it.
+     *
+     * @param callInference the inference of the call
+     * @return a new scope enclosed by this one
+     */
+    @Nonnull
+    Scope enterCall(@Nonnull final TypeInference callInference) {
+        return new Scope(this, ImmutableMap.of(), callInference, false, null, null, null, LoopKind.NONE, false, null);
+    }
+
+    /**
      * Returns the scope of a statement outside closures and stream blocks, which types the statement with an inference
      * of its own. The scope declares what the statement declares in this scope.
      *

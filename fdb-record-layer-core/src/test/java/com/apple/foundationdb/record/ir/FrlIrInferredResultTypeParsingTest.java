@@ -56,12 +56,6 @@ class FrlIrInferredResultTypeParsingTest {
      */
     private static final ImmutableSet<String> TYPE_PARAMETERS = ImmutableSet.of("T");
     private static final String LESS = "@infix(\"<\") extern func lt(_ a: int, _ b: int) -> boolean\n";
-    private static final String EQUALS = """
-            overloaded func equals<A, B>(_ a: A, _ b: B) {
-                extern variant <int, int> -> boolean
-                extern variant <string, string> -> boolean
-            }
-            """;
     private static final String NEEDS_VALUE = "a function that does not state its result type gives a value with "
             + "return, and a function that gives no value states -> void";
     private static final String VALUE_NEEDS_RETURN = "a function gives its value with return, also if its body is a "
@@ -79,12 +73,10 @@ class FrlIrInferredResultTypeParsingTest {
             + "type";
     private static final String NESTED = "a function in a block states its result type, and -> void if it gives no "
             + "value";
-    private static final String TEMPLATE = "a template states its result type: the checker does not infer the result "
-            + "type of a template yet";
     private static final String MEMBER = "a member of a module states its result type, and -> void if it gives no "
             + "value: the checker does not infer the result type of a member of a module yet";
-    private static final String VARIANT = "a variant states its result type, and -> void if it gives no value: the "
-            + "checker does not infer the result type of a variant yet";
+    private static final String VARIANT = "a variant that is not a template states its result type, and -> void if it "
+            + "gives no value: the checker does not infer the result type of such a variant yet";
     private static final String EXTERN = "an extern function and an extern variant state their result type, and "
             + "-> void if they give no value";
 
@@ -196,9 +188,8 @@ class FrlIrInferredResultTypeParsingTest {
                 Arguments.of("func f() -> void {\n    func g() { return 1 }\n}", NESTED),
                 Arguments.of("let h = { () -> int in\n    func g() { return 1 }\n    return g()\n}", NESTED),
                 Arguments.of("let c = true\nif c {\n    func g() { return 1 }\n}", NESTED),
-                // a template, a member of a module, a variant, and an extern function state their result type
-                Arguments.of(EQUALS + "func same<T>(_ a: T, _ b: T) { return equals(a, b) }", TEMPLATE),
-                Arguments.of("func f<each F>(_ r: record<repeat each F>) { return r }", TEMPLATE),
+                // a member of a module, a variant that is not a template, and an extern function state their result
+                // type; a template does not need to, see FrlIrInferredTemplateResultTypeParsingTest
                 Arguments.of("module m {\n    func f() { return 1 }\n}", MEMBER),
                 Arguments.of("overloaded func g<A>(_ a: A) {\n    variant <int> { return a }\n}", VARIANT),
                 Arguments.of("extern func f()", EXTERN),

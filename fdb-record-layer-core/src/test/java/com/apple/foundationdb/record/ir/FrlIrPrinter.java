@@ -21,6 +21,7 @@
 package com.apple.foundationdb.record.ir;
 
 import com.apple.foundationdb.record.ir.fragments.IArrayConstructorFragment;
+import com.apple.foundationdb.record.ir.fragments.IFunctionTemplateFragment;
 import com.apple.foundationdb.record.ir.fragments.ILetFragment;
 import com.apple.foundationdb.record.ir.fragments.IBlockFragment;
 import com.apple.foundationdb.record.ir.fragments.IClosureFragment;
@@ -310,7 +311,10 @@ public final class FrlIrPrinter {
                             .stream()
                             .map(FrlIrPrinter::parameter)
                             .collect(Collectors.joining(", ", "(", ")"))
-                    + " -> " + function.resultType();
+                    // a template that does not state its result type has a result type for each template instance
+                    + (IFunctionTemplateFragment.isInferredResultType(function.resultType())
+                            ? ""
+                            : " -> " + function.resultType());
         }
         return declaration.getClass().getSimpleName();
     }

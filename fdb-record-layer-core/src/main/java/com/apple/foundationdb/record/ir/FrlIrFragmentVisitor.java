@@ -103,13 +103,17 @@ import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -167,6 +171,19 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      */
     @Nullable
     private Probe probe;
+    /**
+     * The inferences of the calls that have an inference of their own, see {@link #separateCall}. A variable of the
+     * statement around such a call has another inference, and the message for a variable whose type is not known yet
+     * names the call.
+     */
+    @Nonnull
+    private final Set<TypeInference> separateCallInferences = Collections.newSetFromMap(new IdentityHashMap<>());
+    /**
+     * The template instances whose result types the checker infers now, at the calls that need them, see
+     * {@link #inferredInstance}. A template instance that needs its own result type is an error.
+     */
+    @Nonnull
+    private final Set<IFunctionIdentityFragment> inferredInstancesInCheck = new HashSet<>();
 
 
     /**
@@ -396,11 +413,11 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     private static final String NESTED_RESULT_TYPE = "a function in a block states its result type, and -> void if it "
             + "gives no value";
     /**
-     * The message of the exception if a variant has no result type. The checker does not infer the result type of a
-     * variant yet.
+     * The message of the exception if a variant that is not a template has no result type. The checker does not infer
+     * the result type of such a variant yet.
      */
-    private static final String VARIANT_RESULT_TYPE = "a variant states its result type, and -> void if it gives no "
-            + "value: the checker does not infer the result type of a variant yet";
+    private static final String VARIANT_RESULT_TYPE = "a variant that is not a template states its result type, and "
+            + "-> void if it gives no value: the checker does not infer the result type of such a variant yet";
     /**
      * The message of the exception if a member of a module has no result type. The checker does not infer the result
      * type of a member of a module yet.
@@ -408,11 +425,24 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     private static final String MEMBER_RESULT_TYPE = "a member of a module states its result type, and -> void if it "
             + "gives no value: the checker does not infer the result type of a member of a module yet";
     /**
-     * The message of the exception if a template has no result type. The checker does not infer the result type of a
-     * template yet.
+     * The message of the exception if a reference to a template that does not state its result type is not called:
+     * the checker infers the result type of each template instance at the call, from its arguments.
      */
-    private static final String TEMPLATE_RESULT_TYPE = "a template states its result type: the checker does not infer "
-            + "the result type of a template yet";
+    private static final String INFERRED_TEMPLATE_REFERENCE = "a template that does not state its result type, or an "
+            + "overloaded function with such a variant, can only be called, because the checker infers the result "
+            + "type of a template instance at its call";
+    /**
+     * The message of the exception if the check of a template instance whose result type the checker infers needs
+     * that result type itself.
+     */
+    private static final String RECURSIVE_RESULT_TYPE = "the result type of a template instance that the checker "
+            + "infers cannot depend on that template instance itself: one of the functions must state its result type";
+    /**
+     * The message of the exception if a call that has an inference of its own uses a value of the statement around
+     * the call whose type is not known yet, see {@code separateCall}.
+     */
+    private static final String SEPARATE_CALL_VALUE = "a call of a template that does not state its result type can "
+            + "use a value of the statement around the call only once its type is known";
     /**
      * The message of the exception if a function that does not state its result type has no return with a value. A
      * function that gives no value states {@code -> void}.
@@ -833,7 +863,11 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             Preconditions.checkArgument(scope.isTopLevel(), NESTED_RESULT_TYPE);
             return function(ctx.functionSignature(),
                     (typeParameters, parameters) -> inferredResultType(typeParameters, parameters, ctx.block()),
-                    signature -> definition(signature, ctx.block(), annotations));
+                    signature -> IFunctionTemplateFragment.isInferredResultType(signature.resultType())
+                            // the scope of the function encloses the builder, so its exit is the scope of the declaration
+                            ? template(signature, annotations, null, scope.exit(),
+                                    () -> parameters(ctx.functionSignature().parameter()), null, ctx.block())
+                            : definition(signature, ctx.block(), annotations));
         }
         return function(ctx.functionSignature(), resultType, signature -> {
             if (probe != null) {
@@ -888,22 +922,26 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      *     {@code let}, and their common type is the result type: {@code return 1} gives {@code int}.</li>
      * </ul>
      * The function must have a return with a value. A generic function whose body has a dependent call, or that has a
-     * parameter pack, is a template, and a template states its result type: the visitor does not infer it yet.
+     * parameter pack, is a template: the visitor infers the result type of each template instance from its body, at
+     * the call that needs the template instance, see {@link #separateCall}. For a template, the method returns
+     * {@link IFunctionTemplateFragment#INFERRED_RESULT_TYPE}.
      *
-     * @param typeParameters the type parameters of the function
+     * @param typeParameters the type parameters of the function, none for a template instance
      * @param parameters the parameters of the function
      * @param block the body of the function
-     * @return the result type
+     * @return the result type, or {@link IFunctionTemplateFragment#INFERRED_RESULT_TYPE} for a template
      */
     @Nonnull
     private IType inferredResultType(@Nonnull final ImmutableList<IGenericType> typeParameters,
                                      @Nonnull final ImmutableList<IFunctionDefinitionFragment.Parameter> parameters,
                                      @Nonnull final FrlIrParser.BlockContext block) {
-        // a body with a pack is checked for each list of fields of the pack, so it is always a template
-        Preconditions.checkArgument(!hasPack(typeParameters), TEMPLATE_RESULT_TYPE);
         final Scope.ReturnValues values = new Scope.ReturnValues(false);
-        Preconditions.checkArgument(!probe(parameters, new Scope.ReturnTarget(values), block).isDependent,
-                TEMPLATE_RESULT_TYPE);
+        final Probe result = probe(parameters, new Scope.ReturnTarget(values), block);
+        // a body with a pack is checked for each list of fields of the pack, so it is always a template
+        if (result.isDependent || hasPack(typeParameters)) {
+            Preconditions.checkArgument(!result.usesOuterVariable, TEMPLATE_OUTER_VARIABLE);
+            return IFunctionTemplateFragment.INFERRED_RESULT_TYPE;
+        }
         if (!values.returnsValue()) {
             final List<FrlIrParser.StatementContext> statements = block.statements().statement();
             throw new IllegalArgumentException(statements.size() == 1
@@ -1037,6 +1075,9 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         probe = null;
         try {
             return build.apply(typeArguments);
+        } catch (final InstantiationLimitException e) {
+            // the message names the chain of template instances already
+            throw e;
         } catch (final IllegalArgumentException e) {
             throw new IllegalArgumentException(e.getMessage() + instanceSuffix(signature.fullName(), typeArguments),
                     e);
@@ -1071,10 +1112,11 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     /**
      * Checks the template instances that the references of the outermost statement need, in the order of the
      * references, see {@link #instanceReference}. The check of a template instance can need more template instances,
-     * one level deeper: they come after the template instances before them. So no check of a template instance runs
-     * inside the check of another one, and a chain of template instances that does not end, such as a template instance
-     * for {@code T} that needs the template instance for {@code [T]}, ends at the limit of the nesting, see
-     * {@link FrlIrOptions#maxInstantiationDepth()}. The checker checks a template instance once: a template instance
+     * one level deeper: they come after the template instances before them. So the check of a template instance of a
+     * template that states its result type does not run inside the check of another one, and a chain of template
+     * instances that does not end, such as a template instance for {@code T} that needs the template instance for
+     * {@code [T]}, ends at the limit of the nesting, see {@link FrlIrOptions#maxInstantiationDepth()}. A template that
+     * does not state its result type gets its template instances at the calls instead, see {@link #inferredInstance}. The checker checks a template instance once: a template instance
      * that the collection of definitions has, also from the library, needs no check. So a reference from the body of a
      * template instance to the template instance itself finds the template instance there after the check.
      *
@@ -1110,7 +1152,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     private void checkNeededInstance(@Nonnull final NeededInstance needed) {
         final int limit = options.maxInstantiationDepth();
         if (needed.level() > limit) {
-            throw new IllegalArgumentException(INSTANTIATION_LIMIT_START + limit + INSTANTIATION_LIMIT_END
+            throw new InstantiationLimitException(INSTANTIATION_LIMIT_START + limit + INSTANTIATION_LIMIT_END
                     + startOfChain(needed));
         }
         checkedInstance = needed;
@@ -1329,10 +1371,17 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             final IOverloadedFunctionFragment.Variant variant = new IOverloadedFunctionFragment.Variant(function,
                     typeParameters, typeArguments(typeArgumentsCtx));
             checkPacksAreBound(typeParameters, variant.typeArguments());
-            Preconditions.checkArgument(resultType != null, block == null ? EXTERN_RESULT_TYPE : VARIANT_RESULT_TYPE);
+            if (resultType == null) {
+                // only a template infers its result type, for each template instance; its probe decides whether it is
+                // one, see probed
+                Preconditions.checkArgument(block != null, EXTERN_RESULT_TYPE);
+                Preconditions.checkArgument(declaringScope.declaringModule() == null, MEMBER_RESULT_TYPE);
+                Preconditions.checkArgument(!typeParameters.isEmpty(), VARIANT_RESULT_TYPE);
+            }
             final Signature signature = new Signature(function.name(), typeParameters,
                     ImmutableList.copyOf(function.parametersOfVariant(variant.typeArguments())),
-                    type(resultType), declaringScope.declaringModule());
+                    resultType == null ? IFunctionTemplateFragment.INFERRED_RESULT_TYPE : type(resultType),
+                    declaringScope.declaringModule());
             if (block == null) {
                 final IFunctionDeclarationFragment declaration = new IFunctionDeclarationFragment(signature.name(),
                         typeParameters, signature.parameters(), signature.resultType(), annotations,
@@ -1550,7 +1599,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                                                  @Nonnull final ImmutableList<IAnnotationFragment> annotations,
                                                  @Nonnull final Supplier<ImmutableList<IFunctionDefinitionFragment
                                                          .Parameter>> parameters,
-                                                 @Nonnull final FrlIrParser.TypeContext resultType,
+                                                 @Nullable final FrlIrParser.TypeContext resultType,
                                                  @Nonnull final FrlIrParser.BlockContext block,
                                                  @Nonnull final Scope declaringScope) {
         final IFunctionDeclarationFragment declared = new IFunctionDeclarationFragment(signature.name(),
@@ -1633,13 +1682,20 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         scope = pending.declaringScope.enterFunction(pending.signature.typeParameters());
         probe = null;
         try {
-            final Probe result = probe(pending.signature, pending.block);
+            // a variant that does not state its result type has no result type that its returns can have, so the probe
+            // collects them, see inferredResultType
+            final Probe result = pending.resultType == null
+                    ? probe(pending.signature.parameters(), new Scope.ReturnTarget(new Scope.ReturnValues(false)),
+                            pending.block)
+                    : probe(pending.signature, pending.block);
             // a body with a pack is checked for each list of fields of the pack, so it is always a template
             if (result.isDependent || hasPack(pending.signature.typeParameters())) {
                 Preconditions.checkArgument(!result.usesOuterVariable, TEMPLATE_OUTER_VARIABLE);
                 pending.template = template(pending.signature, pending.annotations, pending.variant,
                         pending.declaringScope, pending.parameters, pending.resultType, pending.block);
                 define(pending, pending.template);
+            } else {
+                Preconditions.checkArgument(pending.resultType != null, VARIANT_RESULT_TYPE);
             }
         } catch (final IllegalArgumentException e) {
             if (!byReference) {
@@ -1694,7 +1750,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      * @param declaringScope the scope that declares the template, in which the template instances are checked
      * @param parameters reads the parameters of the template in the current scope, which each template instance does
      *        again with its types
-     * @param resultType the result type that the template states
+     * @param resultType the result type that the template states, or {@code null} if it states none: the instantiator
+     *        then infers the result type of each template instance, see {@link #inferredResultType}
      * @param block the body of the template
      */
     @Nonnull
@@ -1704,13 +1761,17 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                                                @Nonnull final Scope declaringScope,
                                                @Nonnull final Supplier<ImmutableList<IFunctionDefinitionFragment
                                                        .Parameter>> parameters,
-                                               @Nonnull final FrlIrParser.TypeContext resultType,
+                                               @Nullable final FrlIrParser.TypeContext resultType,
                                                @Nonnull final FrlIrParser.BlockContext block) {
         return new IFunctionTemplateFragment(signature.name(), signature.typeParameters(), signature.parameters(),
                 signature.resultType(), annotations, variant, signature.module(),
                 instantiator(signature, declaringScope, typeArguments -> {
-                    final Signature instance = new Signature(signature.name(), ImmutableList.of(), parameters.get(),
-                            type(resultType), signature.module());
+                    final ImmutableList<IFunctionDefinitionFragment.Parameter> instanceParameters = parameters.get();
+                    final Signature instance = new Signature(signature.name(), ImmutableList.of(), instanceParameters,
+                            resultType == null
+                                    ? inferredResultType(ImmutableList.of(), instanceParameters, block)
+                                    : type(resultType),
+                            signature.module());
                     return new IFunctionDefinitionFragment(instance.name(), ImmutableList.of(), instance.parameters(),
                             instance.resultType(), functionBody(instance, block), annotations,
                             variant == null ? null : variant.instance(typeArguments), instance.module());
@@ -2005,10 +2066,15 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                                @Nullable final TypeInference.Term expected, @Nonnull final String mismatch) {
         final Scope.CalleeBinding function = scope.lookupSymbolicOperator(operator.operator())
                 .orElseThrow(() -> new IllegalArgumentException(NO_SYMBOLIC_OPERATOR_FUNCTION));
-        return inferCall(reference(function, optionalTypeArguments(operator.typeArguments())), operands.stream()
+        final ImmutableList<CallArgument> arguments = operands.stream()
                 .map(operand -> new CallArgument(null, false, parameterType ->
                         new ExpressionInferenceVisitor(parameterType, ARGUMENT_MISMATCH).visit(operand)))
-                .collect(ImmutableList.toImmutableList()), expected, mismatch);
+                .collect(ImmutableList.toImmutableList());
+        final List<IType> typeArguments = optionalTypeArguments(operator.typeArguments());
+        if (infersResultAtCall(function)) {
+            return separateCall(function, typeArguments, arguments, expected, mismatch);
+        }
+        return inferCall(reference(function, typeArguments), arguments, expected, mismatch);
     }
 
     /**
@@ -2121,11 +2187,15 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             final FrlIrParser.FunctionLabelsContext labels = first instanceof FrlIrParser.CallPostfixContext call
                     ? call.callArguments().functionLabels()
                     : null;
-            if (labels == null) {
-                final List<CallArgument> arguments = callArgumentsOf(first);
-                expression = reference(arguments == null
-                        ? onlyFunction(functions)
-                        : chooseFunction(functions, arguments, false), typeArguments);
+            final List<CallArgument> arguments = labels == null ? callArgumentsOf(first) : null;
+            final Scope.CalleeBinding callee = arguments == null ? null : chooseFunction(functions, arguments, false);
+            if (callee != null && infersResultAtCall(callee)) {
+                // the call has an inference of its own, so the visitor infers it here, see separateCall
+                checkLabels(parametersOf(callee), arguments);
+                expression = separateCall(callee, typeArguments, arguments, last == 0 ? expected : null, mismatch);
+                next = 1;
+            } else if (labels == null) {
+                expression = reference(callee == null ? onlyFunction(functions) : callee, typeArguments);
                 next = 0;
             } else {
                 // f(x:) names one function of the name by its full name; as in Swift, it is a function value, whose
@@ -2540,6 +2610,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     @Nonnull
     private Inferred functionReference(@Nonnull final Scope.FunctionBinding function,
                                        @Nullable final List<IType> typeArguments) {
+        Preconditions.checkArgument(!IFunctionTemplateFragment.isInferredResultType(function.function().resultType()),
+                INFERRED_TEMPLATE_REFERENCE);
         if (typeArguments != null) {
             // written type arguments fail here, before the inference; inferred ones fail when the fragment is built
             IGenericType.checkNotNullableTwice(function.typeParameters(), typeArguments,
@@ -2653,6 +2725,17 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     @Nonnull
     private Inferred overloadedReference(@Nonnull final Scope.OverloadedFunctionBinding binding,
                                          @Nullable final List<IType> typeArguments) {
+        Preconditions.checkArgument(!infersResultAtCall(binding), INFERRED_TEMPLATE_REFERENCE);
+        return overloadedCallee(binding, typeArguments).reference();
+    }
+
+    /**
+     * Returns the reference to an overloaded function and the choice of its variant, see {@link #overloadedReference}.
+     * A call with an inference of its own reads the choice after it solves its inference, see {@link #separateCall}.
+     */
+    @Nonnull
+    private OverloadedCallee overloadedCallee(@Nonnull final Scope.OverloadedFunctionBinding binding,
+                                              @Nullable final List<IType> typeArguments) {
         final TypeInference inference = inference();
         final IOverloadedFunctionFragment function = binding.function();
         final ImmutableList<IType> parameterTypes = function.parameters()
@@ -2669,7 +2752,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         fixTypeArguments(instantiation, typeArguments);
         final TypeInference.Choice choice =
                 inference.choose(instantiation.typeArguments(), resultType, binding.variants());
-        return new Inferred(instantiation.type(), () -> {
+        return new OverloadedCallee(new Inferred(instantiation.type(), () -> {
             final IFunctionFragment variant = choice.chosen();
             if (variant.typeParameters().isEmpty()) {
                 return referenceToFunction(variant, ImmutableList.of(), variant.type());
@@ -2682,7 +2765,214 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             checkPackArguments(variant.typeParameters(), patternArguments);
             final IFunctionType type = (IFunctionType)TypeInference.resolve(instantiation.type());
             return referenceToFunction(variant, patternArguments, type);
-        }, function.parameters());
+        }, function.parameters()), choice);
+    }
+
+    /**
+     * Returns whether a call of a function has an inference of its own, see {@link #separateCall}: whether the
+     * function is a template that does not state its result type, or an overloaded function with such a variant, also
+     * one whose probe has not decided yet whether it is a template.
+     */
+    private static boolean infersResultAtCall(@Nonnull final Scope.CalleeBinding callee) {
+        if (callee instanceof Scope.OverloadedFunctionBinding overloaded) {
+            return overloaded.variants().stream()
+                    .anyMatch(variant -> IFunctionTemplateFragment.isInferredResultType(variant.resultType()));
+        }
+        return IFunctionTemplateFragment.isInferredResultType(((Scope.FunctionBinding)callee).function().resultType());
+    }
+
+    /**
+     * Returns the parameters of a function or of an overloaded function, whose labels a call writes.
+     */
+    @Nonnull
+    private static List<IFunctionDefinitionFragment.Parameter> parametersOf(@Nonnull final Scope.CalleeBinding callee) {
+        if (callee instanceof Scope.OverloadedFunctionBinding overloaded) {
+            return overloaded.function().parameters();
+        }
+        return ((Scope.FunctionBinding)callee).function().parameters();
+    }
+
+    /**
+     * Infers a call that has an inference of its own: a call of a template that does not state its result type, or of
+     * an overloaded function with such a variant, see {@link IFunctionTemplateFragment#INFERRED_RESULT_TYPE}. The
+     * visitor infers the callee and the arguments as if the call were a statement of its own, and it solves that
+     * inference at once. So the arguments alone give the type arguments, the default kinds of their literals, and the
+     * nullabilities, and the context of the call cannot change them. Then the visitor checks the template instance for
+     * these type arguments, at once and inside the check of the call, see {@link #inferredInstance}, and the call has
+     * the result type of the template instance. A call of an overloaded function takes the variant whose key fits the
+     * arguments: the result type of a variant cannot choose it, since the call has no context. A variable of the
+     * statement around the call has another inference, so the call can use it only once its type is known.
+     *
+     * <p>In a probe of a generic body, a call whose type arguments depend on the type parameters of the body has the
+     * dependent type, see {@code TypeInference.DEPENDENT}, and it makes the body a template, as a dependent call of an
+     * overloaded function does.</p>
+     *
+     * <p>Example: in {@code let s = same(1, 2)} with a template {@code func same<T>(_ a: T, _ b: T)} that does not
+     * state its result type, the inference of the call gives {@code T = int}. The visitor checks the template instance
+     * for {@code int}, whose returns give {@code boolean}, so the call is a {@code boolean}.</p>
+     *
+     * @param callee the function that the call calls
+     * @param typeArguments the type arguments that the call gives, or {@code null} if it gives none
+     * @param arguments the arguments of the call, which have the labels of the parameters
+     * @param expected the type that the context of the call requires, or {@code null} if it requires none
+     * @param mismatch the message of the exception if the call cannot have the expected type
+     */
+    @Nonnull
+    private Inferred separateCall(@Nonnull final Scope.CalleeBinding callee, @Nullable final List<IType> typeArguments,
+                                  @Nonnull final List<CallArgument> arguments,
+                                  @Nullable final TypeInference.Term expected, @Nonnull final String mismatch) {
+        final AtomicReference<IFunctionReferenceFragment> instanceReference = new AtomicReference<>();
+        final TypeInference callInference = new TypeInference(options.maxVariantSearchNodes());
+        separateCallInferences.add(callInference);
+        final SeparateCall call;
+        try {
+            call = inScope(scope.enterCall(callInference), () -> {
+                final SeparateCall inferred = inferSeparateCall(callee, typeArguments, arguments, instanceReference);
+                callInference.solve();
+                return inferred;
+            });
+        } finally {
+            separateCallInferences.remove(callInference);
+        }
+        // a dependent choice has no variant, so its type arguments are read only after this test
+        if (callInference.hasDependentChoices()
+                || call.typeArguments().get().stream().anyMatch(TypeInference::dependsOnTypeParameters)) {
+            final Probe currentProbe = probe;
+            Preconditions.checkState(currentProbe != null,
+                    "only a probe infers a body whose calls depend on type parameters");
+            currentProbe.isDependent = true;
+            return callOfType(TypeInference.DEPENDENT, new Inferred(TypeInference.known(TypeInference.DEPENDENT), () -> {
+                throw new IllegalStateException(PROBE_BUILDS_NOTHING);
+            }), expected, mismatch);
+        }
+        final ImmutableList<IType> calledTypeArguments = call.typeArguments().get();
+        final IFunctionFragment called = definedVariant(call.called().get());
+        if (called instanceof IFunctionTemplateFragment template && template.infersResultType()) {
+            checkPackArguments(template.typeParameters(), calledTypeArguments);
+            final IFunctionDefinitionFragment instance = inferredInstance(template, calledTypeArguments);
+            instanceReference.set(IFunctionReferenceFragment.toInstance(
+                    IFunctionIdentityFragment.of(template).instance(calledTypeArguments), template.parameters(),
+                    instance.type()));
+            return callOfType(instance.resultType(), call.call(), expected, mismatch);
+        }
+        // a variant that states its result type, or a pattern variant whose probe runs and that calls itself
+        Preconditions.checkArgument(!IFunctionTemplateFragment.isInferredResultType(called.resultType()),
+                RECURSIVE_RESULT_TYPE);
+        return callOfType(TypeInference.resolve(call.call().type()), call.call(), expected, mismatch);
+    }
+
+    /**
+     * Infers the callee and the arguments of a call that has an inference of its own, in the scope of that inference,
+     * see {@link #separateCall}. The reference to a template instance whose result type the visitor infers is known
+     * only after the inference of the call, so the callee of the call reads it then.
+     *
+     * @param instanceReference the reference to the template instance, which the visitor sets after the inference
+     */
+    @Nonnull
+    private SeparateCall inferSeparateCall(@Nonnull final Scope.CalleeBinding callee,
+                                           @Nullable final List<IType> typeArguments,
+                                           @Nonnull final List<CallArgument> arguments,
+                                           @Nonnull final AtomicReference<IFunctionReferenceFragment> instanceReference) {
+        if (callee instanceof Scope.OverloadedFunctionBinding overloaded) {
+            final OverloadedCallee reference = overloadedCallee(overloaded, typeArguments);
+            final Inferred inferred = new Inferred(reference.reference().type(), () -> {
+                final IFunctionReferenceFragment instance = instanceReference.get();
+                return instance == null ? reference.reference().builder().get() : instance;
+            }, overloaded.function().parameters());
+            final TypeInference.Choice choice = reference.choice();
+            return new SeparateCall(inferCall(inferred, arguments, null, ARGUMENT_MISMATCH), choice::chosen, () ->
+                    choice.chosen().typeParameters().isEmpty()
+                            ? ImmutableList.of()
+                            : choice.patternArguments()
+                                    .stream()
+                                    .map(TypeInference::resolve)
+                                    .collect(ImmutableList.toImmutableList()));
+        }
+        final Scope.FunctionBinding function = (Scope.FunctionBinding)callee;
+        if (typeArguments != null) {
+            IGenericType.checkNotNullableTwice(function.typeParameters(), typeArguments,
+                    ImmutableList.of(function.type()));
+        }
+        final TypeInference.Instantiation instantiation =
+                inference().instantiate(function.typeParameters(), function.type());
+        fixTypeArguments(instantiation, typeArguments);
+        final Inferred inferred = new Inferred(instantiation.type(),
+                () -> Objects.requireNonNull(instanceReference.get()), function.function().parameters());
+        return new SeparateCall(inferCall(inferred, arguments, null, ARGUMENT_MISMATCH), function::function, () ->
+                instantiation.typeArguments()
+                        .stream()
+                        .map(TypeInference::resolve)
+                        .collect(ImmutableList.toImmutableList()));
+    }
+
+    /**
+     * Returns a call whose type is known, in the inference of the statement around a call that has an inference of
+     * its own, see {@link #separateCall}: the type must be a subtype of the type that the context requires.
+     */
+    @Nonnull
+    private Inferred callOfType(@Nonnull final IType type, @Nonnull final Inferred call,
+                                @Nullable final TypeInference.Term expected, @Nonnull final String mismatch) {
+        final TypeInference.Term term = TypeInference.known(type);
+        if (expected != null) {
+            inference().requireSubtype(term, expected, mismatch);
+        }
+        return new Inferred(term, call.builder());
+    }
+
+    /**
+     * Returns the function that a variant is: the template that its probe finds for a variant of a block that the
+     * visitor has not defined yet, see {@link #probed}, and else the variant itself.
+     */
+    @Nonnull
+    private IFunctionFragment definedVariant(@Nonnull final IFunctionFragment variant) {
+        final PendingFunction pending = pendingBySignature.get(variant);
+        if (pending == null) {
+            return variant;
+        }
+        probed(pending, true);
+        return pending.template == null ? variant : pending.template;
+    }
+
+    /**
+     * Returns the template instance of a template that does not state its result type, for a call that needs it, see
+     * {@link #separateCall}. The visitor checks it at once, inside the check of the call, since the call needs its
+     * result type, and it keeps it in the collection of definitions, so that it checks each template instance once. A
+     * template instance whose check needs another one, which needs another one, and so on, fails after the limit of
+     * the nesting, see {@link FrlIrOptions#maxInstantiationDepth()}, as in {@link #checkNeededInstance}. A template
+     * instance whose check needs its own result type fails.
+     *
+     * @param typeArguments one concrete type for each type parameter of the template
+     */
+    // the references of the body of the template instance read the needed template instance that the method sets, which
+    // PMD does not see
+    @SuppressWarnings("PMD.UnusedAssignment")
+    @Nonnull
+    private IFunctionDefinitionFragment inferredInstance(@Nonnull final IFunctionTemplateFragment template,
+                                                         @Nonnull final ImmutableList<IType> typeArguments) {
+        final IFunctionIdentityFragment identity = IFunctionIdentityFragment.of(template).instance(typeArguments);
+        final Optional<IFunctionDefinitionFragment> checked = definitions.lookup(identity);
+        if (checked.isPresent()) {
+            return checked.get();
+        }
+        Preconditions.checkArgument(!inferredInstancesInCheck.contains(identity), RECURSIVE_RESULT_TYPE);
+        final NeededInstance neededBy = checkedInstance;
+        final NeededInstance needed = new NeededInstance(identity, template, typeArguments,
+                neededBy == null ? 1 : neededBy.level() + 1, neededBy);
+        final int limit = options.maxInstantiationDepth();
+        if (needed.level() > limit) {
+            throw new InstantiationLimitException(INSTANTIATION_LIMIT_START + limit + INSTANTIATION_LIMIT_END
+                    + startOfChain(needed));
+        }
+        inferredInstancesInCheck.add(identity);
+        checkedInstance = needed;
+        try {
+            final IFunctionDefinitionFragment instance = template.instantiate(typeArguments);
+            definitions.register(identity, instance);
+            return instance;
+        } finally {
+            checkedInstance = neededBy;
+            inferredInstancesInCheck.remove(identity);
+        }
     }
 
     /**
@@ -4199,8 +4489,10 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                     type = variable.type();
                 } else {
                     Preconditions.checkArgument(TypeInference.isResolved(variable.type()),
-                            "a function can use a variable of an enclosing closure or stream block only once its type "
-                                    + "is known");
+                            separateCallInferences.contains(inference)
+                                    ? SEPARATE_CALL_VALUE
+                                    : "a function can use a variable of an enclosing closure or stream block only once "
+                                            + "its type is known");
                     type = TypeInference.known(TypeInference.resolve(variable.type()));
                 }
                 return requireSubtypeOfExpected(
@@ -4954,8 +5246,25 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                                  @Nonnull final List<CallArgument> arguments) {
             final Scope.FunctionsBinding functions = scope.lookupFunction(name(function))
                     .orElseThrow(() -> new IllegalArgumentException("unknown function"));
-            final Inferred callee = reference(chooseFunction(functions, arguments, true),
-                    optionalTypeArguments(typeArguments));
+            final Scope.CalleeBinding chosen = chooseFunction(functions, arguments, true);
+            if (infersResultAtCall(chosen)) {
+                // the call has an inference of its own, see separateCall, so the receiver gives it a copy of its type
+                final List<IFunctionDefinitionFragment.Parameter> parameters = parametersOf(chosen);
+                checkLabels(parameters.isEmpty() ? parameters : parameters.subList(1, parameters.size()), arguments);
+                final CallArgument receiver = new CallArgument(null, false, parameterType -> {
+                    Preconditions.checkArgument(TypeInference.isResolved(before.type()), SEPARATE_CALL_VALUE);
+                    final TypeInference.Term type = TypeInference.known(TypeInference.resolve(before.type()));
+                    if (parameterType != null) {
+                        inference().requireSubtype(type, parameterType, ARGUMENT_MISMATCH);
+                    }
+                    return new Inferred(type, before.builder());
+                });
+                return separateCall(chosen, optionalTypeArguments(typeArguments), ImmutableList.<CallArgument>builder()
+                        .add(receiver)
+                        .addAll(arguments)
+                        .build(), expected, mismatch);
+            }
+            final Inferred callee = reference(chosen, optionalTypeArguments(typeArguments));
             // a reference to a declared function has the parameters of the function
             final List<IFunctionDefinitionFragment.Parameter> parameters = Objects.requireNonNull(callee.parameters());
             checkLabels(parameters.isEmpty() ? parameters : parameters.subList(1, parameters.size()), arguments);
@@ -5138,6 +5447,41 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     }
 
     /**
+     * The reference to an overloaded function and the choice of its variant, see {@link #overloadedCallee}.
+     *
+     * @param reference the reference, whose builder refers to the chosen variant
+     * @param choice the choice of the variant, which the inference makes
+     */
+    private record OverloadedCallee(@Nonnull Inferred reference, @Nonnull TypeInference.Choice choice) {
+    }
+
+    /**
+     * A call with an inference of its own, see {@link #separateCall}, after the inference of its callee and its
+     * arguments.
+     *
+     * @param call the call, in the inference of the call
+     * @param called gives the function that the call calls, after the inference is solved: the template, or the chosen
+     *        variant
+     * @param typeArguments gives the type arguments of the called function, after the inference is solved
+     */
+    private record SeparateCall(@Nonnull Inferred call, @Nonnull Supplier<IFunctionFragment> called,
+                                @Nonnull Supplier<ImmutableList<IType>> typeArguments) {
+    }
+
+    /**
+     * The exception if template instances are nested deeper than the limit, see
+     * {@link FrlIrOptions#maxInstantiationDepth()}. Its message names the start of the chain of the template instances,
+     * so the checks of the template instances around it do not add their names to it.
+     */
+    private static final class InstantiationLimitException extends IllegalArgumentException {
+        private static final long serialVersionUID = 1L;
+
+        private InstantiationLimitException(@Nonnull final String message) {
+            super(message);
+        }
+    }
+
+    /**
      * A symbolic operator in an expression, with the type arguments that it gives to its function.
      *
      * @param operator the symbolic operator
@@ -5283,7 +5627,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         private final ImmutableList<IAnnotationFragment> annotations;
         @Nonnull
         private final Supplier<ImmutableList<IFunctionDefinitionFragment.Parameter>> parameters;
-        @Nonnull
+        @Nullable
         private final FrlIrParser.TypeContext resultType;
         @Nonnull
         private final FrlIrParser.BlockContext block;
@@ -5305,7 +5649,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
          * @param annotations the annotations of the function
          * @param parameters reads the parameters of the function in the current scope, as a template instance does
          *        again
-         * @param resultType the result type that the function states
+         * @param resultType the result type that the function states, or {@code null} for a variant that states none,
+         *        which must be a template
          * @param block the body of the function
          * @param declaringScope the scope that declares the function: the scope of the module, or the scope of the
          *        overloaded function
@@ -5316,7 +5661,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                                 @Nonnull final ImmutableList<IAnnotationFragment> annotations,
                                 @Nonnull final Supplier<ImmutableList<IFunctionDefinitionFragment.Parameter>>
                                         parameters,
-                                @Nonnull final FrlIrParser.TypeContext resultType,
+                                @Nullable final FrlIrParser.TypeContext resultType,
                                 @Nonnull final FrlIrParser.BlockContext block, @Nonnull final Scope declaringScope,
                                 @Nonnull final IFunctionDeclarationFragment declared) {
             this.signature = signature;
