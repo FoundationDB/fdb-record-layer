@@ -1,0 +1,23 @@
+order-by-documentation-tests:
+-   query: EXPLAIN SELECT name, address.city FROM customers ORDER BY address.city
+    ref: order-by-documentation-queries.yamsql:113
+    explain: ISCAN(CITY_IDX <,>) | MAP (_.NAME AS NAME, _.ADDRESS.CITY AS CITY)
+    task_count: 247
+    task_total_time_ms: 18
+    transform_count: 63
+    transform_time_ms: 10
+    transform_yield_count: 30
+    insert_time_ms: 0
+    insert_new_count: 27
+    insert_reused_count: 4
+-   query: EXPLAIN SELECT name, address FROM customers ORDER BY address
+    ref: order-by-documentation-queries.yamsql:125
+    explain: ISCAN(ADDRESS_IDX <,>) | MAP (_.NAME AS NAME, _.ADDRESS AS ADDRESS)
+    task_count: 192
+    task_total_time_ms: 10
+    transform_count: 53
+    transform_time_ms: 6
+    transform_yield_count: 26
+    insert_time_ms: 0
+    insert_new_count: 17
+    insert_reused_count: 2
