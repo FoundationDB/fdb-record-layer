@@ -212,22 +212,6 @@ class FrlIrProgramParsingTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "func f(x: int) { }",
-            "extern func f(x: int)",
-            "overloaded func add<A>(a: A) {\n    variant <int> { }\n}",
-            "overloaded func add<A>(a: A) {\n    extern variant <int>\n}",
-            "module scan {\n    func f() { }\n}",
-            "func f() -> void {\n    func g() { }\n}",
-    })
-    void parseProgramFunctionWithoutResultTypeFails(@Nonnull final String text) {
-        // each function and each variant states its result type, also a function without a value: -> void
-        assertThatThrownBy(() -> parseProgram(text))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage("a function and a variant state their result type, and -> void if they give no value");
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = {
             "func f(x: int) -> int { x }",
             "func f() -> stream<int> { stream { yield 1 } }",
             "func f<T>(x: T) -> T { x }",

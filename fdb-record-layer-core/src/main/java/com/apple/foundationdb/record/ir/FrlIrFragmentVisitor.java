@@ -110,6 +110,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -378,11 +379,59 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     private static final String TEMPLATE_PLACE = "only the top level of a program and a module can declare a generic "
             + "function with a call that depends on its type parameters";
     /**
-     * The message of the exception if a function, an extern function, or a variant has no result type. A function that
-     * gives no value states {@code -> void}.
+     * The message of the exception if the value of a return is not of the result type of its function or closure.
      */
-    private static final String RESULT_TYPE_NEEDED = "a function and a variant state their result type, and -> void "
-            + "if they give no value";
+    private static final String RETURN_VALUE_MISMATCH = "the value of a return must be of the result type of its "
+            + "function or closure, or of a subtype of that type";
+    /**
+     * The message of the exception if an extern function or an extern variant has no result type: the checker cannot
+     * infer it without a body. A function that gives no value states {@code -> void}.
+     */
+    private static final String EXTERN_RESULT_TYPE = "an extern function and an extern variant state their result "
+            + "type, and -> void if they give no value";
+    /**
+     * The message of the exception if a function in a block, also in the body of another function or of a closure,
+     * has no result type. Only a function at the top level of a program can leave it out.
+     */
+    private static final String NESTED_RESULT_TYPE = "a function in a block states its result type, and -> void if it "
+            + "gives no value";
+    /**
+     * The message of the exception if a variant has no result type. The checker does not infer the result type of a
+     * variant yet.
+     */
+    private static final String VARIANT_RESULT_TYPE = "a variant states its result type, and -> void if it gives no "
+            + "value: the checker does not infer the result type of a variant yet";
+    /**
+     * The message of the exception if a member of a module has no result type. The checker does not infer the result
+     * type of a member of a module yet.
+     */
+    private static final String MEMBER_RESULT_TYPE = "a member of a module states its result type, and -> void if it "
+            + "gives no value: the checker does not infer the result type of a member of a module yet";
+    /**
+     * The message of the exception if a template has no result type. The checker does not infer the result type of a
+     * template yet.
+     */
+    private static final String TEMPLATE_RESULT_TYPE = "a template states its result type: the checker does not infer "
+            + "the result type of a template yet";
+    /**
+     * The message of the exception if a function that does not state its result type has no return with a value. A
+     * function that gives no value states {@code -> void}.
+     */
+    private static final String INFERRED_RESULT_NEEDS_VALUE = "a function that does not state its result type gives "
+            + "a value with return, and a function that gives no value states -> void";
+    /**
+     * The message of the exception if the values of the returns of a function that does not state its result type
+     * have no common type, as an {@code int} and a {@code bigint}.
+     */
+    private static final String NO_COMMON_RESULT_TYPE = "the values of the returns of a function that does not state "
+            + "its result type must have a common type";
+    /**
+     * The message of the exception if no return of a function that does not state its result type gives a value whose
+     * type the checker can infer without a context, as {@code return null}.
+     */
+    private static final String RESULT_TYPE_NOT_INFERRED = "the checker infers the result type of a function from the "
+            + "values of its returns, and no value of a return has a type without a context: the function must state "
+            + "its result type";
     /**
      * The message of the exception if the body of a function whose result type is not {@code void} is a single
      * expression. A function gives its value with {@code return}; a closure can give the value of a single expression.
@@ -778,7 +827,15 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             return defined(pending);
         }
         final ImmutableList<IAnnotationFragment> annotations = annotations(ctx.annotation());
-        return function(ctx.functionSignature(), ctx.type(), signature -> {
+        final FrlIrParser.TypeContext resultType = ctx.type();
+        if (resultType == null) {
+            // only a function at the top level of a program can leave out its result type, see inferredResultType
+            Preconditions.checkArgument(scope.isTopLevel(), NESTED_RESULT_TYPE);
+            return function(ctx.functionSignature(),
+                    (typeParameters, parameters) -> inferredResultType(typeParameters, parameters, ctx.block()),
+                    signature -> definition(signature, ctx.block(), annotations));
+        }
+        return function(ctx.functionSignature(), resultType, signature -> {
             if (probe != null) {
                 // a function in a generic body that is probed: its body is probed too, and nothing is built; the
                 // declaration lets the rest of the probe call the function
@@ -794,13 +851,81 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                     Preconditions.checkArgument(scope.exit().isTopLevelOrModule(), TEMPLATE_PLACE);
                     Preconditions.checkArgument(!result.usesOuterVariable, TEMPLATE_OUTER_VARIABLE);
                     return template(signature, annotations, null, scope.exit(),
-                            () -> parameters(ctx.functionSignature().parameter()), ctx.type(), ctx.block());
+                            () -> parameters(ctx.functionSignature().parameter()), resultType, ctx.block());
                 }
             }
-            return registered(new IFunctionDefinitionFragment(signature.name(), signature.typeParameters(),
-                    signature.parameters(), signature.resultType(), functionBody(signature, ctx.block()), annotations,
-                    null, signature.module()));
+            return definition(signature, ctx.block(), annotations);
         });
+    }
+
+    /**
+     * Builds a function definition that is not a template: the visitor checks its body once, with the result type of
+     * the signature.
+     */
+    @Nonnull
+    private IFunctionDefinitionFragment definition(@Nonnull final Signature signature,
+                                                   @Nonnull final FrlIrParser.BlockContext block,
+                                                   @Nonnull final ImmutableList<IAnnotationFragment> annotations) {
+        return registered(new IFunctionDefinitionFragment(signature.name(), signature.typeParameters(),
+                signature.parameters(), signature.resultType(), functionBody(signature, block), annotations, null,
+                signature.module()));
+    }
+
+    /**
+     * Infers the result type of a function at the top level of a program that does not state it, from the values of
+     * its returns. A probe of the body collects them, see {@link Scope.ReturnValues}, and the visitor then checks the
+     * body with the result type, as for a result type that the function states:
+     * <ul>
+     *     <li>The values with a type of their own decide, see {@link #hasOwnType}: names, calls, field accesses,
+     *     operations, and nullable conversions. The result type is their common type, of which each of their types is a
+     *     subtype, nullable only where one of them is nullable. So {@code int} and {@code int?} give {@code int?}, and
+     *     {@code int} and {@code bigint} have no common type.</li>
+     *     <li>A return of {@code null} makes the result type nullable.</li>
+     *     <li>The other values, such as literals, constructors, closures, and stream blocks, take the result type as
+     *     their context when the visitor checks the body. So with {@code x: bigint}, the returns {@code return x} and
+     *     {@code return 0} give {@code bigint}.</li>
+     *     <li>If no value has a type of its own, a second probe infers the other values without a context, as in a
+     *     {@code let}, and their common type is the result type: {@code return 1} gives {@code int}.</li>
+     * </ul>
+     * The function must have a return with a value. A generic function whose body has a dependent call, or that has a
+     * parameter pack, is a template, and a template states its result type: the visitor does not infer it yet.
+     *
+     * @param typeParameters the type parameters of the function
+     * @param parameters the parameters of the function
+     * @param block the body of the function
+     * @return the result type
+     */
+    @Nonnull
+    private IType inferredResultType(@Nonnull final ImmutableList<IGenericType> typeParameters,
+                                     @Nonnull final ImmutableList<IFunctionDefinitionFragment.Parameter> parameters,
+                                     @Nonnull final FrlIrParser.BlockContext block) {
+        // a body with a pack is checked for each list of fields of the pack, so it is always a template
+        Preconditions.checkArgument(!hasPack(typeParameters), TEMPLATE_RESULT_TYPE);
+        final Scope.ReturnValues values = new Scope.ReturnValues(false);
+        Preconditions.checkArgument(!probe(parameters, new Scope.ReturnTarget(values), block).isDependent,
+                TEMPLATE_RESULT_TYPE);
+        if (!values.returnsValue()) {
+            final List<FrlIrParser.StatementContext> statements = block.statements().statement();
+            throw new IllegalArgumentException(statements.size() == 1
+                    && statements.get(0) instanceof FrlIrParser.ExpressionStatementContext
+                    ? VALUE_NEEDS_RETURN : INFERRED_RESULT_NEEDS_VALUE);
+        }
+        List<TypeInference.Term> types = values.ownTypes();
+        if (types.isEmpty() && values.returnsContextValue()) {
+            final Scope.ReturnValues contextValues = new Scope.ReturnValues(true);
+            probe(parameters, new Scope.ReturnTarget(contextValues), block);
+            types = contextValues.contextValueTypes();
+        }
+        Preconditions.checkArgument(!types.isEmpty(), RESULT_TYPE_NOT_INFERRED);
+        // the common type is the least type of which each type is a subtype, as for the elements of an array
+        final TypeInference commonType = new TypeInference(options.maxVariantSearchNodes());
+        final TypeInference.Term common = commonType.unknown();
+        for (final TypeInference.Term type : types) {
+            commonType.requireSubtype(TypeInference.known(TypeInference.resolve(type)), common, NO_COMMON_RESULT_TYPE);
+        }
+        commonType.solve();
+        final IType resultType = TypeInference.resolve(common);
+        return values.returnsNull() ? resultType.withNullability(true) : resultType;
     }
 
     /**
@@ -827,12 +952,27 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      */
     @Nonnull
     private Probe probe(@Nonnull final Signature signature, @Nonnull final FrlIrParser.BlockContext block) {
+        checkValueHasReturn(signature, block);
+        return probe(signature.parameters(), new Scope.ReturnTarget(TypeInference.known(signature.resultType())),
+                block);
+    }
+
+    /**
+     * Probes the body of a function with a target of its returns, as {@link #probe(Signature,
+     * FrlIrParser.BlockContext)} does. The target of a function that does not state its result type collects the values
+     * of the returns, see {@link #inferredResultType}.
+     *
+     * @return the probe, which tells whether the function is a template
+     */
+    @Nonnull
+    private Probe probe(@Nonnull final List<IFunctionDefinitionFragment.Parameter> parameters,
+                        @Nonnull final Scope.ReturnTarget target, @Nonnull final FrlIrParser.BlockContext block) {
         final Probe started = new Probe(scope);
         final Probe enclosing = probe;
         probe = started;
         try {
             inScope(scope.enterBlock(), () -> {
-                probeBody(signature, block);
+                probeBody(parameters, target, block);
                 return null;
             });
         } finally {
@@ -846,9 +986,15 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      */
     private void probeBody(@Nonnull final Signature signature, @Nonnull final FrlIrParser.BlockContext block) {
         checkValueHasReturn(signature, block);
-        signature.parameters()
-                .forEach(parameter -> scope.declareVariable(parameter.name(), TypeInference.known(parameter.type())));
-        final Scope.ReturnTarget target = new Scope.ReturnTarget(TypeInference.known(signature.resultType()));
+        probeBody(signature.parameters(), new Scope.ReturnTarget(TypeInference.known(signature.resultType())), block);
+    }
+
+    /**
+     * Infers the body of a function with a target of its returns, and builds nothing, for a probe, see {@link Probe}.
+     */
+    private void probeBody(@Nonnull final List<IFunctionDefinitionFragment.Parameter> parameters,
+                           @Nonnull final Scope.ReturnTarget target, @Nonnull final FrlIrParser.BlockContext block) {
+        parameters.forEach(parameter -> scope.declareVariable(parameter.name(), TypeInference.known(parameter.type())));
         inScope(scope.enterBody(target), () -> statements(block.statements(), null));
     }
 
@@ -1006,7 +1152,9 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     private IFunctionDeclarationFragment functionDeclaration(
             @Nonnull final FrlIrParser.FunctionDeclarationContext ctx) {
         final ImmutableList<IAnnotationFragment> annotations = annotations(ctx.annotation());
-        return function(ctx.functionSignature(), ctx.type(), signature ->
+        final FrlIrParser.TypeContext resultType = ctx.type();
+        Preconditions.checkArgument(resultType != null, EXTERN_RESULT_TYPE);
+        return function(ctx.functionSignature(), resultType, signature ->
                 new IFunctionDeclarationFragment(signature.name(), signature.typeParameters(), signature.parameters(),
                         signature.resultType(), annotations, scope.packageStatement(), null, signature.module()));
     }
@@ -1019,25 +1167,42 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      * variant can call itself, see {@link PendingFunction}, but lowering rejects the recursion. An {@code @infix} or a
      * {@code @prefix} annotation of the function declares its operator there too.
      *
-     * @param resultType the result type of the function, which a function always states, also {@code -> void}
+     * @param resultType the result type that the function states, also {@code -> void}
      * @param builder builds the function, in the scope of the function, from the signature
-     * @throws IllegalArgumentException if the function states no result type
      */
     @Nonnull
     private <F extends IFunctionFragment> F function(@Nonnull final FrlIrParser.FunctionSignatureContext ctx,
-                                                     @Nullable final FrlIrParser.TypeContext resultType,
+                                                     @Nonnull final FrlIrParser.TypeContext resultType,
                                                      @Nonnull final Function<Signature, F> builder) {
-        Preconditions.checkArgument(resultType != null, RESULT_TYPE_NEEDED);
+        return function(ctx, (typeParameters, parameters) -> type(resultType), builder);
+    }
+
+    /**
+     * Builds a function from its signature, as {@link #function(FrlIrParser.FunctionSignatureContext,
+     * FrlIrParser.TypeContext, Function)} does, with a result type that the function states or that the visitor infers,
+     * see {@link #inferredResultType}. The visitor reads the result type in the scope of the function, after the
+     * parameters.
+     *
+     * @param resultType gives the result type from the type parameters and the parameters of the function
+     * @param builder builds the function, in the scope of the function, from the signature
+     */
+    @Nonnull
+    private <F extends IFunctionFragment> F function(@Nonnull final FrlIrParser.FunctionSignatureContext ctx,
+                                                     @Nonnull final BiFunction<ImmutableList<IGenericType>,
+                                                             ImmutableList<IFunctionDefinitionFragment.Parameter>,
+                                                             IType> resultType,
+                                                     @Nonnull final Function<Signature, F> builder) {
         final ImmutableList<IGenericType> typeParameters = typeParameters(ctx.typeParameters());
         final String name = declarationName(ctx.declarationName());
         final Scope enclosingScope = scope;
         return inScope(scope.enterFunction(typeParameters), () -> {
-            final Signature signature = new Signature(name, typeParameters, parameters(ctx.parameter()),
-                    type(resultType), enclosingScope.declaringModule());
-            checkPacksAreBound(typeParameters, signature.parameters()
+            final ImmutableList<IFunctionDefinitionFragment.Parameter> parameters = parameters(ctx.parameter());
+            checkPacksAreBound(typeParameters, parameters
                     .stream()
                     .map(IFunctionDefinitionFragment.Parameter::type)
                     .collect(ImmutableList.toImmutableList()));
+            final Signature signature = new Signature(name, typeParameters, parameters,
+                    resultType.apply(typeParameters, parameters), enclosingScope.declaringModule());
             final F function = builder.apply(signature);
             declareSymbolicOperators(enclosingScope, function.annotations(),
                     enclosingScope.declareFunction(function), function.parameters().size());
@@ -1164,7 +1329,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             final IOverloadedFunctionFragment.Variant variant = new IOverloadedFunctionFragment.Variant(function,
                     typeParameters, typeArguments(typeArgumentsCtx));
             checkPacksAreBound(typeParameters, variant.typeArguments());
-            Preconditions.checkArgument(resultType != null, RESULT_TYPE_NEEDED);
+            Preconditions.checkArgument(resultType != null, block == null ? EXTERN_RESULT_TYPE : VARIANT_RESULT_TYPE);
             final Signature signature = new Signature(function.name(), typeParameters,
                     ImmutableList.copyOf(function.parametersOfVariant(variant.typeArguments())),
                     type(resultType), declaringScope.declaringModule());
@@ -1368,8 +1533,10 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     private void declarePendingFunction(@Nonnull final FrlIrParser.FunctionDefinitionContext ctx) {
         final ImmutableList<IAnnotationFragment> annotations = annotations(ctx.annotation());
         final Scope declaringScope = scope;
-        function(ctx.functionSignature(), ctx.type(), signature -> pending(ctx, signature, null, annotations,
-                () -> parameters(ctx.functionSignature().parameter()), ctx.type(), ctx.block(), declaringScope));
+        final FrlIrParser.TypeContext resultType = ctx.type();
+        Preconditions.checkArgument(resultType != null, MEMBER_RESULT_TYPE);
+        function(ctx.functionSignature(), resultType, signature -> pending(ctx, signature, null, annotations,
+                () -> parameters(ctx.functionSignature().parameter()), resultType, ctx.block(), declaringScope));
     }
 
     /**
@@ -1874,6 +2041,22 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         }
         return primary instanceof FrlIrParser.NameExpressionContext
                 || primary instanceof FrlIrParser.NullableExpressionContext;
+    }
+
+    /**
+     * Returns whether an expression is the literal {@code null}, also in parentheses.
+     */
+    private static boolean isNullLiteral(@Nonnull final FrlIrParser.ExpressionContext expression) {
+        if (!(expression instanceof FrlIrParser.PostfixExpressionContext postfixExpression)
+                || !postfixExpression.postfix().isEmpty()) {
+            return false;
+        }
+        final FrlIrParser.PrimaryExpressionContext primary = postfixExpression.primaryExpression();
+        if (primary instanceof FrlIrParser.ParenthesizedExpressionContext parenthesized) {
+            return isNullLiteral(parenthesized.expression());
+        }
+        return primary instanceof FrlIrParser.LiteralExpressionContext literal
+                && literal.literal() instanceof FrlIrParser.NullLiteralContext;
     }
 
     @Nonnull
@@ -3300,7 +3483,9 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
          * Infers a return, which leaves the function or the closure whose body it is in, see
          * {@code Scope.returnTarget()}. The result type of that function or closure is the context of the value. A
          * return without a value requires the result type to be {@code void}. In a closure whose result type is not
-         * known yet, this makes it {@code void}, and a return with a value makes it the type of the value.
+         * known yet, this makes it {@code void}, and a return with a value makes it the type of the value. In the probe
+         * of a function that does not state its result type, the return gives its value to the target instead, see
+         * {@link #collectedReturn}.
          */
         @Nonnull
         @Override
@@ -3310,6 +3495,10 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                 throw new IllegalArgumentException(RETURN_OUTSIDE_BODY);
             }
             final FrlIrParser.ExpressionContext value = ctx.returnValue().expression();
+            final Scope.ReturnValues values = target.values();
+            if (values != null) {
+                return collectedReturn(values, value);
+            }
             if (value == null) {
                 inference().unify(target.resultType(), TypeInference.known(voidType()),
                         "a return needs a value unless the result type of its function or closure is void");
@@ -3319,10 +3508,36 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                             || !TypeInference.resolve(target.resultType()).isVoid(),
                     "a return has no value if the result type of its function or closure is void");
             target.addValueReturn();
-            final Inferred inferredValue = infer(value, target.resultType(),
-                    "the value of a return must be of the result type of its function or closure, or of a "
-                            + "subtype of that type");
+            final Inferred inferredValue = infer(value, target.resultType(), RETURN_VALUE_MISMATCH);
             return new PendingStatement(() -> new IReturnFragment(inferredValue.builder().get()), null);
+        }
+
+        /**
+         * Collects the value of a return of a function that does not state its result type, in a probe of its body,
+         * see {@link FrlIrFragmentVisitor#inferredResultType}. The probe infers a value with a type of its own without
+         * a context. It infers another value without a context only if the target asks for that, see
+         * {@code Scope.ReturnValues.infersContextValues()}, because such a value, as {@code .RED}, can need the result
+         * type as its context. A probe builds nothing.
+         *
+         * @param value the value of the return, or {@code null} if it has none
+         */
+        @Nonnull
+        private PendingStatement collectedReturn(@Nonnull final Scope.ReturnValues values,
+                                                 @Nullable final FrlIrParser.ExpressionContext value) {
+            if (value != null) {
+                if (hasOwnType(value)) {
+                    values.addOwnType(infer(value, null, RETURN_VALUE_MISMATCH).type());
+                } else if (isNullLiteral(value)) {
+                    values.addNull();
+                } else if (values.infersContextValues()) {
+                    values.addContextValueType(infer(value, null, RETURN_VALUE_MISMATCH).type());
+                } else {
+                    values.addContextValue();
+                }
+            }
+            return new PendingStatement(() -> {
+                throw new IllegalStateException(PROBE_BUILDS_NOTHING);
+            }, null);
         }
 
         /**
@@ -4993,7 +5208,8 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      * @param name the name of the function
      * @param typeParameters the type parameters of the function, in order
      * @param parameters the parameters of the function, in order
-     * @param resultType the result type of the function, {@code void} if it states none
+     * @param resultType the result type of the function: the one that it states, or the one that the visitor infers
+     *        from its returns, see {@link #inferredResultType}
      * @param module the module that the function is a member of, or {@code null} if it is none
      */
     private record Signature(@Nonnull String name, @Nonnull ImmutableList<IGenericType> typeParameters,

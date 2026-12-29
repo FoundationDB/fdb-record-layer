@@ -1737,10 +1737,16 @@ final class Scope {
      * The function or the closure that a return leaves: the term of its result type, which is the context of the value
      * of a return, and whether a return with a value was inferred. The latter decides the result type of a closure
      * that does not state it: a body that is not a single expression returns {@code void} unless a return has a value.
+     *
+     * <p>The target of a function that does not state its result type has no term of its result type. It collects
+     * the values of the returns instead, see {@link ReturnValues}: the checker infers the result type from them before
+     * it checks the body with that result type.</p>
      */
     static final class ReturnTarget {
-        @Nonnull
+        @Nullable
         private final TypeInference.Term resultType;
+        @Nullable
+        private final ReturnValues values;
         private boolean returnsValue;
 
         /**
@@ -1750,14 +1756,38 @@ final class Scope {
          */
         ReturnTarget(@Nonnull final TypeInference.Term resultType) {
             this.resultType = resultType;
+            this.values = null;
+        }
+
+        /**
+         * Creates the target of the returns of the body of a function that does not state its result type, for a
+         * probe of the body that collects the values of the returns.
+         *
+         * @param values the values of the returns, which the probe collects
+         */
+        ReturnTarget(@Nonnull final ReturnValues values) {
+            this.resultType = null;
+            this.values = values;
         }
 
         /**
          * {@return the term of the result type of the function or the closure}
+         *
+         * @throws IllegalStateException if the target collects the values of the returns, see {@link #values()}
          */
         @Nonnull
         TypeInference.Term resultType() {
+            Preconditions.checkState(resultType != null, "the target collects the values of the returns");
             return resultType;
+        }
+
+        /**
+         * {@return the values of the returns that this target collects, or {@code null} if it has the term of the
+         * result type}
+         */
+        @Nullable
+        ReturnValues values() {
+            return values;
         }
 
         /**
@@ -1772,6 +1802,126 @@ final class Scope {
          */
         void addValueReturn() {
             returnsValue = true;
+        }
+    }
+
+    /**
+     * The values of the returns of a function that does not state its result type, which a probe of its body collects.
+     * The result type of the function is the common type of the values that have a type of their own, see
+     * {@code FrlIrFragmentVisitor.inferredResultType}: names, calls, field accesses, operations, and nullable
+     * conversions. A {@code null} makes the result type nullable. The other values, such as literals and constructors,
+     * take the result type as their context when the checker checks the body again. Only if no value has a type of its
+     * own, a second probe collects the types that these values have without a context, as in a {@code let}.
+     */
+    static final class ReturnValues {
+        private final boolean infersContextValues;
+        @Nonnull
+        private final List<TypeInference.Term> ownTypes = new ArrayList<>();
+        @Nonnull
+        private final List<TypeInference.Term> contextValueTypes = new ArrayList<>();
+        private boolean returnsNull;
+        private boolean returnsContextValue;
+        private boolean returnsNoValue;
+
+        /**
+         * Creates the collection of the values of the returns of one probe.
+         *
+         * @param infersContextValues whether the probe infers the values without a type of their own without a
+         *        context; the first probe does not, so that such a value cannot fail for the lack of a context
+         */
+        ReturnValues(final boolean infersContextValues) {
+            this.infersContextValues = infersContextValues;
+        }
+
+        /**
+         * {@return whether the probe infers the values without a type of their own without a context}
+         */
+        boolean infersContextValues() {
+            return infersContextValues;
+        }
+
+        /**
+         * Records a value with a type of its own.
+         *
+         * @param type the term of the type of the value, which is resolved after the probe
+         */
+        void addOwnType(@Nonnull final TypeInference.Term type) {
+            ownTypes.add(type);
+        }
+
+        /**
+         * Records a value without a type of its own, which the probe infers without a context, see
+         * {@link #infersContextValues()}.
+         *
+         * @param type the term of the type of the value without a context, which is resolved after the probe
+         */
+        void addContextValueType(@Nonnull final TypeInference.Term type) {
+            contextValueTypes.add(type);
+        }
+
+        /**
+         * Records a value without a type of its own, which the probe does not infer.
+         */
+        void addContextValue() {
+            returnsContextValue = true;
+        }
+
+        /**
+         * Records a return of {@code null}.
+         */
+        void addNull() {
+            returnsNull = true;
+        }
+
+        /**
+         * Records a return without a value.
+         */
+        void addNoValue() {
+            returnsNoValue = true;
+        }
+
+        /**
+         * {@return the terms of the types of the values with a type of their own, in the order of the text}
+         */
+        @Nonnull
+        List<TypeInference.Term> ownTypes() {
+            return ownTypes;
+        }
+
+        /**
+         * {@return the terms of the types of the values without a type of their own, inferred without a context}
+         */
+        @Nonnull
+        List<TypeInference.Term> contextValueTypes() {
+            return contextValueTypes;
+        }
+
+        /**
+         * {@return whether a return gives {@code null}}
+         */
+        boolean returnsNull() {
+            return returnsNull;
+        }
+
+        /**
+         * {@return whether a return gives a value without a type of its own, other than {@code null}}
+         */
+        boolean returnsContextValue() {
+            return returnsContextValue || !contextValueTypes.isEmpty();
+        }
+
+        /**
+         * {@return whether a return gives a value}
+         */
+        boolean returnsValue() {
+            return !ownTypes.isEmpty() || returnsNull || returnsContextValue();
+        }
+
+        /**
+         * {@return whether a return gives no value}
+         */
+        boolean returnsNoValue() {
+            return returnsNoValue;
         }
     }
 }

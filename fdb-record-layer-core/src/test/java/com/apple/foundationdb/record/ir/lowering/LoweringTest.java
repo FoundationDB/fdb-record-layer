@@ -438,6 +438,16 @@ class LoweringTest {
     }
 
     @Test
+    void lowerGivesSameProgramForInferredAndStatedResultType() {
+        // a function whose result type the checker infers is the same function as one that states that result type
+        final String inferred = "extern func plus(_ a: int, _ b: int) -> int\n"
+                + "func addOne(x: int) { return plus(x, 1) }\nlet y = addOne(x: 5)";
+        final String stated = "extern func plus(_ a: int, _ b: int) -> int\n"
+                + "func addOne(x: int) -> int { return plus(x, 1) }\nlet y = addOne(x: 5)";
+        assertThat(Lowering.lower(parseProgram(inferred))).isEqualTo(Lowering.lower(parseProgram(stated)));
+    }
+
+    @Test
     void lowerInlinesCallOfFunctionInBlockOfCall() {
         final IProgramFragment program = Lowering.lower(parseProgram("""
                 extern func plus(_ a: int, _ b: int) -> int

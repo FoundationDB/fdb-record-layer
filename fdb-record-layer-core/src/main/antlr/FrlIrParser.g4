@@ -264,36 +264,46 @@ integer
 //
 // Function definitions and closures are written as in Swift, and both implement their body as a block. A function
 // definition states its result type after `->`, as a closure and a function type do. A function without a value states
-// `-> void`. A function gives its value only with `return` (see `returnValue`), also if its body is a single
+// `-> void`. At the top level of a program, a function can leave out its result type, and the checker infers it, see
+// `functionDefinition`. A function gives its value only with `return` (see `returnValue`), also if its body is a single
 // expression. A closure keeps the rule of Swift: a body that is a single expression returns the value of that
 // expression, and a trailing `;` does not change that.
 //
 
-// `func map<T, U>(xs: [T], f: (T) -> U) -> [U] { }`. A definition without `-> type` does not check: each function
-// states its result type, also `-> void`. Unless the result type is `void`, the body returns a value of that type with
-// `return` on every path. So `func one() -> int { return 1 }` checks, and `func one() -> int { 1 }` does not. A body of
-// a `void` function needs no return at its end, and it discards the value of an expression statement. A function
-// definition ends only with its block, so it may be split across lines anywhere before that. The function is in scope
-// from the next statement on, so its body cannot call it, except in the block of a module, where each member can refer
-// to each other member, see `moduleDeclaration`, and in the block of an overloaded function, where each variant can
-// refer to each other variant. Such a recursion checks, but lowering cannot lower it before FRL-IR has real calls:
-// lowering inlines each call of a function that FRL-IR defines, and it fails for a recursion and for calls nested
-// deeper than the inlining depth of the options of the compiler, `maxInliningDepth`, 64 by default. A generic function
-// whose body has a call that depends on its type parameters, as `eq(a, b)` with `a: T`, is a template: the checker
-// checks the body again for each list of type arguments that a call binds, a template instance. A template instance
-// whose check needs another one, which needs another one, and so on, fails after `maxInstantiationDepth` levels, 64 by
-// default, as `func grow<T>(_ x: T) -> int { return grow([x]) }` would without end. Only the top level of a program and
-// a module can declare a template, so a function in a block can be generic only if it is not a template. As in Swift,
-// one scope can declare several functions of a name if the labels of their parameters differ, `f(x:)` and `f(y:)`, see
-// `functionLabels`; a variable and a function cannot have the same name in one scope.
+// `func map<T, U>(xs: [T], f: (T) -> U) -> [U] { }`. A function at the top level of a program can leave out `-> type`.
+// The checker then infers the result type from the values of the returns. The values with a type of their own decide:
+// names, calls, field accesses, operations, and nullable conversions. The result type is their common type, which is
+// nullable where one of them is nullable. A `null` makes the result type nullable. The other values, such as literals
+// and constructors, take the result type as their context. If no value has a type of its own, the types of the other
+// values without a context give the result type, as in a `let`. So `func one() { return 1 }` gives an `int`. With
+// `x: bigint`, the returns `return x` and `return 0` give a `bigint`. An `int` and a `bigint` have no common type. A
+// function without `-> type` must give a value with `return`, and a function without a value states `-> void`. Every
+// other function states its result type, also `-> void`: a function in a block, also in a body, a template, a member of
+// a module, and a variant. The checker does not infer the result type of the last three yet. Unless the result type is
+// `void`, the body returns a value of that type with `return` on every path. So `func one() -> int { return 1 }`
+// checks, and `func one() -> int { 1 }` does not. A body of a `void` function needs no return at its end, and it
+// discards the value of an expression statement. A function definition ends only with its block, so it may be split
+// across lines anywhere before that. The function is in scope from the next statement on, so its body cannot call it,
+// except in the block of a module, where each member can refer to each other member, see `moduleDeclaration`, and in
+// the block of an overloaded function, where each variant can refer to each other variant. Such a recursion checks, but
+// lowering cannot lower it before FRL-IR has real calls: lowering inlines each call of a function that FRL-IR defines,
+// and it fails for a recursion and for calls nested deeper than the inlining depth of the options of the compiler,
+// `maxInliningDepth`, 64 by default. A generic function whose body has a call that depends on its type parameters, as
+// `eq(a, b)` with `a: T`, is a template: the checker checks the body again for each list of type arguments that a call
+// binds, a template instance. A template instance whose check needs another one, which needs another one, and so on,
+// fails after `maxInstantiationDepth` levels, 64 by default, as `func grow<T>(_ x: T) -> int { return grow([x]) }`
+// would without end. Only the top level of a program and a module can declare a template, so a function in a block can
+// be generic only if it is not a template. As in Swift, one scope can declare several functions of a name if the labels
+// of their parameters differ, `f(x:)` and `f(y:)`, see `functionLabels`; a variable and a function cannot have the same
+// name in one scope.
 functionDefinition
     : (annotation NL*)* functionSignature (NL* ARROW NL* type)? NL* block
     ;
 
 // `extern func lookup(key: bigint) -> string?` declares a function that the runtime provides, like an external function
-// in MLIR: it has a signature and no body. It states its result type, also `-> void`, as a function definition does. A
-// declaration can end after its `)`, but the `->` of its result type may still start the next line, as in Swift,
-// because no statement starts with `->`.
+// in MLIR: it has a signature and no body. It states its result type, also `-> void`, because the checker cannot infer
+// it without a body. A declaration can end after its `)`, but the `->` of its result type may still start the next
+// line, as in Swift, because no statement starts with `->`.
 functionDeclaration
     : (annotation NL*)* EXTERN NL* functionSignature (NL* ARROW NL* type)?
     ;
@@ -346,12 +356,12 @@ overloadedFunctionDeclaration
 // parameters, with the same names and labels: in the block of `overloaded func add<A, B>(a: A, b: B)`, the variant
 // `<int, bigint>` has the parameters `a: int, b: bigint`. So a parameter that has no type parameter in its type is the
 // same in every variant. A variant adds its result type, also `-> void`, and its implementation, which gives its value
-// with `return`, as the body of a function does. Because the key identifies a variant, a type parameter that no
-// parameter uses lets the result type tell variants apart: in the block of `overloaded func convert<A, R>(x: A)`, the
-// variants `<int, double>` and `<int, float>` take the same argument, and the context selects one of them. A type
-// parameter that occurs as `A?` in the parameters of the overloaded function cannot have a nullable type in the key,
-// see `typeArguments`: in the block of `overloaded func pick<A>(_ v: A?)`, the key `<int?>` would make `v` nullable
-// twice.
+// with `return`, as the body of a function does. The checker does not infer the result type of a variant yet. Because
+// the key identifies a variant, a type parameter that no parameter uses lets the result type tell variants apart: in
+// the block of `overloaded func convert<A, R>(x: A)`, the variants `<int, double>` and `<int, float>` take the same
+// argument, and the context selects one of them. A type parameter that occurs as `A?` in the parameters of the
+// overloaded function cannot have a nullable type in the key, see `typeArguments`: in the block of
+// `overloaded func pick<A>(_ v: A?)`, the key `<int?>` would make `v` nullable twice.
 //
 // A variant can have type parameters of its own, after the keyword: `variant<T> <[T], [T]> -> ordering { … }`. Its
 // key is then a pattern, which contains these type parameters and no others, and each of them must occur in it. A call
