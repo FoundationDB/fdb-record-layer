@@ -28,6 +28,7 @@ import com.apple.foundationdb.record.query.plan.cascades.ImplementationCascadesR
 import com.apple.foundationdb.record.query.plan.cascades.Quantifier;
 import com.apple.foundationdb.record.query.plan.cascades.Quantifiers;
 import com.apple.foundationdb.record.query.plan.cascades.Reference;
+import com.apple.foundationdb.record.query.plan.cascades.expressions.RelationalExpression;
 import com.apple.foundationdb.record.query.plan.cascades.matching.structure.BindingMatcher;
 import com.apple.foundationdb.record.query.plan.cascades.matching.structure.PlannerBindings;
 import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
@@ -146,65 +147,72 @@ public class PushSetOperationThroughFetchRule<P extends RecordQuerySetPlan> exte
     }
 
     @Override
-    @SuppressWarnings("java:S1905")
     public void onMatch(@Nonnull final ImplementationCascadesRuleCall call) {
         final PlannerBindings bindings = call.getBindings();
 
         final RecordQuerySetPlan setOperationPlan = bindings.get(getMatcher());
         final List<? extends Quantifier.Physical> quantifiersOverFetches = bindings.getAll(quantifierOverFetchMatcher);
-
-        // if set operation is dynamic all quantifiers must have fetches
-        if (setOperationPlan.isDynamic()) {
-            if (quantifiersOverFetches.size() < setOperationPlan.getQuantifiers().size()) {
-                return;
-            }
-        } else {
-            if (quantifiersOverFetches.size() <= 1) {
-                // pulling up the fetch is meaningless in this case
-                return;
-            }
+        if (!isPushable(setOperationPlan, quantifiersOverFetches.size())) {
+            return;
         }
 
         final List<? extends RecordQueryFetchFromPartialRecordPlan> fetchPlans = bindings.getAll(fetchPlanMatcher);
+        Verify.verify(quantifiersOverFetches.size() == fetchPlans.size());
+        pushThroughFetch(call, setOperationPlan, quantifiersOverFetches,
+                fetchPlans.stream()
+                        .map(fetchPlan -> ImmutableList.<RecordQueryFetchFromPartialRecordPlan>of(fetchPlan))
+                        .collect(ImmutableList.toImmutableList()));
+    }
+
+    /**
+     * Whether a fetch can be pulled above the set operation if {@code numLegs} of its legs allow it: all of them for a
+     * dynamic set operation, at least two otherwise (pulling up a single fetch is meaningless).
+     */
+    static boolean isPushable(@Nonnull final RecordQuerySetPlan setOperationPlan, final int numLegs) {
+        return setOperationPlan.isDynamic() ? numLegs == setOperationPlan.getQuantifiers().size() : numLegs > 1;
+    }
+
+    /**
+     * Pulls the fetches of the given legs above the set operation. Each leg contributes a group of interchangeable
+     * fetches (a single one for this rule): the first stands in for the group, and the inner plans of all of them
+     * become the leg's new reference.
+     */
+    @SuppressWarnings("java:S1905")
+    static void pushThroughFetch(@Nonnull final ImplementationCascadesRuleCall call,
+                                 @Nonnull final RecordQuerySetPlan setOperationPlan,
+                                 @Nonnull final List<? extends Quantifier.Physical> quantifiersOverFetches,
+                                 @Nonnull final List<List<RecordQueryFetchFromPartialRecordPlan>> fetchGroups) {
+        final List<RecordQueryFetchFromPartialRecordPlan> fetchPlans =
+                fetchGroups.stream().map(fetchGroup -> fetchGroup.get(0)).collect(ImmutableList.toImmutableList());
         final ImmutableList<TranslateValueFunction> dependentFunctions =
                 fetchPlans.stream()
                         .map(RecordQueryFetchFromPartialRecordPlan::getPushValueFunction)
                         .collect(ImmutableList.toImmutableList());
 
         Verify.verify(quantifiersOverFetches.size() == fetchPlans.size());
-        Verify.verify(fetchPlans.size() == dependentFunctions.size());
 
         final CorrelationIdentifier sourceAlias = Quantifier.uniqueId();
 
         final List<? extends Value> requiredValues = setOperationPlan.getRequiredValues(sourceAlias, Quantifiers.getFlowedTypeForSetOperation(quantifiersOverFetches));
         final Set<CorrelationIdentifier> pushableAliases = setOperationPlan.tryPushValues(dependentFunctions, quantifiersOverFetches, requiredValues, sourceAlias);
-
-        // if set operation is dynamic all aliases must be pushable
-        if (setOperationPlan.isDynamic()) {
-            if (pushableAliases.size() < setOperationPlan.getQuantifiers().size()) {
-                return;
-            }
-        } else {
-            if (pushableAliases.size() <= 1) {
-                // pulling up the fetch is meaningless in this case
-                return;
-            }
+        if (!isPushable(setOperationPlan, pushableAliases.size())) {
+            return;
         }
 
         final ImmutableList.Builder<Quantifier.Physical> pushableQuantifiersBuilder = ImmutableList.builder();
-        final ImmutableList.Builder<RecordQueryFetchFromPartialRecordPlan> pushableFetchPlansBuilder = ImmutableList.builder();
+        final ImmutableList.Builder<List<RecordQueryFetchFromPartialRecordPlan>> pushableFetchGroupsBuilder = ImmutableList.builder();
         final ImmutableList.Builder<TranslateValueFunction> pushableDependentFunctionsBuilder = ImmutableList.builder();
         for (int i = 0; i < quantifiersOverFetches.size(); i++) {
             final Quantifier.Physical quantifier = quantifiersOverFetches.get(i);
             if (pushableAliases.contains(quantifier.getAlias())) {
                 pushableQuantifiersBuilder.add(quantifier);
-                pushableFetchPlansBuilder.add(fetchPlans.get(i));
+                pushableFetchGroupsBuilder.add(fetchGroups.get(i));
                 pushableDependentFunctionsBuilder.add(dependentFunctions.get(i));
             }
         }
 
         final ImmutableList<Quantifier.Physical> pushableQuantifiers = pushableQuantifiersBuilder.build();
-        final ImmutableList<RecordQueryFetchFromPartialRecordPlan> pushableFetchPlans = pushableFetchPlansBuilder.build();
+        final ImmutableList<List<RecordQueryFetchFromPartialRecordPlan>> pushableFetchGroups = pushableFetchGroupsBuilder.build();
         final ImmutableList<TranslateValueFunction> pushableDependentFunctions = pushableDependentFunctionsBuilder.build();
 
         final ImmutableList<Quantifier.Physical> nonPushableQuantifiers =
@@ -215,21 +223,23 @@ public class PushSetOperationThroughFetchRule<P extends RecordQuerySetPlan> exte
                         .collect(ImmutableList.toImmutableList());
 
         RecordQueryFetchFromPartialRecordPlan.FetchIndexRecords fetchIndexRecords = null;
-        for (final var pushableFetchPlan : pushableFetchPlans) {
+        for (final var pushableFetchGroup : pushableFetchGroups) {
             if (fetchIndexRecords == null) {
-                fetchIndexRecords = pushableFetchPlan.getFetchIndexRecords();
+                fetchIndexRecords = pushableFetchGroup.get(0).getFetchIndexRecords();
             } else {
-                if (fetchIndexRecords != pushableFetchPlan.getFetchIndexRecords()) {
+                if (fetchIndexRecords != pushableFetchGroup.get(0).getFetchIndexRecords()) {
                     return;
                 }
             }
         }
 
         final List<? extends Reference> newPushedInnerPlans =
-                pushableFetchPlans
+                pushableFetchGroups
                         .stream()
-                        .map(RecordQueryFetchFromPartialRecordPlan::getChild)
-                        .map(call::memoizePlan)
+                        .map(fetchGroup -> call.memoizeFinalExpressions(
+                                fetchGroup.stream()
+                                        .map(fetchPlan -> (RelationalExpression)fetchPlan.getChild())
+                                        .collect(ImmutableList.toImmutableList())))
                         .collect(ImmutableList.toImmutableList());
 
         Verify.verify(pushableQuantifiers.size() + nonPushableQuantifiers.size() == setOperationPlan.getQuantifiers().size());

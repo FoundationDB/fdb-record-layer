@@ -62,6 +62,11 @@ public final class PlannerConfiguration {
     @Nonnull
     private final Set<String> disabledPlannerRewriteRules;
 
+    @Nonnull
+    private final Set<String> enabledPlannerRules;
+
+    private final int maxMatchesPerRuleCall;
+
     private final boolean planRightDeep;
 
     @Nonnull
@@ -80,7 +85,9 @@ public final class PlannerConfiguration {
                                  boolean disabledAllPlannerRules,
                                  boolean planRightDeep,
                                  @Nonnull final VectorIndexEnginePreference vectorIndexEnginePreference,
-                                 boolean considerSyntheticRecordTypeIndexes) {
+                                 boolean considerSyntheticRecordTypeIndexes,
+                                 @Nonnull final Set<String> enabledPlannerRules,
+                                 int maxMatchesPerRuleCall) {
         this.readableIndexes = readableIndexes;
         this.indexFetchMethod = indexFetchMethod;
         this.disabledAllPlannerRules = disabledAllPlannerRules;
@@ -88,6 +95,8 @@ public final class PlannerConfiguration {
         this.planRightDeep = planRightDeep;
         this.vectorIndexEnginePreference = vectorIndexEnginePreference;
         this.considerSyntheticRecordTypeIndexes = considerSyntheticRecordTypeIndexes;
+        this.enabledPlannerRules = ImmutableSet.copyOf(enabledPlannerRules);
+        this.maxMatchesPerRuleCall = maxMatchesPerRuleCall;
         this.memoizedHash = computeHash();
         this.recordQueryPlannerConfiguration = buildRecordQueryPlannerConfiguration();
     }
@@ -126,7 +135,7 @@ public final class PlannerConfiguration {
             return this;
         }
         return new PlannerConfiguration(readableIndexes, indexFetchMethod, disabledPlannerRewriteRules, disabledAllPlannerRules, newPlanRightDeep, vectorIndexEnginePreference,
-                considerSyntheticRecordTypeIndexes);
+                considerSyntheticRecordTypeIndexes, enabledPlannerRules, maxMatchesPerRuleCall);
     }
 
     @Override
@@ -144,12 +153,14 @@ public final class PlannerConfiguration {
                 && this.disabledPlannerRewriteRules.equals(that.disabledPlannerRewriteRules)
                 && this.planRightDeep == that.planRightDeep
                 && this.vectorIndexEnginePreference == that.vectorIndexEnginePreference
-                && this.considerSyntheticRecordTypeIndexes == that.considerSyntheticRecordTypeIndexes;
+                && this.considerSyntheticRecordTypeIndexes == that.considerSyntheticRecordTypeIndexes
+                && this.enabledPlannerRules.equals(that.enabledPlannerRules)
+                && this.maxMatchesPerRuleCall == that.maxMatchesPerRuleCall;
     }
 
     private int computeHash() {
         return Objects.hash(readableIndexes, indexFetchMethod, disabledAllPlannerRules, disabledPlannerRewriteRules, planRightDeep,
-                vectorIndexEnginePreference, considerSyntheticRecordTypeIndexes);
+                vectorIndexEnginePreference, considerSyntheticRecordTypeIndexes, enabledPlannerRules, maxMatchesPerRuleCall);
     }
 
     @Override
@@ -164,6 +175,8 @@ public final class PlannerConfiguration {
                 .setAttemptFailedInJoinAsUnionMaxSize(24);
         configurationBuilder.setIndexFetchMethod(indexFetchMethod);
         configurationBuilder.setDisabledTransformationRuleNames(disabledPlannerRewriteRules, PlanningRuleSet.DEFAULT);
+        configurationBuilder.setEnabledTransformationRuleNames(enabledPlannerRules);
+        configurationBuilder.setMaxNumMatchesPerRuleCall(maxMatchesPerRuleCall);
         if (disabledAllPlannerRules) {
             configurationBuilder.disableRewritingRules();
         }
@@ -180,7 +193,9 @@ public final class PlannerConfiguration {
         return new PlannerConfiguration(readableIndexesMaybe, OptionsUtils.getIndexFetchMethod(options),
                 disabledPlannerRules, options.getOption(DISABLE_PLANNER_REWRITING),
                 options.getOption(PLAN_RIGHT_DEEP), OptionsUtils.getVectorIndexEnginePreference(options),
-                options.getOption(CONSIDER_SYNTHETIC_RECORD_TYPE_INDEXES));
+                options.getOption(CONSIDER_SYNTHETIC_RECORD_TYPE_INDEXES),
+                ImmutableSet.copyOf(options.<Collection<String>>getOption(Options.Name.ENABLED_PLANNER_RULES)),
+                options.<Integer>getOption(Options.Name.MAX_PLANNER_MATCHES_PER_RULE_CALL));
     }
 
     @Nonnull
