@@ -33,9 +33,10 @@ package com.apple.foundationdb.record.runtime.frlir.examples
 // field. So the checker makes one template instance for each record type of the nesting, and no function calls itself
 // at run time.
 //
-// Each variant has the result type stream<int>, whatever the nesting is. A flatten that gives a flat record would need
-// a result type that depends on the nesting, record<int, int, int, int, int> for the record above. A variant states its
-// result type as a type over its own type parameters, and no such type can follow a nesting of any depth.
+// Each variant states the result type stream<int>, whatever the nesting is. A flatten that gives a flat record has a
+// result type that depends on the nesting, record<a: int, c: int, e: int, f: int, g: int> for the record above. No
+// type over the type parameters of a variant can state it, so the variants of that flatten do not state their result
+// types: the checker infers the result type of each template instance. flattenNestedToRecord.frlir shows it.
 //
 overloaded func flatten<A>(_ x: A) {
     // a leaf: a stream of the leaf itself

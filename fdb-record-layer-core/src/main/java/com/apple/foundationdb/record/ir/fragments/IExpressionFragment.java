@@ -37,7 +37,8 @@ import javax.annotation.Nonnull;
 public sealed interface IExpressionFragment extends IStatementFragment
         permits ILiteralFragment, IVariableReferenceFragment, IResolvedReferenceFragment, IFunctionReferenceFragment,
                 IFunctionCallFragment, IFieldAccessFragment, INullableFieldAccessFragment, ISubscriptFragment,
-                IRecordConstructorFragment, IArrayConstructorFragment, IMetaConstructorFragment, INullableFragment,
+                IRecordConstructorFragment, IRecordConcatenationFragment, IArrayConstructorFragment,
+                IMetaConstructorFragment, INullableFragment,
                 IClosureFragment, IResolvedClosureFragment, IStreamBlockFragment, IResolvedStreamBlockFragment,
                 ITagConstructorFragment, ITagsConstructorFragment, IUnionConstructorFragment, INarrowingFragment {
 

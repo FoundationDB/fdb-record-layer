@@ -35,6 +35,7 @@ import com.apple.foundationdb.record.ir.fragments.IFunctionTemplateFragment;
 import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
 import com.apple.foundationdb.record.ir.fragments.IBreakFragment;
 import com.apple.foundationdb.record.ir.fragments.IContinueLoopFragment;
+import com.apple.foundationdb.record.ir.fragments.IRecordConcatenationFragment;
 import com.apple.foundationdb.record.ir.fragments.IVarFragment;
 import com.apple.foundationdb.record.ir.fragments.IWhileFragment;
 import com.apple.foundationdb.record.ir.fragments.IControlFlowFragment;
@@ -108,6 +109,7 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -184,6 +186,16 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      */
     @Nonnull
     private final Set<IFunctionIdentityFragment> inferredInstancesInCheck = new HashSet<>();
+    /**
+     * The current field of each record that an expansion of a record constructor unrolls over, by the name of the
+     * record, see {@link ExpressionInferenceVisitor#expandedRecord}: {@code each x} in the expression of the expansion
+     * reads it. A closure or a stream block in the expression can read it too. The body of another function is not in
+     * the expansion, also if the checker checks it inside the expression, as for a template instance that a call in
+     * the expression needs. So {@code instantiate}, {@code definedOnDemand}, and {@code probed} check such a body with
+     * no current fields, and they restore the fields afterwards.
+     */
+    @Nonnull
+    private Map<String, PackElement> packElements = new HashMap<>();
 
 
     /**
@@ -425,6 +437,38 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      */
     private static final String RECURSIVE_RESULT_TYPE = "the result type that the checker infers for a function or a "
             + "template instance cannot depend on itself: one of the functions must state its result type";
+    /**
+     * The message of the exception if {@code each x} is outside of an expansion of a record constructor.
+     */
+    private static final String EACH_OUTSIDE_EXPANSION = "each names the current field of a record only in an "
+            + "expansion of a record constructor, repeat each … or repeat …";
+    /**
+     * The message of the exception if the expression of an expansion with {@code repeat} names no record with
+     * {@code each}.
+     */
+    private static final String EXPANSION_NEEDS_EACH = "the expression of repeat names the current field of a record "
+            + "with each";
+    /**
+     * The message of the exception if the records of an expansion have different numbers of fields.
+     */
+    private static final String EXPANSION_FIELD_COUNTS = "the records of an expansion must have the same number of "
+            + "fields";
+    /**
+     * The message of the exception if a record of an expansion has no known type.
+     */
+    private static final String EXPANSION_RECORD_TYPE = "the records of an expansion must have known record types";
+    /**
+     * The message of the exception if {@code repeat each e} without {@code each} in {@code e} does not give a record
+     * with known fields that is not nullable.
+     */
+    private static final String EXPANSION_RECORD = "repeat each without each adds the fields of a record that is not "
+            + "nullable, whose fields are known";
+    /**
+     * The message of the exception if the value of a copy of an expansion that adds the fields of records has a type
+     * that is not known yet, so that the checker cannot tell whether it adds fields.
+     */
+    private static final String EXPANSION_VALUE_TYPE = "the value of repeat each must have a known type, so that the "
+            + "checker can tell whether it is a record whose fields it adds";
     /**
      * The message of the exception if a call that has an inference of its own uses a value of the statement around
      * the call whose type is not known yet, see {@code separateCall}.
@@ -1060,8 +1104,10 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                                                             IFunctionDefinitionFragment> build) {
         final Scope caller = scope;
         final Probe callerProbe = probe;
+        final Map<String, PackElement> callerElements = packElements;
         scope = declarationScope.enterInstance(signature.typeParameters(), typeArguments);
         probe = null;
+        packElements = new HashMap<>();
         try {
             return build.apply(typeArguments);
         } catch (final InstantiationLimitException e) {
@@ -1073,6 +1119,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         } finally {
             scope = caller;
             probe = callerProbe;
+            packElements = callerElements;
         }
     }
 
@@ -1691,7 +1738,9 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                 RECURSIVE_RESULT_TYPE);
         final Scope caller = scope;
         final Probe callerProbe = probe;
+        final Map<String, PackElement> callerElements = packElements;
         probe = null;
+        packElements = new HashMap<>();
         try {
             return defined(pending);
         } catch (final IllegalArgumentException e) {
@@ -1699,6 +1748,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         } finally {
             scope = caller;
             probe = callerProbe;
+            packElements = callerElements;
         }
     }
 
@@ -1752,8 +1802,10 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         pending.probeState = ProbeState.PROBING;
         final Scope caller = scope;
         final Probe callerProbe = probe;
+        final Map<String, PackElement> callerElements = packElements;
         scope = pending.declaringScope.enterFunction(pending.signature.typeParameters());
         probe = null;
+        packElements = new HashMap<>();
         try {
             // a variant that does not state its result type has no result type that its returns can have, so the probe
             // collects them, see inferredResultType
@@ -1776,6 +1828,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         } finally {
             scope = caller;
             probe = callerProbe;
+            packElements = callerElements;
             pending.probeState = ProbeState.PROBED;
         }
     }
@@ -2177,6 +2230,32 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         }
         return primary instanceof FrlIrParser.NameExpressionContext
                 || primary instanceof FrlIrParser.NullableExpressionContext;
+    }
+
+    /**
+     * Returns the records that the expression of an expansion names with {@code each}, in the order of the text, each
+     * once. An expansion in the expression has its own records, so the names in it do not count.
+     */
+    @Nonnull
+    private static List<FrlIrParser.IdentifierContext> packNames(@Nonnull final ParseTree expression) {
+        final Map<String, FrlIrParser.IdentifierContext> names = new LinkedHashMap<>();
+        collectPackNames(expression, names);
+        return ImmutableList.copyOf(names.values());
+    }
+
+    private static void collectPackNames(@Nonnull final ParseTree tree,
+                                         @Nonnull final Map<String, FrlIrParser.IdentifierContext> names) {
+        if (tree instanceof FrlIrParser.PackElementExpressionContext element) {
+            names.putIfAbsent(name(element.identifier()), element.identifier());
+            return;
+        }
+        if (tree instanceof FrlIrParser.RecordConstructorFieldContext field
+                && (field.spliced != null || field.mapped != null)) {
+            return;
+        }
+        for (int i = 0; i < tree.getChildCount(); i++) {
+            collectPackNames(tree.getChild(i), names);
+        }
     }
 
     /**
@@ -4607,6 +4686,224 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         }
 
         /**
+         * Infers {@code each x}: the current field of the record {@code x} in a copy of the expression of an expansion,
+         * see {@link #expandedRecord}, as a field access. In the probe of a template, the fields of a pack are not
+         * known, so the field has the dependent type. Outside of an expansion, {@code each} is an error.
+         */
+        @Nonnull
+        @Override
+        public Inferred visitPackElementExpression(@Nonnull final FrlIrParser.PackElementExpressionContext ctx) {
+            final PackElement element = packElements.get(name(ctx.identifier()));
+            Preconditions.checkArgument(element != null, EACH_OUTSIDE_EXPANSION);
+            final Inferred record = element.record();
+            final IRecordType type = element.type();
+            if (record == null || type == null) {
+                return requireSubtypeOfExpected(new Inferred(TypeInference.known(TypeInference.DEPENDENT), () -> {
+                    throw new IllegalStateException(PROBE_BUILDS_NOTHING);
+                }));
+            }
+            final int ordinal = element.ordinal();
+            // the type is known, so the field passes into the inference of a call in the expression too
+            return requireSubtypeOfExpected(new Inferred(TypeInference.known(type.fields().get(ordinal).type()),
+                    () -> new IFieldAccessFragment(record.builder().get(), ordinal)));
+        }
+
+        /**
+         * Infers a record constructor with an expansion that has an expression, see {@code recordConstructorField}
+         * in the grammar. The expansion unrolls over the fields of the records that the expression names with
+         * {@code each}, pair by pair: the expression gets one copy for each position of a field, in which
+         * {@code each x} is the field of {@code x} at that position.
+         * <ul>
+         *     <li>{@code repeat each e} adds the fields of the value of each copy if it is a record, with their names
+         *     and their numbers, and otherwise the value as one field, with the name of the field of the first record.
+         *     Without {@code each} in {@code e}, it adds the fields of the record that {@code e} gives, once.</li>
+         *     <li>{@code repeat e} adds the value of each copy as one field, with the name of the field of the first
+         *     record.</li>
+         *     <li>{@code repeat each a} adds the fields of the record {@code a}, with their names and their
+         *     numbers.</li>
+         * </ul>
+         * The constructor has a type of its own, which no context gives: the record of all its fields, which must have
+         * distinct names and distinct numbers. The other fields of the constructor are inferred without a context too.
+         * Each value is computed once, so a constructor that adds the fields of a computed record is a concatenation,
+         * see {@link IRecordConcatenationFragment}. In the probe of a template, the fields of a pack are not known, so
+         * the visitor infers the expression once, with dependent fields, and the constructor has the dependent type.
+         *
+         * <p>Example: in a template instance with {@code x: record<a: int, b: record<c: int, d: int>>},
+         * {@code #record(repeat each flatten(each x))} gets the copies {@code flatten(x.0)}, an int, which adds the
+         * field {@code a}, and {@code flatten(x.1)}, a record, which adds the fields {@code c} and {@code d}.</p>
+         */
+        @Nonnull
+        private Inferred expandedRecord(@Nonnull final FrlIrParser.RecordConstructorContext record) {
+            Preconditions.checkArgument(record.recordTypeArguments() == null,
+                    "a record constructor with type arguments cannot expand a record");
+            final TypeInference inference = inference();
+            final List<RecordItem> items = new ArrayList<>();
+            boolean isDependent = false;
+            for (final FrlIrParser.RecordConstructorFieldContext field : record.recordConstructorField()) {
+                final List<RecordItem> fieldItems;
+                if (field.spliced != null || field.mapped != null) {
+                    fieldItems = field.spliced != null ? expansion(field.spliced, true) : expansion(field.mapped, false);
+                } else if (field.packValue != null) {
+                    fieldItems = fieldsOfRecord(packValue(field.packValue));
+                } else {
+                    fieldItems = ImmutableList.of(new RecordItem(infer(field.expression(), null, mismatch),
+                            fieldName(field.label), false));
+                }
+                if (fieldItems == null) {
+                    isDependent = true;
+                } else {
+                    items.addAll(fieldItems);
+                }
+            }
+            if (isDependent) {
+                Preconditions.checkState(probe != null, "only the body of a template has records of packs");
+                return requireSubtypeOfExpected(new Inferred(TypeInference.known(TypeInference.DEPENDENT), () -> {
+                    throw new IllegalStateException(PROBE_BUILDS_NOTHING);
+                }));
+            }
+            final List<TypeInference.Term> fieldTypes = new ArrayList<>();
+            final List<Optional<String>> names = new ArrayList<>();
+            final List<Optional<Integer>> numbers = new ArrayList<>();
+            for (final RecordItem item : items) {
+                if (item.addsFields()) {
+                    for (final TypeInference.PackField field : inference.packFields(item.value().type())) {
+                        fieldTypes.add(field.type());
+                        names.add(field.name());
+                        numbers.add(field.number());
+                    }
+                } else {
+                    fieldTypes.add(item.value().type());
+                    names.add(item.name());
+                    numbers.add(Optional.empty());
+                }
+            }
+            final List<String> presentNames = names.stream().flatMap(Optional::stream)
+                    .collect(ImmutableList.toImmutableList());
+            Preconditions.checkArgument(presentNames.stream().distinct().count() == presentNames.size(),
+                    "the fields of a record must have distinct names");
+            final List<Integer> presentNumbers = numbers.stream().flatMap(Optional::stream)
+                    .collect(ImmutableList.toImmutableList());
+            Preconditions.checkArgument(presentNumbers.stream().distinct().count() == presentNumbers.size(),
+                    "the fields of a record must have distinct field numbers");
+            final TypeInference.Term type = inference.recordConstructor(fieldTypes, names, numbers);
+            return requireSubtypeOfExpected(new Inferred(type, () -> {
+                if (items.stream().noneMatch(RecordItem::addsFields)) {
+                    return new IRecordConstructorFragment(TypeInference.resolve(type).isNullable(), items.stream()
+                            .map(item -> new IRecordConstructorFragment.Field(item.value().builder().get(),
+                                    item.name(), Optional.empty()))
+                            .collect(ImmutableList.toImmutableList()));
+                }
+                return new IRecordConcatenationFragment(items.stream()
+                        .map(item -> item.addsFields()
+                                ? IRecordConcatenationFragment.Part.fieldsOf(item.value().builder().get())
+                                : IRecordConcatenationFragment.Part.field(item.value().builder().get(), item.name()))
+                        .collect(ImmutableList.toImmutableList()));
+            }));
+        }
+
+        /**
+         * Returns the record that {@code repeat each a} names as one item that adds its fields, with their names and
+         * their numbers, or {@code null} in the probe of a template, where the fields of a pack are not known. The
+         * record must be one with known fields that is not nullable.
+         */
+        @Nullable
+        private List<RecordItem> fieldsOfRecord(@Nonnull final Inferred record) {
+            if (TypeInference.isPackRecord(record.type())) {
+                return null;
+            }
+            inference().packFields(record.type());
+            return ImmutableList.of(new RecordItem(record, Optional.empty(), true));
+        }
+
+        /**
+         * Returns the fields that an expansion with an expression adds, see {@link #expandedRecord}, or {@code null}
+         * in the probe of a template, where the fields of a pack are not known.
+         *
+         * @param pattern the expression of the expansion
+         * @param addsFields whether the expansion is {@code repeat each e}, which adds the fields of records
+         */
+        @Nullable
+        private List<RecordItem> expansion(@Nonnull final FrlIrParser.ExpressionContext pattern,
+                                           final boolean addsFields) {
+            final List<FrlIrParser.IdentifierContext> packs = packNames(pattern);
+            if (packs.isEmpty()) {
+                Preconditions.checkArgument(addsFields, EXPANSION_NEEDS_EACH);
+                // the fields of one record that the expression gives
+                final Inferred value = infer(pattern, null, mismatch);
+                Preconditions.checkArgument(inference().expansionValue(value.type())
+                        == TypeInference.ExpansionValue.RECORD, EXPANSION_RECORD);
+                return ImmutableList.of(new RecordItem(value, Optional.empty(), true));
+            }
+            final List<Inferred> records = packs.stream()
+                    .map(FrlIrFragmentVisitor.this::packValue)
+                    .collect(ImmutableList.toImmutableList());
+            if (records.stream().anyMatch(record -> TypeInference.isPackRecord(record.type()))) {
+                // the probe of a template: one copy, with dependent fields
+                inElements(packs, null, null, 0, () -> infer(pattern, null, mismatch));
+                return null;
+            }
+            Preconditions.checkArgument(records.stream().allMatch(record -> TypeInference.isResolved(record.type())),
+                    EXPANSION_RECORD_TYPE);
+            final List<IRecordType> types = records.stream()
+                    .map(record -> {
+                        // the record must be one with known fields that is not nullable
+                        inference().packFields(record.type());
+                        return (IRecordType)TypeInference.resolve(record.type());
+                    })
+                    .collect(ImmutableList.toImmutableList());
+            final int count = types.get(0).fields().size();
+            Preconditions.checkArgument(types.stream().allMatch(type -> type.fields().size() == count),
+                    EXPANSION_FIELD_COUNTS);
+            final ImmutableList.Builder<RecordItem> items = ImmutableList.builder();
+            for (int i = 0; i < count; i++) {
+                final Inferred copy = inElements(packs, records, types, i, () -> infer(pattern, null, mismatch));
+                final Optional<String> name = types.get(0).fields().get(i).name();
+                if (addsFields) {
+                    final TypeInference.ExpansionValue kind = inference().expansionValue(copy.type());
+                    Preconditions.checkArgument(kind != TypeInference.ExpansionValue.UNKNOWN, EXPANSION_VALUE_TYPE);
+                    items.add(kind == TypeInference.ExpansionValue.RECORD
+                            ? new RecordItem(copy, Optional.empty(), true)
+                            : new RecordItem(copy, name, false));
+                } else {
+                    items.add(new RecordItem(copy, name, false));
+                }
+            }
+            return items.build();
+        }
+
+        /**
+         * Infers a copy of the expression of an expansion with the current fields of its records, see
+         * {@link #packElements}, and restores the fields of an expansion around it afterwards.
+         *
+         * @param records the records, or {@code null} in the probe of a template
+         * @param types the record types of the records, or {@code null} in the probe of a template
+         * @param ordinal the position of the current fields
+         */
+        @Nonnull
+        private Inferred inElements(@Nonnull final List<FrlIrParser.IdentifierContext> packs,
+                                    @Nullable final List<Inferred> records, @Nullable final List<IRecordType> types,
+                                    final int ordinal, @Nonnull final Supplier<Inferred> copy) {
+            final Map<String, PackElement> outer = new HashMap<>();
+            for (int i = 0; i < packs.size(); i++) {
+                final String pack = name(packs.get(i));
+                outer.put(pack, packElements.get(pack));
+                packElements.put(pack, new PackElement(records == null ? null : records.get(i),
+                        types == null ? null : types.get(i), ordinal));
+            }
+            try {
+                return copy.get();
+            } finally {
+                outer.forEach((pack, element) -> {
+                    if (element == null) {
+                        packElements.remove(pack);
+                    } else {
+                        packElements.put(pack, element);
+                    }
+                });
+            }
+        }
+
+        /**
          * Infers the type of a record constructor: the short form, {@code (id: 1, name: "a")}, or the long form,
          * {@code #record(id: 1, name: "a")}. Both forms give the same fragment. Only the long form can have no fields
          * or one field without a name, and only the long form takes type arguments, which state the fields:
@@ -4633,23 +4930,31 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         public Inferred visitRecordExpression(@Nonnull final FrlIrParser.RecordExpressionContext ctx) {
             final TypeInference inference = inference();
             final FrlIrParser.RecordConstructorContext record = ctx.recordConstructor();
+            if (record.recordConstructorField().stream().anyMatch(field -> field.spliced != null
+                    || field.mapped != null)) {
+                return expandedRecord(record);
+            }
             // with type arguments, a value that does not fit is wrong with respect to them, not to the context
             final String valueMismatch =
                     record.recordTypeArguments() == null ? mismatch : RECORD_CONSTRUCTOR_VALUE_MISMATCH;
             final List<Optional<String>> labels;
+            final List<Optional<Integer>> numbers;
             final List<Function<TypeInference.Term, Inferred>> values;
             if (record.label != null) {
                 // the short form of a record of one field, which has a label
                 labels = ImmutableList.of(fieldName(record.label));
+                numbers = ImmutableList.of(Optional.empty());
                 values = ImmutableList.of(valueType -> infer(record.expression(), valueType, mismatch));
             } else {
                 // the short form of two fields or more, or the long form of any number of fields
                 final ImmutableList.Builder<Optional<String>> fieldLabels = ImmutableList.builder();
+                final ImmutableList.Builder<Optional<Integer>> fieldNumbers = ImmutableList.builder();
                 final ImmutableList.Builder<Function<TypeInference.Term, Inferred>> fieldValues =
                         ImmutableList.builder();
                 for (final FrlIrParser.RecordConstructorFieldContext field : record.recordConstructorField()) {
                     if (field.packValue == null) {
                         fieldLabels.add(fieldName(field.label));
+                        fieldNumbers.add(Optional.empty());
                         fieldValues.add(valueType -> infer(field.expression(), valueType, valueMismatch));
                         continue;
                     }
@@ -4668,12 +4973,13 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                             throw new IllegalStateException(PROBE_BUILDS_NOTHING);
                         });
                     }
-                    // the fields of the record, with their names, each as a field access
+                    // the fields of the record, with their names and their numbers, each as a field access
                     final List<TypeInference.PackField> fields = inference.packFields(packed.type());
                     for (int i = 0; i < fields.size(); i++) {
                         final int ordinal = i;
                         final TypeInference.PackField packField = fields.get(i);
                         fieldLabels.add(packField.name());
+                        fieldNumbers.add(packField.number());
                         fieldValues.add(valueType -> {
                             inference.requireSubtype(packField.type(), valueType, mismatch);
                             return new Inferred(packField.type(),
@@ -4682,12 +4988,18 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                     }
                 }
                 labels = fieldLabels.build();
+                numbers = fieldNumbers.build();
                 values = fieldValues.build();
             }
             final List<String> presentLabels =
                     labels.stream().flatMap(Optional::stream).collect(ImmutableList.toImmutableList());
             Preconditions.checkArgument(presentLabels.stream().distinct().count() == presentLabels.size(),
                     "the fields of a record must have distinct names");
+            // only the fields that repeat each a adds have numbers, since type arguments exclude an expansion
+            final List<Integer> presentNumbers =
+                    numbers.stream().flatMap(Optional::stream).collect(ImmutableList.toImmutableList());
+            Preconditions.checkArgument(presentNumbers.stream().distinct().count() == presentNumbers.size(),
+                    "the fields of a record must have distinct field numbers");
             final IRecordType stated = record.recordTypeArguments() == null
                     ? null
                     : recordType(record.recordTypeArguments());
@@ -4697,7 +5009,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                 fieldTypes = values.stream()
                         .map(value -> inference.unknown())
                         .collect(ImmutableList.toImmutableList());
-                type = inference.recordConstructor(fieldTypes, labels);
+                type = inference.recordConstructor(fieldTypes, labels, numbers);
             } else {
                 // the type arguments are the fields, and a value has the label of its field, as an argument has the
                 // label of its parameter
@@ -4724,7 +5036,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                 final ImmutableList.Builder<IRecordConstructorFragment.Field> fields = ImmutableList.builder();
                 for (int i = 0; i < builtValues.size(); i++) {
                     fields.add(new IRecordConstructorFragment.Field(builtValues.get(i).builder().get(), labels.get(i),
-                            stated == null ? Optional.empty() : stated.fields().get(i).number()));
+                            stated == null ? numbers.get(i) : stated.fields().get(i).number()));
                 }
                 // the record has the type of its context, and the values can be of subtypes of the types of the fields
                 return new IRecordConstructorFragment((IRecordType)TypeInference.resolve(type), fields.build());
@@ -5536,6 +5848,27 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         private Inferred(@Nonnull final TypeInference.Term type, @Nonnull final Supplier<IExpressionFragment> builder) {
             this(type, builder, null);
         }
+    }
+
+    /**
+     * The current field of a record that an expansion unrolls over, see {@link #packElements}.
+     *
+     * @param record the record, or {@code null} in the probe of a template, where the fields of a pack are not known
+     * @param type the record type of the record, or {@code null} in the probe of a template
+     * @param ordinal the position of the current field
+     */
+    private record PackElement(@Nullable Inferred record, @Nullable IRecordType type, int ordinal) {
+    }
+
+    /**
+     * A field of a record constructor with an expansion, or a record whose fields it adds, see
+     * {@link ExpressionInferenceVisitor#expandedRecord}.
+     *
+     * @param value the value of the field, or the record
+     * @param name the name of the field, if it has one; empty for a record whose fields the constructor adds
+     * @param addsFields whether the value is a record whose fields the constructor adds
+     */
+    private record RecordItem(@Nonnull Inferred value, @Nonnull Optional<String> name, boolean addsFields) {
     }
 
     /**

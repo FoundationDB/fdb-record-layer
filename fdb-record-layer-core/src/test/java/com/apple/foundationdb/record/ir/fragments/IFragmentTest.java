@@ -58,6 +58,7 @@ class IFragmentTest {
             .put(INullableFieldAccessFragment.class, "visitNullableFieldAccess")
             .put(ISubscriptFragment.class, "visitSubscript")
             .put(IRecordConstructorFragment.class, "visitRecordConstructor")
+            .put(IRecordConcatenationFragment.class, "visitRecordConcatenation")
             .put(IArrayConstructorFragment.class, "visitArrayConstructor")
             .put(IMetaConstructorFragment.class, "visitMetaConstructor")
             .put(ITagConstructorFragment.class, "visitTagConstructor")
@@ -284,6 +285,11 @@ class IFragmentTest {
         }
 
         @Override
+        public String visitRecordConcatenation(@Nonnull final IRecordConcatenationFragment concatenation) {
+            return "visitRecordConcatenation";
+        }
+
+        @Override
         public String visitArrayConstructor(@Nonnull final IArrayConstructorFragment constructor) {
             return "visitArrayConstructor";
         }
@@ -420,6 +426,8 @@ class IFragmentTest {
                 pinned(() -> IRecordConstructorFragment.Field.of(literal42(), "id", 1), 811497726),
                 pinned(IFragmentTest::recordConstructor, -272755463),
                 pinned(() -> new IRecordConstructorFragment(false, ImmutableList.of()), -1464006122),
+                pinned(() -> IRecordConcatenationFragment.Part.field(literal42(), Optional.of("n")), 1427394860),
+                pinned(IFragmentTest::recordConcatenation, 1496519302),
                 pinned(() -> new IMetaConstructorFragment(intType()), 1892578938),
                 pinned(() -> new ITagConstructorFragment(intOrBooleanTag(), null), 1930483592),
                 pinned(() -> new ITagConstructorFragment(new ITagType(abUnion(), intType()),
@@ -2795,6 +2803,18 @@ class IFragmentTest {
     private static IRecordType recordOfIdAndString() {
         return new IRecordType(false, ImmutableList.of(IRecordType.Field.of(bigintType(), "id", 1),
                 IRecordType.Field.unnamedOf(stringType().withNullability(true))));
+    }
+
+    /**
+     * Returns {@code #record(n: 42, repeat each (id: 42))}, a concatenation of one field and of the fields of a
+     * record.
+     */
+    @Nonnull
+    private static IRecordConcatenationFragment recordConcatenation() {
+        return new IRecordConcatenationFragment(ImmutableList.of(
+                IRecordConcatenationFragment.Part.field(literal42(), Optional.of("n")),
+                IRecordConcatenationFragment.Part.fieldsOf(new IRecordConstructorFragment(false,
+                        ImmutableList.of(IRecordConstructorFragment.Field.of(literal42(), "id"))))));
     }
 
     /**

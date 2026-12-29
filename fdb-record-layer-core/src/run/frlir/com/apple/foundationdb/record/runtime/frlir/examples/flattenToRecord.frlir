@@ -33,12 +33,16 @@ import com.apple.foundationdb.record.runtime.frlir.Streams.explode
 // second) gives the fields of both inner records. The fields of the result must have distinct names, so
 // flatten(((a: 1), (a: 2))) does not check.
 //
-// The version in flatten.frlir gives a stream, and it takes records that are nested to any depth, because each of its
-// variants has the result type stream<int>, whatever the nesting is. The type of a record depends on the nesting, and a
-// variant states its result type as a type over its own type parameters. A key can bind packs only to the fields of
-// records at fixed places, and a field without a name at a fixed place is a field of a fixed number of fields. So this
-// version has one variant for each number of inner records, and it flattens one level: an inner record that contains a
-// record keeps that record as a field.
+// Each variant of this version states its result type as a type over its own type parameters. A key can bind packs
+// only to the fields of records at fixed places, and a field without a name at a fixed place is a field of a fixed
+// number of fields. So this version has one variant for each number of inner records, and it flattens one level: an
+// inner record that contains a record keeps that record as a field. A function without a stated result type can take
+// any number of inner records:
+//
+//     func flattenOne<each R>(_ x: record<repeat each R>) { return #record(repeat each each x) }
+//
+// Here each x is the current inner record, and the record constructor adds its fields. flatten.frlir gives the ints of
+// records that are nested to any depth as a stream, and flattenNestedToRecord.frlir gives them as one record.
 //
 overloaded func flatten<A>(_ x: A) {
     // one inner record: its fields

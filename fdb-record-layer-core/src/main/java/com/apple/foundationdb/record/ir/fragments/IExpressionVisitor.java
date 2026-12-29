@@ -60,6 +60,8 @@ public interface IExpressionVisitor<R> {
 
     R visitRecordConstructor(@Nonnull IRecordConstructorFragment constructor);
 
+    R visitRecordConcatenation(@Nonnull IRecordConcatenationFragment concatenation);
+
     R visitArrayConstructor(@Nonnull IArrayConstructorFragment constructor);
 
     R visitMetaConstructor(@Nonnull IMetaConstructorFragment constructor);

@@ -31,6 +31,7 @@ import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
 import com.apple.foundationdb.record.ir.fragments.IBlockStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IBreakFragment;
 import com.apple.foundationdb.record.ir.fragments.IContinueLoopFragment;
+import com.apple.foundationdb.record.ir.fragments.IRecordConcatenationFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedAssignmentFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedVarFragment;
 import com.apple.foundationdb.record.ir.fragments.IVarFragment;
@@ -570,6 +571,19 @@ public final class FrlIrPrinter {
             // only the long form writes a record without fields or with one field without a name
             final boolean isLongForm = fields.isEmpty() || fields.size() == 1 && fields.get(0).name().isEmpty();
             return isLongForm ? "#record" + values : values;
+        }
+
+        /**
+         * Prints a concatenation of records as the record constructor that adds the fields of each part that is a
+         * record with {@code repeat each}, which writes it without a pack.
+         */
+        @Override
+        public String visitRecordConcatenation(@Nonnull final IRecordConcatenationFragment concatenation) {
+            return concatenation.parts().stream()
+                    .map(part -> part.addsFields()
+                            ? "repeat each " + expression(part.value())
+                            : part.name().map(name -> name + ": ").orElse("") + expression(part.value()))
+                    .collect(Collectors.joining(", ", "#record(", ")"));
         }
 
         @Override

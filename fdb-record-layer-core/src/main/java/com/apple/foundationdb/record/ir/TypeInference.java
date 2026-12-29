@@ -564,26 +564,74 @@ final class TypeInference {
      * {@link #solve()} makes it the record that is not nullable. A field access needs a record that is not nullable,
      * so it decides the nullability, see {@link #fieldType}. Example: {@code (1, null)} gets the term
      * {@code record<vA, vB>}, with an open nullability, where {@code vA} and {@code vB} are the variables of the two
-     * literals.
+     * literals. A field has a number only if an expansion adds it from a record whose field has one: with
+     * {@code a: record<id(1): int>}, {@code #record(repeat each a)} gets the term {@code record<id(1): int>}, see
+     * {@link #expansionValue}.
      *
      * @param fieldTypes the terms of the types of the fields, in order
      * @param names the names of the fields, in order, and an empty name for a field without one
+     * @param numbers the numbers of the fields, in order, and an empty number for a field without one
      * @return a term for the type of the record constructor
      */
     @Nonnull
-    Term recordConstructor(@Nonnull final List<Term> fieldTypes, @Nonnull final List<Optional<String>> names) {
+    Term recordConstructor(@Nonnull final List<Term> fieldTypes, @Nonnull final List<Optional<String>> names,
+                           @Nonnull final List<Optional<Integer>> numbers) {
         final ImmutableList.Builder<FieldTerm> fields = ImmutableList.builder();
         for (int i = 0; i < fieldTypes.size(); i++) {
-            fields.add(new FieldTerm(fieldTypes.get(i), names.get(i), Optional.empty()));
+            fields.add(new FieldTerm(fieldTypes.get(i), names.get(i), numbers.get(i)));
         }
         return new RecordTerm(nullabilities.newNullability(), fields.build());
+    }
+
+    /**
+     * What an expansion that adds the fields of records does with the value of one of its copies, see
+     * {@link #expansionValue}.
+     */
+    enum ExpansionValue {
+        /**
+         * The value is a record with known fields that is not nullable, or that can still be one: the expansion adds
+         * its fields.
+         */
+        RECORD,
+        /**
+         * The value is not a record, or it is a nullable record: the expansion adds it as one field.
+         */
+        FIELD,
+        /**
+         * The type of the value is an open variable that can still become a record, so the expansion cannot decide.
+         */
+        UNKNOWN
+    }
+
+    /**
+     * Returns what an expansion that adds the fields of records does with the value of a copy, as in
+     * {@code #record(repeat each flatten(each x))}: a record adds its fields, and another value adds one field. The
+     * method changes nothing in the inference, so it does not decide the nullability of a record; a later
+     * {@link #packFields} of a record does.
+     *
+     * @param term the term of the type of the value
+     * @return what the expansion does with the value
+     */
+    @Nonnull
+    ExpansionValue expansionValue(@Nonnull final Term term) {
+        final Term decomposed = decompose(prune(term));
+        if (decomposed instanceof VariableTerm variableTerm) {
+            return canBeRecord(variableTerm) ? ExpansionValue.UNKNOWN : ExpansionValue.FIELD;
+        }
+        if (decomposed instanceof RecordTerm recordTerm) {
+            final Nullability nullability = recordTerm.nullability();
+            return Nullabilities.isDecided(nullability) && Nullabilities.isNullable(nullability)
+                    ? ExpansionValue.FIELD
+                    : ExpansionValue.RECORD;
+        }
+        return ExpansionValue.FIELD;
     }
 
     /**
      * Returns a term for the type of a record constructor whose type arguments state its fields, as in
      * {@code #record<id(1): bigint>(id: 5)}: the stated record type with an open nullability. The type arguments state
      * the types, the names, and the numbers of the fields, but not the nullability, so the context can still make the
-     * record nullable, as for {@link #recordConstructor(List, List)}.
+     * record nullable, as for {@link #recordConstructor(List, List, List)}.
      *
      * @param type the record type that the type arguments state; its nullability does not count
      * @return a term for the type of the record constructor

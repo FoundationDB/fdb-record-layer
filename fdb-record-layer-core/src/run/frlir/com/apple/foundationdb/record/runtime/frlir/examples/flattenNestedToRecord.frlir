@@ -1,0 +1,58 @@
+//
+// flattenNestedToRecord.frlir
+//
+// This source file is part of the FoundationDB open source project
+//
+// Copyright 2015-2026 Apple Inc. and the FoundationDB project authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+
+package com.apple.foundationdb.record.runtime.frlir.examples
+
+import com.apple.foundationdb.record.runtime.frlir.Streams.explode
+
+//
+// A flatten of records that are nested to any depth to one record: flatten gives a record with all the ints of a
+// record, in the order in which they occur, with the names of their fields. flatten((a: 1, b: (c: 2, d: (e: 3, f: 4)),
+// g: 5)) gives (a: 1, c: 2, e: 3, f: 4, g: 5). A field without a name stays without a name, so flatten((1, (2, 3)))
+// gives (1, 2, 3). A leaf is an int, as in flatten.frlir.
+//
+// flatten has a variant for an int and a variant for a record. The record constructor of the variant for a record
+// expands the pack F: each x is the current field of x, and the constructor has one copy of flatten(each x) for each
+// field. repeat each adds the fields of each copy whose value is a record, with their names. A copy whose value is an
+// int adds one field, with the name of the field of x. The fields of the result must have distinct names, so
+// flatten((a: 1, b: (a: 2))) does not check. The constructor #record(repeat flatten(each x)), without each after
+// repeat, adds the value of each copy as one field, so it keeps the nesting.
+//
+// The result type of the variant for a record depends on the nesting: record<a: int, c: int, e: int, f: int, g: int>
+// for the record above. No type over the pack F can state it, so the variants do not state their result types. The
+// call of flatten in the variant for a record depends on the type of the field, so the variant is a template. The
+// checker checks its body again for each record type of the nesting, and it infers the result type of each template
+// instance from its return. So no function calls itself at run time. flatten.frlir gives the ints as a stream, whose
+// type does not depend on the nesting. flattenToRecord.frlir flattens one level of a record of records.
+//
+overloaded func flatten<A>(_ x: A) {
+    // an int: the int itself, which the record constructor of the caller adds as one field
+    variant <int> {
+        return x
+    }
+
+    // a record: the ints of each field, in the order of the fields
+    variant<each F> <record<repeat each F>> {
+        return #record(repeat each flatten(each x))
+    }
+}
+
+// The result of the script: the ints of a record of three levels, as one record.
+explode([flatten((a: 1, b: (c: 2, d: (e: 3, f: 4)), g: 5))])

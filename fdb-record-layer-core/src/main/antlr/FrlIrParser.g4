@@ -527,7 +527,7 @@ typeParameters
 // `func concat<each A, each B>(_ a: record<repeat each A>, _ b: record<repeat each B>) -> record<repeat each A,
 // repeat each B>`. The fields of such a record must have distinct names and field numbers for each list of fields that
 // the packs stand for. A function or a variant with a pack and a body is a template, whose body the checker checks
-// again for each list of types that a call binds, see `packLoop`.
+// again for each list of types that a call binds, see `packLoop` and `recordConstructorField`.
 typeParameter
     : (pack=EACH NL*)? identifier
     ;
@@ -901,7 +901,8 @@ prefixOperator
 // line breaks follow the rules of other expressions, so `(a` followed by a line `    - b)` is a subtraction, and a
 // condition in parentheses can take a trailing closure, `if (xs.contains { x in x == 1 }) { }`. Parentheses around
 // more than one expression, or around one expression with a label, construct a record, see `recordConstructor`. `()`
-// is not an expression. Brackets construct an array, see `arrayConstructor`.
+// is not an expression. Brackets construct an array, see `arrayConstructor`. `each x` is the current field of the
+// record `x` in an expansion of a record constructor, see `recordConstructorField`, and an error elsewhere.
 primaryExpression
     : literal                                # literalExpression
     | identifier typeArguments?              # nameExpression
@@ -915,6 +916,7 @@ primaryExpression
     | tagConstructor                         # tagExpression
     | tagsConstructor                        # tagsExpression
     | unionConstructor                       # unionExpression
+    | EACH NL* identifier                    # packElementExpression
     ;
 
 // `stream { yield 1; yield 2 }` is a stream block, an expression of type `stream<T>` whose elements are the values that
@@ -959,12 +961,40 @@ recordConstructor
         (recordConstructorField (NL* COMMA NL* recordConstructorField)* NL*)? RPAREN
     ;
 
-// `repeat each a` in a record constructor gives the fields of the record `a`, with their names, in order: in a
-// template, `#record(repeat each a, repeat each b)` concatenates the records of two packs. The names of all fields of
-// the record must be distinct.
+// A field of a record constructor is a value, with a label or without one, or an expansion, which adds fields:
+// - `repeat each a` adds the fields of the record `a`, with their names and their field numbers, in order. In a
+//   template, `#record(repeat each a, repeat each b)` concatenates the records of two packs.
+// - `repeat each e`, where the expression `e` contains `each x`, has one copy of `e` for each field of the record `x`,
+//   in order. In each copy, `each x` is the current field of `x`, see `primaryExpression`. A copy whose value is a
+//   record that is not nullable adds the fields of that record, with their names and their field numbers. A copy with
+//   another value adds one field, with the name of the current field of `x`. With `x = (a: 1, b: (c: 2, d: 3))` and a
+//   `flatten` that gives an int as it is and a record as one flat record, `#record(repeat each flatten(each x))` is
+//   `(a: 1, c: 2, d: 3)`.
+// - `repeat each e`, where `e` does not contain `each`, adds the fields of the record that `e` computes, once, as in
+//   `#record(repeat each pairOf(), c: 3)`. The value of `e` must be a record that is not nullable, whose fields are
+//   known.
+// - `repeat e` has the copies of `repeat each e`, but each copy adds its value as one field, with the name of the
+//   current field of `x`, also if the value is a record. So `#record(repeat flatten(each x))` keeps the shape of `x`:
+//   it is `(a: 1, b: (c: 2, d: 3))`. `e` must contain `each`.
+//
+// After `repeat each` comes the value whose fields the constructor adds. So a pattern of `repeat` that starts with the
+// current field needs parentheses: `repeat (each x).name` gives the field `name` of each field of `x`, but
+// `repeat each x.name` adds the fields of the record `x.name`. An expansion can name several records with `each`, as a
+// pack loop can: `#record(repeat pair(each a, each b))` has one copy for each position, with the fields of `a` and `b`
+// at that position. The records must have the same number of fields. A copy that adds one field gets the name of the
+// field of the record that the expansion names first. In a template, the records can have the fields of packs, which
+// a template instance knows. Outside of a template, each record must have a known record type that is not nullable.
+//
+// A record constructor with an expansion of an expression has a type of its own, which no context gives: the record of
+// all its fields. Its other values are inferred without a context too. The names of all fields of a record must be
+// distinct, and so must their field numbers. A record constructor with type arguments cannot have an expansion. Each
+// value is computed once, also a record whose fields the constructor adds: in `#record(repeat each flatten(each x))`,
+// each copy calls `flatten` once.
 recordConstructorField
-    : (label=identifier NL* COLON NL*)? expression
-    | REPEAT NL* EACH NL* packValue=identifier
+    : REPEAT NL* EACH NL* packValue=identifier
+    | REPEAT NL* EACH NL* spliced=expression
+    | REPEAT NL* mapped=expression
+    | (label=identifier NL* COLON NL*)? expression
     ;
 
 // `[1, 2, 3]` constructs an array, as in Swift: an array of the values of its elements, in order. Each element is of

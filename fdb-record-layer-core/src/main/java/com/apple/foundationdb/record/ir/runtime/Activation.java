@@ -47,6 +47,7 @@ import com.apple.foundationdb.record.ir.fragments.IIfFragment;
 import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
 import com.apple.foundationdb.record.ir.fragments.IBreakFragment;
 import com.apple.foundationdb.record.ir.fragments.IContinueLoopFragment;
+import com.apple.foundationdb.record.ir.fragments.IRecordConcatenationFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedAssignmentFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedVarFragment;
 import com.apple.foundationdb.record.ir.fragments.IVarFragment;
@@ -1608,6 +1609,37 @@ final class Activation {
             return evaluateAll(values).thenApply(fieldValues -> MessageValues.record(
                     execution.program().typeRepository(),
                     execution.program().cascadesRecordType(constructor.type()), fieldValues));
+        }
+
+        /**
+         * Gives the record of the fields of the parts of a concatenation: the value of each part, in order and once,
+         * and then the value of a part that is one field, or the values of the fields of a part that is a record.
+         */
+        @Nonnull
+        @Override
+        public CompletableFuture<Object> visitRecordConcatenation(
+                @Nonnull final IRecordConcatenationFragment concatenation) {
+            final List<IRecordConcatenationFragment.Part> parts = concatenation.parts();
+            final List<IExpressionFragment> values = parts.stream()
+                    .map(IRecordConcatenationFragment.Part::value)
+                    .collect(ImmutableList.toImmutableList());
+            return evaluateAll(values).thenApply(partValues -> {
+                final List<Object> fieldValues = new ArrayList<>();
+                for (int i = 0; i < parts.size(); i++) {
+                    final IRecordConcatenationFragment.Part part = parts.get(i);
+                    final Object value = partValues.get(i);
+                    if (part.addsFields()) {
+                        final IType recordType = part.value().type();
+                        for (int ordinal = 0; ordinal < part.fields().size(); ordinal++) {
+                            fieldValues.add(field(recordType, Objects.requireNonNull(value), ordinal));
+                        }
+                    } else {
+                        fieldValues.add(value);
+                    }
+                }
+                return MessageValues.record(execution.program().typeRepository(),
+                        execution.program().cascadesRecordType(concatenation.type()), fieldValues);
+            });
         }
 
         @Nonnull

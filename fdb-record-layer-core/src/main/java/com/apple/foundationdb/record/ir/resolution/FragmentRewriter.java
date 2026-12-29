@@ -25,6 +25,7 @@ import com.apple.foundationdb.record.ir.fragments.IArrayConstructorFragment;
 import com.apple.foundationdb.record.ir.fragments.IAssignmentFragment;
 import com.apple.foundationdb.record.ir.fragments.IBreakFragment;
 import com.apple.foundationdb.record.ir.fragments.IContinueLoopFragment;
+import com.apple.foundationdb.record.ir.fragments.IRecordConcatenationFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedAssignmentFragment;
 import com.apple.foundationdb.record.ir.fragments.IResolvedVarFragment;
 import com.apple.foundationdb.record.ir.fragments.IVarFragment;
@@ -320,6 +321,13 @@ public class FragmentRewriter {
         @Override
         public IExpressionFragment visitRecordConstructor(@Nonnull final IRecordConstructorFragment constructor) {
             return rewriteRecordConstructor(constructor);
+        }
+
+        @Nonnull
+        @Override
+        public IExpressionFragment visitRecordConcatenation(
+                @Nonnull final IRecordConcatenationFragment concatenation) {
+            return rewriteRecordConcatenation(concatenation);
         }
 
         @Nonnull
@@ -725,6 +733,16 @@ public class FragmentRewriter {
     }
 
     @Nonnull
+    protected IExpressionFragment rewriteRecordConcatenation(
+            @Nonnull final IRecordConcatenationFragment concatenation) {
+        final ImmutableList.Builder<IRecordConcatenationFragment.Part> parts = ImmutableList.builder();
+        for (final IRecordConcatenationFragment.Part part : concatenation.parts()) {
+            parts.add(rebuildConcatenationPart(part, rewriteExpression(part.value())));
+        }
+        return rebuildRecordConcatenation(concatenation, parts.build());
+    }
+
+    @Nonnull
     protected IExpressionFragment rewriteArrayConstructor(@Nonnull final IArrayConstructorFragment constructor) {
         return rebuildArrayConstructor(constructor, rewriteExpressions(constructor.elements()));
     }
@@ -1054,6 +1072,24 @@ public class FragmentRewriter {
         return sameElements(fields, constructor.fields())
                 ? constructor
                 : new IRecordConstructorFragment(constructor.type(), fields);
+    }
+
+    @Nonnull
+    protected static IRecordConcatenationFragment.Part rebuildConcatenationPart(
+            @Nonnull final IRecordConcatenationFragment.Part part, @Nonnull final IExpressionFragment value) {
+        if (value == part.value()) {
+            return part;
+        }
+        return part.addsFields()
+                ? IRecordConcatenationFragment.Part.fieldsOf(value)
+                : IRecordConcatenationFragment.Part.field(value, part.name());
+    }
+
+    @Nonnull
+    protected static IRecordConcatenationFragment rebuildRecordConcatenation(
+            @Nonnull final IRecordConcatenationFragment concatenation,
+            @Nonnull final List<IRecordConcatenationFragment.Part> parts) {
+        return sameElements(parts, concatenation.parts()) ? concatenation : new IRecordConcatenationFragment(parts);
     }
 
     @Nonnull
