@@ -151,7 +151,7 @@ class FrlIrVarParsingTest {
                 // only a var can get a new value
                 Arguments.of("let x = 1\nx = 2", "only the variable of a var can get a new value"),
                 Arguments.of("y = 2", "unknown name"),
-                Arguments.of("func f() -> int { 1 }\nf = 2", "only the variable of a var can get a new value"),
+                Arguments.of("func f() -> int { return 1 }\nf = 2", "only the variable of a var can get a new value"),
                 // the value has the type of the variable or a subtype of it
                 Arguments.of("var x = 1\nx = \"a\"",
                         "the value of an assignment must be of the type of its variable or of a subtype of it"),
@@ -161,7 +161,7 @@ class FrlIrVarParsingTest {
                 Arguments.of("var x = 1\nlet f = { (n: int) -> int in plus(n, x) }", VAR_OF_ENCLOSING_BODY),
                 Arguments.of("var x = 1\nlet f = { (n: int) -> int in x = n; return n }", VAR_OF_ENCLOSING_BODY),
                 Arguments.of("var x = 1\nlet s = stream { yield x }", VAR_OF_ENCLOSING_BODY),
-                Arguments.of("var x = 1\nfunc f() -> int { x }", VAR_OF_ENCLOSING_BODY),
+                Arguments.of("var x = 1\nfunc f() -> int { return x }", VAR_OF_ENCLOSING_BODY),
                 Arguments.of("let s = stream { var x = 1; let t = stream { yield x }; yield 1 }",
                         VAR_OF_ENCLOSING_BODY),
                 // the type of a var has no function type and no stream type in it
@@ -177,7 +177,7 @@ class FrlIrVarParsingTest {
                 // a break and a continue without a value are in a loop, and not in a body inside the loop
                 Arguments.of("break", LOOP_CONTROL_PLACE),
                 Arguments.of("continue", LOOP_CONTROL_PLACE),
-                Arguments.of("func f() { break }", LOOP_CONTROL_PLACE),
+                Arguments.of("func f() -> void { break }", LOOP_CONTROL_PLACE),
                 Arguments.of("while true { let f = { (n: int) -> int in break } }", LOOP_CONTROL_PLACE),
                 Arguments.of("while true { let s = stream { continue } }", LOOP_CONTROL_PLACE),
                 Arguments.of("let s = stream { consume numbers() { case .value(x): yield x; case .end: break; "
@@ -210,7 +210,7 @@ class FrlIrVarParsingTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"let var = 1", "let while = 1", "func var() { }", "extern func while()"})
+    @ValueSource(strings = {"let var = 1", "let while = 1", "func var() -> void { }", "extern func while() -> void"})
     void parseProgramVarAndWhileAreKeywords(@Nonnull final String text) {
         assertThatThrownBy(() -> parseProgram(text)).isInstanceOf(IllegalArgumentException.class);
     }

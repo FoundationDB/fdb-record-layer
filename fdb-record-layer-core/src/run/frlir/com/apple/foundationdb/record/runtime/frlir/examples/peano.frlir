@@ -52,22 +52,22 @@ module Peano {
     // The successor of a number. The function is generic, but it is not a template: its body has no call that depends
     // on N, so the checker checks it once.
     func successor<N>(_ n: N) -> record<pred: N> {
-        (pred: n)
+        return (pred: n)
     }
 
     // The predecessor of a successor. Zero is the successor of no number, so predecessor(zero) does not check: the
     // empty record has no field pred.
     func predecessor<N>(_ n: record<pred: N>) -> N {
-        n.pred
+        return n.pred
     }
 
     // The int value of a number: 0 for zero, and 1 + toInt(m) for the successor of m.
     overloaded func toInt<N>(_ n: N) {
         variant <record<>> -> int {
-            0
+            return 0
         }
         variant<M> <record<pred: M>> -> int {
-            1 + toInt(n.pred)
+            return 1 + toInt(n.pred)
         }
     }
 
@@ -76,19 +76,19 @@ module Peano {
     // can call isEven.
     overloaded func isEven<N>(_ n: N) {
         variant <record<>> -> boolean {
-            true
+            return true
         }
         variant<M> <record<pred: M>> -> boolean {
-            isOdd(n.pred)
+            return isOdd(n.pred)
         }
     }
 
     overloaded func isOdd<N>(_ n: N) {
         variant <record<>> -> boolean {
-            false
+            return false
         }
         variant<M> <record<pred: M>> -> boolean {
-            isEven(n.pred)
+            return isEven(n.pred)
         }
     }
 
@@ -96,16 +96,16 @@ module Peano {
     // predecessors are equal. No two of the four keys overlap, so a call with two numbers fits exactly one variant.
     overloaded func same<A, B>(_ a: A, _ b: B) {
         variant <record<>, record<>> -> boolean {
-            true
+            return true
         }
         variant<M> <record<pred: M>, record<>> -> boolean {
-            false
+            return false
         }
         variant<N> <record<>, record<pred: N>> -> boolean {
-            false
+            return false
         }
         variant<M, N> <record<pred: M>, record<pred: N>> -> boolean {
-            same(a.pred, b.pred)
+            return same(a.pred, b.pred)
         }
     }
 
@@ -113,13 +113,13 @@ module Peano {
     // than another successor if its predecessor is less than the predecessor of the other one.
     overloaded func less<A, B>(_ a: A, _ b: B) {
         variant<N> <record<>, record<pred: N>> -> boolean {
-            true
+            return true
         }
         variant<M> <M, record<>> -> boolean {
-            false
+            return false
         }
         variant<M, N> <record<pred: M>, record<pred: N>> -> boolean {
-            less(a.pred, b.pred)
+            return less(a.pred, b.pred)
         }
     }
 
@@ -128,10 +128,10 @@ module Peano {
     // type that a variant can state, since a type in FRL-IR cannot contain a call.
     overloaded func sum<A, B>(_ a: A, _ b: B) {
         variant<N> <record<>, N> -> int {
-            toInt(b)
+            return toInt(b)
         }
         variant<M, N> <record<pred: M>, N> -> int {
-            1 + sum(a.pred, b)
+            return 1 + sum(a.pred, b)
         }
     }
 
@@ -139,10 +139,10 @@ module Peano {
     // is the int value of the product, as for sum.
     overloaded func product<A, B>(_ a: A, _ b: B) {
         variant<N> <record<>, N> -> int {
-            0
+            return 0
         }
         variant<M, N> <record<pred: M>, N> -> int {
-            product(a.pred, b) + toInt(b)
+            return product(a.pred, b) + toInt(b)
         }
     }
 }

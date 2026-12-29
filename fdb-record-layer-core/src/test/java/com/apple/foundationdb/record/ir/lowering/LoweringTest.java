@@ -64,6 +64,7 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 import static com.apple.foundationdb.record.ir.FrlIrParsing.parseProgram;
+import static com.apple.foundationdb.record.ir.FrlIrParsing.returnedValue;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -85,9 +86,9 @@ class LoweringTest {
      */
     private static final String CHAIN = """
             extern func plus(_ a: int, _ b: int) -> int
-            func h(_ x: int) -> int { plus(x, 1) }
-            func g(_ x: int) -> int { h(x) }
-            func f(_ x: int) -> int { g(x) }
+            func h(_ x: int) -> int { return plus(x, 1) }
+            func g(_ x: int) -> int { return h(x) }
+            func f(_ x: int) -> int { return g(x) }
             let y = f(1)""";
 
     @Test
@@ -113,11 +114,11 @@ class LoweringTest {
         // starts with h1, whose body has the reference, and names the first four functions
         final IProgramFragment program = parseProgram("""
                 extern func plus(_ a: int, _ b: int) -> int
-                func h5(_ x: int) -> int { plus(x, 1) }
-                func h4(_ x: int) -> int { h5(x) }
-                func h3(_ x: int) -> int { h4(x) }
-                func h2(_ x: int) -> int { h3(x) }
-                func h1(_ x: int) -> int { h2(x) }""");
+                func h5(_ x: int) -> int { return plus(x, 1) }
+                func h4(_ x: int) -> int { return h5(x) }
+                func h3(_ x: int) -> int { return h4(x) }
+                func h2(_ x: int) -> int { return h3(x) }
+                func h1(_ x: int) -> int { return h2(x) }""");
         assertThatThrownBy(() -> Lowering.replaceFunctions(program,
                 FrlIrOptions.newBuilder().setMaxInliningDepth(3).build()))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -152,10 +153,10 @@ class LoweringTest {
         final IProgramFragment program = parseProgram("""
                 module m {
                     overloaded func p<A>(_ x: A) {
-                        variant<T> <T?> -> int { q(x) }
+                        variant<T> <T?> -> int { return q(x) }
                     }
                     overloaded func q<A>(_ x: A) {
-                        variant<T> <T?> -> int { p(x) }
+                        variant<T> <T?> -> int { return p(x) }
                     }
                 }
                 let k: int? = 5
@@ -243,27 +244,29 @@ class LoweringTest {
     @Test
     void lowerPutsTypeArgumentsOfReferenceInPlaceOfTypeParameters() {
         final IProgramFragment program = Lowering.replaceFunctions(parseProgram("""
-                func id<T>(x: T) -> T { x }
+                func id<T>(x: T) -> T { return x }
                 let a = id(x: 5)
                 let b = id(x: "b")"""));
         assertThat(hoistedClosure(program, callee(let(program, "a")))).isEqualTo(new IClosureFragment(
                 ImmutableList.of(new IClosureFragment.Parameter("x#1", INT)), INT,
-                new ICheckedBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x#1", INT)))));
+                new ICheckedBlockFragment(ImmutableList.of(
+                        new IReturnFragment(new IVariableReferenceFragment("x#1", INT))))));
         assertThat(hoistedClosure(program, callee(let(program, "b")))).isEqualTo(new IClosureFragment(
                 ImmutableList.of(new IClosureFragment.Parameter("x#1", STRING)), STRING,
-                new ICheckedBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x#1", STRING)))));
+                new ICheckedBlockFragment(ImmutableList.of(
+                        new IReturnFragment(new IVariableReferenceFragment("x#1", STRING))))));
     }
 
     @Test
     void lowerSubstitutesTypeArgumentsInCopiesOfFunctionsThatGenericFunctionCalls() {
         final IProgramFragment program = Lowering.replaceFunctions(parseProgram("""
-                func id<T>(x: T) -> T { x }
-                func pair<U>(y: U) -> [U] { [id(x: y), id(x: y)] }
+                func id<T>(x: T) -> T { return x }
+                func pair<U>(y: U) -> [U] { return [id(x: y), id(x: y)] }
                 let z = pair(y: 7)"""));
         final IClosureFragment pair = hoistedClosure(program, callee(let(program, "z")));
         assertThat(pair.type()).isEqualTo(new IFunctionType(false, ImmutableList.of(INT), new IArrayType(false, INT)));
         // each call of id in the copy of pair calls a copy of id for int
-        final IArrayConstructorFragment array = (IArrayConstructorFragment)pair.body().statements().get(0);
+        final IArrayConstructorFragment array = (IArrayConstructorFragment)returnedValue(pair.body());
         assertThat(array.elements())
                 .allSatisfy(element -> assertThat(((IFunctionCallFragment)element).callee().type())
                         .isEqualTo(INT_TO_INT));
@@ -327,14 +330,14 @@ class LoweringTest {
         // the new name
         final IProgramFragment program = Lowering.replaceFunctions(parseProgram("""
                 let x = 1
-                func f() -> int { x }
+                func f() -> int { return x }
                 for x in [10, 20] {
                     let y = f()
                 }"""));
         final IForFragment loop = (IForFragment)program.statements().get(2);
         assertThat(loop.variable()).isEqualTo("x#2");
         final IClosureFragment closure = (IClosureFragment)callee(loop.body().statements().get(0));
-        assertThat(closure.body().statements()).containsExactly(reference("x#1"));
+        assertThat(closure.body().statements()).containsExactly(new IReturnFragment(reference("x#1")));
     }
 
     @Test
@@ -342,14 +345,14 @@ class LoweringTest {
         final IProgramFragment program = Lowering.replaceFunctions(parseProgram("""
                 extern func plus(_ a: int, _ b: int) -> int
                 let f = { (x: int) -> int in
-                    func g() -> int { plus(x, 1) }
+                    func g() -> int { return plus(x, 1) }
                     return g()
                 }"""));
         final IClosureFragment f = (IClosureFragment)((ILetFragment)program.statements().get(1)).expression();
         assertThat(f.parameters()).containsExactly(new IClosureFragment.Parameter("x#1", INT));
         final IReturnFragment aReturn = (IReturnFragment)f.body().statements().get(1);
         final IClosureFragment g = (IClosureFragment)((IFunctionCallFragment)aReturn.value().orElseThrow()).callee();
-        assertThat(arguments((IExpressionFragment)g.body().statements().get(0)))
+        assertThat(arguments(returnedValue(g.body())))
                 .containsExactly(reference("x#1"), literal(1));
     }
 
@@ -357,7 +360,7 @@ class LoweringTest {
     void lowerReplacesFunctionAsValueWithClosure() {
         final IProgramFragment program = Lowering.replaceFunctions(parseProgram("""
                 extern func plus(_ a: int, _ b: int) -> int
-                func twice(x: int) -> int { plus(x, x) }
+                func twice(x: int) -> int { return plus(x, x) }
                 let g = twice
                 let y = g(2)"""));
         final IClosureFragment closure = hoistedClosure(program, let(program, "g").expression());
@@ -372,7 +375,7 @@ class LoweringTest {
                 extern func plus(_ a: int, _ b: int) -> int
                 extern func ints() -> stream<int>
                 func mapAll<T, R>(upstream: stream<T>, result: (T) -> R) -> stream<R> {
-                    stream {
+                    return stream {
                         consume upstream {
                             case .value(next):
                                 yield result(next)
@@ -383,7 +386,7 @@ class LoweringTest {
                 }
                 let s = mapAll(upstream: ints(), result: { x in plus(x, 1) })"""));
         final IClosureFragment mapAll = hoistedClosure(program, callee(let(program, "s")));
-        final IStreamBlockFragment streamBlock = (IStreamBlockFragment)mapAll.body().statements().get(0);
+        final IStreamBlockFragment streamBlock = (IStreamBlockFragment)returnedValue(mapAll.body());
         assertThat(streamBlock.elementType()).isEqualTo(INT);
         final IConsumeFragment consume = (IConsumeFragment)streamBlock.body().statements().get(0);
         assertThat(consume.stream()).isEqualTo(new IVariableReferenceFragment("upstream#1", new IStreamType(INT)));
@@ -444,21 +447,19 @@ class LoweringTest {
                 }
                 let y = addOne(x: 5)"""));
         final List<IStatementFragment> statements = program.statements();
-        // the argument for the parameter, the statements of the body, and the value of its return; linearization gave
-        // the call of the return a let in the body, so the copy has it too; the let of y only copies #1@1, but it is
-        // the last statement of the program, so it stays
+        // the argument for the parameter, the statements of the body, and the value of its return; a call that is the
+        // whole value of a return gets no let in linearization, so the let of y gets the call of the copy
         assertThat(statements.subList(2, statements.size())).containsExactly(
                 new ILetFragment("x#1@1", literal(5)),
                 new ILetFragment("one#1@1", literal(1)),
-                new ILetFragment("#1@1", plus(statements, reference("x#1@1"), reference("one#1@1"))),
-                new ILetFragment("y#1", reference("#1@1")));
+                new ILetFragment("y#1", plus(statements, reference("x#1@1"), reference("one#1@1"))));
     }
 
     @Test
     void lowerGivesEachCopyOfBodyNamesOfItsOwn() {
         final IProgramFragment program = Lowering.lower(parseProgram("""
                 extern func plus(_ a: int, _ b: int) -> int
-                func addOne(x: int) -> int { plus(x, 1) }
+                func addOne(x: int) -> int { return plus(x, 1) }
                 let z = plus(addOne(x: 1), addOne(x: 2))"""));
         final List<IStatementFragment> statements = program.statements();
         // both copies are in the block of the let, so each copy has a parameter of its own
@@ -558,7 +559,7 @@ class LoweringTest {
     void lowerDropsLetOfFunctionWhoseCallsAreInlined() {
         final IProgramFragment program = Lowering.lower(parseProgram("""
                 extern func plus(_ a: int, _ b: int) -> int
-                func addOne(x: int) -> int { plus(x, 1) }
+                func addOne(x: int) -> int { return plus(x, 1) }
                 let y = addOne(x: 5)
                 let z = addOne(x: 6)"""));
         assertThat(hoistedLets(program)).isEmpty();
@@ -586,7 +587,7 @@ class LoweringTest {
         final IProgramFragment program = Lowering.replaceFunctions(parseProgram("""
                 extern func greater(_ a: int, _ b: int) -> boolean
                 let limit = 3
-                func near(x: int) -> boolean { greater(limit, x) }
+                func near(x: int) -> boolean { return greater(limit, x) }
                 let n = near(x: 2)"""));
         assertThat(callee(let(program, "n"))).isInstanceOf(IClosureFragment.class);
         assertThat(hoistedLets(program)).isEmpty();
@@ -596,7 +597,7 @@ class LoweringTest {
     void lowerInlinesCallInBodyOfClosureAndKeepsValueOfClosure() {
         final IProgramFragment program = Lowering.lower(parseProgram("""
                 extern func plus(_ a: int, _ b: int) -> int
-                func addOne(x: int) -> int { plus(x, 1) }
+                func addOne(x: int) -> int { return plus(x, 1) }
                 let f = { (y: int) -> int in addOne(x: y) }"""));
         final IClosureFragment f = (IClosureFragment)((ILetFragment)program.statements().get(2)).expression();
         // the body of one expression gets the statements of addOne, so the value of f is the value of a return; the
@@ -609,7 +610,7 @@ class LoweringTest {
     void lowerInlinesCallThatIsValueOfReturnOfClosure() {
         final IProgramFragment program = Lowering.lower(parseProgram("""
                 extern func plus(_ a: int, _ b: int) -> int
-                func addOne(x: int) -> int { plus(x, 1) }
+                func addOne(x: int) -> int { return plus(x, 1) }
                 let f = { (y: int) -> int in addOne(x: plus(y, 2)) }"""));
         final IClosureFragment f = (IClosureFragment)((ILetFragment)program.statements().get(2)).expression();
         // the call of plus in the argument gets a let, so the call of addOne becomes the value of a return; the copy of
@@ -626,7 +627,7 @@ class LoweringTest {
         // an expression with a value, which would give the program a value, so it gets a let
         final IProgramFragment program = Lowering.lower(parseProgram("""
                 extern func plus(_ a: int, _ b: int) -> int
-                func discard(x: int) { plus(x, 1) }
+                func discard(x: int) -> void { plus(x, 1) }
                 discard(x: 2)"""));
         final List<IStatementFragment> statements = program.statements();
         assertThat(statements.get(statements.size() - 1))
@@ -652,7 +653,7 @@ class LoweringTest {
     void lowerInlinesClosureThatIsArgumentOfInlinedFunction() {
         final IProgramFragment program = Lowering.lower(parseProgram("""
                 extern func plus(_ a: int, _ b: int) -> int
-                func applyTo(f: (int) -> int, x: int) -> int { f(x) }
+                func applyTo(f: (int) -> int, x: int) -> int { return f(x) }
                 let y = applyTo(f: { (z: int) -> int in plus(z, 1) }, x: 5)"""));
         final List<IStatementFragment> statements = program.statements();
         // the let of the parameter f in the copy of applyTo binds f to the closure, so the statements of the closure
@@ -667,7 +668,7 @@ class LoweringTest {
     void lowerInlinesClosureOfVariableThatIsArgumentOfInlinedFunction() {
         final IProgramFragment program = Lowering.lower(parseProgram("""
                 extern func plus(_ a: int, _ b: int) -> int
-                func applyTo(f: (int) -> int, x: int) -> int { f(x) }
+                func applyTo(f: (int) -> int, x: int) -> int { return f(x) }
                 let addOne = { (z: int) -> int in plus(z, 1) }
                 let y = applyTo(f: addOne, x: 5)"""));
         final List<IStatementFragment> statements = program.statements();
@@ -757,7 +758,7 @@ class LoweringTest {
         // does not call it again; a call of a function that FRL-IR defines moves to a let, which inlining replaces
         final IProgramFragment program = Lowering.lower(parseProgram("""
                 extern func plus(_ a: int, _ b: int) -> int
-                func twice(_ x: int) -> int { plus(x, x) }
+                func twice(_ x: int) -> int { return plus(x, x) }
                 var a = plus(1, 2)
                 var b = twice(3)"""));
         final List<IVarFragment> vars = program.statements()

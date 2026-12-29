@@ -85,10 +85,10 @@ class FrlIrModuleParsingTest {
                 extern type range
                 typealias key = record<id: bigint>
                 extern func everything() -> range
-                func count(r: range) -> bigint { 42 }
+                func count(r: range) -> bigint { return 42 }
                 overloaded func id<T>(x: T) {
                     extern variant <int> -> int
-                    variant <bigint> -> bigint { x }
+                    variant <bigint> -> bigint { return x }
                 }
             }""";
 
@@ -125,14 +125,16 @@ class FrlIrModuleParsingTest {
                                 rangeType, ImmutableList.of(), APPLE, null, scan),
                         new IFunctionDefinitionFragment("count", ImmutableList.of(),
                                 ImmutableList.of(parameter("r", rangeType)), BIGINT,
-                                block(new ILiteralFragment(42L, BIGINT)), ImmutableList.of(), null, scan),
+                                block(new IReturnFragment(new ILiteralFragment(42L, BIGINT))), ImmutableList.of(),
+                                null, scan),
                         new IOverloadedFunctionBlockFragment(id, ImmutableList.of(
                                 new IFunctionDeclarationFragment("id", ImmutableList.of(),
                                         ImmutableList.of(parameter("x", INT)), INT, ImmutableList.of(), APPLE,
                                         new IOverloadedFunctionFragment.Variant(id, ImmutableList.of(INT)), scan),
                                 new IFunctionDefinitionFragment("id", ImmutableList.of(),
                                         ImmutableList.of(parameter("x", BIGINT)), BIGINT,
-                                        block(new IVariableReferenceFragment("x", BIGINT)), ImmutableList.of(),
+                                        block(new IReturnFragment(new IVariableReferenceFragment("x", BIGINT))),
+                                        ImmutableList.of(),
                                         new IOverloadedFunctionFragment.Variant(id, ImmutableList.of(BIGINT)),
                                         scan))))));
     }
@@ -159,22 +161,22 @@ class FrlIrModuleParsingTest {
             // each kind of declaration, at the top level, with and without a declaration of the module before it
             "extern type scan.range",
             "typealias scan.key = int",
-            "extern func scan.f()",
-            "func scan.f() { }",
+            "extern func scan.f() -> void",
+            "func scan.f() -> void { }",
             "overloaded func scan.id<T>(x: T) {\n    extern variant <int> -> int\n}",
-            "module scan\nextern func scan.f()",
+            "module scan\nextern func scan.f() -> void",
             "@java(class: \"a.Scans\") module scan\nextern type scan.range",
             // after the block of the module, and after the block of another module
-            "module scan { }\nextern func scan.f()",
-            "module other { }\nextern func scan.f()",
+            "module scan { }\nextern func scan.f() -> void",
+            "module other { }\nextern func scan.f() -> void",
             // in a block, in a function, and in a closure
             "module scan {\n    extern type scan.range\n}",
             "module scan { }\nmodule other {\n    extern type scan.range\n}",
-            "func f() {\n    extern type scan.range\n}",
-            "let e = { extern func scan.f() }",
+            "func f() -> void {\n    extern type scan.range\n}",
+            "let e = { extern func scan.f() -> void }",
             // with the package, or with more parts
             "package com.apple\nextern type com.apple.scan.range",
-            "extern func a.b.f()",
+            "extern func a.b.f() -> void",
             "typealias a.b.key = int",
             "module scan {\n    extern type a.b.c\n}",
             // a member that a later statement added would hide a function, an operator, or a type alias of the
@@ -200,11 +202,11 @@ class FrlIrModuleParsingTest {
         final List<IStatementFragment> statements = parseProgram("""
                 extern type range
                 module scan {
-                    extern func before(r: range)
+                    extern func before(r: range) -> void
                     extern type range
-                    extern func after(r: range)
+                    extern func after(r: range) -> void
                 }
-                extern func outside(r: range)""").statements();
+                extern func outside(r: range) -> void""").statements();
         final IExternType range = new IExternType((ITypeDeclarationFragment)statements.get(0), false);
         final List<IStatementFragment> members = ((IModuleBlockFragment)statements.get(1)).members();
         final IExternType rangeOfScan = new IExternType((ITypeDeclarationFragment)members.get(1), false);
@@ -241,12 +243,12 @@ class FrlIrModuleParsingTest {
                 extern type range
                 module scan {
                     extern type range
-                    extern func inner(r: range)
+                    extern func inner(r: range) -> void
                 }
                 module `scan-module` {
                     extern type `the range`
                 }
-                extern func outer(a: scan.range?, b: `scan-module`.`the range`, c: range)""").statements();
+                extern func outer(a: scan.range?, b: `scan-module`.`the range`, c: range) -> void""").statements();
         final IFunctionDeclarationFragment inner =
                 (IFunctionDeclarationFragment)((IModuleBlockFragment)statements.get(1)).members().get(1);
         final List<IFunctionDefinitionFragment.Parameter> outer =
@@ -267,7 +269,7 @@ class FrlIrModuleParsingTest {
                 module scan {
                     extern type range
                 }
-                extern func first(r: scan.range)""").statements();
+                extern func first(r: scan.range) -> void""").statements();
         // as in Java, the name of a module hides the name of a package
         final List<IStatementFragment> members = ((IModuleBlockFragment)statements.get(1)).members();
         assertThat(parameterType(statements.get(2)))
@@ -299,13 +301,13 @@ class FrlIrModuleParsingTest {
         final IModuleBlockFragment scan = (IModuleBlockFragment)parseProgram("""
                 module scan {
                     func f() -> int {
-                        func g() -> int { 1 }
+                        func g() -> int { return 1 }
                         return g()
                     }
                 }""").statements().get(0);
         // the body of a member is not in the scope of the module, so a function that it defines is local to it
         final IFunctionDefinitionFragment g = new IFunctionDefinitionFragment("g", ImmutableList.of(),
-                ImmutableList.of(), INT, block(new ILiteralFragment(1, INT)));
+                ImmutableList.of(), INT, block(new IReturnFragment(new ILiteralFragment(1, INT))));
         assertThat(scan.members()).containsExactly(new IFunctionDefinitionFragment("f", ImmutableList.of(),
                 ImmutableList.of(), INT, new ICheckedBlockFragment(ImmutableList.of(g, new IReturnFragment(
                         new IFunctionCallFragment(new IFunctionReferenceFragment(g, ImmutableList.of(), g.type()),
@@ -317,19 +319,19 @@ class FrlIrModuleParsingTest {
         final IModuleBlockFragment math = (IModuleBlockFragment)parseProgram("""
                 module math {
                     @infix("+") extern func plus(_ a: int, _ b: int) -> int
-                    func twice(x: int) -> int { x + x }
+                    func twice(x: int) -> int { return x + x }
                 }""").statements().get(0);
         final IFunctionFragment plus = (IFunctionFragment)math.members().get(0);
         final IVariableReferenceFragment x = new IVariableReferenceFragment("x", INT);
-        assertThat(((IFunctionDefinitionFragment)math.members().get(1)).body()).isEqualTo(block(
+        assertThat(((IFunctionDefinitionFragment)math.members().get(1)).body()).isEqualTo(block(new IReturnFragment(
                 new IFunctionCallFragment(new IFunctionReferenceFragment(plus, ImmutableList.of(), plus.type()),
-                        ImmutableList.of(x, x))));
+                        ImmutableList.of(x, x)))));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {
             // a module is a statement of a program
-            "func f() {\n    module scan\n}",
+            "func f() -> void {\n    module scan\n}",
             "let e = { module scan }",
             "if true {\n    module scan\n}",
             "module scan {\n    module inner\n}",
@@ -340,7 +342,7 @@ class FrlIrModuleParsingTest {
             // the block of a module contains only declarations and definitions of types and functions
             "module scan {\n    let x = 1\n}",
             "module scan {\n    42\n}",
-            "extern func g()\nmodule scan {\n    g()\n}",
+            "extern func g() -> void\nmodule scan {\n    g()\n}",
             "package abc\nmodule scan {\n    package abc\n}",
             "module scan {\n    if true { }\n}",
             "module scan {\n    return\n}",
@@ -350,15 +352,15 @@ class FrlIrModuleParsingTest {
                     + "    extern variant <bigint> -> bigint\n}",
             // a module declares a name once among its types and once among its functions
             "module scan {\n    extern type range\n    extern type range\n}",
-            "module scan {\n    extern func f()\n    func f() { }\n}",
+            "module scan {\n    extern func f() -> void\n    func f() -> void { }\n}",
             // at the top level, a module and a type, a function, or a variable cannot have the same name, in either
             // order of declaration
             "extern type scan\nmodule scan { }",
             "module scan { }\nextern type scan",
             "typealias scan = int\nmodule scan",
             "module scan\ntypealias scan = int",
-            "func scan() { }\nmodule scan",
-            "module scan\nextern func scan()",
+            "func scan() -> void { }\nmodule scan",
+            "module scan\nextern func scan() -> void",
             "overloaded func scan<T>(x: T) {\n    extern variant <int> -> int\n}\nmodule scan",
             "let scan = 1\nmodule scan",
             "module scan\nlet scan = 1",
@@ -368,27 +370,27 @@ class FrlIrModuleParsingTest {
             "@infix(\"+\") module scan",
             "@prefix(\"-\") module scan { }",
             // outside of its module, a member has only its qualified name, and its symbolic operator is not in scope
-            "module scan {\n    extern type range\n}\nextern func f(r: range)",
+            "module scan {\n    extern type range\n}\nextern func f(r: range) -> void",
             "module scan {\n    extern func f() -> int\n}\nlet e = f()",
             "module math {\n    @infix(\"+\") extern func plus(_ a: int, _ b: int) -> int\n}\nlet e = 1 + 2",
             // a module is in scope from the next statement on
-            "extern func f(r: scan.range)\nmodule scan {\n    extern type range\n}",
-            "module a {\n    extern func f(r: b.range)\n}\nmodule b {\n    extern type range\n}",
+            "extern func f(r: scan.range) -> void\nmodule scan {\n    extern type range\n}",
+            "module a {\n    extern func f(r: b.range) -> void\n}\nmodule b {\n    extern type range\n}",
             // a qualified type names a type of a module of the package of the program
-            "module scan { }\nextern func f(r: scan.range)",
-            "extern func f(r: scan.range)",
-            "module scan {\n    extern func range()\n}\nextern func f(r: scan.range)",
-            "package com.apple\nmodule scan {\n    extern type range\n}\nextern func f(r: com.scan.range)",
-            "package com.apple\nmodule scan {\n    extern type range\n}\nextern func f(r: apple.scan.range)",
-            "module scan {\n    extern type range\n}\nextern func f(r: scan.range.x)",
+            "module scan { }\nextern func f(r: scan.range) -> void",
+            "extern func f(r: scan.range) -> void",
+            "module scan {\n    extern func range() -> void\n}\nextern func f(r: scan.range) -> void",
+            "package com.apple\nmodule scan {\n    extern type range\n}\nextern func f(r: com.scan.range) -> void",
+            "package com.apple\nmodule scan {\n    extern type range\n}\nextern func f(r: apple.scan.range) -> void",
+            "module scan {\n    extern type range\n}\nextern func f(r: scan.range.x) -> void",
             // as in Java, a module hides the package of its name, so its fully qualified name is not in scope
-            "package scan\nmodule scan {\n    extern type range\n}\nextern func f(r: scan.scan.range)",
+            "package scan\nmodule scan {\n    extern type range\n}\nextern func f(r: scan.scan.range) -> void",
             // a line break cannot be part of a qualified name
-            "module scan {\n    extern type range\n}\nextern func f(r: scan\n.range)",
+            "module scan {\n    extern type range\n}\nextern func f(r: scan\n.range) -> void",
             "extern type scan\n.range",
             // the `{` of a block stays on the line of the name: on the next line, it starts a closure, so the module
             // has no members
-            "module scan\n{\n    extern type range\n}\nextern func f(r: scan.range)",
+            "module scan\n{\n    extern type range\n}\nextern func f(r: scan.range) -> void",
             // a module has a name, which is not a keyword
             "module",
             "module { }",
@@ -405,7 +407,7 @@ class FrlIrModuleParsingTest {
                 module T {
                     extern type range
                 }
-                func f<T>(x: T.range, y: T) {
+                func f<T>(x: T.range, y: T) -> void {
                     typealias T = int
                     let z: T.range? = null
                 }""").statements();
@@ -435,10 +437,10 @@ class FrlIrModuleParsingTest {
     @ParameterizedTest
     @ValueSource(strings = {
             // below the top level, a variable, a function, or a type can have the name of a module
-            "module scan { }\nfunc f(scan: int) { }",
-            "module scan { }\nfunc f() {\n    let scan = 1\n}",
-            "module scan { }\nfunc f() {\n    func scan() { }\n}",
-            "module scan { }\nfunc f() {\n    extern type scan\n}",
+            "module scan { }\nfunc f(scan: int) -> void { }",
+            "module scan { }\nfunc f() -> void {\n    let scan = 1\n}",
+            "module scan { }\nfunc f() -> void {\n    func scan() -> void { }\n}",
+            "module scan { }\nfunc f() -> void {\n    extern type scan\n}",
             "module scan { }\nlet e = { (scan: int) in scan }",
             // a package of the name of a module is not a name of the top level
             "package scan\nmodule scan { }",
@@ -530,7 +532,7 @@ class FrlIrModuleParsingTest {
         final List<IStatementFragment> statements = parseProgram(SCAN + """
                 extern func twice(_ f: () -> int) -> int
                 func f() -> bigint {
-                    func scan() -> int { 1 }
+                    func scan() -> int { return 1 }
                     let one = scan()
                     let two = (scan).twice()
                     return scan.count(r: scan.everything())
@@ -556,13 +558,13 @@ class FrlIrModuleParsingTest {
                 }
                 module other {
                     extern func scan(x: int) -> int
-                    func first() -> scan.range { scan.range(low: 1, high: 2) }
+                    func first() -> scan.range { return scan.range(low: 1, high: 2) }
                 }""").statements();
         final IFunctionDefinitionFragment first =
                 (IFunctionDefinitionFragment)((IModuleBlockFragment)statements.get(1)).members().get(1);
         // the function scan of the module other does not hide the module scan
-        assertThat(first.body()).isEqualTo(block(call(member(statements, "range"),
-                ImmutableList.of(new ILiteralFragment(1, INT), new ILiteralFragment(2, INT)))));
+        assertThat(first.body()).isEqualTo(block(new IReturnFragment(call(member(statements, "range"),
+                ImmutableList.of(new ILiteralFragment(1, INT), new ILiteralFragment(2, INT))))));
     }
 
     @Test
@@ -586,11 +588,12 @@ class FrlIrModuleParsingTest {
         final IModuleBlockFragment scan = (IModuleBlockFragment)parseProgram("""
                 module scan {
                     extern func one() -> int
-                    func two() -> int { scan.one() }
+                    func two() -> int { return scan.one() }
                 }""").statements().get(0);
         // in its module, a function also has its qualified name
         assertThat(((IFunctionDefinitionFragment)scan.members().get(1)).body())
-                .isEqualTo(block(call((IFunctionFragment)scan.members().get(0), ImmutableList.of())));
+                .isEqualTo(block(new IReturnFragment(call((IFunctionFragment)scan.members().get(0),
+                        ImmutableList.of()))));
     }
 
     @Test
@@ -640,7 +643,7 @@ class FrlIrModuleParsingTest {
             // a field access takes no type arguments, so a reference to a function of a module takes none
             SCAN + "let f = scan.id<int>",
             // the parameter hides the module, so .everything() is a dot call of a function that the program lacks
-            SCAN + "func f(scan: int) {\n    let x = scan.everything()\n}",
+            SCAN + "func f(scan: int) -> void {\n    let x = scan.everything()\n}",
             // a dot call names its function by a simple name only
             SCAN + "let y = (a: 1)\nlet x = y.scan.everything()",
     })

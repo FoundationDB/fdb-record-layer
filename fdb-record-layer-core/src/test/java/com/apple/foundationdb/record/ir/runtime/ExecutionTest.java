@@ -82,7 +82,7 @@ class ExecutionTest extends FDBRecordStoreTestBase {
             extern func ints() -> stream<int>
             extern func stopping() -> stream<int>
             extern func limited(_ count: int, _ limit: int) -> stream<int>
-            extern func touch(_ x: int)
+            extern func touch(_ x: int) -> void
             extern func failing(_ x: int) -> int
             extern func flowed() -> record<id: int>
             extern func primaryKeyOf<T>(_ value: T) -> bigint?
@@ -1019,7 +1019,7 @@ class ExecutionTest extends FDBRecordStoreTestBase {
         // in the loop, the x of the loop hides the x of the program, but f reads the x of the program
         assertThat(elements(EXTERNS + """
                 let x = 1
-                func f() -> int { x }
+                func f() -> int { return x }
                 let t = stream {
                     for x in [10, 20] {
                         yield plus(x, f())
@@ -1031,7 +1031,7 @@ class ExecutionTest extends FDBRecordStoreTestBase {
     @Test
     void executeFunctionAsValueIsClosure() throws Exception {
         assertThat(run(EXTERNS + """
-                func twice(x: int) -> int { plus(x, x) }
+                func twice(x: int) -> int { return plus(x, x) }
                 applyTwice(twice, 3)""")).isEqualTo(12);
     }
 
@@ -1039,7 +1039,7 @@ class ExecutionTest extends FDBRecordStoreTestBase {
     void executeGenericFunctionOfStreamsWithClosure() throws Exception {
         assertThat(elements(EXTERNS + """
                 func mapAll<T, R>(upstream: stream<T>, result: (T) -> R) -> stream<R> {
-                    stream {
+                    return stream {
                         consume upstream {
                             case .value(next):
                                 yield result(next)
@@ -1054,7 +1054,7 @@ class ExecutionTest extends FDBRecordStoreTestBase {
     @Test
     void executeCallWithoutValueAtEndOfProgramGivesNoValue() throws Exception {
         // the inlined body ends with an expression with a value, which must not become the value of the program
-        assertThat(run(EXTERNS + "func discard(x: int) { plus(x, 1) }\ndiscard(x: 2)")).isNull();
+        assertThat(run(EXTERNS + "func discard(x: int) -> void { plus(x, 1) }\ndiscard(x: 2)")).isNull();
     }
 
     @Test
@@ -1064,10 +1064,11 @@ class ExecutionTest extends FDBRecordStoreTestBase {
                         + "plus(addOne(x: 1), addOne(x: 2))",
                 "func pick(c: boolean, a: int, b: int) -> int {\n    if c {\n        return a\n    }\n    return b\n}\n"
                         + "plus(pick(c: isPositive(1), a: 1, b: 2), pick(c: isPositive(-1), a: 10, b: 20))",
-                "func twice(x: int) -> int { plus(x, x) }\nlet f = { (y: int) -> int in twice(x: twice(x: y)) }\n"
+                "func twice(x: int) -> int { return plus(x, x) }\n"
+                        + "let f = { (y: int) -> int in twice(x: twice(x: y)) }\n"
                         + "applyTwice(f, 1)",
                 "let one = 1\nlet addOne = { (x: int) -> int in plus(x, one) }\naddOne(addOne(1))",
-                "func applyTo(f: (int) -> int, x: int) -> int { f(x) }\n"
+                "func applyTo(f: (int) -> int, x: int) -> int { return f(x) }\n"
                         + "let addTen = { (y: int) -> int in plus(y, 10) }\n"
                         + "plus(applyTo(f: addTen, x: 1), applyTo(f: { (y: int) -> int in plus(y, 100) }, x: 2))");
         for (final String program : programs) {
@@ -1078,7 +1079,7 @@ class ExecutionTest extends FDBRecordStoreTestBase {
         // a stream block that calls a function, and one that calls the closure of a let; in both, the variable of the
         // for loop hides the x that the function or the closure reads
         final List<String> streams = ImmutableList.of(
-                "let x = 1\nfunc f(y: int) -> int { plus(x, y) }\n"
+                "let x = 1\nfunc f(y: int) -> int { return plus(x, y) }\n"
                         + "let t = stream {\n    for x in [10, 20] {\n        yield f(y: x)\n    }\n}\nt",
                 "let x = 1\nlet f = { (y: int) -> int in plus(x, y) }\n"
                         + "let t = stream {\n    for x in [10, 20] {\n        yield f(x)\n    }\n}\nt");
@@ -1462,7 +1463,7 @@ class ExecutionTest extends FDBRecordStoreTestBase {
                 extern variant <string, string> -> boolean
             }
             func same<T>(_ a: T, _ b: T) -> boolean {
-                eq(a, b)
+                return eq(a, b)
             }
             """;
 
@@ -1482,7 +1483,7 @@ class ExecutionTest extends FDBRecordStoreTestBase {
                 extern variant <int, int> -> boolean
                 extern variant <string, string> -> boolean
                 variant<T> <[T], [T]> -> boolean {
-                    eq(a[0], b[0])
+                    return eq(a[0], b[0])
                 }
             }
             """;
@@ -1612,7 +1613,7 @@ class ExecutionTest extends FDBRecordStoreTestBase {
             typealias storeRecord = union<storeType> { .Restaurant: restaurantType, .Review: reviewType }
             overloaded func filtered<A, B>(_ records: A, _ members: B) {
                 variant<U, T> <stream<U>, tag<U, T>> -> stream<T> {
-                    stream {
+                    return stream {
                         consume records {
                             case .value(r):
                                 if let m = r by members {
@@ -1624,7 +1625,7 @@ class ExecutionTest extends FDBRecordStoreTestBase {
                     }
                 }
                 variant<U, S> <stream<U>, tags<U, S>> -> stream<S> {
-                    stream {
+                    return stream {
                         consume records {
                             case .value(r):
                                 if let s = r by members {
@@ -1806,7 +1807,7 @@ class ExecutionTest extends FDBRecordStoreTestBase {
         assertThat(run(EXTERNS + """
                 func concat<each A, each B>(_ a: record<repeat each A>, _ b: record<repeat each B>)
                         -> record<repeat each A, repeat each B> {
-                    #record(repeat each a, repeat each b)
+                    return #record(repeat each a, repeat each b)
                 }
                 let r = concat((x: 1, y: 2), (z: 3))
                 plus(r.x, plus(r.y, r.z))""")).isEqualTo(6);

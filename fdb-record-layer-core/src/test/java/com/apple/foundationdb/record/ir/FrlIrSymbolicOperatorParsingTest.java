@@ -313,13 +313,14 @@ class FrlIrSymbolicOperatorParsingTest {
     void parseProgramVariantDefinitionIsCalledByItsKey() {
         final List<IStatementFragment> statements = parseProgram("""
                 @infix("+") overloaded func add<A, B>(a: A, b: B) {
-                    variant <int, int> -> int { a }
+                    variant <int, int> -> int { return a }
                 }
-                @infix("<") func less(_ x: int, _ y: int) -> boolean { true }
+                @infix("<") func less(_ x: int, _ y: int) -> boolean { return true }
                 let e = 1 +<int, int> 2 < 3""").statements();
         final IFunctionDefinitionFragment addIntInt = new IFunctionDefinitionFragment("add", ImmutableList.of(),
                 ImmutableList.of(parameter("a", INT), parameter("b", INT)), INT,
-                new ICheckedBlockFragment(ImmutableList.of(new IVariableReferenceFragment("a", INT))),
+                new ICheckedBlockFragment(ImmutableList.of(
+                        new IReturnFragment(new IVariableReferenceFragment("a", INT)))),
                 ImmutableList.of(),
                 new IOverloadedFunctionFragment.Variant(ADD_FUNCTION, ImmutableList.of(INT, INT)));
         assertThat(statements.get(0))
@@ -440,7 +441,7 @@ class FrlIrSymbolicOperatorParsingTest {
     @Test
     void parseProgramOperatorInConditionIsCall() {
         final List<IStatementFragment> statements = parseProgram(OPERATORS
-                + "func f() {\n    if !t { }\n    if a < b { }\n    if (!t) { }\n}").statements();
+                + "func f() -> void {\n    if !t { }\n    if a < b { }\n    if (!t) { }\n}").statements();
         final List<IStatementFragment> body =
                 ((IFunctionDefinitionFragment)statements.get(statements.size() - 1)).body().statements();
         final IBlockFragment empty = new ICheckedBlockFragment(ImmutableList.of());
@@ -460,7 +461,7 @@ class FrlIrSymbolicOperatorParsingTest {
                 let a: int = 1
                 let b: int = 2
                 let t: boolean = true
-                func f() {
+                func f() -> void {
                     if (a < b) == t { }
                 }
                 let e = (a < b) == t""";
@@ -542,8 +543,8 @@ class FrlIrSymbolicOperatorParsingTest {
             // comparisons do not chain
             "let e = a < b < c",
             "let e = a < b == t",
-            "func f() {\n    if a < b < c { }\n}",
-            "func f() {\n    if a < b == t { }\n}",
+            "func f() -> void {\n    if a < b < c { }\n}",
+            "func f() -> void {\n    if a < b == t { }\n}",
             // there is no prefix +, and an operator attached to its operand does not continue the line before
             "let e = +a",
             "let e = a\n    +b",
@@ -843,7 +844,7 @@ class FrlIrSymbolicOperatorParsingTest {
             "overloaded func add<A, B>(a: A, b: B)",
             "overloaded func add<A, B>(a: A, b: B) { }",
             ADD_WITH_ONE_VARIANT + "extern variant <bigint, bigint> -> bigint",
-            ADD_WITH_ONE_VARIANT + "func f() {\n    extern variant <bigint, bigint> -> bigint\n}",
+            ADD_WITH_ONE_VARIANT + "func f() -> void {\n    extern variant <bigint, bigint> -> bigint\n}",
             // the overloaded function gives the name and the parameters of each variant
             ADD_BLOCK_START + "    extern variant func add<int, int>(a: int, b: int) -> int\n}",
             ADD_BLOCK_START + "    extern variant <int, int>(a: int, b: int) -> int\n}",
@@ -861,7 +862,7 @@ class FrlIrSymbolicOperatorParsingTest {
             // no two variants have the same key
             ADD_BLOCK_START + "    extern variant <int, int> -> int\n    extern variant <int, int> -> bigint\n}",
             // the body of a variant must have its result type
-            ADD_BLOCK_START + "    variant <int, int> -> bigint { a }\n}",
+            ADD_BLOCK_START + "    variant <int, int> -> bigint { return a }\n}",
             // an @infix or @prefix annotation is on a function that is not a variant, with one operator of its kind,
             // and the function has one parameter for each operand
             "@infix(\"+\") extern type range",

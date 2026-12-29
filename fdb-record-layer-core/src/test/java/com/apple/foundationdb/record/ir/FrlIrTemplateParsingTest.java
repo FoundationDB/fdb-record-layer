@@ -62,7 +62,7 @@ class FrlIrTemplateParsingTest {
                 extern variant <string, string> -> boolean
             }
             func same<T>(_ a: T, _ b: T) -> boolean {
-                equals(a, b)
+                return equals(a, b)
             }
             """;
 
@@ -93,7 +93,7 @@ class FrlIrTemplateParsingTest {
         assertThat(forStrings.parameters()).extracting(IFunctionDefinitionFragment.Parameter::type)
                 .containsExactly(STRING, STRING);
         // the template instance calls the variant for its types
-        final IFunctionCallFragment call = (IFunctionCallFragment)forInts.body().statements().get(0);
+        final IFunctionCallFragment call = (IFunctionCallFragment)FrlIrParsing.returnedValue(forInts);
         assertThat(referencedFunction(program, (IFunctionReferenceFragment)call.callee()).variant().orElseThrow()
                 .typeArguments()).containsExactly(INT, INT);
         // the same type arguments give the same template instance
@@ -114,7 +114,7 @@ class FrlIrTemplateParsingTest {
         // a template that no reference instantiates is not checked for any type; here, no variant would fit a record
         final List<IStatementFragment> statements = parseProgram(SAME + """
                 func sameRecord<T>(_ a: T) -> boolean {
-                    equals(#record(value: a), #record(value: a))
+                    return equals(#record(value: a), #record(value: a))
                 }""").statements();
         assertThat(statements.get(statements.size() - 1)).isInstanceOf(IFunctionTemplateFragment.class);
     }
@@ -156,13 +156,13 @@ class FrlIrTemplateParsingTest {
         // same(a, a) has type arguments that depend on U, so the template instance of twice instantiates same in turn
         final IProgramFragment program = parseProgram(SAME + """
                 func twice<U>(_ a: U) -> boolean {
-                    same(a, a)
+                    return same(a, a)
                 }
                 let x = twice(7)""");
         final List<IStatementFragment> statements = program.statements();
         assertThat(statements.get(statements.size() - 2)).isInstanceOf(IFunctionTemplateFragment.class);
         final IFunctionDefinitionFragment twiceForInts = calledFunction(program, "x");
-        final IFunctionCallFragment inner = (IFunctionCallFragment)twiceForInts.body().statements().get(0);
+        final IFunctionCallFragment inner = (IFunctionCallFragment)FrlIrParsing.returnedValue(twiceForInts);
         final IFunctionDefinitionFragment sameForInts =
                 (IFunctionDefinitionFragment)referencedFunction(program, (IFunctionReferenceFragment)inner.callee());
         assertThat(sameForInts.parameters()).extracting(IFunctionDefinitionFragment.Parameter::type)
@@ -174,7 +174,7 @@ class FrlIrTemplateParsingTest {
         // a generic function whose calls do not depend on its type parameters is checked once, as before
         final List<IStatementFragment> statements = parseProgram("""
                 func identity<T>(_ a: T) -> T {
-                    a
+                    return a
                 }""").statements();
         assertThat(statements.get(0)).isInstanceOfSatisfying(IFunctionDefinitionFragment.class,
                 definition -> assertThat(definition.typeParameters()).hasSize(1));
@@ -208,7 +208,7 @@ class FrlIrTemplateParsingTest {
             overloaded func apply<A, B>(_ x: A, _ f: B) {
                 extern variant <int, (int) -> int> -> int
             }
-            func g<T>(_ x: T) -> int { apply(x, { y in later(y) }) }""",
+            func g<T>(_ x: T) -> int { return apply(x, { y in later(y) }) }""",
             // a switch, an if let, a for, and a consume on a dependent value
             """
             typealias ordering = enum<LESS = -1, EQUAL, GREATER>
@@ -248,7 +248,7 @@ class FrlIrTemplateParsingTest {
                 extern variant <int> -> stream<int>
             }
             func g<T>(_ x: T) -> stream<int> {
-                stream {
+                return stream {
                     consume src(x) {
                         case .value(v):
                             yield later(v)
@@ -269,7 +269,7 @@ class FrlIrTemplateParsingTest {
         // at its definition, the probe of a template resolves every name of the body, also in the parts that depend on
         // a type parameter; so a template instance, which the checker checks later, sees no declaration after the
         // template
-        assertThatThrownBy(() -> parseProgram(SAME + template + "\nfunc later(_ v: int) -> int { v }"))
+        assertThatThrownBy(() -> parseProgram(SAME + template + "\nfunc later(_ v: int) -> int { return v }"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("unknown name");
     }

@@ -31,12 +31,12 @@ import com.apple.foundationdb.record.runtime.frlir.Sets.*
 typealias restaurantType = record<id: int, name: string?, reviews: array<record<rating: int, opinion: string>>>
 
 func restaurantsBelow(_ id: int) -> stream<restaurantType> {
-    scan(comparisons: Comparisons.of(equals: [], inequals: [Comparisons.lt(id)]), reverse: false,
+    return scan(comparisons: Comparisons.of(equals: [], inequals: [Comparisons.lt(id)]), reverse: false,
          shape: #meta<restaurantType>())
 }
 
 func restaurantsFrom(_ id: int) -> stream<restaurantType> {
-    scan(comparisons: Comparisons.of(equals: [], inequals: [Comparisons.gte(id)]), reverse: false,
+    return scan(comparisons: Comparisons.of(equals: [], inequals: [Comparisons.gte(id)]), reverse: false,
          shape: #meta<restaurantType>())
 }
 

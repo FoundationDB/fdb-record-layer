@@ -60,8 +60,8 @@ class FrlIrIfLetParsingTest {
     void parseProgramIfLetBindsValueWithoutNullability() {
         final List<IStatementFragment> statements = parseProgram("""
                 extern func find() -> record<id: bigint, name: string?>?
-                extern func use(_ id: bigint)
-                func f() {
+                extern func use(_ id: bigint) -> void
+                func f() -> void {
                     if let r = find() {
                         use(r.id)
                     }
@@ -103,8 +103,8 @@ class FrlIrIfLetParsingTest {
     void parseProgramIfLetVariableCanHideValue() {
         // as in Swift, the variable can have the name of the value, which it hides in the then block
         final List<IStatementFragment> statements = parseProgram("""
-                extern func h(_ x: int)
-                func f(a: int?) {
+                extern func h(_ x: int) -> void
+                func f(a: int?) -> void {
                     if let a = a {
                         h(a)
                     }
@@ -119,7 +119,7 @@ class FrlIrIfLetParsingTest {
         // in a closure, the variable has a term of the inference of the closure, so the call in the then block decides
         // the type of the parameter of the closure
         final List<IStatementFragment> statements = parseProgram("""
-                extern func h(_ x: bigint)
+                extern func h(_ x: bigint) -> void
                 let g = { a in if let x = a { h(x) } }""").statements();
         final IClosureFragment closure = (IClosureFragment)((ILetFragment)statements.get(1)).expression();
         assertThat(closure.parameters().get(0).type()).isEqualTo(BIGINT.withNullability(true));
@@ -129,18 +129,18 @@ class FrlIrIfLetParsingTest {
     @ParameterizedTest
     @ValueSource(strings = {
             // the value of an if let has a nullable type of its own, which a literal and a constructor do not have
-            "func f() {\n    if let x = 5 { }\n}",
-            "func f() {\n    if let x = null { }\n}",
-            "func f() {\n    if let x = (a: 1, b: 2) { }\n}",
-            "func f(a: int) {\n    if let x = a { }\n}",
+            "func f() -> void {\n    if let x = 5 { }\n}",
+            "func f() -> void {\n    if let x = null { }\n}",
+            "func f() -> void {\n    if let x = (a: 1, b: 2) { }\n}",
+            "func f(a: int) -> void {\n    if let x = a { }\n}",
             // the variable is only in the then block
-            "extern func h(_ x: int)\nfunc f(a: int?) {\n    if let x = a { } else { h(x) }\n}",
-            "extern func h(_ x: int)\nfunc f(a: int?) {\n    if let x = a { }\n    h(x)\n}",
+            "extern func h(_ x: int) -> void\nfunc f(a: int?) -> void {\n    if let x = a { } else { h(x) }\n}",
+            "extern func h(_ x: int) -> void\nfunc f(a: int?) -> void {\n    if let x = a { }\n    h(x)\n}",
             // an if let has a name, no type for it, a value, and a block
-            "func f(a: int?) {\n    if let x: int = a { }\n}",
-            "func f(a: int?) {\n    if let = a { }\n}",
-            "func f(a: int?) {\n    if let x = a\n}",
-            "func f(a: int?) {\n    if let x { }\n}",
+            "func f(a: int?) -> void {\n    if let x: int = a { }\n}",
+            "func f(a: int?) -> void {\n    if let = a { }\n}",
+            "func f(a: int?) -> void {\n    if let x = a\n}",
+            "func f(a: int?) -> void {\n    if let x { }\n}",
     })
     void parseProgramInvalidIfLetFails(@Nonnull final String text) {
         assertThatThrownBy(() -> parseProgram(text)).isInstanceOf(IllegalArgumentException.class);

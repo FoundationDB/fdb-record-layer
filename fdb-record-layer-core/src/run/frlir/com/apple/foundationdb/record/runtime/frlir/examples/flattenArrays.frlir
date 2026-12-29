@@ -40,14 +40,14 @@ package com.apple.foundationdb.record.runtime.frlir.examples
 overloaded func flatten<A>(_ x: A) {
     // an int: a stream of the int itself
     variant <int> -> stream<int> {
-        stream {
+        return stream {
             yield x
         }
     }
 
     // a record: the values of each field, in the order of the fields
     variant<each F> <record<repeat each F>> -> stream<int> {
-        stream {
+        return stream {
             for field in repeat each x {
                 consume flatten(field) {
                     case .value(leaf):
@@ -62,7 +62,7 @@ overloaded func flatten<A>(_ x: A) {
     // an array: the values of each element, in the order of the elements; a stop of the stream of an element stops
     // this stream too, so that a resume continues in that element
     variant<T> <[T]> -> stream<int> {
-        stream {
+        return stream {
             for element in x {
                 consume flatten(element) {
                     case .value(leaf):

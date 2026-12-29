@@ -377,6 +377,18 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     // overloaded function, which Scope#OVERLOADED_FUNCTION_PLACE restricts in the same way
     private static final String TEMPLATE_PLACE = "only the top level of a program and a module can declare a generic "
             + "function with a call that depends on its type parameters";
+    /**
+     * The message of the exception if a function, an extern function, or a variant has no result type. A function that
+     * gives no value states {@code -> void}.
+     */
+    private static final String RESULT_TYPE_NEEDED = "a function and a variant state their result type, and -> void "
+            + "if they give no value";
+    /**
+     * The message of the exception if the body of a function whose result type is not {@code void} is a single
+     * expression. A function gives its value with {@code return}; a closure can give the value of a single expression.
+     */
+    private static final String VALUE_NEEDS_RETURN = "a function gives its value with return, also if its body is a "
+            + "single expression";
     // the message of the exception if template instances are nested deeper than the limit, see
     // FrlIrOptions#maxInstantiationDepth: the limit is between these parts, and the first template instances of the
     // chain follow
@@ -833,12 +845,11 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      * Infers the body of a function as {@link #functionBody} does, but builds nothing, for a probe, see {@link Probe}.
      */
     private void probeBody(@Nonnull final Signature signature, @Nonnull final FrlIrParser.BlockContext block) {
+        checkValueHasReturn(signature, block);
         signature.parameters()
                 .forEach(parameter -> scope.declareVariable(parameter.name(), TypeInference.known(parameter.type())));
-        final IType resultType = signature.resultType();
-        final Scope.ReturnTarget target = new Scope.ReturnTarget(TypeInference.known(resultType));
-        inScope(scope.enterBody(target), () -> statements(block.statements(),
-                resultType.isVoid() ? null : TypeInference.known(resultType)));
+        final Scope.ReturnTarget target = new Scope.ReturnTarget(TypeInference.known(signature.resultType()));
+        inScope(scope.enterBody(target), () -> statements(block.statements(), null));
     }
 
     /**
@@ -1008,19 +1019,21 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      * variant can call itself, see {@link PendingFunction}, but lowering rejects the recursion. An {@code @infix} or a
      * {@code @prefix} annotation of the function declares its operator there too.
      *
-     * @param resultType the result type of the function, or {@code null} if it returns {@code void}
+     * @param resultType the result type of the function, which a function always states, also {@code -> void}
      * @param builder builds the function, in the scope of the function, from the signature
+     * @throws IllegalArgumentException if the function states no result type
      */
     @Nonnull
     private <F extends IFunctionFragment> F function(@Nonnull final FrlIrParser.FunctionSignatureContext ctx,
                                                      @Nullable final FrlIrParser.TypeContext resultType,
                                                      @Nonnull final Function<Signature, F> builder) {
+        Preconditions.checkArgument(resultType != null, RESULT_TYPE_NEEDED);
         final ImmutableList<IGenericType> typeParameters = typeParameters(ctx.typeParameters());
         final String name = declarationName(ctx.declarationName());
         final Scope enclosingScope = scope;
         return inScope(scope.enterFunction(typeParameters), () -> {
             final Signature signature = new Signature(name, typeParameters, parameters(ctx.parameter()),
-                    resultType == null ? voidType() : type(resultType), enclosingScope.declaringModule());
+                    type(resultType), enclosingScope.declaringModule());
             checkPacksAreBound(typeParameters, signature.parameters()
                     .stream()
                     .map(IFunctionDefinitionFragment.Parameter::type)
@@ -1034,18 +1047,36 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
 
     /**
      * Infers the body of a function definition, in the scope of the function: the parameters become variables of the
-     * body, and the result type is the context of a single expression of the body and of the values of its returns.
+     * body, and the result type is the context of the values of its returns. A function gives its value only with
+     * {@code return}, so a single expression of the body is a statement whose value the function discards, which only
+     * a {@code void} function can have, see {@link #checkValueHasReturn}.
      */
     @Nonnull
     private IBlockFragment functionBody(@Nonnull final Signature signature,
                                         @Nonnull final FrlIrParser.BlockContext block) {
+        checkValueHasReturn(signature, block);
         signature.parameters()
                 .forEach(parameter -> scope.declareVariable(parameter.name(), TypeInference.known(parameter.type())));
-        final IType resultType = signature.resultType();
-        final Scope.ReturnTarget target = new Scope.ReturnTarget(TypeInference.known(resultType));
-        final PendingStatements body = inScope(scope.enterBody(target), () -> statements(block.statements(),
-                resultType.isVoid() ? null : TypeInference.known(resultType)));
+        final Scope.ReturnTarget target = new Scope.ReturnTarget(TypeInference.known(signature.resultType()));
+        final PendingStatements body = inScope(scope.enterBody(target), () -> statements(block.statements(), null));
         return new ICheckedBlockFragment(body.builder().get());
+    }
+
+    /**
+     * Checks that the body of a function whose result type is not {@code void} is not a single expression: a function
+     * gives its value with {@code return}. A closure can give the value of a single expression, see
+     * {@code inferClosure}.
+     *
+     * <p>Example: {@code func f(_ x: int) -> int { x }} fails, and {@code func f(_ x: int) -> int { return x }}
+     * checks.</p>
+     *
+     * @throws IllegalArgumentException if the body is a single expression and the result type is not {@code void}
+     */
+    private static void checkValueHasReturn(@Nonnull final Signature signature,
+                                            @Nonnull final FrlIrParser.BlockContext block) {
+        final List<FrlIrParser.StatementContext> statements = block.statements().statement();
+        Preconditions.checkArgument(signature.resultType().isVoid() || statements.size() != 1
+                || !(statements.get(0) instanceof FrlIrParser.ExpressionStatementContext), VALUE_NEEDS_RETURN);
     }
 
     /**
@@ -1133,9 +1164,10 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             final IOverloadedFunctionFragment.Variant variant = new IOverloadedFunctionFragment.Variant(function,
                     typeParameters, typeArguments(typeArgumentsCtx));
             checkPacksAreBound(typeParameters, variant.typeArguments());
+            Preconditions.checkArgument(resultType != null, RESULT_TYPE_NEEDED);
             final Signature signature = new Signature(function.name(), typeParameters,
                     ImmutableList.copyOf(function.parametersOfVariant(variant.typeArguments())),
-                    resultType == null ? voidType() : type(resultType), declaringScope.declaringModule());
+                    type(resultType), declaringScope.declaringModule());
             if (block == null) {
                 final IFunctionDeclarationFragment declaration = new IFunctionDeclarationFragment(signature.name(),
                         typeParameters, signature.parameters(), signature.resultType(), annotations,
@@ -1351,7 +1383,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                                                  @Nonnull final ImmutableList<IAnnotationFragment> annotations,
                                                  @Nonnull final Supplier<ImmutableList<IFunctionDefinitionFragment
                                                          .Parameter>> parameters,
-                                                 @Nullable final FrlIrParser.TypeContext resultType,
+                                                 @Nonnull final FrlIrParser.TypeContext resultType,
                                                  @Nonnull final FrlIrParser.BlockContext block,
                                                  @Nonnull final Scope declaringScope) {
         final IFunctionDeclarationFragment declared = new IFunctionDeclarationFragment(signature.name(),
@@ -1495,7 +1527,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      * @param declaringScope the scope that declares the template, in which the template instances are checked
      * @param parameters reads the parameters of the template in the current scope, which each template instance does
      *        again with its types
-     * @param resultType the result type of the template, or {@code null} if it returns {@code void}
+     * @param resultType the result type that the template states
      * @param block the body of the template
      */
     @Nonnull
@@ -1505,13 +1537,13 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                                                @Nonnull final Scope declaringScope,
                                                @Nonnull final Supplier<ImmutableList<IFunctionDefinitionFragment
                                                        .Parameter>> parameters,
-                                               @Nullable final FrlIrParser.TypeContext resultType,
+                                               @Nonnull final FrlIrParser.TypeContext resultType,
                                                @Nonnull final FrlIrParser.BlockContext block) {
         return new IFunctionTemplateFragment(signature.name(), signature.typeParameters(), signature.parameters(),
                 signature.resultType(), annotations, variant, signature.module(),
                 instantiator(signature, declaringScope, typeArguments -> {
                     final Signature instance = new Signature(signature.name(), ImmutableList.of(), parameters.get(),
-                            resultType == null ? voidType() : type(resultType), signature.module());
+                            type(resultType), signature.module());
                     return new IFunctionDefinitionFragment(instance.name(), ImmutableList.of(), instance.parameters(),
                             instance.resultType(), functionBody(instance, block), annotations,
                             variant == null ? null : variant.instance(typeArguments), instance.module());
@@ -3090,9 +3122,10 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      */
     private final class StatementInferenceVisitor extends FrlIrParserBaseVisitor<PendingStatement> {
         /**
-         * The expected type of the value of the statement, if the statement is the last one of a body whose value has
-         * an expected type. Example: in {@code func f() -> bigint { 42 }}, the statement {@code 42} has the expected
-         * type {@code bigint}.
+         * The expected type of the value of the statement, if the statement is the last one of the body of a closure
+         * whose value has an expected type. Example: in {@code let f = { () -> bigint in 42 }}, the statement
+         * {@code 42} has the expected type {@code bigint}. A function gives its value only with a return, so the
+         * statements of its body have no expected type.
          */
         @Nullable
         private final TypeInference.Term expectedValue;
@@ -5034,7 +5067,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         private final ImmutableList<IAnnotationFragment> annotations;
         @Nonnull
         private final Supplier<ImmutableList<IFunctionDefinitionFragment.Parameter>> parameters;
-        @Nullable
+        @Nonnull
         private final FrlIrParser.TypeContext resultType;
         @Nonnull
         private final FrlIrParser.BlockContext block;
@@ -5056,7 +5089,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
          * @param annotations the annotations of the function
          * @param parameters reads the parameters of the function in the current scope, as a template instance does
          *        again
-         * @param resultType the result type of the function, or {@code null} if it returns {@code void}
+         * @param resultType the result type that the function states
          * @param block the body of the function
          * @param declaringScope the scope that declares the function: the scope of the module, or the scope of the
          *        overloaded function
@@ -5067,7 +5100,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                                 @Nonnull final ImmutableList<IAnnotationFragment> annotations,
                                 @Nonnull final Supplier<ImmutableList<IFunctionDefinitionFragment.Parameter>>
                                         parameters,
-                                @Nullable final FrlIrParser.TypeContext resultType,
+                                @Nonnull final FrlIrParser.TypeContext resultType,
                                 @Nonnull final FrlIrParser.BlockContext block, @Nonnull final Scope declaringScope,
                                 @Nonnull final IFunctionDeclarationFragment declared) {
             this.signature = signature;

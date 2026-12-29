@@ -126,7 +126,7 @@ class FrlIrGenericTypeAliasParsingTest {
         assertThat(pair.type()).isEqualTo(pairOf(INT));
         // a call of a generic function infers its type argument through the alias
         final IExpressionFragment first = lastExpression(PAIR
-                + "func first<U>(_ p: pair<U>) -> U { p.first }\nfirst((first: \"a\", second: \"b\"))");
+                + "func first<U>(_ p: pair<U>) -> U { return p.first }\nfirst((first: \"a\", second: \"b\"))");
         assertThat(first.type()).isEqualTo(STRING);
     }
 

@@ -93,7 +93,7 @@ class FrlIrPackParsingTest {
     private static final String CONCAT = """
             func concat<each A, each B>(_ a: record<repeat each A>, _ b: record<repeat each B>)
                     -> record<repeat each A, repeat each B> {
-                #record(repeat each a, repeat each b)
+                return #record(repeat each a, repeat each b)
             }
             """;
 
@@ -222,7 +222,7 @@ class FrlIrPackParsingTest {
     @Test
     void parseProgramZipNeedsRecordsOfSameLength() {
         assertThatThrownBy(() -> parseProgram("""
-                func pairs<each A, each B>(_ a: record<repeat each A>, _ b: record<repeat each B>) {
+                func pairs<each A, each B>(_ a: record<repeat each A>, _ b: record<repeat each B>) -> void {
                     for (x, y) in repeat (each a, each b) {
                     }
                 }
@@ -304,7 +304,7 @@ class FrlIrPackParsingTest {
 
     @Test
     void parseProgramPackMustBeBoundByParameter() {
-        assertThatThrownBy(() -> parseProgram("func f<each F>(_ x: int) -> int { x }"))
+        assertThatThrownBy(() -> parseProgram("func f<each F>(_ x: int) -> int { return x }"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("each parameter pack must occur in a parameter, or in the key of a variant, as the only "
                         + "field of a record, as in record<repeat each F>");
@@ -312,7 +312,7 @@ class FrlIrPackParsingTest {
 
     @Test
     void parseProgramPackIsNotType() {
-        assertThatThrownBy(() -> parseProgram("func f<each F>(_ r: record<repeat each F>, _ y: F) { }"))
+        assertThatThrownBy(() -> parseProgram("func f<each F>(_ r: record<repeat each F>, _ y: F) -> void { }"))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("a parameter pack is a type only where it is expanded, as in record<repeat each F>");
     }
@@ -320,7 +320,7 @@ class FrlIrPackParsingTest {
     @Test
     void parseProgramPackLoopCannotBreak() {
         assertThatThrownBy(() -> parseProgram("""
-                func f<each F>(_ r: record<repeat each F>) {
+                func f<each F>(_ r: record<repeat each F>) -> void {
                     for x in repeat each r {
                         break
                     }

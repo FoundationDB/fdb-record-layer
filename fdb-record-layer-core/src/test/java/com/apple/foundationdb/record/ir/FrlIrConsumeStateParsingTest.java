@@ -62,7 +62,7 @@ class FrlIrConsumeStateParsingTest {
     private static final String START = """
             extern func next(_ n: bigint) -> bigint
             func f(s: stream<int>, t: stream<int>, c: boolean, xs: [int]) -> stream<int> {
-                stream {
+                return stream {
             """;
 
     private static final String END = "\n    }\n}";
@@ -72,7 +72,7 @@ class FrlIrConsumeStateParsingTest {
         final IConsumeFragment consume = consume("""
                 extern func next(_ n: bigint) -> bigint
                 func f(s: stream<int>) -> stream<bigint> {
-                    stream {
+                    return stream {
                         consume s with n: bigint = 0 {
                             case .value(x):
                                 continue next(n)
@@ -99,7 +99,7 @@ class FrlIrConsumeStateParsingTest {
         final IConsumeFragment counting = consume("""
                 extern func add(_ a: bigint, _ b: int) -> bigint
                 func f(s: stream<int>) -> stream<bigint> {
-                    stream {
+                    return stream {
                         consume s with total = 0 {
                             case .value(x):
                                 continue add(total, x)
@@ -113,7 +113,7 @@ class FrlIrConsumeStateParsingTest {
         assertThat(counting.state()).contains(new IConsumeFragment.State("total", new ILiteralFragment(0L, BIGINT)));
         final IConsumeFragment flagging = consume("""
                 func f(s: stream<int>) -> stream<int> {
-                    stream {
+                    return stream {
                         consume s with seen = false {
                             case .value(x): yield x; continue true
                             case .end: if seen { } else { yield 0 }
@@ -130,7 +130,7 @@ class FrlIrConsumeStateParsingTest {
         // case, the state has the type int?
         final IConsumeFragment consume = consume("""
                 func f(s: stream<int>, a: int) -> stream<int?> {
-                    stream {
+                    return stream {
                         consume s with best: int? = a {
                             case .value(x):
                                 continue x
@@ -156,7 +156,7 @@ class FrlIrConsumeStateParsingTest {
                 typealias color = enum<RED = 0, GREEN = 1>
                 extern func next(_ n: bigint) -> bigint
                 func f(s: stream<int>, c: boolean, k: color) -> stream<int> {
-                    stream {
+                    return stream {
                         consume s with n: bigint = 0 {
                             case .value(x):
                                 if c {
@@ -226,7 +226,7 @@ class FrlIrConsumeStateParsingTest {
                     + "case .stopped(r): yield break r }" + END,
             START + "consume s with n: bigint = 0 { case .value(x): let u = stream { continue n }; continue n; "
                     + "case .stopped(r): yield break r }" + END,
-            "func g() {\n    continue 1\n}",
+            "func g() -> void {\n    continue 1\n}",
             "continue 1",
             // its value has the type of the state or a subtype of it
             START + "consume s with n: bigint = 0 { case .value(x): continue true; case .stopped(r): yield break r }"
@@ -249,8 +249,8 @@ class FrlIrConsumeStateParsingTest {
             // with and continue are keywords
             "let with = 1",
             "let continue = 1",
-            "func continue() { }",
-            "extern func with()",
+            "func continue() -> void { }",
+            "extern func with() -> void",
     })
     void parseProgramInvalidConsumeStateFails(@Nonnull final String text) {
         assertThatThrownBy(() -> parseProgram(text)).isInstanceOf(IllegalArgumentException.class);
@@ -263,7 +263,7 @@ class FrlIrConsumeStateParsingTest {
     private static IConsumeFragment consume(@Nonnull final String text) {
         final List<IStatementFragment> statements = parseProgram(text).statements();
         final IFunctionDefinitionFragment function = (IFunctionDefinitionFragment)statements.get(statements.size() - 1);
-        final IStreamBlockFragment stream = (IStreamBlockFragment)function.body().statements().get(0);
+        final IStreamBlockFragment stream = (IStreamBlockFragment)FrlIrParsing.returnedValue(function);
         return (IConsumeFragment)stream.body().statements().get(0);
     }
 }

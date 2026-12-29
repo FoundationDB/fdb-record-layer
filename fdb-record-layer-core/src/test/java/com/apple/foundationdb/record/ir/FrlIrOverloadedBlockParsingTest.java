@@ -61,7 +61,7 @@ class FrlIrOverloadedBlockParsingTest {
         final IProgramFragment program = parseProgram("""
                 overloaded func size<A>(_ a: A) {
                     extern variant <int> -> int
-                    variant <string> -> int { 1 }
+                    variant <string> -> int { return 1 }
                 }""");
         assertThat(program.statements()).singleElement().isInstanceOf(IOverloadedFunctionBlockFragment.class);
         final IOverloadedFunctionBlockFragment size = (IOverloadedFunctionBlockFragment)program.statements().get(0);
@@ -86,7 +86,7 @@ class FrlIrOverloadedBlockParsingTest {
                         let b: bigint = 1
                         return h(b)
                     }
-                    variant <bigint> -> bigint { x }
+                    variant <bigint> -> bigint { return x }
                 }
                 let y = h(1)""");
         final IOverloadedFunctionBlockFragment h = (IOverloadedFunctionBlockFragment)program.statements().get(0);
@@ -107,7 +107,7 @@ class FrlIrOverloadedBlockParsingTest {
                         let x: bigint = 1
                         return x + x
                     }
-                    variant <bigint, bigint> -> bigint { a }
+                    variant <bigint, bigint> -> bigint { return a }
                 }""");
         final IOverloadedFunctionBlockFragment add = (IOverloadedFunctionBlockFragment)program.statements().get(0);
         final IFunctionDefinitionFragment addOfInts = (IFunctionDefinitionFragment)add.variants().get(0);
@@ -125,7 +125,7 @@ class FrlIrOverloadedBlockParsingTest {
                         let b: bigint = 1
                         return h(b)
                     }
-                    variant <bigint> -> int { h(1) }
+                    variant <bigint> -> int { return h(1) }
                 }
                 let y = h(1)""");
         assertThatThrownBy(() -> Lowering.lower(program))
@@ -145,7 +145,7 @@ class FrlIrOverloadedBlockParsingTest {
                         }
                         return 0
                     }
-                    variant <int> -> int { 1 }
+                    variant <int> -> int { return 1 }
                 }
                 let k: int? = 5
                 let early = q(k)""");

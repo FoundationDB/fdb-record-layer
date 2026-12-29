@@ -76,7 +76,7 @@ module Sets {
     //     }
     func multiIntersection<T, K, R>(_ legs: [stream<T>], key: (T) -> K, reverse: boolean, result: ([T]) -> R)
             -> stream<R> {
-        merge(legs, key: key, reverse: reverse, end: .ANY_LEG) { entries in
+        return merge(legs, key: key, reverse: reverse, end: .ANY_LEG) { entries in
             if allPresent(entries) {
                 return result(presentValues(entries))
             }
@@ -88,21 +88,21 @@ module Sets {
     // the element of the first leg. It is the multi-intersection whose result is that element, as IntersectionCursor
     // returns the first of the elements that IntersectionMultiCursor returns.
     func intersection<T, K>(_ legs: [stream<T>], key: (T) -> K, reverse: boolean) -> stream<T> {
-        multiIntersection(legs, key: key, reverse: reverse) { values in values[0] }
+        return multiIntersection(legs, key: key, reverse: reverse) { values in values[0] }
     }
 
     // The union of RecordQueryUnionPlan, which UnionCursor runs: for each key that any leg has, the element of the
     // first leg that has it. So the union removes the duplicates across legs but not within a leg, and it stops when
     // any leg stops at a limit, as UnionCursor does. The merge ends when all legs end.
     func union<T, K>(_ legs: [stream<T>], key: (T) -> K, reverse: boolean) -> stream<T> {
-        merge(legs, key: key, reverse: reverse, end: .ALL_LEGS) { entries in firstPresent(entries) }
+        return merge(legs, key: key, reverse: reverse, end: .ALL_LEGS) { entries in firstPresent(entries) }
     }
 
     // The difference of the legs: for each key that the first leg has and no other leg has, the element of the first
     // leg, as SQL's EXCEPT ALL gives it. Cascades has no plan for it. The merge ends when the first leg ends, so the
     // other legs are not read to their end.
     func difference<T, K>(_ legs: [stream<T>], key: (T) -> K, reverse: boolean) -> stream<T> {
-        merge(legs, key: key, reverse: reverse, end: .FIRST_LEG) { entries in
+        return merge(legs, key: key, reverse: reverse, end: .FIRST_LEG) { entries in
             if let first = entries[0] {
                 if presentCount(entries) == 1 {
                     return first

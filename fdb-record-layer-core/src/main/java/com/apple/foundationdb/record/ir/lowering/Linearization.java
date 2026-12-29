@@ -49,13 +49,12 @@ import java.util.List;
 /**
  * Linearization, the second step of lowering: it gives each call a statement of its own, so that the order of the
  * statements is the order in which the calls run, as in the operations of MLIR. A call that is the whole expression
- * of a {@code let} or of an expression statement stays where it is. Every other call gets a {@code let} of its own
- * before its statement, and a reference to that {@code let} takes its place:
+ * of a {@code let}, of an expression statement, or of a return stays where it is. Every other call gets a {@code let}
+ * of its own before its statement, and a reference to that {@code let} takes its place:
  * <ul>
  *     <li>{@code let x = f(g(5), 3)} becomes {@code let #1 = g(5)} and {@code let x = f(#1, 3)};</li>
  *     <li>{@code for i in foo() { ... }} becomes {@code let #2 = foo()} and {@code for i in #2 { ... }}, and so for
- *     the expressions of an if, an if let, a switch, a consume, a yield, a yield break, a continue, and a
- *     return.</li>
+ *     the expressions of an if, an if let, a switch, a consume, a yield, a yield break, and a continue.</li>
  * </ul>
  * The order of the new statements is the order of evaluation: the callee of a call, then its arguments from left to
  * right, and then the call. FRL-IR evaluates each expression of a statement exactly once, when the statement runs, so
@@ -63,10 +62,11 @@ import java.util.List;
  * start with a written name, so no two variables have one name. Only calls move: the other expressions stay where they
  * are. The blocks of closures and stream blocks are linearized in their own statements.
  *
- * <p>The body of a closure that is one expression gives the value of the closure. If its calls get {@code let}s, the
- * body has more than one statement and no value any more, so its expression becomes the value of a return. If the
- * expression is a call, the call is the whole value of the return, and it does not get a {@code let}. If the callee of
- * that call is a closure expression, inlining can then replace the return, see {@link Inlining}.</p>
+ * <p>A function gives its value with a return. A call that is the whole value of a return does not get a
+ * {@code let}, so if the callee of the call is a closure expression, inlining can replace the return, see
+ * {@link Inlining}. The body of a closure that is one expression gives the value of the closure. If its calls get
+ * {@code let}s, the body has more than one statement and no value any more, so its expression becomes the value of a
+ * return, as in a function.</p>
  */
 final class Linearization extends FragmentRewriter {
     /**
@@ -143,6 +143,18 @@ final class Linearization extends FragmentRewriter {
                 ? rewriteChildrenOf(call)
                 : rewriteExpression(let.expression());
         return rebuildLet(let, expression);
+    }
+
+    /**
+     * Linearizes a return. A call that is the whole value of a return stays where it is, as in a {@code let}, so that
+     * inlining can replace the return if the callee is a closure expression.
+     */
+    @Nonnull
+    @Override
+    protected IStatementFragment rewriteReturn(@Nonnull final IReturnFragment aReturn) {
+        return aReturn.value().orElse(null) instanceof IFunctionCallFragment call
+                ? rebuildReturn(aReturn, rewriteChildrenOf(call))
+                : super.rewriteReturn(aReturn);
     }
 
     /**

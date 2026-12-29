@@ -74,8 +74,8 @@ class FrlIrFunctionIdentityParsingTest {
         final IProgramFragment program = parseProgram("""
                 package com.apple
                 module scan {
-                    func inc(_ x: int) -> int { x }
-                    func twice(_ x: int) -> int { inc(inc(x)) }
+                    func inc(_ x: int) -> int { return x }
+                    func twice(_ x: int) -> int { return inc(inc(x)) }
                 }
                 let y = scan.twice(1)""");
         final IFunctionReferenceFragment twice = callee(let(program, "y"));
@@ -101,9 +101,9 @@ class FrlIrFunctionIdentityParsingTest {
         final IProgramFragment program = parseProgram("""
                 package com.apple
                 module scan {
-                    func inc(_ x: int) -> int { x }
+                    func inc(_ x: int) -> int { return x }
                 }
-                func f(_ x: int) -> int { scan.inc(x) }""");
+                func f(_ x: int) -> int { return scan.inc(x) }""");
         final List<IStatementFragment> members = ((IModuleBlockFragment)program.statements().get(1)).members();
         assertThat(program.definitions().keySet())
                 .containsExactly(IFunctionIdentityFragment.of((IFunctionDefinitionFragment)members.get(0)));
@@ -113,7 +113,7 @@ class FrlIrFunctionIdentityParsingTest {
     void parseProgramReferenceToVariantOutsideModuleNamesOverloadedFunctionAndKey() {
         final IProgramFragment program = parseProgram("""
                 overloaded func size<A>(_ a: A) {
-                    variant <int> -> int { a }
+                    variant <int> -> int { return a }
                 }
                 let n = size(1)""");
         final IFunctionIdentityFragment identity = callee(let(program, "n")).identity().orElseThrow();
@@ -128,7 +128,7 @@ class FrlIrFunctionIdentityParsingTest {
     @Test
     void parseProgramReferenceToTemplateOutsideModuleNamesTemplateAndTypeArguments() {
         final IProgramFragment program = parseProgram(EQ + """
-                func same<T>(_ a: T, _ b: T) -> boolean { eq(a, b) }
+                func same<T>(_ a: T, _ b: T) -> boolean { return eq(a, b) }
                 let x = same(1, 2)
                 let z = same(3, 4)""");
         final IFunctionReferenceFragment x = callee(let(program, "x"));
@@ -180,13 +180,13 @@ class FrlIrFunctionIdentityParsingTest {
         final String text = """
                 package com.apple
                 module scan {
-                    func inc(_ x: int) -> int { x }
+                    func inc(_ x: int) -> int { return x }
                 }
                 """ + EQ + """
                 overloaded func size<A>(_ a: A) {
-                    variant <int> -> int { a }
+                    variant <int> -> int { return a }
                 }
-                func same<T>(_ a: T, _ b: T) -> boolean { eq(a, b) }
+                func same<T>(_ a: T, _ b: T) -> boolean { return eq(a, b) }
                 let n = scan.inc(size(1))
                 let x = same(1, 2)""";
         final IProgramFragment first = parseProgram(text);
@@ -266,7 +266,7 @@ class FrlIrFunctionIdentityParsingTest {
                     extern variant <int> -> int
                 }
                 func f() -> int {
-                    variant <bigint> -> int { 1 }
+                    variant <bigint> -> int { return 1 }
                     return q(5)
                 }"""))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -277,19 +277,19 @@ class FrlIrFunctionIdentityParsingTest {
             // the body of a function
             """
             func f() -> boolean {
-                func same<T>(_ a: T, _ b: T) -> boolean { eq(a, b) }
+                func same<T>(_ a: T, _ b: T) -> boolean { return eq(a, b) }
                 return same(1, 2)
             }""",
             // a block at the top level
             """
             let c = true
             if c {
-                func same<T>(_ a: T, _ b: T) -> boolean { eq(a, b) }
+                func same<T>(_ a: T, _ b: T) -> boolean { return eq(a, b) }
             }""",
             // a function with a parameter pack, which is always a template
             """
             func f() -> int {
-                func count<each F>(_ r: record<repeat each F>) -> int { 0 }
+                func count<each F>(_ r: record<repeat each F>) -> int { return 0 }
                 return 1
             }"""})
     void parseProgramTemplateInBlockFails(@Nonnull final String text) {
@@ -304,7 +304,7 @@ class FrlIrFunctionIdentityParsingTest {
         // contains its fragment: the program has no identity
         final IProgramFragment program = parseProgram("""
                 func f() -> int {
-                    func id<T>(_ x: T) -> T { x }
+                    func id<T>(_ x: T) -> T { return x }
                     return id(1)
                 }
                 let y = f()""");
@@ -317,7 +317,7 @@ class FrlIrFunctionIdentityParsingTest {
         // template only when the checker checks the template instance of outer for int
         final String outer = EQ + """
                 func outer<T>(_ x: T) -> boolean {
-                    func same<U>(_ a: U, _ b: U) -> boolean { eq(a, b) }
+                    func same<U>(_ a: U, _ b: U) -> boolean { return eq(a, b) }
                     return eq(x, x)
                 }
                 """;

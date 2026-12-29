@@ -42,7 +42,7 @@ module Streams {
     // state for the next element follows from x. See flatmap.
 
     func explode<T>(_ a: [T]) -> stream<T> {
-        stream {
+        return stream {
             for t in a {
                 yield t
             }
@@ -60,7 +60,7 @@ module Streams {
     // map gives the result of each element, as RecordQueryMapPlan does. Each result keeps the other parts of its
     // element, see withComputed.
     func map<T, R>(_ upstream: stream<T>, result: (T) -> R) -> stream<R> {
-        stream {
+        return stream {
             consume upstream {
                 case .value(next):
                     yield next.withComputed(result(next))
@@ -73,7 +73,7 @@ module Streams {
     // filter keeps the elements for which the predicate is true, as RecordQueryFilterPlan keeps the records that meet
     // its filter.
     func filter<T>(_ upstream: stream<T>, predicate: (T) -> boolean) -> stream<T> {
-        stream {
+        return stream {
             consume upstream {
                 case .value(next):
                     let isKept = predicate(next)
@@ -94,7 +94,7 @@ module Streams {
     // query result, the queried record and the primary key, as the narrowing by the token does.
     overloaded func typeFilter<A, B>(_ upstream: A, _ members: B) {
         variant<U, T> <stream<U>, tag<U, T>> -> stream<T> {
-            stream {
+            return stream {
                 consume upstream {
                     case .value(next):
                         if let member = next by members {
@@ -107,7 +107,7 @@ module Streams {
         }
 
         variant<U, S> <stream<U>, tags<U, S>> -> stream<S> {
-            stream {
+            return stream {
                 consume upstream {
                     case .value(next):
                         if let kept = next by members {
@@ -128,7 +128,7 @@ module Streams {
     // FlatMapPipelinedCursor drops them too if it has a check function. RecordQueryFlatMapPlan gives it none, so it
     // continues the old inner stream with the first outer element that it reads.
     func flatmap<T1, R>(_ outer: stream<T1>, innerProducer: (T1) -> stream<R>) -> stream<R> {
-        stream {
+        return stream {
             guarded consume outer {
                 case .value(nextOuter):
                     let inner = innerProducer(nextOuter)
@@ -174,7 +174,7 @@ module Streams {
     // instead. The consume is not guarded, because no result follows the yield in the case.
     func aggregate<T, K, P, R>(_ upstream: stream<T>, key: (T) -> K, partial: (T) -> P, combine: (P, P) -> P,
                                result: (K, P) -> R) -> stream<R> {
-        stream {
+        return stream {
             var group: record<key: K, state: P>? = null
             consume upstream {
                 case .value(next):
@@ -206,7 +206,7 @@ module Streams {
     // last statement of the case, and a continuation does not hold the element. The elements of the upstream are not
     // nullable, since T occurs as T?.
     func onEmpty<T>(_ upstream: stream<T>, value: () -> T?) -> stream<T?> {
-        stream {
+        return stream {
             var isEmpty = true
             consume upstream {
                 case .value(next):

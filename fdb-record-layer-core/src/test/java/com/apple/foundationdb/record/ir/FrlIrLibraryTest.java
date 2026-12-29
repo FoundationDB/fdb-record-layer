@@ -93,9 +93,9 @@ class FrlIrLibraryTest {
     void loadChecksFileAfterFilesWhoseModulesItImports() throws IOException {
         final FrlIrLibrary library = load(ImmutableMap.of(
                 "com/apple/A.frlir", "package com.apple\nimport com.apple.M\nmodule A {\n"
-                        + "    func f() -> int { M.g() }\n}",
+                        + "    func f() -> int { return M.g() }\n}",
                 "com/apple/M.frlir", "package com.apple\nimport com.apple.Z.*\nmodule M {\n"
-                        + "    func g() -> int { h() }\n}",
+                        + "    func g() -> int { return h() }\n}",
                 "com/apple/Z.frlir", "package com.apple\nmodule Z {\n    extern func h() -> int\n}"));
         // A imports M, and M imports Z, so the order of the paths is the reverse of the order of the check
         assertThat(library.programs().keySet())
@@ -108,14 +108,14 @@ class FrlIrLibraryTest {
         final FrlIrLibrary library = load(ImmutableMap.of(
                 "com/apple/Logic.frlir", LOGIC,
                 "com/other/Uses.frlir", "package com.other\nimport com.apple.Logic.*\n"
-                        + "func f() -> boolean { 1 < 2 }"));
+                        + "func f() -> boolean { return 1 < 2 }"));
         final List<IStatementFragment> logic = library.programs().get(Path.of("com/apple/Logic.frlir")).statements();
         final IFunctionFragment lt = (IFunctionFragment)((IModuleBlockFragment)logic.get(1)).members().get(0);
         final List<IStatementFragment> uses = library.programs().get(Path.of("com/other/Uses.frlir")).statements();
         // the import and the call refer to the module and the function of the other file
         assertThat(((IImportFragment)uses.get(1)).module()).isEqualTo(((IModuleBlockFragment)logic.get(1)).module());
         final IFunctionCallFragment call =
-                (IFunctionCallFragment)((IFunctionDefinitionFragment)uses.get(2)).body().statements().get(0);
+                (IFunctionCallFragment)FrlIrParsing.returnedValue((IFunctionDefinitionFragment)uses.get(2));
         assertThat(((IFunctionReferenceFragment)call.callee()).function().orElseThrow()).isEqualTo(lt);
     }
 
@@ -152,7 +152,7 @@ class FrlIrLibraryTest {
         final ImmutableMap<String, String> files = ImmutableMap.of(
                 "com/apple/Logic.frlir", LOGIC,
                 "com/other/Uses.frlir", "package com.other\n" + importStatement + "\n"
-                        + "func f() -> boolean { " + use + " }");
+                        + "func f() -> boolean { return " + use + " }");
         if (isValid) {
             assertThat(load(files).programs()).hasSize(2);
         } else {
@@ -172,7 +172,7 @@ class FrlIrLibraryTest {
     void loadNothingOfModuleOfOtherFileIsAvailableWithoutImport(@Nonnull final String use) {
         assertThatThrownBy(() -> load(ImmutableMap.of(
                 "com/apple/Logic.frlir", LOGIC,
-                "com/apple/Uses.frlir", "package com.apple\nfunc f() -> boolean { " + use + " }")))
+                "com/apple/Uses.frlir", "package com.apple\nfunc f() -> boolean { return " + use + " }")))
                 .isInstanceOf(FrlIrLibraryException.class);
     }
 
@@ -185,7 +185,8 @@ class FrlIrLibraryTest {
                 .hasMessage(message("com/apple/Uses.frlir", null, IMPORT_NAME));
         assertThatThrownBy(() -> load(ImmutableMap.of(
                 "com/apple/Logic.frlir", LOGIC,
-                "com/apple/Uses.frlir", "package com.apple\nimport com.apple.Logic.*\nfunc f() -> int { helper() }")))
+                "com/apple/Uses.frlir", "package com.apple\n"
+                        + "import com.apple.Logic.*\nfunc f() -> int { return helper() }")))
                 .isInstanceOf(FrlIrLibraryException.class);
     }
 
@@ -227,7 +228,7 @@ class FrlIrLibraryTest {
                 }
                 """;
         assertThatThrownBy(() -> load(ImmutableMap.of("com/apple/Logic.frlir",
-                eq + "func same<T>(_ a: T, _ b: T) -> boolean { Logic.eq(a, b) }")))
+                eq + "func same<T>(_ a: T, _ b: T) -> boolean { return Logic.eq(a, b) }")))
                 .hasMessage(message("com/apple/Logic.frlir", null, FUNCTION_OUTSIDE_MODULE));
         // in a module, both are allowed, and so is a generic function outside a module that is not a template
         final FrlIrLibrary library = load(ImmutableMap.of("com/apple/Logic.frlir", """
@@ -236,9 +237,9 @@ class FrlIrLibraryTest {
                     overloaded func eq<A, B>(_ a: A, _ b: B) {
                         extern variant <int, int> -> boolean
                     }
-                    func same<T>(_ a: T, _ b: T) -> boolean { eq(a, b) }
+                    func same<T>(_ a: T, _ b: T) -> boolean { return eq(a, b) }
                 }
-                func id<T>(_ x: T) -> T { x }
+                func id<T>(_ x: T) -> T { return x }
                 """));
         assertThat(library.programs()).hasSize(1);
     }
@@ -298,7 +299,7 @@ class FrlIrLibraryTest {
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "let x = 1",
-            "func f() { }\\nf()",
+            "func f() -> void { }\\nf()",
             "stream {\\n    yield 1\\n}",
     })
     void loadFileWithStatementThatIsNoDeclarationFails(@Nonnull final String statement) {
@@ -364,8 +365,8 @@ class FrlIrLibraryTest {
         final FrlIrLibrary library = load(ImmutableMap.of("com/apple/Util.frlir", """
                 package com.apple
                 module Util {
-                    func inc(_ x: int) -> int { x }
-                    func twice(_ x: int) -> int { inc(inc(x)) }
+                    func inc(_ x: int) -> int { return x }
+                    func twice(_ x: int) -> int { return inc(inc(x)) }
                 }"""));
         final Path scripts = write("scripts", ImmutableMap.of("com/apple/run/Uses.frlir", """
                 package com.apple.run

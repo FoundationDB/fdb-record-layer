@@ -98,9 +98,11 @@ class FrlIrProgramParsingTest {
                 // a program is a sequence of statements, separated as in a block
                 Arguments.of("", new IProgramFragment(ImmutableList.of())),
                 Arguments.of("\n\n;\n", new IProgramFragment(ImmutableList.of())),
-                Arguments.of("func a() { }", new IProgramFragment(ImmutableList.of(a))),
-                Arguments.of("func a() { }; func b() { }", new IProgramFragment(ImmutableList.of(a, b))),
-                Arguments.of("\nfunc a() { }\n\nfunc b() { }\n", new IProgramFragment(ImmutableList.of(a, b))));
+                Arguments.of("func a() -> void { }", new IProgramFragment(ImmutableList.of(a))),
+                Arguments.of("func a() -> void { }; func b() -> void { }",
+                        new IProgramFragment(ImmutableList.of(a, b))),
+                Arguments.of("\nfunc a() -> void { }\n\nfunc b() -> void { }\n",
+                        new IProgramFragment(ImmutableList.of(a, b))));
     }
 
     @ParameterizedTest
@@ -112,9 +114,9 @@ class FrlIrProgramParsingTest {
     @ParameterizedTest
     @ValueSource(strings = {
             // statements on one line need a semicolon between them
-            "func a() { } func b() { }",
+            "func a() -> void { } func b() -> void { }",
             // a type parameter is in scope only within its function
-            "func a<T>() { }\nfunc b(x: T) { }",
+            "func a<T>() -> void { }\nfunc b(x: T) -> void { }",
     })
     void parseProgramInvalidProgramFails(@Nonnull final String text) {
         assertThatThrownBy(() -> parseProgram(text)).isInstanceOf(IllegalArgumentException.class);
@@ -124,36 +126,40 @@ class FrlIrProgramParsingTest {
     static Stream<Arguments> validFunctionDefinitions() {
         return Stream.of(
                 // the value of the body is the result; the result type is the context of the last expression
-                Arguments.of("func f(x: int, y: string?) -> bigint { 7 }", new IFunctionDefinitionFragment("f",
+                Arguments.of("func f(x: int, y: string?) -> bigint { return 7 }", new IFunctionDefinitionFragment("f",
                         ImmutableList.of(), ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", INT),
                                 new IFunctionDefinitionFragment.Parameter("y", STRING.withNullability(true))),
-                        BIGINT, new ICheckedBlockFragment(ImmutableList.of(new ILiteralFragment(7L, BIGINT))))),
+                        BIGINT, new ICheckedBlockFragment(ImmutableList.of(
+                                new IReturnFragment(new ILiteralFragment(7L, BIGINT)))))),
                 // a trailing semicolon does not drop the value
-                Arguments.of("func f() -> int { 42; }", new IFunctionDefinitionFragment("f", ImmutableList.of(),
+                Arguments.of("func f() -> int { return 42; }", new IFunctionDefinitionFragment("f", ImmutableList.of(),
                         ImmutableList.of(), INT,
-                        new ICheckedBlockFragment(ImmutableList.of(new ILiteralFragment(42, INT))))),
+                        new ICheckedBlockFragment(ImmutableList.of(
+                                new IReturnFragment(new ILiteralFragment(42, INT)))))),
                 // without a result type, a function returns void, and a value of its body is discarded
-                Arguments.of("func g() { }", new IFunctionDefinitionFragment("g", ImmutableList.of(),
+                Arguments.of("func g() -> void { }", new IFunctionDefinitionFragment("g", ImmutableList.of(),
                         ImmutableList.of(), VOID, EMPTY_BLOCK)),
                 Arguments.of("func g() -> () { }", new IFunctionDefinitionFragment("g", ImmutableList.of(),
                         ImmutableList.of(), VOID, EMPTY_BLOCK)),
-                Arguments.of("func g() { 42 }", new IFunctionDefinitionFragment("g", ImmutableList.of(),
+                Arguments.of("func g() -> void { 42 }", new IFunctionDefinitionFragment("g", ImmutableList.of(),
                         ImmutableList.of(), VOID,
                         new ICheckedBlockFragment(ImmutableList.of(new ILiteralFragment(42, INT))))),
                 // a result of a function type: `->` groups to the right, and the closure takes its types from it
-                Arguments.of("func adder(x: int) -> (int) -> int { { y in x } }", new IFunctionDefinitionFragment(
-                        "adder", ImmutableList.of(),
-                        ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", INT)),
-                        new IFunctionType(false, ImmutableList.of(INT), INT),
-                        new ICheckedBlockFragment(ImmutableList.of(new IClosureFragment(
-                                ImmutableList.of(new IClosureFragment.Parameter("y", INT)), INT,
-                                new ICheckedBlockFragment(
-                                        ImmutableList.of(new IVariableReferenceFragment("x", INT)))))))),
+                Arguments.of("func adder(x: int) -> (int) -> int { return { y in x } }",
+                        new IFunctionDefinitionFragment("adder", ImmutableList.of(),
+                                ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", INT)),
+                                new IFunctionType(false, ImmutableList.of(INT), INT),
+                                new ICheckedBlockFragment(ImmutableList.of(new IReturnFragment(new IClosureFragment(
+                                        ImmutableList.of(new IClosureFragment.Parameter("y", INT)), INT,
+                                        new ICheckedBlockFragment(
+                                                ImmutableList.of(new IVariableReferenceFragment("x", INT))))))))),
                 // generic functions: type parameters are types within the signature
-                Arguments.of("func id<T>(x: T) -> T { x }", new IFunctionDefinitionFragment("id", ImmutableList.of(T),
-                        ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", T)), T,
-                        new ICheckedBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x", T))))),
-                Arguments.of("func map<T, U>(xs: [T], f: (T) -> U?, ys: [U?]) -> [U?] { ys }",
+                Arguments.of("func id<T>(x: T) -> T { return x }",
+                        new IFunctionDefinitionFragment("id", ImmutableList.of(T),
+                                ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", T)), T,
+                                new ICheckedBlockFragment(ImmutableList.of(
+                                        new IReturnFragment(new IVariableReferenceFragment("x", T)))))),
+                Arguments.of("func map<T, U>(xs: [T], f: (T) -> U?, ys: [U?]) -> [U?] { return ys }",
                         new IFunctionDefinitionFragment("map", ImmutableList.of(T, U),
                                 ImmutableList.of(
                                         new IFunctionDefinitionFragment.Parameter("xs", new IArrayType(false, T)),
@@ -162,11 +168,14 @@ class FrlIrProgramParsingTest {
                                         new IFunctionDefinitionFragment.Parameter("ys",
                                                 new IArrayType(false, U.withNullability(true)))),
                                 new IArrayType(false, U.withNullability(true)),
-                                new ICheckedBlockFragment(ImmutableList.of(new IVariableReferenceFragment("ys",
-                                        new IArrayType(false, U.withNullability(true))))))),
+                                new ICheckedBlockFragment(ImmutableList.of(
+                                        new IReturnFragment(new IVariableReferenceFragment("ys",
+                                                new IArrayType(false, U.withNullability(true)))))))),
                 // names between backticks
-                Arguments.of("func `in`(`func`: int) { }", new IFunctionDefinitionFragment("in", ImmutableList.of(),
-                        ImmutableList.of(new IFunctionDefinitionFragment.Parameter("func", INT)), VOID, EMPTY_BLOCK)));
+                Arguments.of("func `in`(`func`: int) -> void { }",
+                        new IFunctionDefinitionFragment("in", ImmutableList.of(),
+                                ImmutableList.of(new IFunctionDefinitionFragment.Parameter("func", INT)), VOID,
+                                EMPTY_BLOCK)));
     }
 
     @ParameterizedTest
@@ -178,27 +187,73 @@ class FrlIrProgramParsingTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "func (x: int) { }",              // no name
-            "func f<>(x: int) { }",           // no type parameters between the angle brackets
-            "func f(x) { }",                  // a parameter of a function definition states its type
-            "func f(x: int) -> { }",          // an arrow needs a result type
-            "func f(x: int): int { x }",      // the result type follows an arrow, not a colon
-            "func f(x: int)",                 // no block
-            "func f(x: T) { }",               // T is not a type parameter of f
-            "func f<T>(x: U) -> T { }",       // nor is U
-            "func f<T, T>(x: T) { }",         // type parameters have distinct names
-            "f(x: int) { }",                  // no func keyword
-            "func f(x: void) { }",            // void is only a result type
-            // the body of a function whose result type is not void ends with a value of that type
+            "func (x: int) -> void { }",              // no name
+            "func f<>(x: int) -> void { }",           // no type parameters between the angle brackets
+            "func f(x) -> void { }",                  // a parameter of a function definition states its type
+            "func f(x: int) -> { }",                  // an arrow needs a result type
+            "func f(x: int): int { return x }",       // the result type follows an arrow, not a colon
+            "func f(x: int) -> void",                 // no block
+            "func f(x: T) -> void { }",               // T is not a type parameter of f
+            "func f<T>(x: U) -> T { }",               // nor is U
+            "func f<T, T>(x: T) -> void { }",         // type parameters have distinct names
+            "f(x: int) -> void { }",                  // no func keyword
+            "func f(x: void) -> void { }",            // void is only a result type
+            // the body of a function whose result type is not void returns a value of that type on every path
             "func f() -> int { }",
             "func f() -> int { let x = 1 }",
-            "func f() -> int { \"a\" }",
-            "func f() -> int { func g() { } }",
+            "func f() -> int { return \"a\" }",
+            "func f() -> int { func g() -> void { } }",
             "func f() -> int { extern func g() -> int }",
-            "func g() -> int? { 42 }\nfunc f() -> int { g() }",  // an int? is not a subtype of an int
+            "func g() -> int? { return 42 }\nfunc f() -> int { return g() }",  // an int? is not a subtype of an int
     })
     void parseProgramInvalidFunctionDefinitionFails(@Nonnull final String text) {
         assertThatThrownBy(() -> parseProgram(text)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "func f(x: int) { }",
+            "extern func f(x: int)",
+            "overloaded func add<A>(a: A) {\n    variant <int> { }\n}",
+            "overloaded func add<A>(a: A) {\n    extern variant <int>\n}",
+            "module scan {\n    func f() { }\n}",
+            "func f() -> void {\n    func g() { }\n}",
+    })
+    void parseProgramFunctionWithoutResultTypeFails(@Nonnull final String text) {
+        // each function and each variant states its result type, also a function without a value: -> void
+        assertThatThrownBy(() -> parseProgram(text))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("a function and a variant state their result type, and -> void if they give no value");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "func f(x: int) -> int { x }",
+            "func f() -> stream<int> { stream { yield 1 } }",
+            "func f<T>(x: T) -> T { x }",
+            "extern func eq<T>(_ a: T, _ b: T) -> boolean\nfunc same<T>(a: T, b: T) -> boolean { eq(a, b) }",
+            "overloaded func add<A>(a: A) {\n    variant <int> -> int { a }\n}",
+            "module scan {\n    func f() -> int { 1 }\n}",
+            "func f() -> void {\n    func g() -> int { 1 }\n}",
+    })
+    void parseProgramValueWithoutReturnFails(@Nonnull final String text) {
+        // a function gives its value only with return, also if its body is a single expression: an ordinary
+        // function, a generic function, a template, a variant, a member of a module, and a nested function
+        assertThatThrownBy(() -> parseProgram(text))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("a function gives its value with return, also if its body is a single expression");
+    }
+
+    @Test
+    void parseProgramVoidFunctionAndClosureKeepSingleExpression() {
+        // a function without a value discards the value of a single expression, and a closure gives it as its value
+        final List<IStatementFragment> statements = parseProgram("""
+                func f() -> void { 1 }
+                let g = { () -> int in 2 }""").statements();
+        assertThat(((IFunctionDefinitionFragment)statements.get(0)).body().statements())
+                .containsExactly(new ILiteralFragment(1, INT));
+        assertThat(((IClosureFragment)((ILetFragment)statements.get(1)).expression()).body().statements())
+                .containsExactly(new ILiteralFragment(2, INT));
     }
 
     @Nonnull
@@ -207,9 +262,10 @@ class FrlIrProgramParsingTest {
                 Arguments.of("extern func f(x: int) -> bigint", new IFunctionDeclarationFragment("f",
                         ImmutableList.of(), ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", INT)),
                         BIGINT)),
-                // without a result type, a declared function returns void
-                Arguments.of("extern func g<T>(x: T)", new IFunctionDeclarationFragment("g", ImmutableList.of(T),
-                        ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", T)), VOID)),
+                // a declared function without a value states void as its result type
+                Arguments.of("extern func g<T>(x: T) -> void",
+                        new IFunctionDeclarationFragment("g", ImmutableList.of(T),
+                                ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", T)), VOID)),
                 // a declaration can be split across lines wherever it cannot end
                 Arguments.of("extern\nfunc\nh(\n    x: int,\n    y: int\n) -> (int) -> int",
                         new IFunctionDeclarationFragment("h", ImmutableList.of(),
@@ -242,11 +298,12 @@ class FrlIrProgramParsingTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "extern func f(x: int): int",              // the result type follows an arrow, not a colon
-            "extern func f() { }",                     // a declaration has no body
-            "extern f(x: int)",                        // no func keyword
-            "extern func f(x: int, x: int)",           // the parameters have distinct names
-            "extern func f(x: void)",                  // void is only a result type
-            "extern func f()\nextern func f()",        // there is no overloading
+            "extern func f() -> void { }",             // a declaration has no body
+            "extern f(x: int) -> void",                // no func keyword
+            "extern func f(x: int, x: int) -> void",   // the parameters have distinct names
+            "extern func f(x: void) -> void",          // void is only a result type
+            "extern func f() -> void\n"
+                    + "extern func f() -> void",       // there is no overloading
     })
     void parseProgramInvalidFunctionDeclarationFails(@Nonnull final String text) {
         assertThatThrownBy(() -> parseProgram(text)).isInstanceOf(IllegalArgumentException.class);
@@ -270,8 +327,8 @@ class FrlIrProgramParsingTest {
     @MethodSource("parametersWithLabels")
     void parseProgramParameterHasLabel(@Nonnull final String parameter,
                                        @Nonnull final IFunctionDefinitionFragment.Parameter expected) {
-        final IFunctionDeclarationFragment f =
-                (IFunctionDeclarationFragment)parseProgram("extern func f(" + parameter + ")").statements().get(0);
+        final IFunctionDeclarationFragment f = (IFunctionDeclarationFragment)parseProgram(
+                "extern func f(" + parameter + ") -> void").statements().get(0);
         assertThat(f.parameters()).containsExactly(expected);
     }
 
@@ -280,7 +337,7 @@ class FrlIrProgramParsingTest {
         final IProgramFragment program = parseProgram("""
                 extern func range<K>(closed: K, open: K) -> bigint
                 extern func inc(_ x: int) -> int
-                func move(to x: int) -> int { x }
+                func move(to x: int) -> int { return x }
                 let r = range(closed: 1, open: 2)
                 let i = inc(1)
                 let m = move(
@@ -291,7 +348,8 @@ class FrlIrProgramParsingTest {
         final IFunctionDeclarationFragment inc = (IFunctionDeclarationFragment)program.statements().get(1);
         final IFunctionDefinitionFragment move = (IFunctionDefinitionFragment)program.statements().get(2);
         // the body of move uses the name x of its parameter, and the calls do not record the labels
-        assertThat(move.body().statements()).containsExactly(new IVariableReferenceFragment("x", INT));
+        assertThat(move.body().statements())
+                .containsExactly(new IReturnFragment(new IVariableReferenceFragment("x", INT)));
         assertThat(program.statements().subList(3, 6)).containsExactly(
                 new ILetFragment("r", new IFunctionCallFragment(new IFunctionReferenceFragment(range,
                         ImmutableList.of(INT), new IFunctionType(false, ImmutableList.of(INT, INT), BIGINT)),
@@ -307,15 +365,15 @@ class FrlIrProgramParsingTest {
     @ParameterizedTest
     @ValueSource(strings = {
             // a call writes the label of each parameter, in the order of the parameters
-            "extern func f(x: int)\nf(1)",
-            "extern func f(x: int)\nf(y: 1)",
-            "extern func f(x: int, y: int)\nf(y: 1, x: 2)",
-            "extern func f(to x: int)\nf(x: 1)",
+            "extern func f(x: int) -> void\nf(1)",
+            "extern func f(x: int) -> void\nf(y: 1)",
+            "extern func f(x: int, y: int) -> void\nf(y: 1, x: 2)",
+            "extern func f(to x: int) -> void\nf(x: 1)",
             // and no label for a parameter without a label, also not _
-            "extern func f(_ x: int)\nf(x: 1)",
-            "extern func f(_ x: int)\nf(_: 1)",
+            "extern func f(_ x: int) -> void\nf(x: 1)",
+            "extern func f(_ x: int) -> void\nf(_: 1)",
             // the label is not a name in the body
-            "func f(to x: int) -> int { to }",
+            "func f(to x: int) -> int { return to }",
             // a dot call writes the labels of the parameters after the first one
             "extern func f(x: int, y: int) -> int\nlet e = 1.f(2)",
             // a function value has no labels, because a function type has none
@@ -324,9 +382,9 @@ class FrlIrProgramParsingTest {
             // a closure parameter has no label
             "let e: (int) -> int = { (to x: int) in x }",
             // two functions of a name in one scope differ in their labels
-            "extern func f(x: int)\nextern func f(x: bigint)",
+            "extern func f(x: int) -> void\nextern func f(x: bigint) -> void",
             // the parameters still have distinct names
-            "extern func f(a x: int, b x: int)",
+            "extern func f(a x: int, b x: int) -> void",
     })
     void parseProgramInvalidLabelFails(@Nonnull final String text) {
         assertThatThrownBy(() -> parseProgram(text)).isInstanceOf(IllegalArgumentException.class);
@@ -338,21 +396,27 @@ class FrlIrProgramParsingTest {
         final IFunctionDefinitionFragment b = function("b");
         return Stream.of(
                 // statements on one line are separated by semicolons, statements on separate lines by line breaks
-                Arguments.of("func outer() { func a() { }; func b() { } }", function("outer", ImmutableList.of(a, b))),
-                Arguments.of("func outer() {\n    func a() { }\n    func b() { }\n}", function("outer", ImmutableList.of(a, b))),
-                Arguments.of("func outer() {\n    func a() { }; func b() { }\n}", function("outer", ImmutableList.of(a, b))),
-                Arguments.of("func outer() {\r\n    func a() { }\r\n    func b() { }\r\n}", function("outer", ImmutableList.of(a, b))),
+                Arguments.of("func outer() -> void { func a() -> void { }; func b() -> void { } }",
+                        function("outer", ImmutableList.of(a, b))),
+                Arguments.of("func outer() -> void {\n    func a() -> void { }\n    func b() -> void { }\n}",
+                        function("outer", ImmutableList.of(a, b))),
+                Arguments.of("func outer() -> void {\n    func a() -> void { }; func b() -> void { }\n}",
+                        function("outer", ImmutableList.of(a, b))),
+                Arguments.of("func outer() -> void {\r\n    func a() -> void { }\r\n    func b() -> void { }\r\n}",
+                        function("outer", ImmutableList.of(a, b))),
                 // a semicolon after a statement, blank lines, and repeated semicolons are allowed
-                Arguments.of("func outer() { func a() { }; }", function("outer", ImmutableList.of(a))),
-                Arguments.of("func outer() {\n\n    ;; func a() { };\n\n    func b() { }\n\n}", function("outer", ImmutableList.of(a, b))),
+                Arguments.of("func outer() -> void { func a() -> void { }; }", function("outer", ImmutableList.of(a))),
+                Arguments.of("func outer() -> void {\n\n    ;; func a() -> void { };\n\n    func b() -> void { }\n\n}",
+                        function("outer", ImmutableList.of(a, b))),
                 // the line break after a line comment still separates statements
-                Arguments.of("func outer() {\n    func a() { } // the first\n    func b() { }\n}",
+                Arguments.of("func outer() -> void {\n"
+                        + "    func a() -> void { } // the first\n    func b() -> void { }\n}",
                         function("outer", ImmutableList.of(a, b))),
                 // statements nest
-                Arguments.of("func outer() {\n    func a() {\n        func b() { }\n    }\n}",
+                Arguments.of("func outer() -> void {\n    func a() -> void {\n        func b() -> void { }\n    }\n}",
                         function("outer", ImmutableList.of(function("a", ImmutableList.of(b))))),
                 // a closure on its own is a statement, as every expression is
-                Arguments.of("func outer() { { } }", function("outer",
+                Arguments.of("func outer() -> void { { } }", function("outer",
                         ImmutableList.of(new IClosureFragment(ImmutableList.of(), VOID, EMPTY_BLOCK)))));
     }
 
@@ -370,7 +434,7 @@ class FrlIrProgramParsingTest {
                        y: int)
                     -> int
                 {
-                    x
+                    return x
                 }
                 func d<
                     T
@@ -379,12 +443,13 @@ class FrlIrProgramParsingTest {
                         id(1): bigint,
                         name: string?
                     >
-                ) { }""");
+                ) -> void { }""");
         assertThat(program.statements()).containsExactly(
                 new IFunctionDefinitionFragment("c", ImmutableList.of(),
                         ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", INT),
                                 new IFunctionDefinitionFragment.Parameter("y", INT)),
-                        INT, new ICheckedBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x", INT)))),
+                        INT, new ICheckedBlockFragment(ImmutableList.of(
+                                new IReturnFragment(new IVariableReferenceFragment("x", INT))))),
                 new IFunctionDefinitionFragment("d", ImmutableList.of(T),
                         ImmutableList.of(new IFunctionDefinitionFragment.Parameter("xs",
                                 new IRecordType(false, ImmutableList.of(
@@ -396,8 +461,8 @@ class FrlIrProgramParsingTest {
     @Test
     void parseProgramNestedFunctionSeesEnclosingTypeParameters() {
         final IProgramFragment program = parseProgram("""
-                func outer<T>(x: T) {
-                    func inner<U>(y: U, z: [T]) -> [T] { z }
+                func outer<T>(x: T) -> void {
+                    func inner<U>(y: U, z: [T]) -> [T] { return z }
                 }""");
         final IArrayType arrayOfT = new IArrayType(false, T);
         assertThat(program.statements()).containsExactly(
@@ -407,17 +472,17 @@ class FrlIrProgramParsingTest {
                                 ImmutableList.of(U), ImmutableList.of(new IFunctionDefinitionFragment.Parameter("y", U),
                                         new IFunctionDefinitionFragment.Parameter("z", arrayOfT)), arrayOfT,
                                 new ICheckedBlockFragment(ImmutableList.of(
-                                        new IVariableReferenceFragment("z", arrayOfT))))))));
+                                        new IReturnFragment(new IVariableReferenceFragment("z", arrayOfT)))))))));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {
             // statements on one line need a semicolon between them
-            "func outer() { func a() { } func b() { } }",
+            "func outer() -> void { func a() -> void { } func b() -> void { } }",
             // a type parameter is in scope only within its function
-            "func outer() { func a<U>() { }; func b(x: U) { } }",
+            "func outer() -> void { func a<U>() -> void { }; func b(x: U) -> void { } }",
             // the `?` of a nullable type stays on the line of its type
-            "func f(x: int\n?) { }",
+            "func f(x: int\n?) -> void { }",
     })
     void parseProgramInvalidBlockFails(@Nonnull final String text) {
         assertThatThrownBy(() -> parseProgram(text)).isInstanceOf(IllegalArgumentException.class);
@@ -427,16 +492,17 @@ class FrlIrProgramParsingTest {
     static Stream<Arguments> validStreamFunctions() {
         final IStreamType streamOfInt = new IStreamType(INT);
         final IFunctionDefinitionFragment one = new IFunctionDefinitionFragment("one", ImmutableList.of(),
-                ImmutableList.of(), INT, new ICheckedBlockFragment(ImmutableList.of(new ILiteralFragment(1, INT))));
+                ImmutableList.of(), INT, new ICheckedBlockFragment(ImmutableList.of(
+                        new IReturnFragment(new ILiteralFragment(1, INT)))));
         return Stream.of(
                 // a function returns the stream that its stream block constructs; the result type of the function is
                 // the context of the stream block, and so of the values that the block yields
-                Arguments.of("func numbers() -> stream<bigint> {\n    stream {\n        yield 1\n"
+                Arguments.of("func numbers() -> stream<bigint> {\n    return stream {\n        yield 1\n"
                                 + "        yield 2\n    }\n}",
-                        function("numbers", new IStreamType(BIGINT), ImmutableList.of(new IStreamBlockFragment(BIGINT,
-                                new ICheckedBlockFragment(ImmutableList.of(
+                        function("numbers", new IStreamType(BIGINT), ImmutableList.of(new IReturnFragment(
+                                new IStreamBlockFragment(BIGINT, new ICheckedBlockFragment(ImmutableList.of(
                                         new IYieldFragment(new ILiteralFragment(1L, BIGINT)),
-                                        new IYieldFragment(new ILiteralFragment(2L, BIGINT)))))))),
+                                        new IYieldFragment(new ILiteralFragment(2L, BIGINT))))))))),
                 // the code before the stream block runs when the function is called, and the block sees its variables;
                 // a body of more than one statement returns the stream with a return
                 Arguments.of("func twice<T>(x: T) -> stream<T> {\n    let y = x\n"
@@ -451,25 +517,28 @@ class FrlIrProgramParsingTest {
                                                         new IYieldFragment(new IVariableReferenceFragment("y",
                                                                 T)))))))))),
                 // a yield can be split across lines after its keyword
-                Arguments.of("func numbers() -> stream<int> {\n    stream {\n        yield\n            1\n    }\n}",
-                        function("numbers", streamOfInt, ImmutableList.of(new IStreamBlockFragment(INT,
-                                new ICheckedBlockFragment(ImmutableList.of(
-                                        new IYieldFragment(new ILiteralFragment(1, INT)))))))),
+                Arguments.of("func numbers() -> stream<int> {\n"
+                        + "    return stream {\n        yield\n            1\n    }\n}",
+                        function("numbers", streamOfInt, ImmutableList.of(new IReturnFragment(
+                                new IStreamBlockFragment(INT, new ICheckedBlockFragment(ImmutableList.of(
+                                        new IYieldFragment(new ILiteralFragment(1, INT))))))))),
                 // a function in a stream block can compute what the block yields
-                Arguments.of("func numbers() -> stream<int> {\n    stream {\n        func one() -> int { 1 }\n"
+                Arguments.of("func numbers() -> stream<int> {\n"
+                        + "    return stream {\n        func one() -> int { return 1 }\n"
                                 + "        yield one()\n    }\n}",
-                        function("numbers", streamOfInt, ImmutableList.of(new IStreamBlockFragment(INT,
-                                new ICheckedBlockFragment(ImmutableList.of(one,
+                        function("numbers", streamOfInt, ImmutableList.of(new IReturnFragment(
+                                new IStreamBlockFragment(INT, new ICheckedBlockFragment(ImmutableList.of(one,
                                         new IYieldFragment(new IFunctionCallFragment(
                                                 new IFunctionReferenceFragment(one, ImmutableList.of(), one.type()),
-                                                ImmutableList.of())))))))),
+                                                ImmutableList.of()))))))))),
                 // a closure can return a stream block
-                Arguments.of("func numbers() -> () -> stream<int> { { stream { yield 1 } } }", function("numbers",
-                        new IFunctionType(false, ImmutableList.of(), streamOfInt),
-                        ImmutableList.of(new IClosureFragment(ImmutableList.of(), streamOfInt,
-                                new ICheckedBlockFragment(ImmutableList.of(new IStreamBlockFragment(INT,
-                                        new ICheckedBlockFragment(ImmutableList.of(
-                                                new IYieldFragment(new ILiteralFragment(1, INT))))))))))));
+                Arguments.of("func numbers() -> () -> stream<int> { return { stream { yield 1 } } }",
+                        function("numbers", new IFunctionType(false, ImmutableList.of(), streamOfInt),
+                                ImmutableList.of(new IReturnFragment(new IClosureFragment(ImmutableList.of(),
+                                        streamOfInt, new ICheckedBlockFragment(ImmutableList.of(
+                                                new IStreamBlockFragment(INT, new ICheckedBlockFragment(
+                                                        ImmutableList.of(new IYieldFragment(
+                                                                new ILiteralFragment(1, INT)))))))))))));
     }
 
     @ParameterizedTest
@@ -484,24 +553,25 @@ class FrlIrProgramParsingTest {
             // a yield is a statement of a stream block
             "yield 1",
             "func f() -> stream<int> { yield 1 }",
-            "func f() { yield 1 }",
+            "func f() -> void { yield 1 }",
             "let e = { yield 1 }",
             // also within a stream block, a function or a closure cannot yield, since it can be called when the block
             // is not running
-            "func f() -> stream<int> {\n    stream {\n        func g() { yield 1 }\n        yield 2\n    }\n}",
-            "extern func each(f: () -> void)\nfunc f() -> stream<int> {\n    stream {\n"
+            "func f() -> stream<int> {\n"
+                    + "    return stream {\n        func g() -> void { yield 1 }\n        yield 2\n    }\n}",
+            "extern func each(f: () -> void) -> void\nfunc f() -> stream<int> {\n    return stream {\n"
                     + "        each { yield 1 }\n    }\n}",
             // a yield is a statement with one value
             "let e = stream { yield }",
             "let e = stream { yield 1, 2 }",
             "let e = stream { let x = yield 1 }",
-            "extern func g(x: int)\nlet e = stream { g(yield 1) }",
+            "extern func g(x: int) -> void\nlet e = stream { g(yield 1) }",
             "let e = stream { yield 1 yield 2 }",           // statements on one line need a semicolon between them
             // a stream block has no parameters: the yields add to its stream
             "let e = stream { downStream in yield 1 }",
             // the function returns the stream, so its result type must be the type of the stream
-            "func f() -> int {\n    stream {\n        yield 1\n    }\n}",
-            "func f() -> stream<int> {\n    stream {\n        yield \"a\"\n    }\n}",
+            "func f() -> int {\n    return stream {\n        yield 1\n    }\n}",
+            "func f() -> stream<int> {\n    return stream {\n        yield \"a\"\n    }\n}",
     })
     void parseProgramInvalidYieldFails(@Nonnull final String text) {
         assertThatThrownBy(() -> parseProgram(text)).isInstanceOf(IllegalArgumentException.class);
@@ -543,8 +613,8 @@ class FrlIrProgramParsingTest {
                                 IRecordConstructorFragment.Field.unnamedOf(new ILiteralFragment(null,
                                         STRING.withNullability(true)))))))),
                 // a function whose result type is void returns without a value, also early
-                Arguments.of("func f() { return }", ImmutableList.of(returnNothing)),
-                Arguments.of("extern func g()\nfunc f(c: boolean) {\n    if c { return }\n    g()\n}",
+                Arguments.of("func f() -> void { return }", ImmutableList.of(returnNothing)),
+                Arguments.of("extern func g() -> void\nfunc f(c: boolean) -> void {\n    if c { return }\n    g()\n}",
                         ImmutableList.of(new IIfFragment(c, block(ImmutableList.of(returnNothing)), null),
                                 new IFunctionCallFragment(new IFunctionReferenceFragment(g, ImmutableList.of(),
                                         g.type()), ImmutableList.of()))),
@@ -555,11 +625,11 @@ class FrlIrProgramParsingTest {
                                         block(ImmutableList.of(new IReturnFragment(x))))),
                                 new IReturnFragment(new ILiteralFragment("a", STRING)))),
                 // a function in a stream block can return
-                Arguments.of("func f() -> stream<int> {\n    stream {\n        func one() -> int { return 1 }\n"
+                Arguments.of("func f() -> stream<int> {\n    return stream {\n        func one() -> int { return 1 }\n"
                                 + "        yield one()\n    }\n}",
-                        ImmutableList.of(new IStreamBlockFragment(INT, block(ImmutableList.of(one,
+                        ImmutableList.of(new IReturnFragment(new IStreamBlockFragment(INT, block(ImmutableList.of(one,
                                 new IYieldFragment(new IFunctionCallFragment(new IFunctionReferenceFragment(one,
-                                        ImmutableList.of(), one.type()), ImmutableList.of()))))))));
+                                        ImmutableList.of(), one.type()), ImmutableList.of())))))))));
     }
 
     @ParameterizedTest
@@ -578,13 +648,13 @@ class FrlIrProgramParsingTest {
             "return",
             "return 1",
             "if true { return }",
-            "func f() -> stream<int> { stream { return } }",
+            "func f() -> stream<int> { return stream { return } }",
             "func f() -> stream<int> { return stream { return 1 } }",
             "let e = stream { yield 1; return }",
             // a return in a function whose result type is void has no value, and any other return has one
-            "func f() { return 1 }",
+            "func f() -> void { return 1 }",
             "func f() -> int { return }",
-            "extern func g()\nfunc f() { return g() }",
+            "extern func g() -> void\nfunc f() -> void { return g() }",
             // the value is of the result type, and there is no promotion
             "func f() -> int { return \"a\" }",
             "func f() -> int { return null }",
@@ -596,12 +666,12 @@ class FrlIrProgramParsingTest {
             "func f(xs: [int]) -> int { for x in xs { return x } }",
             // no statement can follow a return, and a value on the next line is a statement of its own
             "func f() -> int { return 1; 2 }",
-            "extern func g()\nfunc f() {\n    return\n    g()\n}",
+            "extern func g() -> void\nfunc f() -> void {\n    return\n    g()\n}",
             "func f() -> int {\n    return\n    1\n}",
             "func f(c: boolean) -> int {\n    if c { return 1 } else { return 2 }\n    return 3\n}",
             // return is a keyword
             "let return = 1",
-            "func return() { }",
+            "func return() -> void { }",
     })
     void parseProgramInvalidReturnFails(@Nonnull final String text) {
         assertThatThrownBy(() -> parseProgram(text)).isInstanceOf(IllegalArgumentException.class);
@@ -618,24 +688,26 @@ class FrlIrProgramParsingTest {
                 new IFunctionReferenceFragment(not, ImmutableList.of(), not.type()), ImmutableList.of(c)), one, null);
         return Stream.of(
                 // an if runs its block if its condition is true, and the block after else, if there is one, otherwise
-                Arguments.of("func f(c: boolean) { if c { 1 } }", new IIfFragment(c, one, null)),
-                Arguments.of("func f(c: boolean) { if c { 1 } else { 2 } }", new IIfFragment(c, one, two)),
+                Arguments.of("func f(c: boolean) -> void { if c { 1 } }", new IIfFragment(c, one, null)),
+                Arguments.of("func f(c: boolean) -> void { if c { 1 } else { 2 } }", new IIfFragment(c, one, two)),
                 // the else may stand on the line after the }, since a statement cannot start with it
-                Arguments.of("func f(c: boolean) {\n    if c {\n        1\n    }\n    else {\n        2\n    }\n}",
+                Arguments.of("func f(c: boolean) -> void {\n"
+                        + "    if c {\n        1\n    }\n    else {\n        2\n    }\n}",
                         new IIfFragment(c, one, two)),
                 // an else if is an else block whose only statement is an if
-                Arguments.of("func f(c: boolean, d: boolean) { if c { 1 } else if d { 2 } }",
+                Arguments.of("func f(c: boolean, d: boolean) -> void { if c { 1 } else if d { 2 } }",
                         new IIfFragment(c, one, block(ImmutableList.of(
                                 new IIfFragment(new IVariableReferenceFragment("d", BOOLEAN), two, null))))),
                 // the condition is an expression whose calls take no trailing closure; the block may start on the next
                 // line, since the if cannot end before it
-                Arguments.of("extern func not(_ b: boolean) -> boolean\nfunc f(c: boolean) { if not(c) { 1 } }",
+                Arguments.of("extern func not(_ b: boolean) -> boolean\nfunc f(c: boolean) -> void { if not(c) { 1 } }",
                         ifNotC),
-                Arguments.of("extern func not(_ b: boolean) -> boolean\nfunc f(c: boolean) { if c.not()\n{ 1 } }",
+                Arguments.of("extern func not(_ b: boolean) -> boolean\n"
+                        + "func f(c: boolean) -> void { if c.not()\n{ 1 } }",
                         ifNotC),
                 // in a function body, the statements of the blocks are typed one by one, as the statements around the
                 // if are, so 42 has the default type of its literal
-                Arguments.of("func f(c: boolean) { if c { let a = 42; a } }",
+                Arguments.of("func f(c: boolean) -> void { if c { let a = 42; a } }",
                         new IIfFragment(c, block(ImmutableList.of(
                                 new ILetFragment("a", new ILiteralFragment(42, INT)),
                                 new IVariableReferenceFragment("a", INT))), null)));
@@ -661,29 +733,29 @@ class FrlIrProgramParsingTest {
                 new IFunctionReferenceFragment(row, ImmutableList.of(), row.type()), ImmutableList.of());
         return Stream.of(
                 // a for loop runs its block for each element of an array, which is the value of the loop variable
-                Arguments.of("func f(xs: [int]) { for x in xs { x } }", forXInXs),
+                Arguments.of("func f(xs: [int]) -> void { for x in xs { x } }", forXInXs),
                 // the array can be a field of a record: the block after the field access is the block of the loop
-                Arguments.of("extern func row() -> record<xs: [int]>\nfunc f() { for x in row().xs { x } }",
+                Arguments.of("extern func row() -> record<xs: [int]>\nfunc f() -> void { for x in row().xs { x } }",
                         new IForFragment("x", new IFieldAccessFragment(callRow, 0),
                                 block(ImmutableList.of(new IVariableReferenceFragment("x", INT))))),
                 // a loop can be split across lines wherever it cannot end
-                Arguments.of("func f(xs: [int]) {\n    for\n    x\n    in\n    xs\n    {\n        x\n    }\n}",
+                Arguments.of("func f(xs: [int]) -> void {\n    for\n    x\n    in\n    xs\n    {\n        x\n    }\n}",
                         forXInXs),
                 // the elements can be nullable, and the elements of an array of arrays are arrays
-                Arguments.of("func f(xs: [string?]) { for x in xs { x } }", new IForFragment("x",
+                Arguments.of("func f(xs: [string?]) -> void { for x in xs { x } }", new IForFragment("x",
                         new IVariableReferenceFragment("xs", new IArrayType(false, nullableString)),
                         block(ImmutableList.of(new IVariableReferenceFragment("x", nullableString))))),
-                Arguments.of("func f(xss: [[int]]) { for xs in xss { for x in xs { x } } }", new IForFragment("xs",
-                        new IVariableReferenceFragment("xss", new IArrayType(false, arrayOfInt)),
-                        block(ImmutableList.of(forXInXs)))),
+                Arguments.of("func f(xss: [[int]]) -> void { for xs in xss { for x in xs { x } } }",
+                        new IForFragment("xs", new IVariableReferenceFragment("xss", new IArrayType(false, arrayOfInt)),
+                                block(ImmutableList.of(forXInXs)))),
                 // the array is inferred before the loop variable is declared, so its name refers to what it stood for
                 // before the loop
-                Arguments.of("func f(x: [int]) { for x in x { x } }",
+                Arguments.of("func f(x: [int]) -> void { for x in x { x } }",
                         new IForFragment("x", new IVariableReferenceFragment("x", arrayOfInt),
                                 block(ImmutableList.of(new IVariableReferenceFragment("x", INT))))),
                 // in a function body, the array is typed before the statements of the block, which are typed one by
                 // one, so the type of the loop variable is the one that the array has on its own
-                Arguments.of("extern func numbers<T>(x: T) -> [T]\nfunc f() { for x in numbers(x: 1) { x } }",
+                Arguments.of("extern func numbers<T>(x: T) -> [T]\nfunc f() -> void { for x in numbers(x: 1) { x } }",
                         new IForFragment("x", new IFunctionCallFragment(new IFunctionReferenceFragment(numbers,
                                 ImmutableList.of(INT), new IFunctionType(false, ImmutableList.of(INT), arrayOfInt)),
                                 ImmutableList.of(new ILiteralFragment(1, INT))),
@@ -751,7 +823,7 @@ class FrlIrProgramParsingTest {
     void parseProgramConsumeCreatesConsume(@Nonnull final String consume, @Nonnull final IConsumeFragment expected) {
         // a consume is a statement of a stream block
         final IStatementFragment streamBlock = lastStatementOfLastFunction(
-                "func f(s: stream<int>, c: boolean) -> stream<int> {\n    stream {\n" + consume + "\n    }\n}");
+                "func f(s: stream<int>, c: boolean) -> stream<int> {\n    return stream {\n" + consume + "\n    }\n}");
         final List<IStatementFragment> statements = ((IStreamBlockFragment)streamBlock).body().statements();
         assertThat(statements.get(statements.size() - 1)).isEqualTo(expected);
     }
@@ -760,7 +832,7 @@ class FrlIrProgramParsingTest {
     void parseProgramFlatmapStopsAtStopOfInnerStream() {
         final IProgramFragment program = parseProgram("""
                 func flatmap<T, R>(outer: stream<T>, innerProducer: (T) -> stream<R>) -> stream<R> {
-                    stream {
+                    return stream {
                         guarded consume outer {
                             case .value(nextOuter):
                                 let inner = innerProducer(nextOuter)
@@ -798,14 +870,14 @@ class FrlIrProgramParsingTest {
                 ImmutableList.of(T, r),
                 ImmutableList.of(parameter("outer", new IStreamType(T)), parameter("innerProducer", producerType)),
                 new IStreamType(r), block(ImmutableList.of(
-                        new IStreamBlockFragment(r, block(ImmutableList.of(outerConsume)))))));
+                        new IReturnFragment(new IStreamBlockFragment(r, block(ImmutableList.of(outerConsume))))))));
     }
 
     @Test
     void parseProgramExplodeYieldsElementsOfArray() {
         final IProgramFragment program = parseProgram("""
                 func explode<T>(a: [T]) -> stream<T> {
-                    stream {
+                    return stream {
                         for t in a {
                             yield t
                         }
@@ -814,9 +886,10 @@ class FrlIrProgramParsingTest {
         final IArrayType arrayOfT = new IArrayType(false, T);
         assertThat(program.statements()).containsExactly(new IFunctionDefinitionFragment("explode",
                 ImmutableList.of(T), ImmutableList.of(parameter("a", arrayOfT)), new IStreamType(T),
-                block(ImmutableList.of(new IStreamBlockFragment(T, block(ImmutableList.of(new IForFragment("t",
-                        new IVariableReferenceFragment("a", arrayOfT),
-                        block(ImmutableList.of(new IYieldFragment(new IVariableReferenceFragment("t", T))))))))))));
+                block(ImmutableList.of(new IReturnFragment(new IStreamBlockFragment(T, block(ImmutableList.of(
+                        new IForFragment("t", new IVariableReferenceFragment("a", arrayOfT),
+                                block(ImmutableList.of(new IYieldFragment(
+                                        new IVariableReferenceFragment("t", T)))))))))))));
     }
 
     @Test
@@ -824,16 +897,17 @@ class FrlIrProgramParsingTest {
         final IFunctionDeclarationFragment timeout = new IFunctionDeclarationFragment("timeout", ImmutableList.of(),
                 ImmutableList.of(), STOP_REASON);
         final IProgramFragment expected = new IProgramFragment(ImmutableList.of(timeout, function("f",
-                new IStreamType(INT), ImmutableList.of(new IStreamBlockFragment(INT, block(ImmutableList.of(
-                        new IYieldBreakFragment(new IFunctionCallFragment(new IFunctionReferenceFragment(timeout,
-                                ImmutableList.of(), timeout.type()), ImmutableList.of())))))))));
+                new IStreamType(INT), ImmutableList.of(new IReturnFragment(new IStreamBlockFragment(INT,
+                        block(ImmutableList.of(new IYieldBreakFragment(new IFunctionCallFragment(
+                                new IFunctionReferenceFragment(timeout, ImmutableList.of(), timeout.type()),
+                                ImmutableList.of()))))))))));
         // a stream block without yields takes its element type from its context
         assertThat(parseProgram("extern func timeout() -> stopReason\n"
-                + "func f() -> stream<int> { stream { yield break timeout() } }")).isEqualTo(expected);
+                + "func f() -> stream<int> { return stream { yield break timeout() } }")).isEqualTo(expected);
         // the alias stands for the enum, which a program can also spell out
         assertThat(parseProgram("extern func timeout() -> enum<RETURN_LIMIT_REACHED = 1, TIME_LIMIT_REACHED = 2, "
                 + "SCAN_LIMIT_REACHED = 3, BYTE_LIMIT_REACHED = 4>\n"
-                + "func f() -> stream<int> { stream { yield break timeout() } }")).isEqualTo(expected);
+                + "func f() -> stream<int> { return stream { yield break timeout() } }")).isEqualTo(expected);
     }
 
     @Test
@@ -842,10 +916,10 @@ class FrlIrProgramParsingTest {
         // closure is in, as the other statements of the closure do: a later statement can still make 42 a bigint, and
         // the body of a for loop can determine the element type of its array
         final IProgramFragment program = parseProgram("""
-                extern func h(x: bigint)
+                extern func h(x: bigint) -> void
                 extern func numbers<T>(x: T) -> [T]
-                extern func run(f: () -> void)
-                func f(c: boolean) {
+                extern func run(f: () -> void) -> void
+                func f(c: boolean) -> void {
                     run {
                         if c {
                             let a = 42
@@ -882,7 +956,7 @@ class FrlIrProgramParsingTest {
         // block is in, so a yield can make 42 a value of the element type
         final IProgramFragment program = parseProgram("""
                 func f(c: boolean) -> stream<bigint> {
-                    stream {
+                    return stream {
                         if c {
                             let a = 42
                             yield a
@@ -891,11 +965,11 @@ class FrlIrProgramParsingTest {
                 }""");
         assertThat(program.statements()).containsExactly(new IFunctionDefinitionFragment("f", ImmutableList.of(),
                 ImmutableList.of(parameter("c", BOOLEAN)), new IStreamType(BIGINT), block(ImmutableList.of(
-                        new IStreamBlockFragment(BIGINT, block(ImmutableList.of(new IIfFragment(
+                        new IReturnFragment(new IStreamBlockFragment(BIGINT, block(ImmutableList.of(new IIfFragment(
                                 new IVariableReferenceFragment("c", BOOLEAN), block(ImmutableList.of(
                                         new ILetFragment("a", new ILiteralFragment(42L, BIGINT)),
                                         new IYieldFragment(new IVariableReferenceFragment("a", BIGINT)))),
-                                null))))))));
+                                null)))))))));
     }
 
     @Test
@@ -915,100 +989,104 @@ class FrlIrProgramParsingTest {
     @ParameterizedTest
     @ValueSource(strings = {
             // the condition of an if is a boolean that is not nullable
-            "func f(x: int) { if x { } }",
-            "func f(c: boolean?) { if c { } }",
+            "func f(x: int) -> void { if x { } }",
+            "func f(c: boolean?) -> void { if c { } }",
             // an if has a block, and an else has a block or another if
-            "func f(c: boolean) { if c }",
-            "func f(c: boolean) { if c { } else }",
-            "func f() { else { } }",
+            "func f(c: boolean) -> void { if c }",
+            "func f(c: boolean) -> void { if c { } else }",
+            "func f() -> void { else { } }",
             // the expression in front of a block takes no trailing closure: there, a { starts the block
-            "extern func run(f: () -> boolean) -> boolean\nfunc g() { if run { true } { } }",
+            "extern func run(f: () -> boolean) -> boolean\nfunc g() -> void { if run { true } { } }",
             // a for loop iterates over an array that is not nullable, and not over a stream
-            "func f(x: int) { for y in x { } }",
-            "func f(xs: [int]?) { for x in xs { } }",
-            "func f(s: stream<int>) { for x in s { } }",
-            "func f(xs: [int]) { for x xs { } }",
+            "func f(x: int) -> void { for y in x { } }",
+            "func f(xs: [int]?) -> void { for x in xs { } }",
+            "func f(s: stream<int>) -> void { for x in s { } }",
+            "func f(xs: [int]) -> void { for x xs { } }",
             // the loop variable is in scope only in the body
-            "func f(xs: [int]) { for x in xs { }; x }",
+            "func f(xs: [int]) -> void { for x in xs { }; x }",
             // a consume consumes a stream, in a stream block, and not in a function or a closure within one
-            "func f(s: stream<int>) { consume s { case .value(x): x } }",
-            "func f(xs: [int]) -> stream<int> { stream { consume xs { case .value(x): yield x } } }",
-            "func f(s: stream<int>) -> stream<int> {\n    stream {\n"
+            "func f(s: stream<int>) -> void { consume s { case .value(x): x } }",
+            "func f(xs: [int]) -> stream<int> { return stream { consume xs { case .value(x): yield x } } }",
+            "func f(s: stream<int>) -> stream<int> {\n    return stream {\n"
                     + "        let c = { () -> void in consume s { case .value(x): x } }\n        yield 1\n    }\n}",
             // a consume has one value case, which binds a name, at most one end case, which binds none, and one stopped
             // case, which binds one
             "func f(s: stream<int>) -> stream<int> {\n"
-                    + "    stream { consume s { case .end: yield break; case .stopped(reason): yield break reason } }\n"
-                    + "}",
+                    + "    return stream { consume s { case .end: yield break; "
+                    + "case .stopped(reason): yield break reason } }\n}",
             "func f(s: stream<int>) -> stream<int> {\n"
-                    + "    stream { consume s { case .value(x): yield x; case .value(y): x } }\n}",
-            "func f(s: stream<int>) -> stream<int> { stream { consume s { case .value: yield 1 } } }",
-            "func f(s: stream<int>) -> stream<int> { stream { consume s { case .value(x): yield x; "
+                    + "    return stream { consume s { case .value(x): yield x; case .value(y): x } }\n}",
+            "func f(s: stream<int>) -> stream<int> { return stream { consume s { case .value: yield 1 } } }",
+            "func f(s: stream<int>) -> stream<int> { return stream { consume s { case .value(x): yield x; "
                     + "case .end(y): x } } }",
             "func f(s: stream<int>) -> stream<int> {\n"
-                    + "    stream { consume s { case .value(x): yield x; case .stopped: x } }\n}",
-            "func f(s: stream<int>) -> stream<int> { stream { consume s { case .value(x): yield x; case .done: x } } }",
-            "func f(s: stream<int>) -> stream<int> { stream { consume s { } } }",
+                    + "    return stream { consume s { case .value(x): yield x; case .stopped: x } }\n}",
+            "func f(s: stream<int>) -> stream<int> { return stream { consume s { case .value(x): yield x; "
+                    + "case .done: x } } }",
+            "func f(s: stream<int>) -> stream<int> { return stream { consume s { } } }",
             // a binding is in scope only in its case
             "func f(s: stream<int>) -> stream<int> {\n"
-                    + "    stream { consume s { case .value(x): yield x; case .end: yield x } }\n}",
+                    + "    return stream { consume s { case .value(x): yield x; case .end: yield x } }\n}",
             // the reason of a stop has to be communicated outward: every consume has a stopped case, whose statements
             // end with a yield break on every path
-            "func f(s: stream<int>) -> stream<int> { stream { consume s { case .value(x): yield x } } }",
+            "func f(s: stream<int>) -> stream<int> { return stream { consume s { case .value(x): yield x } } }",
             "func f(s: stream<int>) -> stream<int> {\n"
-                    + "    stream { consume s { case .value(x): yield x; case .end: yield break } }\n}",
+                    + "    return stream { consume s { case .value(x): yield x; case .end: yield break } }\n}",
             "func f(s: stream<int>) -> stream<int> {\n"
-                    + "    stream { consume s { case .value(x): yield x; case .stopped(reason): } }\n}",
+                    + "    return stream { consume s { case .value(x): yield x; case .stopped(reason): } }\n}",
             "func f(s: stream<int>) -> stream<int> {\n"
-                    + "    stream { consume s { case .value(x): yield x; case .stopped(reason): yield 1 } }\n}",
-            "func f(s: stream<int>) -> stream<int> {\n    stream {\n"
+                    + "    return stream { consume s { case .value(x): yield x; case .stopped(reason): yield 1 } }\n}",
+            "func f(s: stream<int>) -> stream<int> {\n    return stream {\n"
                     + "        consume s { case .value(x): yield x; case .stopped(reason): yield break reason; "
                     + "yield 1 }\n    }\n}",
-            "func f(s: stream<int>, c: boolean) -> stream<int> {\n    stream {\n"
+            "func f(s: stream<int>, c: boolean) -> stream<int> {\n    return stream {\n"
                     + "        consume s { case .value(x): yield x; case .stopped(reason): "
                     + "if c { yield break reason } }\n    }\n}",
-            "func f(s: stream<int>, xs: [int]) -> stream<int> {\n    stream {\n"
+            "func f(s: stream<int>, xs: [int]) -> stream<int> {\n    return stream {\n"
                     + "        consume s { case .value(x): yield x; case .stopped(reason): "
                     + "for y in xs { yield break } }\n    }\n}",
-            "func f(s: stream<int>) -> stream<int> {\n    stream {\n"
+            "func f(s: stream<int>) -> stream<int> {\n    return stream {\n"
                     + "        consume s {\n            case .value(x):\n                yield x\n"
                     + "            case .stopped(reason):\n                yield break\n                reason\n"
                     + "        }\n    }\n}",
             // a reason stays on the line of its yield break: on the next line, it is a statement of its own, which
             // never runs, since no statement can follow a yield break
-            "func f(s: stream<int>) -> stream<int> {\n    stream {\n"
+            "func f(s: stream<int>) -> stream<int> {\n    return stream {\n"
                     + "        consume s {\n            case .value(x):\n                yield x\n"
                     + "            case .stopped(reason):\n                yield break\n                reason\n"
                     + "                yield break reason\n        }\n    }\n}",
-            "func f() -> stream<int> { stream { yield break; yield 1 } }",
+            "func f() -> stream<int> { return stream { yield break; yield 1 } }",
             // a yield break is in a stream block, and its reason is a stopReason
             "yield break",
-            "func f() { yield break }",
-            "func f() -> stream<int> { stream { yield break 1 } }",
+            "func f() -> void { yield break }",
+            "func f() -> stream<int> { return stream { yield break 1 } }",
             // the end of a stream is not a reason, so the enum of all the no-next reasons of a cursor is not a
             // stopReason
             "extern func e() -> enum<SOURCE_EXHAUSTED = 0, RETURN_LIMIT_REACHED = 1, TIME_LIMIT_REACHED = 2, "
                     + "SCAN_LIMIT_REACHED = 3, BYTE_LIMIT_REACHED = 4>\n"
-                    + "func f() -> stream<int> { stream { yield break e() } }",
-            "func f() -> stream<int> {\n    stream {\n        let c = { () -> void in yield break }\n"
+                    + "func f() -> stream<int> { return stream { yield break e() } }",
+            "func f() -> stream<int> {\n    return stream {\n        let c = { () -> void in yield break }\n"
                     + "        yield 1\n    }\n}",
             // stopReason is a type alias that FRL-IR declares itself, in the scope of the statements of a program
             "extern type stopReason",
             "typealias stopReason = int",
             // a statement of control flow does not make a function a place for a yield
-            "func f(c: boolean) { if c { yield 1 } }",
+            "func f(c: boolean) -> void { if c { yield 1 } }",
             // in a function body or a program, the statements of the blocks of an if or a for are typed one by one, as
             // the statements around the if or the for are, so a later statement cannot make 42 a bigint
-            "extern func h(x: bigint)\nfunc f(c: boolean) { if c { let a = 42; h(x: a) } }",
-            "extern func h(x: bigint)\nfunc f(c: boolean) { if c { } else { let a = 42; h(x: a) } }",
-            "extern func h(x: bigint)\nfunc f(c: boolean, d: boolean) { if c { } else if d { let a = 42; h(x: a) } }",
-            "extern func h(x: bigint)\nfunc f(xs: [int]) { for x in xs { let a = 42; h(x: a) } }",
-            "extern func h(x: bigint)\nfunc f(xs: [int], c: boolean) { for x in xs { if c { let a = 42; h(x: a) } } }",
-            "extern func h(x: bigint)\nlet c = true\nif c { let a = 42; h(x: a) }",
+            "extern func h(x: bigint) -> void\nfunc f(c: boolean) -> void { if c { let a = 42; h(x: a) } }",
+            "extern func h(x: bigint) -> void\nfunc f(c: boolean) -> void { if c { } else { let a = 42; h(x: a) } }",
+            "extern func h(x: bigint) -> void\n"
+                    + "func f(c: boolean, d: boolean) -> void { if c { } else if d { let a = 42; h(x: a) } }",
+            "extern func h(x: bigint) -> void\nfunc f(xs: [int]) -> void { for x in xs { let a = 42; h(x: a) } }",
+            "extern func h(x: bigint) -> void\n"
+                    + "func f(xs: [int], c: boolean) -> void { for x in xs { if c { let a = 42; h(x: a) } } }",
+            "extern func h(x: bigint) -> void\nlet c = true\nif c { let a = 42; h(x: a) }",
             // nor can the body of a for loop determine the element type of its array there
-            "extern func numbers<T>(x: T) -> [T]\nextern func h(x: bigint)\n"
-                    + "func f() { for x in numbers(x: 1) { h(x: x) } }",
-            "extern func empty<T>() -> [T]\nextern func h(x: bigint)\nfunc f() { for x in empty() { h(x: x) } }",
+            "extern func numbers<T>(x: T) -> [T]\nextern func h(x: bigint) -> void\n"
+                    + "func f() -> void { for x in numbers(x: 1) { h(x: x) } }",
+            "extern func empty<T>() -> [T]\n"
+                    + "extern func h(x: bigint) -> void\nfunc f() -> void { for x in empty() { h(x: x) } }",
     })
     void parseProgramInvalidControlFlowFails(@Nonnull final String text) {
         assertThatThrownBy(() -> parseProgram(text)).isInstanceOf(IllegalArgumentException.class);
@@ -1041,7 +1119,8 @@ class FrlIrProgramParsingTest {
                         new ISwitchFragment(c, ImmutableList.of(new ISwitchFragment.Case(ImmutableList.of(red, green),
                                 block(ImmutableList.of(returnOne)))), block(ImmutableList.of(returnTwo)))),
                 // a case does not fall through, so a case without statements does nothing
-                Arguments.of(COLOR_ALIAS + "extern func g()\nfunc f(c: color) {\n    switch c {\n    case .RED:\n"
+                Arguments.of(COLOR_ALIAS + "extern func g() -> void\n"
+                        + "func f(c: color) -> void {\n    switch c {\n    case .RED:\n"
                                 + "    case .GREEN, .BLUE:\n        g()\n    }\n}",
                         new ISwitchFragment(c, ImmutableList.of(new ISwitchFragment.Case(ImmutableList.of(red),
                                 EMPTY_BLOCK), new ISwitchFragment.Case(ImmutableList.of(green, blue),
@@ -1067,7 +1146,7 @@ class FrlIrProgramParsingTest {
         // whose switch ends with a yield break in every case ends with a yield break on every path
         final IStatementFragment last = lastStatementOfLastFunction(COLOR_ALIAS + """
                 func f(c: color, s: stream<int>) -> stream<int> {
-                    stream {
+                    return stream {
                         switch c {
                         case .RED: yield 1
                         default: yield 2
@@ -1091,7 +1170,7 @@ class FrlIrProgramParsingTest {
         assertThat(consume.stoppedCase().body().statements()).singleElement().isInstanceOf(ISwitchFragment.class);
         // a yield break with an enum value states the reason directly
         assertThat(lastStatementOfLastFunction(
-                "func f() -> stream<int> { stream { yield break .SCAN_LIMIT_REACHED } }"))
+                "func f() -> stream<int> { return stream { yield break .SCAN_LIMIT_REACHED } }"))
                 .isEqualTo(new IStreamBlockFragment(INT, block(ImmutableList.of(new IYieldBreakFragment(
                         new ILiteralFragment(new IEnumType.Value("SCAN_LIMIT_REACHED", 3), STOP_REASON))))));
     }
@@ -1101,7 +1180,8 @@ class FrlIrProgramParsingTest {
         // as for an if, the statements of the cases join the inference of a closure, so a later statement of a case
         // can make 42 a bigint there, which the invalid programs show it cannot in a function body
         final IClosureFragment closure = (IClosureFragment)((ILetFragment)lastStatement(COLOR_ALIAS
-                + "extern func h(x: bigint)\nlet e = { (c: color) in switch c { case .RED: let a = 42; h(x: a); "
+                + "extern func h(x: bigint) -> void\n"
+                        + "let e = { (c: color) in switch c { case .RED: let a = 42; h(x: a); "
                 + "default: } }")).expression();
         final ISwitchFragment switchStatement = (ISwitchFragment)closure.body().statements().get(0);
         assertThat(switchStatement.cases().get(0).body().statements().get(0))
@@ -1111,25 +1191,26 @@ class FrlIrProgramParsingTest {
     @ParameterizedTest
     @ValueSource(strings = {
             // the cases name every value of the enum, or there is a default, but not both
-            COLOR_ALIAS + "func f(c: color) { switch c { case .RED: } }",
-            COLOR_ALIAS + "func f(c: color) { switch c { case .RED, .GREEN, .BLUE: default: } }",
+            COLOR_ALIAS + "func f(c: color) -> void { switch c { case .RED: } }",
+            COLOR_ALIAS + "func f(c: color) -> void { switch c { case .RED, .GREEN, .BLUE: default: } }",
             // the cases name values of the enum, each at most once
-            COLOR_ALIAS + "func f(c: color) { switch c { case .RED: case .RED, .GREEN: default: } }",
-            COLOR_ALIAS + "func f(c: color) { switch c { case .YELLOW: default: } }",
+            COLOR_ALIAS + "func f(c: color) -> void { switch c { case .RED: case .RED, .GREEN: default: } }",
+            COLOR_ALIAS + "func f(c: color) -> void { switch c { case .YELLOW: default: } }",
             // the value is an enum value that is not nullable
-            COLOR_ALIAS + "func f(c: color?) { switch c { case .RED, .GREEN, .BLUE: } }",
-            "func f(x: int) { switch x { case .RED: default: } }",
+            COLOR_ALIAS + "func f(c: color?) -> void { switch c { case .RED, .GREEN, .BLUE: } }",
+            "func f(x: int) -> void { switch x { case .RED: default: } }",
             // a switch has a case, a case names a value, and the default comes last
-            COLOR_ALIAS + "func f(c: color) { switch c { default: } }",
-            COLOR_ALIAS + "func f(c: color) { switch c { case : default: } }",
-            COLOR_ALIAS + "func f(c: color) { switch c { default: case .RED: } }",
+            COLOR_ALIAS + "func f(c: color) -> void { switch c { default: } }",
+            COLOR_ALIAS + "func f(c: color) -> void { switch c { case : default: } }",
+            COLOR_ALIAS + "func f(c: color) -> void { switch c { default: case .RED: } }",
             // a case that completes normally leaves the body without a value, and nothing can follow a switch whose
             // cases all return
             COLOR_ALIAS + "func f(c: color) -> int { switch c { case .RED: return 1; default: } }",
             COLOR_ALIAS + "func f(c: color) -> int {\n    switch c { case .RED: return 1; default: return 2 }\n"
                     + "    return 3\n}",
             // in a function body, the statements of a case are typed one by one, as those of an if are
-            COLOR_ALIAS + "extern func h(x: bigint)\nfunc f(c: color) { switch c { case .RED: let a = 42; h(x: a); "
+            COLOR_ALIAS + "extern func h(x: bigint) -> void\n"
+                    + "func f(c: color) -> void { switch c { case .RED: let a = 42; h(x: a); "
                     + "default: } }",
             // switch and default are keywords
             "let switch = 1",
@@ -1179,7 +1260,7 @@ class FrlIrProgramParsingTest {
     void parseProgramInnerVariableHidesOuterOne() {
         final IProgramFragment program = parseProgram("""
                 let x = 42
-                func f(x: string) {
+                func f(x: string) -> void {
                     let y = x
                     let x = true
                     let z = x
@@ -1223,13 +1304,14 @@ class FrlIrProgramParsingTest {
     @Test
     void parseProgramReferenceRefersToInnermostDefinition() {
         final IProgramFragment program = parseProgram("""
-                func f() -> int { 1 }
+                func f() -> int { return 1 }
                 func g() -> int {
-                    func f() -> int { 2 }
+                    func f() -> int { return 2 }
                     return f()
                 }""");
         final IFunctionDefinitionFragment innerF = new IFunctionDefinitionFragment("f", ImmutableList.of(),
-                ImmutableList.of(), INT, new ICheckedBlockFragment(ImmutableList.of(new ILiteralFragment(2, INT))));
+                ImmutableList.of(), INT, new ICheckedBlockFragment(ImmutableList.of(
+                        new IReturnFragment(new ILiteralFragment(2, INT)))));
         final IFunctionDefinitionFragment g = (IFunctionDefinitionFragment)program.statements().get(1);
         assertThat(g.body().statements()).containsExactly(innerF,
                 new IReturnFragment(new IFunctionCallFragment(new IFunctionReferenceFragment(innerF,
@@ -1286,7 +1368,7 @@ class FrlIrProgramParsingTest {
                     "com.apple.foundationdb.record.TupleRange")
                 extern type range
                 @java(method: "scanRecords") extern func scan(range: range) -> bigint
-                @inline func id(x: int) -> int { x }""");
+                @inline func id(x: int) -> int { return x }""");
         final IPackageStatementFragment abc = new IPackageStatementFragment(ImmutableList.of("abc"), ImmutableList.of(
                 annotation("java", new IAnnotationFragment.Argument(null, "com.apple.foundationdb.record.ir")),
                 annotation("swift", new IAnnotationFragment.Argument("module", "RecordLayerIR"))));
@@ -1302,7 +1384,8 @@ class FrlIrProgramParsingTest {
                                 new IAnnotationFragment.Argument("method", "scanRecords"))), abc),
                 new IFunctionDefinitionFragment("id", ImmutableList.of(), ImmutableList.of(
                         new IFunctionDefinitionFragment.Parameter("x", INT)), INT,
-                        new ICheckedBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x", INT))),
+                        new ICheckedBlockFragment(ImmutableList.of(
+                                new IReturnFragment(new IVariableReferenceFragment("x", INT)))),
                         ImmutableList.of(new IAnnotationFragment("inline", ImmutableList.of()))));
     }
 
@@ -1328,7 +1411,7 @@ class FrlIrProgramParsingTest {
     @ValueSource(strings = {
             "extern type range\npackage abc",            // the package statement is the first statement
             "package abc\npackage def",                  // a program belongs to one package at most
-            "func f() {\n    package abc\n}",            // also not in a function body
+            "func f() -> void {\n    package abc\n}",    // also not in a function body
             "let e = { package abc }",                   // or in a closure
             "package",                                   // a package has a name
             "package abc def",
@@ -1351,15 +1434,17 @@ class FrlIrProgramParsingTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "extern type range\nextern type range",              // a scope declares a type name only once
-            "extern func f(r: range)\nextern type range",        // a type is in scope from its declaration on
-            "func f() { extern type t }\nextern func g(x: t)",   // and only in its block
+            "extern func f(r: range) -> void\n"
+                    + "extern type range",                       // a type is in scope from its declaration on
+            "func f() -> void { extern type t }\n"
+                    + "extern func g(x: t) -> void",             // and only in its block
             "extern type range<T>",                              // an extern type has no type parameters
             "extern type",                                       // an extern type has a name
             "extern type int",
             "extern type range\nlet r: range = 42",              // a literal cannot be of an extern type
             "extern type range\nlet r: range? = 42",
             // two extern types are different types
-            "extern type r\nextern type s\nextern func f(x: r)\nextern func g() -> s\nf(x: g())",
+            "extern type r\nextern type s\nextern func f(x: r) -> void\nextern func g() -> s\nf(x: g())",
     })
     void parseProgramInvalidExternTypeFails(@Nonnull final String text) {
         assertThatThrownBy(() -> parseProgram(text)).isInstanceOf(IllegalArgumentException.class);
@@ -1422,7 +1507,7 @@ class FrlIrProgramParsingTest {
     void parseProgramInnerTypeAliasHidesOuterOne() {
         final IProgramFragment program = parseProgram("""
                 typealias t = int
-                func f<T>(xs: [T]) {
+                func f<T>(xs: [T]) -> void {
                     typealias t = [T]
                     let ys: t = xs
                 }
@@ -1448,14 +1533,15 @@ class FrlIrProgramParsingTest {
             "typealias row = row",                                            // an alias is in scope from the next
             "typealias row = [row]",                                          // statement on, so its type cannot refer
             "extern func f() -> row\ntypealias row = int",                    // to it
-            "func f() { typealias t = int }\nextern func g(x: t)",            // and only in its block
+            "func f() -> void { typealias t = int }\n"
+                    + "extern func g(x: t) -> void",                          // and only in its block
             "typealias t = u",                                                // the type is in scope
             "typealias t = int\ntypealias t = int",                           // a scope declares a type name only once,
             "extern type t\ntypealias t = int",                               // also among extern types and aliases
             "typealias t = int\nextern type t",
             "typealias name = string?\nextern func f() -> name?",             // a type cannot be made nullable twice,
             "typealias numbers = stream<int>\nextern func f() -> numbers?",   // and a stream type never
-            "typealias nothing = void\nextern func f(x: nothing)",            // void is only a result type
+            "typealias nothing = void\nextern func f(x: nothing) -> void",    // void is only a result type
             "typealias nothing = void\nextern func f() -> nothing?",
             "typealias t = int\nlet x: t = \"a\"",                            // a value of t is a value of its type
     })
@@ -1465,24 +1551,25 @@ class FrlIrProgramParsingTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
-            "let x",                                       // no expression
-            "let = 42",                                    // no name
-            "let x =",                                     // no expression after the `=`
-            "let x = 42 let y = 43",                       // statements on one line need a semicolon between them
-            "f(1) g(2)",                                   // also when they are expressions
+            "let x",                                            // no expression
+            "let = 42",                                         // no name
+            "let x =",                                          // no expression after the `=`
+            "let x = 42 let y = 43",                            // statements on one line need a semicolon between them
+            "f(1) g(2)",                                        // also when they are expressions
             "{ } { }",
-            "let x = x",                                   // the variable is not in scope in its own expression
-            "let x = 1\nlet x = 2",                        // a scope declares a name only once
-            "func f() { }\nlet f = 1",                     // variables and functions share their names
-            "func f() { }\nfunc f() { }",                  // a function that is not overloaded has its name alone
-            "func f(x: int, x: int) { }",                  // the parameters have distinct names
-            "let y = f(1)\nfunc f(x: int) -> int { x }",   // a function is in scope from its definition on
-            "func f(n: int) -> int { f(n) }",              // so it cannot call itself: FRL-IR has no recursion
-            "func f() { func g() { f() } }",               // not even from a nested function
-            "func f() { let x = 1 }\nlet y = x",           // a variable is in scope only in its block
-            "func outer<T>() { func inner<T>() { } }",     // a type parameter cannot hide one of an enclosing function
-            "extern func g()\nlet x = g()",                // a void call has no value to name
-            "extern func g()\nlet x: void = g()",
+            "let x = x",                                        // the variable is not in scope in its own expression
+            "let x = 1\nlet x = 2",                             // a scope declares a name only once
+            "func f() -> void { }\nlet f = 1",                  // variables and functions share their names
+            "func f() -> void { }\nfunc f() -> void { }",       // a function that is not overloaded has its name alone
+            "func f(x: int, x: int) -> void { }",               // the parameters have distinct names
+            "let y = f(1)\nfunc f(x: int) -> int { return x }", // a function is in scope from its definition on
+            "func f(n: int) -> int { return f(n) }",            // so it cannot call itself: FRL-IR has no recursion
+            "func f() -> void { func g() -> void { f() } }",    // not even from a nested function
+            "func f() -> void { let x = 1 }\nlet y = x",        // a variable is in scope only in its block
+            // a type parameter cannot hide one of an enclosing function
+            "func outer<T>() -> void { func inner<T>() -> void { } }",
+            "extern func g() -> void\nlet x = g()",             // a void call has no value to name
+            "extern func g() -> void\nlet x: void = g()",
     })
     void parseProgramInvalidStatementFails(@Nonnull final String text) {
         assertThatThrownBy(() -> parseProgram(text)).isInstanceOf(IllegalArgumentException.class);
@@ -1535,14 +1622,16 @@ class FrlIrProgramParsingTest {
     }
 
     /**
-     * Returns the last statement of the body of the function that a program defines last.
+     * Returns the last statement of the body of the function that a program defines last, or its value if it is a
+     * return with a value.
      */
     @Nonnull
     private static IStatementFragment lastStatementOfLastFunction(@Nonnull final String text) {
         final List<IStatementFragment> statements = parseProgram(text).statements();
         final List<IStatementFragment> body =
                 ((IFunctionDefinitionFragment)statements.get(statements.size() - 1)).body().statements();
-        return body.get(body.size() - 1);
+        final IStatementFragment last = body.get(body.size() - 1);
+        return last instanceof IReturnFragment aReturn && aReturn.value().isPresent() ? aReturn.value().get() : last;
     }
 
     /**

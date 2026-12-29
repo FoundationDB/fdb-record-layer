@@ -228,7 +228,7 @@ class ResolutionTest {
                 typealias number = int
                 let a: number = 1
                 let f = { (x: int) -> int in
-                    func g() -> int { plus(x, a) }
+                    func g() -> int { return plus(x, a) }
                     let y = x
                     return y
                 }"""));

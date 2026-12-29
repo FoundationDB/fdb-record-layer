@@ -46,7 +46,7 @@ class LivenessTest {
      */
     private static final String BODY = """
             extern func plus(_ a: int, _ b: int) -> int
-            extern func touch(_ x: int)
+            extern func touch(_ x: int) -> void
             let t = stream {
                 var v = plus(1, 2)
                 let a = v
@@ -84,7 +84,7 @@ class LivenessTest {
     void varThatIsReadAfterPositionIsLive() {
         final List<IStatementFragment> body = streamBlockBody("""
                 extern func plus(_ a: int, _ b: int) -> int
-                extern func touch(_ x: int)
+                extern func touch(_ x: int) -> void
                 let t = stream {
                     var v = plus(1, 2)
                     yield 5

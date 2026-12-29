@@ -375,8 +375,8 @@ class IFragmentTest {
                 pinned(() -> new IFunctionDefinitionFragment.Parameter("x", typeParameter("T")), -1553751008),
                 pinned(() -> new IFunctionDefinitionFragment.Parameter(null, "x", intType()), -494753699),
                 pinned(IFragmentTest::emptyBlock, -1386164011),
-                pinned(IFragmentTest::identityFunction, -1561772414),
-                pinned(() -> new IProgramFragment(ImmutableList.of(identityFunction())), 1732113502),
+                pinned(IFragmentTest::identityFunction, -198558639),
+                pinned(() -> new IProgramFragment(ImmutableList.of(identityFunction())), -1199640019),
                 pinned(() -> new IFunctionDeclarationFragment("lookup", ImmutableList.of(),
                         ImmutableList.of(new IFunctionDefinitionFragment.Parameter("key", bigintType())),
                         stringType().withNullability(true)), -1769147405),
@@ -389,7 +389,7 @@ class IFragmentTest {
                 pinned(() -> new IFunctionDeclarationFragment("id", ImmutableList.of(),
                         ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", intType())), intType(),
                         ImmutableList.of(), null, intVariant()), -1838706664),
-                pinned(IFragmentTest::intVariantDefinition, 254867274),
+                pinned(IFragmentTest::intVariantDefinition, 1618081049),
                 pinned(() -> new IAnnotationFragment.Argument(null, "com.apple.foundationdb.record.ir"), 1230968439),
                 pinned(() -> new IAnnotationFragment.Argument("class", "com.apple.foundationdb.record.TupleRange"),
                         1319917643),
@@ -410,9 +410,9 @@ class IFragmentTest {
                         new IPrimitiveType(IPrimitiveType.Kind.HALF, false)), 1294493890),
                 pinned(() -> new ILiteralFragment(null, stringType().withNullability(true)), -686800226),
                 pinned(() -> new IVariableReferenceFragment("x", intType()), -73490170),
-                pinned(IFragmentTest::identityReference, 1594910526),
+                pinned(IFragmentTest::identityReference, 1678323021),
                 pinned(() -> new IFunctionCallFragment(identityReference(), ImmutableList.of(literal42())),
-                        698338498),
+                        -1010841453),
                 pinned(() -> new ILetFragment("x", literal42()), -405760496),
                 pinned(() -> new IFieldAccessFragment(new IVariableReferenceFragment("r", recordOfIdAndString()), 1),
                         -2146132560),
@@ -491,9 +491,9 @@ class IFragmentTest {
                         -1762867363),
                 pinned(() -> new IModuleBlockFragment(scanModule(), ImmutableList.of()), 1281002036),
                 pinned(IFragmentTest::overloadedIdentityOfScan, 1071478046),
-                pinned(IFragmentTest::intVariantOfScan, 84686548),
+                pinned(IFragmentTest::intVariantOfScan, 1447900323),
                 pinned(() -> new IOverloadedFunctionBlockFragment(overloadedIdentityOfScan(),
-                        ImmutableList.of(intVariantOfScan())), 524220000),
+                        ImmutableList.of(intVariantOfScan())), 1887433775),
                 pinned(() -> new IImportFragment(scanModule(), "range", false, null), 1622863111),
                 pinned(() -> new IImportFragment(scanModule(), null, true, null), 644877904),
                 pinned(() -> new IImportFragment(scanModule(), null, false, "s"), 644878205),
@@ -554,7 +554,7 @@ class IFragmentTest {
                 pinned(IFragmentTest::memberIdentity, -264040286),
                 pinned(() -> memberIdentity().instance(ImmutableList.of(intType())), 1683157496),
                 pinned(IFragmentTest::memberReference, -92723136),
-                pinned(IFragmentTest::programWithDefinitions, -39156397),
+                pinned(IFragmentTest::programWithDefinitions, -1352039650),
                 // a template is a value: two templates with equal parts are equal
                 pinned(IFragmentTest::sameTemplate, 1763135974));
     }
@@ -748,10 +748,11 @@ class IFragmentTest {
                 Arguments.of(id, new IFunctionDefinitionFragment("id", id.typeParameters(), ImmutableList.of(),
                         id.resultType(), id.body())),
                 Arguments.of(id, new IFunctionDefinitionFragment("id", id.typeParameters(), id.parameters(),
-                        voidType(), id.body())),
+                        id.resultType().withNullability(true), id.body())),
                 Arguments.of(id, new IFunctionDefinitionFragment("id", id.typeParameters(), id.parameters(),
                         id.resultType(),
-                        new ICheckedBlockFragment(ImmutableList.of(new IVariableReferenceFragment("y", t))))),
+                        new ICheckedBlockFragment(ImmutableList.of(new IReturnFragment(
+                                new IVariableReferenceFragment("y", t)))))),
                 Arguments.of(id, new IFunctionDefinitionFragment("id", id.typeParameters(), id.parameters(),
                         id.resultType(), id.body(), ImmutableList.of(annotation))),
                 // parameters of function definitions: the label, the name, the type
@@ -1822,7 +1823,8 @@ class IFragmentTest {
                 .hasMessage("the variants of an overloaded function are variants of it");
         // a variant has the name of its overloaded function, no type parameters, and the parameters for its key
         final IBlockFragment xOfIntIsValue =
-                new ICheckedBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x", intType())));
+                new ICheckedBlockFragment(ImmutableList.of(
+                        new IReturnFragment(new IVariableReferenceFragment("x", intType()))));
         assertThatThrownBy(() -> new IFunctionDefinitionFragment("other", ImmutableList.of(), ImmutableList.of(xOfInt),
                 intType(), xOfIntIsValue, ImmutableList.of(), intVariant()))
                 .isInstanceOf(IllegalArgumentException.class);
@@ -1918,7 +1920,8 @@ class IFragmentTest {
         assertThatThrownBy(() -> new IFunctionDeclarationFragment("id", ImmutableList.of(), ImmutableList.of(xOfInt),
                 intType(), ImmutableList.of(), null, variantOfScan)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new IFunctionDefinitionFragment("id", ImmutableList.of(), ImmutableList.of(xOfInt),
-                intType(), new ICheckedBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x", intType()))),
+                intType(), new ICheckedBlockFragment(ImmutableList.of(
+                        new IReturnFragment(new IVariableReferenceFragment("x", intType())))),
                 ImmutableList.of(), intVariant(), scanModule())).isInstanceOf(IllegalArgumentException.class);
         assertThat(new IFunctionDeclarationFragment("id", ImmutableList.of(), ImmutableList.of(xOfInt), intType(),
                 ImmutableList.of(), null, variantOfScan, scanModule()).module()).contains(scanModule());
@@ -2561,7 +2564,8 @@ class IFragmentTest {
         return new IFunctionDefinitionFragment("id", ImmutableList.of(typeParameter("T")),
                 ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", typeParameter("T"))),
                 typeParameter("T"),
-                new ICheckedBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x", typeParameter("T")))));
+                new ICheckedBlockFragment(ImmutableList.of(
+                        new IReturnFragment(new IVariableReferenceFragment("x", typeParameter("T"))))));
     }
 
     /**
@@ -2590,7 +2594,8 @@ class IFragmentTest {
     private static IFunctionDefinitionFragment member(@Nonnull final String name, @Nonnull final String module) {
         return new IFunctionDefinitionFragment(name, ImmutableList.of(),
                 ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", intType())), intType(),
-                new ICheckedBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x", intType()))),
+                new ICheckedBlockFragment(ImmutableList.of(
+                        new IReturnFragment(new IVariableReferenceFragment("x", intType())))),
                 ImmutableList.of(), null, new IModuleFragment(module, ImmutableList.of(),
                         new IPackageStatementFragment(ImmutableList.of("com", "apple"), ImmutableList.of())));
     }
@@ -2639,7 +2644,8 @@ class IFragmentTest {
                                                          @Nonnull final IType type) {
         return new IFunctionDefinitionFragment("id", ImmutableList.of(),
                 ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", type)), type,
-                new ICheckedBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x", type))),
+                new ICheckedBlockFragment(ImmutableList.of(
+                        new IReturnFragment(new IVariableReferenceFragment("x", type)))),
                 ImmutableList.of(), new IOverloadedFunctionFragment.Variant(id, ImmutableList.of(type)));
     }
 
@@ -2693,7 +2699,8 @@ class IFragmentTest {
     private static IFunctionDefinitionFragment intVariantDefinition() {
         return new IFunctionDefinitionFragment("id", ImmutableList.of(),
                 ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", intType())), intType(),
-                new ICheckedBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x", intType()))),
+                new ICheckedBlockFragment(ImmutableList.of(
+                        new IReturnFragment(new IVariableReferenceFragment("x", intType())))),
                 ImmutableList.of(), intVariant());
     }
 
@@ -2769,7 +2776,8 @@ class IFragmentTest {
     private static IFunctionDefinitionFragment intVariantOfScan() {
         return new IFunctionDefinitionFragment("id", ImmutableList.of(),
                 ImmutableList.of(new IFunctionDefinitionFragment.Parameter("x", intType())), intType(),
-                new ICheckedBlockFragment(ImmutableList.of(new IVariableReferenceFragment("x", intType()))),
+                new ICheckedBlockFragment(ImmutableList.of(
+                        new IReturnFragment(new IVariableReferenceFragment("x", intType())))),
                 ImmutableList.of(), new IOverloadedFunctionFragment.Variant(overloadedIdentityOfScan(),
                         ImmutableList.of(intType())), scanModule());
     }

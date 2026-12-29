@@ -167,7 +167,7 @@ class FrlIrUnionValueParsingTest {
     void parseProgramNarrowingInIfLet() {
         // the narrowing is an expression, so an if let needs no change for it
         final IProgramFragment program = parseProgram(STORE + """
-                extern func touch(_ x: int)
+                extern func touch(_ x: int) -> void
                 let u = #union<storeRecord>(.Restaurant, (id: 5))
                 if let r = u by .Restaurant {
                     touch(r.id)
@@ -185,7 +185,7 @@ class FrlIrUnionValueParsingTest {
         final IProgramFragment program = parseProgram(STORE + """
                 overloaded func filtered<A, B>(_ records: A, _ members: B) {
                     variant<U, T> <stream<U>, tag<U, T>> -> stream<T> {
-                        stream {
+                        return stream {
                             consume records {
                                 case .value(r):
                                     if let m = r by members {
@@ -197,7 +197,7 @@ class FrlIrUnionValueParsingTest {
                         }
                     }
                     variant<U, S> <stream<U>, tags<U, S>> -> stream<S> {
-                        stream {
+                        return stream {
                             consume records {
                                 case .value(r):
                                     if let s = r by members {

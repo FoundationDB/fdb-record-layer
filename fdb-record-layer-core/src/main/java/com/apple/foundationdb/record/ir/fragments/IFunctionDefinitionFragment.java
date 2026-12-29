@@ -33,10 +33,10 @@ import java.util.Optional;
 import java.util.function.Supplier;
 
 /**
- * A function definition, {@code func map<T, U>(xs: [T], f: (T) -> U, ys: [U]) -> [U] { ys }}: a signature and the
- * block that implements it. A block of a single expression gives the result of the function, and any other block gives
- * it with returns. So a block of a function whose result type is not {@code void} is a single expression of that type,
- * or it returns a value of that type on every path. A function definition is also a statement, so functions can be
+ * A function definition, {@code func map<T, U>(xs: [T], f: (T) -> U, ys: [U]) -> [U] { return ys }}: a signature and
+ * the block that implements it. The block gives the result of the function only with returns, also if it is a single
+ * expression. So a block of a function whose result type is not {@code void} returns a value of that type on every
+ * path, see {@link IBlockFragment#isFunctionBodyOf}. A function definition is also a statement, so functions can be
  * nested, as in Swift; the type parameters of the functions that a function is nested in are visible in it. Outside
  * the block of a module, a function is in scope only after its definition, so it cannot call itself. The members of a
  * module can refer to each other, and the variants of an overloaded function can refer to each other, so they can call
@@ -152,8 +152,8 @@ public final class IFunctionDefinitionFragment implements IFunctionFragment {
         this.annotations = ImmutableList.copyOf(annotations);
         this.variant = variant;
         this.module = module;
-        Preconditions.checkArgument(body.isBodyOf(resultType), "the body of a function must give a value of its result "
-                + "type on every path unless that is void, and it must not yield or consume");
+        Preconditions.checkArgument(body.isFunctionBodyOf(resultType), "the body of a function must give a value of "
+                + "its result type with return on every path unless that is void, and it must not yield or consume");
         if (variant != null) {
             variant.checkSignature(name, this.typeParameters, this.parameters);
             variant.checkModule(module);

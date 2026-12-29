@@ -104,7 +104,7 @@ class FrlIrLabelOverloadingParsingTest {
     @ValueSource(strings = {
             // a scope declares a full name once, also for a function and an overloaded function
             "extern func f(x: int) -> int\nextern func f(x: bigint) -> int",
-            "func f(x: int) -> int { x }\nextern func f(x: string) -> int",
+            "func f(x: int) -> int { return x }\nextern func f(x: string) -> int",
             "extern func f(x: int) -> int\noverloaded func f<A>(x: A) {\n    extern variant <bigint> -> int\n}",
             "module m {\n    extern func f(x: int) -> int\n    extern func f(x: bigint) -> int\n}",
     })
@@ -119,7 +119,7 @@ class FrlIrLabelOverloadingParsingTest {
             // a name is a variable or functions in one scope, as in Swift
             "let f = 1\nextern func f(x: int) -> int",
             "extern func f(x: int) -> int\nlet f = 1",
-            "func g() {\n    let f = 1\n    func f(x: int) -> int { x }\n}",
+            "func g() -> void {\n    let f = 1\n    func f(x: int) -> int { return x }\n}",
     })
     void parseProgramVariableAndFunctionOfSameNameFail(@Nonnull final String text) {
         assertThatThrownBy(() -> parseProgram(text))
@@ -132,9 +132,9 @@ class FrlIrLabelOverloadingParsingTest {
         // the nearest scope that declares functions of the name gives all of them, as an inner variable hides an
         // outer one
         final String outer = """
-                func f(x: int) -> int { x }
+                func f(x: int) -> int { return x }
                 func g() -> int {
-                    func f(y: int) -> int { y }
+                    func f(y: int) -> int { return y }
                     return f(%s: 1)
                 }""";
         assertThat(parseProgram(String.format(outer, "y")).statements()).hasSize(2);
@@ -293,8 +293,8 @@ class FrlIrLabelOverloadingParsingTest {
         // two members of one name differ in their labels, so their identities differ, and lowering inlines each
         final IProgramFragment program = parseProgram("""
                 module m {
-                    func f(x: int) -> int { x }
-                    func f(y: int) -> string { "y" }
+                    func f(x: int) -> int { return x }
+                    func f(y: int) -> string { return "y" }
                 }
                 let a = m.f(x: 1)
                 let b = m.f(y: 2)""");

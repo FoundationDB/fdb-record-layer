@@ -223,7 +223,7 @@ class FrlIrUnionTypeParsingTest {
         final IProgramFragment program = parseProgram("""
                 typealias storeType = enum<Restaurant, Review>
                 typealias storeRecord = union<storeType> { .Restaurant: record<id: int>, .Review: record<rating: int> }
-                extern func f(_ r: storeRecord)""");
+                extern func f(_ r: storeRecord) -> void""");
         final IFunctionDeclarationFragment declaration = (IFunctionDeclarationFragment)program.statements().get(2);
         assertThat(declaration.parameters().get(0).type()).isEqualTo(parseType(STORE_RECORD));
     }

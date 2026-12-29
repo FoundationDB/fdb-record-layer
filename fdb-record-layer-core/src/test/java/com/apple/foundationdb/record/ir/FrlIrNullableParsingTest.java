@@ -208,10 +208,10 @@ class FrlIrNullableParsingTest {
     @Test
     void parseProgramNullableConversionOfTypeParameterIsNullableTypeParameter() {
         final List<IStatementFragment> statements =
-                parseProgram("func f<T>(_ v: T) -> T? { #nullable(v) }").statements();
+                parseProgram("func f<T>(_ v: T) -> T? { return #nullable(v) }").statements();
         final IFunctionDefinitionFragment f = (IFunctionDefinitionFragment)statements.get(0);
         assertThat(f.body().statements()).containsExactly(
-                new INullableFragment(new IVariableReferenceFragment("v", T)));
+                new IReturnFragment(new INullableFragment(new IVariableReferenceFragment("v", T))));
     }
 
     @ParameterizedTest
@@ -220,7 +220,7 @@ class FrlIrNullableParsingTest {
             "let e: int = #nullable(x)",
             "let e: bigint? = #nullable(x)",
             // the value cannot be nullable
-            "extern func g()\nlet e = #nullable(g())",
+            "extern func g() -> void\nlet e = #nullable(g())",
             "let e = #nullable(stream { yield 1 })",
             "let e = #nullable(#meta<int>())",
             // null is nullable already
@@ -299,9 +299,10 @@ class FrlIrNullableParsingTest {
                 ImmutableList.of(X, new ILiteralFragment(0, INT))));
         final List<IStatementFragment> lets = parseProgram(DECLARATIONS + "let e: int? = x").statements();
         assertThat(lets.get(lets.size() - 1)).isEqualTo(new ILetFragment("e", NULLABLE_INT, X));
-        final List<IStatementFragment> function = parseProgram(DECLARATIONS + "func f() -> int? { x }").statements();
+        final List<IStatementFragment> function =
+                parseProgram(DECLARATIONS + "func f() -> int? { return x }").statements();
         assertThat(((IFunctionDefinitionFragment)function.get(function.size() - 1)).body().statements())
-                .containsExactly(X);
+                .containsExactly(new IReturnFragment(X));
         // the rule applies at every depth: an [int] is a valid argument for an [int?]
         final IFunctionCallFragment all = (IFunctionCallFragment)lastExpression(DECLARATIONS
                 + "extern func all<T>(_ xs: [T?]) -> boolean\nlet xs: [int] = [1]\nlet e = all<int>(xs)");
@@ -320,7 +321,7 @@ class FrlIrNullableParsingTest {
             // a nullable value is not accepted where a program expects a type that is not nullable
             "let e = y <<int, int> x",
             "let e: int = y",
-            "func f() -> int { y }",
+            "func f() -> int { return y }",
             // a meta type is a subtype of itself only, also for a token
             "let e: meta<int?> = #meta<int>()",
     })
@@ -643,7 +644,7 @@ class FrlIrNullableParsingTest {
             "extern func bar<T>(_ y: T, _ x: T?) -> boolean\nlet e: (int?, int?) -> boolean = bar",
             // the key of a variant
             "overloaded func pick<A>(_ v: A?) {\n    extern variant <int?> -> int\n}",
-            "overloaded func pick<A>(_ v: A?) {\n    variant <int?> -> int { 1 }\n}",
+            "overloaded func pick<A>(_ v: A?) {\n    variant <int?> -> int { return 1 }\n}",
     })
     void parseProgramNullableTypeArgumentForTypeParameterAsNullableFails(@Nonnull final String text) {
         assertThatThrownBy(() -> parseProgram(DECLARATIONS + text)).isInstanceOf(IllegalArgumentException.class)

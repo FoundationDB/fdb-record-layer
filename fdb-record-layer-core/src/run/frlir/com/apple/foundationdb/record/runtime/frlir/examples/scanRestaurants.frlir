@@ -31,7 +31,7 @@ import com.apple.foundationdb.record.runtime.frlir.Streams.*
 typealias restaurantType = record<id: int, name: string?, reviews: array<record<rating: int, opinion: string>>>
 
 func scanRestaurants(_ comparisons: Comparisons.comparisons) -> stream<restaurantType> {
-    scan(comparisons: comparisons, reverse: false, shape: #meta<restaurantType>())
+    return scan(comparisons: comparisons, reverse: false, shape: #meta<restaurantType>())
 }
 
 //

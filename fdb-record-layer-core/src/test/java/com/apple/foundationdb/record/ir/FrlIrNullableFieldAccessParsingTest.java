@@ -27,6 +27,7 @@ import com.apple.foundationdb.record.ir.fragments.IIfLetFragment;
 import com.apple.foundationdb.record.ir.fragments.INullableFieldAccessFragment;
 import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
 import com.apple.foundationdb.record.ir.fragments.IRecordType;
+import com.apple.foundationdb.record.ir.fragments.IReturnFragment;
 import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.IType;
 import com.apple.foundationdb.record.ir.fragments.IVariableReferenceFragment;
@@ -110,10 +111,11 @@ class FrlIrNullableFieldAccessParsingTest {
     @Test
     void parseProgramNullableFieldAccessOfVariable() {
         final List<IStatementFragment> statements =
-                parseProgram("func f(r: record<count: bigint, name: string?>?) -> bigint? {\n    r?.count\n}")
+                parseProgram("func f(r: record<count: bigint, name: string?>?) -> bigint? {\n    return r?.count\n}")
                         .statements();
         assertThat(((IFunctionDefinitionFragment)statements.get(0)).body().statements()).containsExactly(
-                new INullableFieldAccessFragment(new IVariableReferenceFragment("r", ROW.withNullability(true)), 0));
+                new IReturnFragment(new INullableFieldAccessFragment(
+                        new IVariableReferenceFragment("r", ROW.withNullability(true)), 0)));
     }
 
     @Test

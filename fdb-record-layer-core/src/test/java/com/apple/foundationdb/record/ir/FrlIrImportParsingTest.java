@@ -180,7 +180,7 @@ class FrlIrImportParsingTest {
                 }
                 import a.range
                 module b {
-                    extern func f(r: range)
+                    extern func f(r: range) -> void
                 }""").statements();
         final IExternType range = new IExternType(
                 (ITypeDeclarationFragment)((IModuleBlockFragment)statements.get(0)).members().get(0), false);
@@ -221,7 +221,7 @@ class FrlIrImportParsingTest {
     @ParameterizedTest
     @ValueSource(strings = {
             // an import is a statement of a program
-            SCAN + "func f() {\n    import com.apple.scan.range\n}",
+            SCAN + "func f() -> void {\n    import com.apple.scan.range\n}",
             SCAN + "let e = { import com.apple.scan.range }",
             SCAN + "module other {\n    import com.apple.scan.range\n}",
             // an import names a module that the program declares before it, by its fully qualified name
@@ -238,36 +238,36 @@ class FrlIrImportParsingTest {
             SCAN + "import com.apple.scan.* as s",
             SCAN + "import com.apple.scan.range as",
             // an imported name is in scope from the next statement on, and only by the name that the import gives it
-            SCAN + "extern func f(r: range)\nimport com.apple.scan.range",
+            SCAN + "extern func f(r: range) -> void\nimport com.apple.scan.range",
             SCAN + "import com.apple.scan.range as interval\nlet r = range(low: 1, high: 2)",
             SCAN + "import com.apple.scan.range\nlet n = count(r: range(low: 1, high: 2))",
             // a block before an import does not see what it imports
-            "module a {\n    extern type range\n}\nmodule b {\n    extern func f(r: range)\n}\nimport a.range",
+            "module a {\n    extern type range\n}\nmodule b {\n    extern func f(r: range) -> void\n}\nimport a.range",
             // an imported name is a name of the top level, so it clashes with a declaration of the name, before or
             // after it, with another import of the name, and with a module of the name; a function clashes with a
             // function of the same full name, the name with the labels
             SCAN + "extern type range\nimport com.apple.scan.range",
-            SCAN + "func range(low: int, high: int) { }\nimport com.apple.scan.range",
+            SCAN + "func range(low: int, high: int) -> void { }\nimport com.apple.scan.range",
             SCAN + "import com.apple.scan.range\nlet range = 1",
             SCAN + "import com.apple.scan.range\nimport com.apple.scan.range",
-            SCAN + "extern func count(r: int)\nimport com.apple.scan.*",
+            SCAN + "extern func count(r: int) -> void\nimport com.apple.scan.*",
             SCAN + "module count { }\nimport com.apple.scan.count",
             SCAN + "import com.apple.scan.count\nmodule count { }",
-            "module scan {\n    extern func scan()\n}\nimport scan.scan",
+            "module scan {\n    extern func scan() -> void\n}\nimport scan.scan",
             // two imports of the same symbolic operator clash, also under other names
             "module a {\n    @infix(\"+\") extern func plus(_ x: int, _ y: int) -> int\n}\n"
                     + "module b {\n    @infix(\"+\") extern func add(_ x: int, _ y: int) -> int\n}\n"
                     + "import a.plus\nimport b.add as other",
             // the other name of a module names it in a qualified name, but not after the name of the package
             SCAN + "import com.apple.scan as s\nlet r = com.apple.s.range(low: 1, high: 2)",
-            SCAN + "import com.apple.scan as s\nextern func f(r: com.apple.s.range)",
+            SCAN + "import com.apple.scan as s\nextern func f(r: com.apple.s.range) -> void",
             SCAN + "import com.apple.scan as s\nmodule s",
             SCAN + "import com.apple.scan as s\nlet s = 1",
             SCAN + "let s = 1\nimport com.apple.scan as s",
             // import and as are keywords
             "let import = 1",
             "let as = 1",
-            "extern func f(as: int)",
+            "extern func f(as: int) -> void",
             // a line break cannot be part of the name of an import, and as stays on the line of the name
             SCAN + "import com.apple\n.scan.range",
             SCAN + "import com.apple.scan.range\nas interval",

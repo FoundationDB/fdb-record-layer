@@ -112,7 +112,7 @@ class FrlIrNameAfterDotParsingTest {
     void parseProgramConditionHasKeywordNamesAfterDots() {
         final List<IStatementFragment> statements = parseProgram("""
                 extern func `in`(_ x: int, _ y: int) -> boolean
-                func f(r: record<`for`: [int]>, x: int) {
+                func f(r: record<`for`: [int]>, x: int) -> void {
                     for t in r.for {
                     }
                     if x.in(2) {
@@ -147,11 +147,11 @@ class FrlIrNameAfterDotParsingTest {
             "extern func default() -> int",
             "module default",
             "let in = 1",
-            "func f(default: int) { }",
+            "func f(default: int) -> void { }",
             "let r = (default: 1)",
-            "module scan {\n    extern func f()\n}\nimport scan.f as default",
+            "module scan {\n    extern func f() -> void\n}\nimport scan.f as default",
             // a keyword after a dot is a name, so it names a member, a field, or an enum value like any other name
-            "module scan {\n    extern func f()\n}\nlet x = scan.default()",
+            "module scan {\n    extern func f() -> void\n}\nlet x = scan.default()",
             "let r = (a: 1)\nlet x = r.default",
     })
     void parseProgramKeywordThatIsNotNameAfterDotFails(@Nonnull final String text) {

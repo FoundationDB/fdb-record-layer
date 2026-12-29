@@ -59,8 +59,8 @@ class FrlIrModuleForwardReferenceTest {
         final IProgramFragment program = parseProgram("""
                 package com.apple
                 module m {
-                    func f(_ x: int) -> int { g(x) }
-                    func g(_ x: int) -> int { x }
+                    func f(_ x: int) -> int { return g(x) }
+                    func g(_ x: int) -> int { return x }
                 }
                 let y = m.f(1)""");
         // the body of f names g by its identity, before the checker has checked the body of g
@@ -75,7 +75,7 @@ class FrlIrModuleForwardReferenceTest {
     void parseProgramMemberUsesLaterTypeAlias() {
         final IProgramFragment program = parseProgram("""
                 module m {
-                    func amountOf(_ x: money) -> bigint { x.amount }
+                    func amountOf(_ x: money) -> bigint { return x.amount }
                     typealias money = record<amount: bigint, currency: string>
                 }""");
         final IFunctionDefinitionFragment amountOf = (IFunctionDefinitionFragment)members(program).get(0);
@@ -106,7 +106,7 @@ class FrlIrModuleForwardReferenceTest {
         // step 1 declares the symbolic operator of plus, so the body of twice can use it
         final IProgramFragment program = parseProgram("""
                 module m {
-                    func twice(_ a: int) -> int { a + a }
+                    func twice(_ a: int) -> int { return a + a }
                     @infix("+") extern func plus(_ a: int, _ b: int) -> int
                 }""");
         final IFunctionReferenceFragment plus = callee(value((IFunctionDefinitionFragment)members(program).get(0)));
@@ -119,8 +119,8 @@ class FrlIrModuleForwardReferenceTest {
         // template there, and both are templates
         final String module = """
                 module m {
-                    func a<T>(_ x: T) -> int { b(x) }
-                    func b<T>(_ x: T) -> int { a(x) }
+                    func a<T>(_ x: T) -> int { return b(x) }
+                    func b<T>(_ x: T) -> int { return a(x) }
                 }
                 """;
         assertThat(members(parseProgram(module))).allMatch(IFunctionTemplateFragment.class::isInstance);
@@ -138,10 +138,10 @@ class FrlIrModuleForwardReferenceTest {
         final IProgramFragment program = parseProgram("""
                 module m {
                     overloaded func depth<A>(_ x: A) {
-                        variant <int> -> int { 0 }
-                        variant<T> <[T]> -> int { inner(x[0]) }
+                        variant <int> -> int { return 0 }
+                        variant<T> <[T]> -> int { return inner(x[0]) }
                     }
-                    func inner<T>(_ x: T) -> int { depth(x) }
+                    func inner<T>(_ x: T) -> int { return depth(x) }
                 }
                 let d = m.depth([[1]])""");
         assertThat(program.definitions().keySet().stream().filter(IFunctionIdentityFragment::isInstance))
@@ -160,7 +160,7 @@ class FrlIrModuleForwardReferenceTest {
                             let b: bigint = 1
                             return h(b)
                         }
-                        variant <bigint> -> bigint { x }
+                        variant <bigint> -> bigint { return x }
                     }
                 }""");
         final IOverloadedFunctionBlockFragment h = (IOverloadedFunctionBlockFragment)members(program).get(0);
@@ -184,9 +184,9 @@ class FrlIrModuleForwardReferenceTest {
                             }
                             return 0
                         }
-                        variant <int> -> int { 1 }
+                        variant <int> -> int { return 1 }
                     }
-                    func early(_ k: int?) -> int { q(k) }
+                    func early(_ k: int?) -> int { return q(k) }
                 }""");
         assertThat(program.definitions().keySet())
                 .filteredOn(IFunctionIdentityFragment::isInstance)
@@ -202,7 +202,7 @@ class FrlIrModuleForwardReferenceTest {
         // the reference in the body of f probes the body of g, which fails during the check of f
         assertThatThrownBy(() -> parseProgram("""
                 module m {
-                    func f(_ x: int) -> int { g(x) }
+                    func f(_ x: int) -> int { return g(x) }
                     func g<T>(_ x: T) -> int {
                         let n: int = "text"
                         return n
@@ -218,8 +218,8 @@ class FrlIrModuleForwardReferenceTest {
         // in a module, a member can call itself and a later member; the program checks, but lowering inlines each call
         final IProgramFragment cycle = parseProgram("""
                 module m {
-                    func f(_ x: int) -> int { g(x) }
-                    func g(_ x: int) -> int { f(x) }
+                    func f(_ x: int) -> int { return g(x) }
+                    func g(_ x: int) -> int { return f(x) }
                 }
                 let y = m.f(1)""");
         assertThatThrownBy(() -> Lowering.lower(cycle))
@@ -227,7 +227,7 @@ class FrlIrModuleForwardReferenceTest {
                 .hasMessage("the recursion f(_:) calls g(_:) calls f(_:)" + RECURSION_END);
         final IProgramFragment itself = parseProgram("""
                 module m {
-                    func f(_ x: int) -> int { f(x) }
+                    func f(_ x: int) -> int { return f(x) }
                 }""");
         assertThatThrownBy(() -> Lowering.lower(itself))
                 .isInstanceOf(IllegalArgumentException.class)
@@ -246,11 +246,11 @@ class FrlIrModuleForwardReferenceTest {
     }
 
     /**
-     * Returns the value of a body that is a single expression.
+     * Returns the value of the return of a body that is a single return.
      */
     @Nonnull
     private static IFunctionCallFragment value(@Nonnull final IFunctionDefinitionFragment function) {
-        return (IFunctionCallFragment)function.body().value().orElseThrow();
+        return (IFunctionCallFragment)FrlIrParsing.returnedValue(function);
     }
 
     @Nonnull

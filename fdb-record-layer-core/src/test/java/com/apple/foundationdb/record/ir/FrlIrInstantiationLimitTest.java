@@ -45,7 +45,7 @@ class FrlIrInstantiationLimitTest {
      */
     private static final String GROW = """
             overloaded func grow<A>(_ x: A) {
-                variant<T> <T> -> int { grow([x]) }
+                variant<T> <T> -> int { return grow([x]) }
             }
             """;
 
@@ -55,8 +55,8 @@ class FrlIrInstantiationLimitTest {
      */
     private static final String DEPTH = """
             overloaded func depth<A>(_ x: A) {
-                variant <int> -> int { 0 }
-                variant<T> <[T]> -> int { depth(x[0]) }
+                variant <int> -> int { return 0 }
+                variant<T> <[T]> -> int { return depth(x[0]) }
             }
             let d = depth([[[1]]])""";
 
@@ -105,8 +105,8 @@ class FrlIrInstantiationLimitTest {
                 overloaded func eq<A, B>(_ a: A, _ b: B) {
                     extern variant <int, int> -> boolean
                 }
-                func same<T>(_ a: T, _ b: T) -> boolean { eq(a, b) }
-                func both<T>(_ a: T, _ b: T) -> boolean { same(a, b) }
+                func same<T>(_ a: T, _ b: T) -> boolean { return eq(a, b) }
+                func both<T>(_ a: T, _ b: T) -> boolean { return same(a, b) }
                 let x = both(1.5, 2.5)"""))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("no variant of the overloaded function fits the types of the call or the reference "
@@ -119,7 +119,7 @@ class FrlIrInstantiationLimitTest {
         // the statement binds the value of a function without a result, which fails before the check of the template
         // instance that the statement needs, whose pack loop needs two records of the same length
         assertThatThrownBy(() -> parseProgram("""
-                func pairs<each A, each B>(_ a: record<repeat each A>, _ b: record<repeat each B>) {
+                func pairs<each A, each B>(_ a: record<repeat each A>, _ b: record<repeat each B>) -> void {
                     for (x, y) in repeat (each a, each b) {
                     }
                 }

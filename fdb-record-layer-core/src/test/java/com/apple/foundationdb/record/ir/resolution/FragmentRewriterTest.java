@@ -211,7 +211,7 @@ class FragmentRewriterTest {
         final IProgramFragment program = parseProgram("""
                 extern func f(_ x: int) -> int
                 func k(z: int) -> int {
-                    f(z)
+                    return f(z)
                 }
                 let a = 1
                 let b = k(z: a)""");

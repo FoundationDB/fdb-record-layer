@@ -90,7 +90,7 @@ class FrlIrExpressionParsingTest {
     private static final IBlockFragment EMPTY_BLOCK = new ICheckedBlockFragment(ImmutableList.of());
 
     private static final String ID = "extern func id<T>(x: T) -> T\n";
-    private static final String PAIR = "extern func pair<T>(a: T, b: T)\n";
+    private static final String PAIR = "extern func pair<T>(a: T, b: T) -> void\n";
     private static final String APPLY = "extern func apply<T, U>(g: (T) -> U, x: T) -> U\n";
     private static final String SCAN = "extern func scan<T>(_ recordType: string, shape: meta<T>) -> stream<T>\n";
 
@@ -239,7 +239,7 @@ class FrlIrExpressionParsingTest {
                                 INT, new IVariableReferenceFragment("x", INT)),
                                 ImmutableList.of(new ILiteralFragment(1, INT)))),
                 // the arguments of a call can be split across lines
-                Arguments.of("extern func f(x: int, y: int)\nf(\n    x: 1,\n    y: 2\n)",
+                Arguments.of("extern func f(x: int, y: int) -> void\nf(\n    x: 1,\n    y: 2\n)",
                         new IFunctionCallFragment(reference(declaration("f", ImmutableList.of(),
                                 ImmutableList.of(parameter("x", INT), parameter("y", INT)), VOID)),
                                 ImmutableList.of(new ILiteralFragment(1, INT), new ILiteralFragment(2, INT)))));
@@ -308,7 +308,8 @@ class FrlIrExpressionParsingTest {
                                         ImmutableList.of(new ILiteralFragment(1, INT))))),
                 // the statements of a closure are inferred together with the statement that the closure is in, so a
                 // later statement of the closure can still determine the type of a literal of an earlier one
-                Arguments.of("extern func f(x: bigint)\nlet e = { () -> void in\n    let a = 42\n    f(x: a)\n}",
+                Arguments.of("extern func f(x: bigint) -> void\n"
+                        + "let e = { () -> void in\n    let a = 42\n    f(x: a)\n}",
                         new IClosureFragment(ImmutableList.of(), VOID, new ICheckedBlockFragment(ImmutableList.of(
                                 new ILetFragment("a", new ILiteralFragment(42L, BIGINT)),
                                 new IFunctionCallFragment(reference(declaration("f", ImmutableList.of(),
@@ -353,7 +354,7 @@ class FrlIrExpressionParsingTest {
                 declaration("h", ImmutableList.of(), ImmutableList.of(parameter("f", intToVoid)), VOID);
         return Stream.of(
                 // the parameter of the called function is the context of the closure
-                Arguments.of("extern func foo(s: string, f: (int) -> string)\n"
+                Arguments.of("extern func foo(s: string, f: (int) -> string) -> void\n"
                                 + "foo(s: \"hello\", f: { i in \"Hello\" })",
                         new IFunctionCallFragment(reference(declaration("foo", ImmutableList.of(),
                                 ImmutableList.of(parameter("s", STRING),
@@ -361,7 +362,7 @@ class FrlIrExpressionParsingTest {
                                 ImmutableList.of(new ILiteralFragment("hello", STRING),
                                         closure(ImmutableList.of(new IClosureFragment.Parameter("i", INT)), STRING,
                                                 new ILiteralFragment("Hello", STRING))))),
-                Arguments.of("extern func h(f: () -> bigint)\nh(f: { 42 })",
+                Arguments.of("extern func h(f: () -> bigint) -> void\nh(f: { 42 })",
                         new IFunctionCallFragment(reference(declaration("h", ImmutableList.of(),
                                 ImmutableList.of(parameter("f", function(ImmutableList.of(), BIGINT))), VOID)),
                                 ImmutableList.of(
@@ -373,7 +374,7 @@ class FrlIrExpressionParsingTest {
                                 ImmutableList.of(closure(ImmutableList.of(new IClosureFragment.Parameter("x", INT)),
                                         INT, new IVariableReferenceFragment("x", INT)), new ILiteralFragment(1, INT)))),
                 // a closure that is passed for a function returning void states void to discard its value
-                Arguments.of("extern func g(x: int) -> int\nextern func h(f: (int) -> void)\n"
+                Arguments.of("extern func g(x: int) -> int\nextern func h(f: (int) -> void) -> void\n"
                                 + "h(f: { i -> void in g(x: i) })",
                         new IFunctionCallFragment(reference(hOfIntToVoid),
                                 ImmutableList.of(closure(ImmutableList.of(new IClosureFragment.Parameter("i", INT)),
@@ -382,14 +383,15 @@ class FrlIrExpressionParsingTest {
                                                 ImmutableList.of(new IVariableReferenceFragment("i", INT))))))),
                 // a function nested in a closure can use a variable of the closure once the context has determined its
                 // type
-                Arguments.of("extern func h(f: (int) -> void)\nh(f: { x in\n    func g() -> int { x }\n})",
+                Arguments.of("extern func h(f: (int) -> void) -> void\n"
+                        + "h(f: { x in\n    func g() -> int { return x }\n})",
                         new IFunctionCallFragment(reference(hOfIntToVoid),
                                 ImmutableList.of(new IClosureFragment(
                                         ImmutableList.of(new IClosureFragment.Parameter("x", INT)), VOID,
                                         new ICheckedBlockFragment(ImmutableList.of(new IFunctionDefinitionFragment("g",
                                                 ImmutableList.of(), ImmutableList.of(), INT,
-                                                new ICheckedBlockFragment(ImmutableList.of(
-                                                        new IVariableReferenceFragment("x", INT)))))))))));
+                                                new ICheckedBlockFragment(ImmutableList.of(new IReturnFragment(
+                                                        new IVariableReferenceFragment("x", INT))))))))))));
     }
 
     @ParameterizedTest
@@ -428,7 +430,8 @@ class FrlIrExpressionParsingTest {
                                 new ILiteralFragment("done", STRING))))),
                 // the statements of a stream block are inferred together with the statement that the stream block is
                 // in, as those of a closure are
-                Arguments.of("extern func f(x: bigint)\nlet e = stream {\n    let a = 42\n    f(x: a)\n    yield a\n}",
+                Arguments.of("extern func f(x: bigint) -> void\n"
+                        + "let e = stream {\n    let a = 42\n    f(x: a)\n    yield a\n}",
                         new IStreamBlockFragment(BIGINT, new ICheckedBlockFragment(ImmutableList.of(
                                 new ILetFragment("a", new ILiteralFragment(42L, BIGINT)),
                                 new IFunctionCallFragment(reference(declaration("f", ImmutableList.of(),
@@ -730,7 +733,7 @@ class FrlIrExpressionParsingTest {
         final List<IStatementFragment> statements = parseProgram("""
                 extern func contains(_ xs: [int], _ p: (int) -> boolean) -> boolean
                 extern func numbers() -> [int]
-                func f() {
+                func f() -> void {
                     if (numbers().contains { x in true }) { }
                 }""").statements();
         final IFunctionDeclarationFragment contains = declaration("contains", ImmutableList.of(),
@@ -907,23 +910,23 @@ class FrlIrExpressionParsingTest {
         // the projection of the sketch, which the result type of the function gives its type
         final List<IStatementFragment> statements = parseProgram("""
                 func f(r: record<name: string?, rating: int>) -> record<string?, int> {
-                    (r.name, r.rating)
+                    return (r.name, r.rating)
                 }""").statements();
         final IVariableReferenceFragment r = new IVariableReferenceFragment("r", new IRecordType(false,
                 ImmutableList.of(IRecordType.Field.of(STRING.withNullability(true), "name"),
                         IRecordType.Field.of(INT, "rating"))));
         assertThat(((IFunctionDefinitionFragment)statements.get(0)).body().statements()).containsExactly(
-                record(false, ImmutableList.of(unnamed(new IFieldAccessFragment(r, 0)),
-                        unnamed(new IFieldAccessFragment(r, 1)))));
+                new IReturnFragment(record(false, ImmutableList.of(unnamed(new IFieldAccessFragment(r, 0)),
+                        unnamed(new IFieldAccessFragment(r, 1))))));
     }
 
     @Test
     void parseProgramRecordConstructorTypeArgumentsNameTypeParameter() {
         // the type arguments of #record are types in the scope of the constructor, so they can name a type parameter
         final List<IStatementFragment> statements =
-                parseProgram("func f<T>(x: T) -> record<T> { #record<T>(x) }").statements();
+                parseProgram("func f<T>(x: T) -> record<T> { return #record<T>(x) }").statements();
         assertThat(((IFunctionDefinitionFragment)statements.get(0)).body().statements()).containsExactly(
-                record(false, ImmutableList.of(unnamed(new IVariableReferenceFragment("x", T)))));
+                new IReturnFragment(record(false, ImmutableList.of(unnamed(new IVariableReferenceFragment("x", T))))));
     }
 
     @Nonnull
@@ -1055,13 +1058,13 @@ class FrlIrExpressionParsingTest {
         // the runtime specializes a function before it runs it, so a token can stand for a type parameter, and a
         // generic function can also pass a token that it receives on
         final List<IStatementFragment> statements = parseProgram(SCAN + """
-                func token<T>(_ x: T) -> meta<T> { #meta<T>() }
-                func scanAll<T>(_ name: string, shape: meta<T>) -> stream<T> { scan(name, shape: shape) }""")
+                func token<T>(_ x: T) -> meta<T> { return #meta<T>() }
+                func scanAll<T>(_ name: string, shape: meta<T>) -> stream<T> { return scan(name, shape: shape) }""")
                 .statements();
         assertThat(((IFunctionDefinitionFragment)statements.get(1)).body().statements())
-                .containsExactly(new IMetaConstructorFragment(T));
+                .containsExactly(new IReturnFragment(new IMetaConstructorFragment(T)));
         final IFunctionCallFragment call =
-                (IFunctionCallFragment)((IFunctionDefinitionFragment)statements.get(2)).body().statements().get(0);
+                (IFunctionCallFragment)FrlIrParsing.returnedValue((IFunctionDefinitionFragment)statements.get(2));
         assertThat(call.arguments().get(1)).isEqualTo(new IVariableReferenceFragment("shape", new IMetaType(T)));
         assertThat(call.type()).isEqualTo(new IStreamType(T));
     }
@@ -1102,7 +1105,7 @@ class FrlIrExpressionParsingTest {
                 Arguments.of("let e: enum<RED = 0, GREEN = 1>? = .RED",
                         new ILiteralFragment(red, COLOR.withNullability(true))),
                 // the context can be a parameter, a field of a record, or a type that an earlier argument fixes
-                Arguments.of("extern func f(color: enum<RED = 0, GREEN = 1>)\nf(color: .RED)",
+                Arguments.of("extern func f(color: enum<RED = 0, GREEN = 1>) -> void\nf(color: .RED)",
                         new IFunctionCallFragment(reference(f), ImmutableList.of(new ILiteralFragment(red, COLOR)))),
                 Arguments.of("let e: record<c: enum<RED = 0, GREEN = 1>, n: int> = (c: .GREEN, n: 1)",
                         record(false, ImmutableList.of(named(new ILiteralFragment(green, COLOR), "c"),
@@ -1123,15 +1126,15 @@ class FrlIrExpressionParsingTest {
 
     @Test
     void parseProgramEnumLiteralIsValueOfFunctionBody() {
-        // the result type is the context of a single expression and of the value of a return
+        // the result type is the context of the value of a return
         final List<IStatementFragment> statements = parseProgram("""
-                func f() -> enum<RED = 0, GREEN = 1> { .RED }
+                func f() -> enum<RED = 0, GREEN = 1> { return .RED }
                 func g() -> enum<RED = 0, GREEN = 1> {
                     let x = 1
                     return .GREEN
                 }""").statements();
         assertThat(((IFunctionDefinitionFragment)statements.get(0)).body().statements())
-                .containsExactly(new ILiteralFragment(COLOR.values().get(0), COLOR));
+                .containsExactly(new IReturnFragment(new ILiteralFragment(COLOR.values().get(0), COLOR)));
         assertThat(((IFunctionDefinitionFragment)statements.get(1)).body().statements().get(1))
                 .isEqualTo(new IReturnFragment(new ILiteralFragment(COLOR.values().get(1), COLOR)));
     }
@@ -1158,44 +1161,44 @@ class FrlIrExpressionParsingTest {
             ID + "let e = id(x: null)",
             // an int? is not a subtype of an int, there is no promotion, and a statement is solved on its own, so `a`
             // is an int
-            "extern func f(x: int)\nfunc g(y: int?) { f(x: y) }",
-            "extern func f(x: bigint)\nlet a = 42\nf(x: a)",
+            "extern func f(x: int) -> void\nfunc g(y: int?) -> void { f(x: y) }",
+            "extern func f(x: bigint) -> void\nlet a = 42\nf(x: a)",
             // also in a function body, unlike in a closure
-            "extern func f(x: bigint)\nfunc g() {\n    let a = 42\n    f(x: a)\n}",
+            "extern func f(x: bigint) -> void\nfunc g() -> void {\n    let a = 42\n    f(x: a)\n}",
             // a call must match the parameters of the function
-            "extern func f(x: int)\nf()",
-            "extern func f(x: int)\nf(1, 2)",
-            "extern func f(x: int)\nf(x: \"a\")",
+            "extern func f(x: int) -> void\nf()",
+            "extern func f(x: int) -> void\nf(1, 2)",
+            "extern func f(x: int) -> void\nf(x: \"a\")",
             PAIR + "pair(a: 42, b: \"a\")",
             // only a function that is not nullable can be called
             "let e = 42(1)",
-            "func f(h: ((int) -> int)?) { h(1) }",
+            "func f(h: ((int) -> int)?) -> void { h(1) }",
             // a type argument cannot be void where it becomes the type of a parameter
-            ID + "extern func g()\nid(x: g())",
+            ID + "extern func g() -> void\nid(x: g())",
             // without a context, the types of the parameters of a closure cannot be inferred
             "let e = { x in }",
             "let e = { x in x }",
             "let e = { x, y in }",
             "let e = { (x, y: int) in }",
             // the closure must fit its context: the result type, the number of parameters, and void
-            "extern func foo(s: string, f: (int) -> string)\nfoo(s: \"hello\", f: { i in 42 })",
-            "extern func h(f: (int) -> int)\nh(f: { x, y in x })",
-            "extern func g(x: int) -> int\nextern func h(f: (int) -> void)\nh(f: { i in g(x: i) })",
+            "extern func foo(s: string, f: (int) -> string) -> void\nfoo(s: \"hello\", f: { i in 42 })",
+            "extern func h(f: (int) -> int) -> void\nh(f: { x, y in x })",
+            "extern func g(x: int) -> int\nextern func h(f: (int) -> void) -> void\nh(f: { i in g(x: i) })",
             // a closure whose result type is not void must have a value of that type
             "let e = { () -> int in }",
             // a stream block yields values of its element type, which must be inferred and cannot be void
             "let e: stream<int> = stream { yield \"a\" }",
             "let e = stream { yield 1; yield \"a\" }",
             "let e = stream { }",
-            "extern func g()\nlet e = stream { yield g() }",
+            "extern func g() -> void\nlet e = stream { yield g() }",
             // a stream block is a stream, which is neither of another type nor a function
             "let e: int = stream { yield 1 }",
-            "extern func h(f: () -> stream<int>)\nh(f: stream { yield 1 })",
+            "extern func h(f: () -> stream<int>) -> void\nh(f: stream { yield 1 })",
             "let e = stream { yield 1 }()",
             // the type of a parameter cannot contain itself
             "let e = { f in f(f) }",
             // a function nested in a closure cannot use a variable of the closure whose type is not known yet
-            "let e = { x in func g<T>(y: T) -> T { x } }",
+            "let e = { x in func g<T>(y: T) -> T { return x } }",
             // the parameters of a closure have distinct names
             "let e: (int, int) -> void = { x, x in }",
             "let e = { x y in }",
@@ -1271,7 +1274,7 @@ class FrlIrExpressionParsingTest {
             "let e: record<int, string> = (1, 2)",
             "let e: record<a: int> = (1, 2)",
             "let e = (1, null)",
-            "extern func g()\nlet e = (1, g())",
+            "extern func g() -> void\nlet e = (1, g())",
             // a record is neither of a primitive type nor a function
             "let e: int = (1, 2)",
             "let e: int? = (1, 2)",
@@ -1288,7 +1291,7 @@ class FrlIrExpressionParsingTest {
             "let e = { () -> void in return 1 }",
             // as in Swift, a body of more than one statement gives its value with a return
             "let e = { () -> int in\n    let a = 1\n    a\n}",
-            "extern func h(f: (int) -> int)\nh(f: { x in\n    let y = x\n    y\n})",
+            "extern func h(f: (int) -> int) -> void\nh(f: { x in\n    let y = x\n    y\n})",
             // no statement can follow a return
             "let e = { (x: int) in\n    return x\n    x\n}",
             // the type of a record cannot contain itself
@@ -1326,7 +1329,7 @@ class FrlIrExpressionParsingTest {
             "let e: record<id: int> = #record<id(1): int>(id: 1)",
             // the type arguments are a record type: their names are distinct, and no field is void
             "let e = #record<a: int, a: int>(a: 1, a: 2)",
-            "extern func g()\nlet e = #record<void>(g())",
+            "extern func g() -> void\nlet e = #record<void>(g())",
             // #meta makes a token of one type, which is not void and which must be known, and it takes no arguments;
             // meta.of is not an expression, and no line break comes before the < or the ( of #meta
             "let e = #meta()",

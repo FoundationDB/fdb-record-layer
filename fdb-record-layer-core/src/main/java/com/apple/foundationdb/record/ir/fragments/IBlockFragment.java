@@ -162,4 +162,17 @@ public sealed interface IBlockFragment extends IFragment permits ICheckedBlockFr
                 && (value().map(IExpressionFragment::type).filter(type -> type.isSubtypeOf(resultType)).isPresent()
                         || !completesNormally());
     }
+
+    /**
+     * Returns whether this block is the body of a function with the given result type: as {@link #isBodyOf}, but a
+     * function gives its value only with {@code return}. So a single expression of the block is no value of the
+     * function, and each path of a body whose result type is not {@code void} ends with a return. A closure can give
+     * the value of a single expression, see {@link #isBodyOf}.
+     *
+     * @param resultType the result type of the function
+     * @return whether the block is such a body
+     */
+    default boolean isFunctionBodyOf(@Nonnull final IType resultType) {
+        return isBodyOf(resultType) && (resultType.isVoid() || !completesNormally());
+    }
 }

@@ -95,7 +95,7 @@ class TypeFilterRestaurantsTest extends FDBRecordStoreTestBase {
             typealias storeRecord = union<storeType> { .Restaurant: restaurantType, .Chef: chefType }
 
             func all<R>(_ shape: meta<R>) -> stream<R> {
-                scan(comparisons: Comparisons.of(equals: [], inequals: []), reverse: false, shape: shape)
+                return scan(comparisons: Comparisons.of(equals: [], inequals: []), reverse: false, shape: shape)
             }
 
             """;

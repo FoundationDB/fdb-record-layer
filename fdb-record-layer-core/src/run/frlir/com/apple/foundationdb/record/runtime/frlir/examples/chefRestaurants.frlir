@@ -43,12 +43,12 @@ typealias storeRecord = union<storeType> { .Restaurant: restaurantType, .Chef: c
 
 // the scan of RecordQueryScanPlan over all records of the store, of both record types
 func scanStore() -> stream<storeRecord> {
-    scan(comparisons: Comparisons.of(equals: [], inequals: []), reverse: false, shape: #meta<storeRecord>())
+    return scan(comparisons: Comparisons.of(equals: [], inequals: []), reverse: false, shape: #meta<storeRecord>())
 }
 
 // the restaurant of an id: the primary key of a restaurant is the record type key 10 and then the id
 func restaurantById(_ id: int) -> stream<restaurantType> {
-    scan(comparisons: Comparisons.of(equals: [Comparisons.eq(10), Comparisons.eq(id)], inequals: []), reverse: false,
+    return scan(comparisons: Comparisons.of(equals: [Comparisons.eq(10), Comparisons.eq(id)], inequals: []), reverse: false,
          shape: #meta<restaurantType>())
 }
 

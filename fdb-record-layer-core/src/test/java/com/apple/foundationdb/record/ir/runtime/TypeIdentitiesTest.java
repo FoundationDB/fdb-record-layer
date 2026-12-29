@@ -64,8 +64,9 @@ class TypeIdentitiesTest {
     @Test
     void identityOfExternTypeDependsOnItsPackage() {
         // two extern types of the same name in two packages are two types, with two identities
-        final IType first = externParameter("package com.first\nextern type range\nextern func f(_ r: range)");
-        final IType second = externParameter("package com.second\nextern type range\nextern func f(_ r: range)");
+        final IType first = externParameter("package com.first\nextern type range\nextern func f(_ r: range) -> void");
+        final IType second = externParameter("package com.second\n"
+                + "extern type range\nextern func f(_ r: range) -> void");
         assertThat(first.toString()).isEqualTo(second.toString());
         assertThat(TypeIdentities.canonicalText(first)).isEqualTo("com.first.range");
         assertThat(TypeIdentities.identity(first)).isNotEqualTo(TypeIdentities.identity(second));

@@ -72,7 +72,7 @@ class FrlIrPatternVariantParsingTest {
                 extern variant <int, int> -> boolean
                 extern variant <string, string> -> boolean
                 variant<T> <[T], [T]> -> boolean {
-                    eq(a[0], b[0])
+                    return eq(a[0], b[0])
                 }
             }
             """;
@@ -121,7 +121,7 @@ class FrlIrPatternVariantParsingTest {
         // the template instance is the variant with the concrete key of its types
         assertThat(instance.variant().orElseThrow().typeArguments())
                 .containsExactly(new IArrayType(false, INT), new IArrayType(false, INT));
-        final IFunctionCallFragment inner = (IFunctionCallFragment)instance.body().statements().get(0);
+        final IFunctionCallFragment inner = (IFunctionCallFragment)FrlIrParsing.returnedValue(instance);
         assertThat(referencedFunction(program, (IFunctionReferenceFragment)inner.callee()).variant().orElseThrow()
                 .typeArguments()).containsExactly(INT, INT);
     }
@@ -135,7 +135,7 @@ class FrlIrPatternVariantParsingTest {
                 let b = eq(xs, xs)""");
         final IFunctionDefinitionFragment outer =
                 (IFunctionDefinitionFragment)referencedFunction(program, reference(program, "b"));
-        final IFunctionCallFragment call = (IFunctionCallFragment)outer.body().statements().get(0);
+        final IFunctionCallFragment call = (IFunctionCallFragment)FrlIrParsing.returnedValue(outer);
         final IFunctionDefinitionFragment inner =
                 (IFunctionDefinitionFragment)referencedFunction(program, (IFunctionReferenceFragment)call.callee());
         assertThat(inner.variant().orElseThrow().typeArguments())

@@ -96,9 +96,9 @@ class FrlIrCompilerTest {
         final FrlIrCompiler compiler = new FrlIrCompiler(FrlIrOptions.newBuilder().setMaxInliningDepth(2).build());
         assertThatThrownBy(() -> compiler.compile(FrlIrParsing.parseProgram("""
                 extern func plus(_ a: int, _ b: int) -> int
-                func h(_ x: int) -> int { plus(x, 1) }
-                func g(_ x: int) -> int { h(x) }
-                func f(_ x: int) -> int { g(x) }
+                func h(_ x: int) -> int { return plus(x, 1) }
+                func g(_ x: int) -> int { return h(x) }
+                func f(_ x: int) -> int { return g(x) }
                 let y = f(1)""")))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageStartingWith("the inlined calls are nested more than 2 levels deep");

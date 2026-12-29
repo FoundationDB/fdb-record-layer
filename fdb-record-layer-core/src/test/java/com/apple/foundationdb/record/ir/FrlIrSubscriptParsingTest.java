@@ -31,6 +31,7 @@ import com.apple.foundationdb.record.ir.fragments.IIfFragment;
 import com.apple.foundationdb.record.ir.fragments.IIfLetFragment;
 import com.apple.foundationdb.record.ir.fragments.ILiteralFragment;
 import com.apple.foundationdb.record.ir.fragments.IPrimitiveType;
+import com.apple.foundationdb.record.ir.fragments.IReturnFragment;
 import com.apple.foundationdb.record.ir.fragments.IStatementFragment;
 import com.apple.foundationdb.record.ir.fragments.ISubscriptFragment;
 import com.apple.foundationdb.record.ir.fragments.IType;
@@ -77,11 +78,11 @@ class FrlIrSubscriptParsingTest {
     void parseProgramSubscriptWithIndexOfVariable() {
         final List<IStatementFragment> statements = parseProgram("""
                 func f(xs: [int], i: int) -> int {
-                    xs[i]
+                    return xs[i]
                 }""").statements();
         assertThat(((IFunctionDefinitionFragment)statements.get(0)).body().statements()).containsExactly(
-                new ISubscriptFragment(new IVariableReferenceFragment("xs", INTS),
-                        new IVariableReferenceFragment("i", INT)));
+                new IReturnFragment(new ISubscriptFragment(new IVariableReferenceFragment("xs", INTS),
+                        new IVariableReferenceFragment("i", INT))));
     }
 
     @Test
@@ -89,7 +90,7 @@ class FrlIrSubscriptParsingTest {
         // the context of the subscript is the element type of the array, which gives the elements of an array
         // constructor their type, and an array whose type is not known yet becomes an array of that type
         final List<IStatementFragment> statements = parseProgram("""
-                extern func h(_ x: bigint)
+                extern func h(_ x: bigint) -> void
                 let a: bigint = [1, 2][0]
                 let g = { xs in h(xs[0]) }""").statements();
         final ISubscriptFragment a = (ISubscriptFragment)value(statements.get(1));

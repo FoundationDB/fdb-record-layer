@@ -76,7 +76,7 @@ class JavaCoordinatesTest {
                 @java(class: "com.apple.foundationdb.record.Scans") extern func scan(range: range) -> bigint
                 @java(method: "lookUp") extern func lookup(key: bigint) -> bigint
                 @java(class: "a.Keys", method: "next") extern func successor(key: bigint) -> bigint
-                @swift(`module`: "RecordLayerIR") extern func other()""").statements();
+                @swift(`module`: "RecordLayerIR") extern func other() -> void""").statements();
         assertThat(JavaCoordinates.typeClass(typeDeclaration(statements, "range")))
                 .contains("com.apple.foundationdb.record.TupleRange");
         // what the annotation leaves out follows from the package
@@ -97,7 +97,7 @@ class JavaCoordinatesTest {
                 extern type range
                 @java(class: "a.Range") extern type interval
                 extern func scan(range: range) -> bigint
-                @java(class: "a.Scans") extern func scanAll()
+                @java(class: "a.Scans") extern func scanAll() -> void
                 @java(method: "lookUp") extern func lookup(key: bigint) -> bigint""").statements();
         assertThat(JavaCoordinates.typeClass(typeDeclaration(statements, "range"))).isEmpty();
         assertThat(JavaCoordinates.typeClass(typeDeclaration(statements, "interval"))).contains("a.Range");
@@ -118,7 +118,7 @@ class JavaCoordinatesTest {
                 module scans {
                     extern type range
                     extern func scan(range: range) -> bigint
-                    @java(class: "a.Others") extern func other()
+                    @java(class: "a.Others") extern func other() -> void
                 }
                 @java(class: "com.apple.foundationdb.record.ir.Lookups") module lookups {
                     extern func lookup(key: bigint) -> bigint
@@ -171,14 +171,14 @@ class JavaCoordinatesTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
-            PACKAGE + "@java(\"a.B\") extern func f()",
-            PACKAGE + "@java(`module`: \"M\") extern func f()",
-            PACKAGE + "@java(method: \"g\", method: \"h\") extern func f()",
-            "@java(name: \"a\") package abc\nextern func f()",
+            PACKAGE + "@java(\"a.B\") extern func f() -> void",
+            PACKAGE + "@java(`module`: \"M\") extern func f() -> void",
+            PACKAGE + "@java(method: \"g\", method: \"h\") extern func f() -> void",
+            "@java(name: \"a\") package abc\nextern func f() -> void",
             // the @java annotation of a module states the class at most
-            PACKAGE + "@java(\"a.B\") module scans {\n    extern func f()\n}",
-            PACKAGE + "@java(method: \"g\") module scans {\n    extern func f()\n}",
-            PACKAGE + "@java(class: \"a.B\") @java(class: \"a.C\") module scans {\n    extern func f()\n}",
+            PACKAGE + "@java(\"a.B\") module scans {\n    extern func f() -> void\n}",
+            PACKAGE + "@java(method: \"g\") module scans {\n    extern func f() -> void\n}",
+            PACKAGE + "@java(class: \"a.B\") @java(class: \"a.C\") module scans {\n    extern func f() -> void\n}",
     })
     void functionMalformedAnnotationFails(@Nonnull final String text) {
         final IFunctionDeclarationFragment f = functionDeclaration(parseProgram(text).statements(), "f");

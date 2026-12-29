@@ -184,7 +184,7 @@ class LinkingTest {
     void linkProgramThatCannotRunFails() {
         // without lowering, a call of a function that FRL-IR defines reaches linking
         assertThatThrownBy(() -> ExecutableProgram.link(Resolution.resolve(
-                parseProgram("func k(x: int) -> int {\n    x\n}\nlet a = k(x: 1)"))))
+                parseProgram("func k(x: int) -> int {\n    return x\n}\nlet a = k(x: 1)"))))
                 .isInstanceOf(FrlIrLinkingException.class);
         // a half has no representation at run time outside of a vector
         assertThatThrownBy(() -> link(PACKAGE + "extern func smallFloat() -> half\nlet a = smallFloat()"))
