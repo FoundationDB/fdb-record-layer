@@ -89,7 +89,11 @@
         </properties>
     </rule>
 
-    <rule ref="category/java/errorprone.xml"> 
+    <!-- Classes that cannot be subclassed should be final, and should not declare protected members. -->
+    <rule ref="category/java/design.xml/ClassWithOnlyPrivateConstructorsShouldBeFinal" />
+    <rule ref="category/java/design.xml/ProtectedMemberInFinalClass" />
+
+    <rule ref="category/java/errorprone.xml">
         <exclude name="AvoidDuplicateLiterals" />
         <exclude name="AvoidFieldNameMatchingMethodName" />
         <exclude name="AvoidLiteralsInIfCondition" />

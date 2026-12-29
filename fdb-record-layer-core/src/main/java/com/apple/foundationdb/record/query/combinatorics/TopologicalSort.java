@@ -125,6 +125,9 @@ public final class TopologicalSort {
         }
     }
 
+    // Note: This class cannot be final because `satisfyingPermutations()` creates an anonymous subclass, which
+    // Checkstyle does not detect.
+    @SuppressWarnings("checkstyle:FinalClass")
     private static class BacktrackIterator<T> extends AbstractIterator<List<T>> implements EnumeratingIterator<T> {
         @Nonnull
         private final PartiallyOrderedSet<T> partiallyOrderedSet;
