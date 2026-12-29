@@ -28,7 +28,10 @@ import com.apple.foundationdb.record.ir.FrlIrLibraryException;
 import com.apple.foundationdb.record.ir.FrlIrOptions;
 import com.apple.foundationdb.record.ir.FrlIrPrinter;
 import com.apple.foundationdb.record.ir.FrlIrResources;
+import com.apple.foundationdb.record.ir.fragments.IExpressionFragment;
+import com.apple.foundationdb.record.ir.fragments.ILetFragment;
 import com.apple.foundationdb.record.ir.fragments.IProgramFragment;
+import com.apple.foundationdb.record.ir.fragments.IType;
 import com.apple.foundationdb.record.ir.fragments.IResolvedProgramFragment;
 import com.apple.foundationdb.record.ir.lowering.Lowering;
 import com.apple.foundationdb.record.ir.resolution.Resolution;
@@ -50,6 +53,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Objects;
 
+import static com.apple.foundationdb.record.ir.FrlIrParsing.parseType;
 import static com.apple.foundationdb.record.ir.FrlIrResources.RUNTIME;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -58,8 +62,10 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
  * Runs the example script {@code peano.frlir}: Peano numbers as types, and functions on them that follow the structure
  * of the numbers, with a variant for zero and a pattern variant for a successor. The checker checks a template
  * instance for each number that a call needs, and lowering inlines the chains of calls, so the program has no
- * recursion at run time. The test prints the program after lowering and after resolution. The other tests show the
- * errors for what is not a Peano number, and the limit of the nesting of template instances.
+ * recursion at run time. A sum and a product are numbers, whose types depend on the types of the arguments, so the
+ * variants of sum and product do not state their result types. The test prints the program after lowering and after
+ * resolution. The other tests show the errors for what is not a Peano number, and the limit of the nesting of
+ * template instances.
  */
 @Tag(Tags.RequiresFDB)
 class PeanoTest extends FDBRecordStoreTestBase {
@@ -79,12 +85,16 @@ class PeanoTest extends FDBRecordStoreTestBase {
         final IResolvedProgramFragment resolved = Resolution.resolve(lowered);
         System.out.println("==== peano.frlir, resolved ====");
         System.out.println(FrlIrPrinter.print(resolved));
+        // the checker infers the type of each sum and each product: the number with that many successors
+        assertThat(valueOf(checked, "five").type()).isEqualTo(number(5));
+        assertThat(valueOf(checked, "six").type()).isEqualTo(number(6));
         final List<Message> results = results(ExecutableProgram.link(resolved));
         assertThat(results).hasSize(1);
         final Message result = results.get(0);
         assertThat(field(result, "four")).isEqualTo(4);
         assertThat(field(result, "twoPlusThree")).isEqualTo(5);
         assertThat(field(result, "twoTimesThree")).isEqualTo(6);
+        assertThat(field(result, "twoPlusThreeIsFive")).isEqualTo(true);
         assertThat(field(result, "predecessorOfThree")).isEqualTo(2);
         assertThat(field(result, "threeIsEven")).isEqualTo(false);
         assertThat(field(result, "fourIsEven")).isEqualTo(true);
@@ -128,16 +138,42 @@ class PeanoTest extends FDBRecordStoreTestBase {
     }
 
     @Test
-    void peanoRejectsSumWithInt(@TempDir final Path scripts) {
-        // sum(two, 1) needs the template instances of sum for one and int, for zero and int, and of the variant for
-        // zero for int, which calls toInt with an int; the message names each template instance of the chain, the
+    void peanoRejectsIntValueOfSumWithInt(@TempDir final Path scripts) throws Exception {
+        // the variant of sum for zero takes any value as b, as the definition 0 + b = b does, so sum(two, 1) checks and
+        // gives (pred: (pred: 1)); toInt of it needs the template instances of toInt for record<pred: int> and for int,
+        // and the one for int calls toInt with an int; the message names each template instance of the chain, the
         // inner one first
-        assertThatThrownBy(() -> check(scripts, FrlIrResources.runtimeLibrary(), "let s = sum(two, 1)"))
+        assertThat(valueOf(check(scripts, FrlIrResources.runtimeLibrary(), "let s = sum(two, 1)\nexplode([s])"), "s")
+                .type()).isEqualTo(parseType("record<pred: record<pred: int>>"));
+        assertThatThrownBy(() -> check(scripts, FrlIrResources.runtimeLibrary(), "let s = toInt(sum(two, 1))"))
                 .isInstanceOfSatisfying(FrlIrLibraryException.class, e -> assertThat(e.getReason()).isEqualTo(
                         "no variant of the overloaded function fits the types of the call or the reference "
-                                + "(in the template instance of sum(_:_:) for int) "
-                                + "(in the template instance of sum(_:_:) for record<>, int) "
-                                + "(in the template instance of sum(_:_:) for record<pred: record<>>, int)"));
+                                + "(in the template instance of toInt(_:) for int) "
+                                + "(in the template instance of toInt(_:) for record<pred: int>)"));
+    }
+
+    /**
+     * Returns the type of the Peano number with the given number of successors: {@code record<>} for zero, and
+     * {@code record<pred: N>} for the successor of a number of the type {@code N}.
+     */
+    @Nonnull
+    private static IType number(final int successors) {
+        return parseType("record<pred: ".repeat(successors) + "record<>" + ">".repeat(successors));
+    }
+
+    /**
+     * Returns the expression of the let of a name at the top level of a checked script.
+     */
+    @Nonnull
+    private static IExpressionFragment valueOf(@Nonnull final IProgramFragment program, @Nonnull final String name) {
+        return program.statements()
+                .stream()
+                .filter(ILetFragment.class::isInstance)
+                .map(ILetFragment.class::cast)
+                .filter(let -> let.name().equals(name))
+                .findFirst()
+                .orElseThrow()
+                .expression();
     }
 
     /**

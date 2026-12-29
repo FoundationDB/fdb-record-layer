@@ -124,25 +124,28 @@ module Peano {
     }
 
     // The sum of two numbers, by the definition of Peano: 0 + b = b, and successor(m) + b = successor(m + b). The
-    // result is the int value of the sum: a variant states its result type, and the type of successor(m + b) is not a
-    // type that a variant can state, since a type in FRL-IR cannot contain a call.
+    // result is a number, whose type depends on the types of both arguments. No type over the type parameters of a
+    // variant can state the type of successor(m + b), because a type in FRL-IR cannot contain a call. So the variants
+    // do not state their result types, and the checker infers the result type of each template instance from its
+    // return. The variant for zero is not a template, so the checker checks it once, with the result type N. As in the
+    // definition, it takes any value as b, so sum(two, 1) is (pred: (pred: 1)), which is not a number.
     overloaded func sum<A, B>(_ a: A, _ b: B) {
-        variant<N> <record<>, N> -> int {
-            return toInt(b)
+        variant<N> <record<>, N> {
+            return b
         }
-        variant<M, N> <record<pred: M>, N> -> int {
-            return 1 + sum(a.pred, b)
+        variant<M, N> <record<pred: M>, N> {
+            return successor(sum(a.pred, b))
         }
     }
 
     // The product of two numbers, by the definition of Peano: 0 * b = 0, and successor(m) * b = m * b + b. The result
-    // is the int value of the product, as for sum.
+    // is a number, as for sum.
     overloaded func product<A, B>(_ a: A, _ b: B) {
-        variant<N> <record<>, N> -> int {
-            return 0
+        variant<N> <record<>, N> {
+            return #record()
         }
-        variant<M, N> <record<pred: M>, N> -> int {
-            return product(a.pred, b) + toInt(b)
+        variant<M, N> <record<pred: M>, N> {
+            return sum(product(a.pred, b), b)
         }
     }
 }
@@ -156,11 +159,17 @@ let two = successor(one)
 let three = successor(two)
 let four = successor(three)
 
+// A sum and a product are numbers too: five is of the type
+// record<pred: record<pred: record<pred: record<pred: record<pred: record<>>>>>>.
+let five = sum(two, three)
+let six = product(two, three)
+
 // The result of the script: one record, with a field for each computation.
 explode([(
         four: toInt(four),
-        twoPlusThree: sum(two, three),
-        twoTimesThree: product(two, three),
+        twoPlusThree: toInt(five),
+        twoTimesThree: toInt(six),
+        twoPlusThreeIsFive: same(five, successor(four)),
         predecessorOfThree: toInt(predecessor(three)),
         threeIsEven: isEven(three),
         fourIsEven: isEven(four),
