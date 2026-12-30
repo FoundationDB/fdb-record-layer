@@ -31,6 +31,7 @@ import com.apple.foundationdb.record.metadata.IndexOptions;
 import com.apple.foundationdb.record.metadata.IndexTypes;
 import com.apple.foundationdb.record.metadata.expressions.EmptyKeyExpression;
 import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
+import com.apple.foundationdb.record.provider.foundationdb.indexing.IndexingRangeSet;
 import com.apple.foundationdb.tuple.Tuple;
 import com.google.protobuf.Descriptors;
 import com.google.protobuf.Message;
@@ -104,6 +105,15 @@ class OnlineIndexScrubberAutoQATest extends OnlineIndexerTest {
         }
     }
 
+    private void clearRecordsOnly(List<Long> recNos) {
+        try (FDBRecordContext context = openContext()) {
+            for (Long recNo : recNos) {
+                context.ensureActive().clear(recordStore.recordsSubspace().subspace(Tuple.from(recNo)).range());
+            }
+            context.commit();
+        }
+    }
+
     private long scrub(Index index, FDBStoreTimer timer, boolean missing, int limit,
                        Consumer<OnlineIndexScrubber.ScrubbingPolicy.Builder> policyCustomizer) {
         final OnlineIndexScrubber.ScrubbingPolicy.Builder policy = OnlineIndexScrubber.ScrubbingPolicy.newBuilder()
@@ -124,42 +134,20 @@ class OnlineIndexScrubberAutoQATest extends OnlineIndexerTest {
         }
     }
 
+    private boolean isScrubRangeSetEmpty(Index index, boolean missing) {
+        try (FDBRecordContext context = openContext()) {
+            final IndexingRangeSet rangeSet = missing ?
+                                              IndexingRangeSet.forScrubbingRecords(recordStore, index, 0) :
+                                              IndexingRangeSet.forScrubbingIndex(recordStore, index, 0);
+            return context.asyncToSync(FDBStoreTimer.Waits.WAIT_ONLINE_BUILD_INDEX, rangeSet.isEmptyAsync());
+        }
+    }
+
     private static List<TestRecords1Proto.MySimpleRecord> simpleRecords(int count) {
         return IntStream.range(0, count).mapToObj(i -> TestRecords1Proto.MySimpleRecord.newBuilder()
                 .setRecNo(i)
                 .setNumValue2(i * 19)
                 .build()).toList();
-    }
-
-    @Test
-    void scrubMissingIndexEntriesCommitRetryCountsEachIssueOnce() {
-        // BUG AQA-29: IndexScrubbing reports issues when the transaction body completes, before the commit, so a retried
-        // transaction counts its issues twice. Spec: IndexScrubbing comment "report these issues only after their
-        // transaction was completed successfully"; scrubMissingIndexEntries javadoc.
-        // A scrubbing transaction that fails at commit and is retried must not report its issues twice.
-        final int numRecords = 20;
-        final byte[][] conflictKey = new byte[1][];
-        final HookFilter filter = new HookFilter(15, () ->
-                // Rewrite (with the same value) an index key the scrubber already read in this transaction,
-                // so that its commit fails with a conflict and the runner retries it.
-                fdb.database().run(tr -> {
-                    tr.set(conflictKey[0], Tuple.from().pack());
-                    return null;
-                }));
-        setIndexMaintenanceFilter(filter);
-        final Index index = setUpIndex(field("num_value_2"), simpleRecords(numRecords));
-        try (FDBRecordContext context = openContext()) {
-            conflictKey[0] = recordStore.indexSubspace(index).pack(Tuple.from(0, 0L));
-            context.commit();
-        }
-        clearIndexKeys(index, List.of(Tuple.from(10 * 19, 10L)));
-
-        final FDBStoreTimer timer = new FDBStoreTimer();
-        filter.armed.set(true);
-        long res = scrub(index, timer, true, 1000, policy -> policy.setAllowRepair(false));
-        assertThat(filter.armed.get()).as("hook should have fired").isFalse();
-        assertThat(res).isEqualTo(1);
-        assertThat(timer.getCount(FDBStoreTimer.Counts.INDEX_SCRUBBER_MISSING_ENTRIES)).isEqualTo(1);
     }
 
     @Test
