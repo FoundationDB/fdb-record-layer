@@ -1,0 +1,90 @@
+/*
+ * DistanceValueAutoQATest.java
+ *
+ * This source file is part of the FoundationDB open source project
+ *
+ * Copyright 2015-2026 Apple Inc. and the FoundationDB project authors
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+package com.apple.foundationdb.record.query.plan.cascades;
+
+import com.apple.foundationdb.linear.FloatRealVector;
+import com.apple.foundationdb.record.EvaluationContext;
+import com.apple.foundationdb.record.PlanSerializationContext;
+import com.apple.foundationdb.record.RecordCoreException;
+import com.apple.foundationdb.record.planprotos.PValue;
+import com.apple.foundationdb.record.query.plan.cascades.typing.Type;
+import com.apple.foundationdb.record.query.plan.cascades.values.DistanceValue;
+import com.apple.foundationdb.record.query.plan.cascades.values.LiteralValue;
+import com.apple.foundationdb.record.query.plan.cascades.values.Value;
+import org.junit.jupiter.api.Test;
+
+import javax.annotation.Nonnull;
+import java.util.List;
+import java.util.stream.Stream;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/**
+ * Additional tests of {@link DistanceValue} written by Auto QA.
+ */
+@SuppressWarnings("checkstyle:AbbreviationAsWordInName")
+class DistanceValueAutoQATest {
+    private static final LiteralValue<FloatRealVector> VECTOR_1_2_3 =
+            new LiteralValue<>(Type.Vector.of(false, 32, 3), new FloatRealVector(new float[] {1.0f, 2.0f, 3.0f}));
+    private static final LiteralValue<FloatRealVector> VECTOR_4_5_6 =
+            new LiteralValue<>(Type.Vector.of(false, 32, 3), new FloatRealVector(new float[] {4.0f, 5.0f, 6.0f}));
+    private static final LiteralValue<FloatRealVector> VECTOR_1_2 =
+            new LiteralValue<>(Type.Vector.of(false, 32, 2), new FloatRealVector(new float[] {1.0f, 2.0f}));
+    private static final LiteralValue<FloatRealVector> VECTOR_NULL =
+            new LiteralValue<>(Type.Vector.of(true, 32, 3), null);
+
+    @Nonnull
+    static Stream<BuiltInFunction<?>> vectorDistanceFunctions() {
+        return Stream.of(
+                new DistanceValue.EuclideanDistanceFn(),
+                new DistanceValue.EuclideanSquareDistanceFn(),
+                new DistanceValue.CosineDistanceFn(),
+                new DistanceValue.DotProductDistanceFn()
+        );
+    }
+
+    @Nonnull
+    private static DistanceValue distance(@Nonnull BuiltInFunction<?> function, @Nonnull Value left, @Nonnull Value right) {
+        return (DistanceValue)function.encapsulate(CallSiteArguments.ofPositional(List.of(left, right)));
+    }
+
+    @Nonnull
+    private static Value roundTrip(@Nonnull Value value) {
+        final PValue proto = value.toValueProto(PlanSerializationContext.newForCurrentMode());
+        return Value.fromValueProto(PlanSerializationContext.newForCurrentMode(), proto);
+    }
+
+    @Test
+    void protoRoundTripOfNullVectorArgumentKeepsNullSemantics() {
+        // BUG AQA-80: LiteralValue.toProto writes an empty value plus the vector type for a null vector literal, and
+        // PlanSerialization.protoToValueObject parses it as a vector without a null check (BufferUnderflowException).
+        // Spec: protoToValueObject javadoc ("should be able to deal with all kinds of objects that can appear in these
+        // cases"); LiteralValue value is @Nullable.
+        // a distance over a null vector literal can be deserialized and still rejects the null vector
+        final DistanceValue original = distance(new DistanceValue.EuclideanDistanceFn(), VECTOR_1_2_3, VECTOR_NULL);
+        assertThatThrownBy(() -> original.evalWithoutStore(EvaluationContext.EMPTY))
+                .isInstanceOf(RecordCoreException.class)
+                .hasMessageContaining("Vectors cannot be null");
+        final Value deserialized = roundTrip(original);
+        assertThat(deserialized).isEqualTo(original);
+    }
+}

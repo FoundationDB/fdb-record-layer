@@ -294,6 +294,11 @@ public class YamlIntegrationTests {
     }
 
     @TestTemplate
+    public void joinTestsOuterAutoQa(YamlTest.Runner runner) throws Exception {
+        runner.runYamsql("join-tests-outer-auto-qa.yamsql");
+    }
+
+    @TestTemplate
     public void joinRowVersionTests(YamlTest.Runner runner) throws Exception {
         runner.runYamsql("join-tests-row-version.yamsql");
     }
@@ -474,6 +479,11 @@ public class YamlIntegrationTests {
     }
 
     @TestTemplate
+    public void sqlFunctionsWithStructParametersAutoQaTest(YamlTest.Runner runner) throws Exception {
+        runner.runYamsql("sql-functions-with-struct-parameters-auto-qa.yamsql");
+    }
+
+    @TestTemplate
     public void datetimeValueFunctions(YamlTest.Runner runner) throws Exception {
         runner.runYamsql("datetime-value-functions.yamsql");
     }
@@ -546,6 +556,11 @@ public class YamlIntegrationTests {
     @TestTemplate
     public void userDefinedMacroFunctionTests(YamlTest.Runner runner) throws Exception {
         runner.runYamsql("user-defined-macro-function-tests.yamsql");
+    }
+
+    @TestTemplate
+    public void userDefinedMacroFunctionTestsAutoQa(YamlTest.Runner runner) throws Exception {
+        runner.runYamsql("user-defined-macro-function-tests-auto-qa.yamsql");
     }
 
     @TestTemplate
