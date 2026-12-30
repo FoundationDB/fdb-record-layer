@@ -20,6 +20,7 @@
 
 package com.apple.foundationdb.record.provider.foundationdb;
 
+import com.apple.foundationdb.KeyValue;
 import com.apple.foundationdb.record.IndexEntry;
 import com.apple.foundationdb.record.IndexScanType;
 import com.apple.foundationdb.record.IndexState;
@@ -47,6 +48,7 @@ import javax.annotation.Nonnull;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
 
@@ -159,7 +161,7 @@ class OnlineIndexScrubberAutoQATest extends OnlineIndexerTest {
 
     @Test
     void scrubMissingIndexEntriesCommitRetryCountsEachIssueOnce() {
-        // BUG AQA-29: IndexScrubbing reports issues when the transaction body completes, before the commit, so a retried
+        // FIXED UPSTREAM AQA-29 (#5046): IndexScrubbing reports issues when the transaction body completes, before the commit, so a retried
         // transaction counts its issues twice. Spec: IndexScrubbing comment "report these issues only after their
         // transaction was completed successfully"; scrubMissingIndexEntries javadoc.
         // A scrubbing transaction that fails at commit and is retried must not report its issues twice.
@@ -415,5 +417,102 @@ class OnlineIndexScrubberAutoQATest extends OnlineIndexerTest {
 
         assertThat(scrub(index, new FDBStoreTimer(), true, 100, policy -> { })).isEqualTo(1);
         assertThat(scanIndex(index)).hasSize(10);
+    }
+
+    @Test
+    void scrubMissingIndexEntriesCommitRetryWithRepairRestoresEntryOnce() {
+        // A repairing missing-entries scrub whose transaction is retried after a commit conflict reports the issue once and repairs it.
+        final int numRecords = 20;
+        final byte[][] conflictKey = new byte[1][];
+        final HookFilter filter = new HookFilter(15, () ->
+                fdb.database().run(tr -> {
+                    tr.set(conflictKey[0], Tuple.from().pack());
+                    return null;
+                }));
+        setIndexMaintenanceFilter(filter);
+        final Index index = setUpIndex(field("num_value_2"), simpleRecords(numRecords));
+        try (FDBRecordContext context = openContext()) {
+            conflictKey[0] = recordStore.indexSubspace(index).pack(Tuple.from(0, 0L));
+            context.commit();
+        }
+        clearIndexKeys(index, List.of(Tuple.from(10 * 19, 10L)));
+
+        final FDBStoreTimer timer = new FDBStoreTimer();
+        filter.armed.set(true);
+        assertThat(scrub(index, timer, true, 1000, policy -> { })).isEqualTo(1);
+        assertThat(filter.armed.get()).as("hook should have fired").isFalse();
+        assertThat(timer.getCount(FDBStoreTimer.Counts.ONLINE_INDEX_BUILDER_RECORDS_SCANNED))
+                .as("the transaction should have been retried").isGreaterThan(numRecords);
+        assertThat(timer.getCount(FDBStoreTimer.Counts.INDEX_SCRUBBER_MISSING_ENTRIES)).isEqualTo(1);
+        assertThat(scanIndex(index)).hasSize(numRecords);
+        assertThat(scrub(index, new FDBStoreTimer(), true, 1000, policy -> policy.setAllowRepair(false))).isZero();
+    }
+
+    @Test
+    void scrubDanglingIndexEntriesCommitRetryCountsEachIssueOnce() {
+        // A dangling-entries scrub whose transaction is retried after a commit conflict reports each issue once and repairs it.
+        final int numRecords = 20;
+        final Index index = setUpIndex(field("num_value_2"), simpleRecords(numRecords));
+        final List<KeyValue> record0;
+        try (FDBRecordContext context = openContext()) {
+            record0 = context.ensureActive().getRange(recordStore.recordsSubspace().subspace(Tuple.from(0L)).range()).asList().join();
+            context.commit();
+        }
+        assertThat(record0).isNotEmpty();
+        clearRecordsOnly(List.of(5L, 12L));
+
+        final AtomicBoolean armed = new AtomicBoolean(false);
+        final AtomicInteger scanned = new AtomicInteger();
+        final FDBStoreTimer timer = new FDBStoreTimer() {
+            @Override
+            public void increment(@Nonnull Count event, int amount) {
+                super.increment(event, amount);
+                if (event == FDBStoreTimer.Counts.ONLINE_INDEX_BUILDER_RECORDS_SCANNED &&
+                        scanned.addAndGet(amount) >= 10 && armed.compareAndSet(true, false)) {
+                    // rewrite (with the same value) record 0, which the scrubbing transaction already loaded
+                    fdb.database().run(tr -> {
+                        record0.forEach(kv -> tr.set(kv.getKey(), kv.getValue()));
+                        return null;
+                    });
+                }
+            }
+        };
+        armed.set(true);
+        assertThat(scrub(index, timer, false, 1000, policy -> { })).isEqualTo(2);
+        assertThat(armed.get()).as("hook should have fired").isFalse();
+        assertThat(timer.getCount(FDBStoreTimer.Counts.ONLINE_INDEX_BUILDER_RECORDS_SCANNED))
+                .as("the transaction should have been retried").isGreaterThan(numRecords);
+        assertThat(timer.getCount(FDBStoreTimer.Counts.INDEX_SCRUBBER_DANGLING_ENTRIES)).isEqualTo(2);
+        assertThat(scanIndex(index)).hasSize(numRecords - 2);
+        assertThat(scrub(index, new FDBStoreTimer(), false, 1000, policy -> policy.setAllowRepair(false))).isZero();
+    }
+
+    @Test
+    void scrubIndexContainingPrimaryKeyFieldDetectsAndRepairs() {
+        // An index whose key contains the primary key field (stored without a duplicated primary key) is scrubbed
+        // correctly across continuations, for both missing and dangling entries.
+        final int numRecords = 14;
+        final Index index = setUpIndex(concat(field("num_value_2"), field("rec_no")), simpleRecords(numRecords));
+        final List<IndexEntry> original = scanIndex(index);
+        assertThat(original).hasSize(numRecords);
+        assertThat((Object)original.get(4).getKey()).isEqualTo(Tuple.from(4 * 19, 4L));
+        assertThat((Object)original.get(4).getPrimaryKey()).isEqualTo(Tuple.from(4L));
+        assertThat(scrub(index, new FDBStoreTimer(), true, 3, policy -> policy.setAllowRepair(false))).isZero();
+        assertThat(scrub(index, new FDBStoreTimer(), false, 3, policy -> policy.setAllowRepair(false))).isZero();
+
+        clearIndexKeys(index, List.of(Tuple.from(2 * 19, 2L), Tuple.from(3 * 19, 3L), Tuple.from(11 * 19, 11L)));
+        FDBStoreTimer timer = new FDBStoreTimer();
+        assertThat(scrub(index, timer, true, 3, policy -> { })).isEqualTo(3);
+        assertThat(timer.getCount(FDBStoreTimer.Counts.ONLINE_INDEX_BUILDER_RECORDS_SCANNED)).isEqualTo(numRecords);
+        assertThat(scanIndex(index)).map(IndexEntry::getKey).containsExactlyElementsOf(original.stream().map(IndexEntry::getKey).toList());
+
+        clearRecordsOnly(List.of(0L, 6L, 7L, 13L));
+        timer = new FDBStoreTimer();
+        assertThat(scrub(index, timer, false, 3, policy -> { })).isEqualTo(4);
+        assertThat(timer.getCount(FDBStoreTimer.Counts.ONLINE_INDEX_BUILDER_RECORDS_SCANNED)).isEqualTo(numRecords);
+        assertThat(scanIndex(index)).map(entry -> entry.getPrimaryKey().getLong(0))
+                .containsExactly(1L, 2L, 3L, 4L, 5L, 8L, 9L, 10L, 11L, 12L);
+        assertThat(scrub(index, new FDBStoreTimer(), true, 3, policy -> policy.setAllowRepair(false))).isZero();
+        assertThat(scrub(index, new FDBStoreTimer(), false, 3, policy -> policy.setAllowRepair(false))).isZero();
     }
 }

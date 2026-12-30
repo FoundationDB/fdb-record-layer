@@ -1,6 +1,7 @@
 # Notes: fdb-record-layer-lucene/src/test/java/com/apple/foundationdb/record/lucene/LucenePartitionerTest.java
 ## Visits
 - 2026-12-20 cefaa7603bb4b55451b28ce527352f297cbbc168
+- 2026-12-30 2325a7344aaf43298739287d362b9246686fee60
 ## Production code
 - fdb-record-layer-lucene/src/main/java/com/apple/foundationdb/record/lucene/LucenePartitioner.java
 - fdb-record-layer-lucene/src/main/java/com/apple/foundationdb/record/lucene/LuceneRepartitionPlanner.java
@@ -12,11 +13,14 @@
 - selectQueryPartitionAsync (asc/desc x EQUALS/LT/LTE/GT/GTE): reviewed by reading; logic is correct/conservative for long partition values (strinc on Tuple(long) is safe).
 - addToAndSavePartitionMetadata / getOrCreatePartitionInfo "older than full partition" optimisation: reviewed by reading, looks correct.
 - clearEmptyPartition neighbour metadata update: reviewed by reading, looks correct.
+- #5061 change (moveDocsFromPartition now waits for all addToAndSavePartitionMetadata futures): single-group rebalance step keeps per-partition counts equal to Lucene numDocs (rebalanceSingleGroupKeepsPartitionCountsInSync passes).
+- moveDocsFromPartition with fan-out grouping (groupBy(tag FanOut), record in groups a and b): CANDIDATE BUG. The loop over getRecordFields entries writes the doc into every group's directory at the source group's destination partition id and increments the source group's destination count once per entry, so after rebalancing group a, partition 1 count is 4 but holds 2 docs (rebalanceWithFanOutGroupingKeepsPartitionCountsInSync).
+- rebalancePartitions try-with-resources closing ChainedCursor before async loop: ChainedCursor.close only sets a flag not checked by onNext, harmless.
 ## Rejected
-- (none yet)
+- Counting partition docs with getOldestNDocuments(partition, ...): LuceneRecordCursor continues into neighbouring partitions, so it counts more than one partition; use LuceneIndexTestValidator.getIndexReader(...).numDocs() instead.
 ## Untried
-- moveDocsFromPartition with records that have multiple grouping entries (FanOut grouping): loop writes entry for every group into destinationPartitionId of this group, but only deletes from groupingKey; count incremented per entry with fixed groupingKey.
-- rebalancePartitions closes its ChainedCursor in try-with-resources before the async loop completes (multi-group case).
 - processPartitionRebalancing throws IllegalArgumentException synchronously (not a failed future) for count <= 0.
 - isSortedByPartitionField: sort by partition field + pk with differing reverse flags.
+- Fan-out grouping: check whether docs leaked into the other group's directory (group b partition 1 with no metadata) show up in searches or break a later rebalance/merge of group b.
+- Fan-out grouping rebalance where the destination is an existing older/newer partition (not overflow).
 - Ascending query across partitions with string primary keys sharing a timestamp (end-to-end impact of the getNextNewerPartitionInfo bug).

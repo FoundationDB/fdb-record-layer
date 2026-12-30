@@ -236,7 +236,7 @@
   eraseAllIndexingDataButTheLockAndRangeSet then clears the queue: queued user updates are lost (stale index).
 
 ## AQA-29: OnlineIndexScrubber counts the issues of a retried transaction twice
-- status: open
+- status: fixed upstream (2026-12-30, #5046)
 - found: 2026-11-19
 - test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/provider/foundationdb/OnlineIndexScrubberAutoQATest.java#scrubMissingIndexEntriesCommitRetryCountsEachIssueOnce
 - spec: IndexScrubbing comment "report these issues only after their transaction was completed successfully"; scrubMissingIndexEntries javadoc ("@return found missing index entries count")
@@ -302,11 +302,13 @@
 ## AQA-36: Cascades cannot evaluate a geospatial within-distance filter that no index serves
 - status: open
 - found: 2026-12-16
-- test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/provider/foundationdb/indexes/GeospatialRTreeIndexAutoQATest.java#withinDistanceQueryWithoutIndexReturnsPointsInsideRadius, #groupedIndexWithoutGroupingPredicateReturnsMatchesFromAllGroups
+- test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/provider/foundationdb/indexes/GeospatialRTreeIndexAutoQATest.java#withinDistanceQueryWithoutIndexReturnsPointsInsideRadius, #groupedIndexWithoutGroupingPredicateReturnsMatchesFromAllGroups; fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/query/plan/cascades/values/HaversineDistanceValueAutoQATest.java#constantHaversineComparisonPredicateIsEvaluable
 - spec: HaversineDistanceValue class javadoc ("#eval computes the great-circle distance so the predicate can be evaluated without an index")
 - details: GeospatialWithinDistanceComponent.expand (~143-164) always reduces to the 2-arg placeholder HaversineDistanceValue,
   so a residual RecordQueryPredicatesFilterPlan throws "placeholder form cannot be evaluated directly" at execution
   (no geo index, or a grouped index without grouping predicate). The old planner returns the right rows. New in #4539.
+  Also reached through RelOpValue.toQueryPredicate for a haversine comparison over constants (added 2026-12-30):
+  transformComparisonMaybe runs before constant folding.
 
 ## AQA-37: Cascades fails to plan an AND of two within-distance filters on an indexed location
 - status: open
@@ -677,3 +679,161 @@
 - details: PromoteValue.PhysicalOperator.stringToEnumValue (~161) throws SemanticException INVALID_ENUM_VALUE, and
   ExceptionUtil.translateErrorCode (145-171) has no case for it, so it defaults to INTERNAL_ERROR. f3('purple') does the same.
   Note: in the yamsql file this block only runs once AQA-77 (the block before it) passes.
+
+## AQA-79: LucenePartitioner rebalance with a fan-out grouping key over-counts the destination partition and writes into other groups
+- status: open
+- found: 2026-12-30
+- test: fdb-record-layer-lucene/src/test/java/com/apple/foundationdb/record/lucene/LucenePartitionerAutoQATest.java#rebalanceWithFanOutGroupingKeepsPartitionCountsInSync
+- spec: LucenePartitioner.addToAndSavePartitionMetadata javadoc ("The count will be incremented"); LucenePartitioner.java:627 ("The counts, nonetheless, remain valid."); moveDocsFromPartition javadoc ("Move documents from one Lucene partition to another")
+- details: moveDocsFromPartition (LucenePartitioner.java:1134-1139) loops over every group entry of each moved record (one per
+  fan-out value), writes the doc into each entry's group directory at the destination partition id, but increments only the
+  rebalanced group's count, once per entry. 6 records tagged [a, b], rebalance group a: partition count 4, Lucene numDocs 2.
+  The insert path (LuceneIndexMaintainer.java:390) uses entry.getKey() for both.
+
+## AQA-80: A plan holding a null vector literal cannot be deserialized (BufferUnderflowException)
+- status: open
+- found: 2026-12-30
+- test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/query/plan/cascades/DistanceValueAutoQATest.java#protoRoundTripOfNullVectorArgumentKeepsNullSemantics
+- spec: PlanSerialization.protoToValueObject javadoc ("should be able to deal with all kinds of objects that can appear in these cases"); LiteralValue value and constructor are @Nullable
+- details: LiteralValue.toProto writes an empty value plus the vector type proto for a null value; PlanSerialization.protoToValueObject
+  (~131) sees a vector type and calls VectorUtils.parseVector on the empty bytes without a null check. Null literals of other
+  types round-trip through LiteralKeyExpression.fromProtoValue.
+
+## AQA-81: RangeValue cardinality uses floorDiv: range(0, 10, 3) is counted as 3 rows, range(5, 2) throws
+- status: open
+- found: 2026-12-30
+- test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/query/plan/cascades/properties/CardinalitiesPropertyAutoQATest.java#rangeWithStepNotDividingLengthCountsAllElements, #rangeWithBeginAfterEndHasZeroCardinality
+- spec: RangeValue javadoc (inclusive start, exclusive end, optional step) and RangeValue.Cursor.getNext (emits every position < end); RangeValue.checkValidRange allows begin > end
+- details: RangeValue.getCardinalities (RangeValue.java:142-152) sets min = max = Math.floorDiv(end - begin, step), but the cursor emits
+  ceilDiv rows: range(0, 3, 2) (2 rows) is reported exactlyOne, which DecorrelateValuesRule treats as a single-row values box.
+  For begin > end it gives a negative count and Cardinality.ofCardinality throws IllegalArgumentException (only
+  RecordCoreException is caught).
+
+## AQA-82: CardinalitiesProperty.intersectCardinalities depends on child order (a later unknown max drops a known one)
+- status: open
+- found: 2026-12-30
+- test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/query/plan/cascades/properties/CardinalitiesPropertyAutoQATest.java#intersectionMaxCardinalityDoesNotDependOnChildOrder
+- spec: CardinalitiesProperty.java:719-722 intersectCardinalities comment ("If the cardinality in one member is unknown but not in the other, we'll take the more constraining one")
+- details: Lines 739-744 set maxCardinality to unknown when the current member's max is unknown, so [scan, range(1)] gets max 1 but
+  [range(1), scan] gets unknown. Used for LogicalIntersectionExpression and the intersection plans (lines 272, 319, 463).
+  The min branch (729-733) has the same shape.
+
+## AQA-83: A predicates filter plan keeps its child's minimum cardinality (floor(0L) is a no-op)
+- status: open
+- found: 2026-12-30
+- test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/query/plan/cascades/properties/CardinalitiesPropertyAutoQATest.java#predicatesFilterPlanHasZeroMinCardinality
+- spec: Cardinalities.floor javadoc (CardinalitiesProperty.java:915-921, "minimum and maximum are each raised to at least minimum"); visitRecordQueryFilterPlan (393-396) sets min 0
+- details: visitRecordQueryPredicatesFilterPlan (CardinalitiesProperty.java:170-173) returns cardinalitiesFromChild.floor(0L), which never
+  changes anything, so a filter over a 3-row child reports (3, 3) instead of (0, 3). Regression from 9e8e9d9ce, which replaced
+  new Cardinalities(Cardinality.ofCardinality(0L), child max) with floor(0L).
+
+## AQA-84: The cost model counts a UNION of filtered branches as the AND of their filters, not the OR
+- status: open
+- found: 2026-12-30
+- test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/query/plan/cascades/costing/RewritingCostModelAutoQATest.java#normalizedConjunctsUnionOfFiltersCountsLikeDisjunction
+- spec: NormalizedResidualPredicateProperty javadoc (line 45: "unify set operations such a UNION and INTERSECTION with their boolean counterparts OR and AND")
+- details: NormalizedResidualPredicateProperty has an OR override only for RecordQueryUnionOnValuesPlan; LogicalUnionExpression (and
+  other union plans) fall to evaluateAtExpression, which returns AndPredicate.and(children). UNION ALL(a=42, a=43) counts as 2
+  conjuncts in RewritingCostModel's fewest-normalized-conjuncts tiebreaker instead of 1.
+
+## AQA-85: AliasMap.getSourceOrThrow looks up the target instead of the source
+- status: open
+- found: 2026-12-30
+- test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/query/plan/cascades/AliasMapAutoQATest.java#getSourceOrThrowMappedTargetReturnsSource
+- spec: AliasMap.getSourceOrThrow javadoc (AliasMap.java:327-337: "Get the source for a target passed in or throw an exception in case there is no mapping for the target alias")
+- details: The body calls getTarget(target) (forward lookup) instead of getSource(target), so it throws NPE for a mapped target and
+  returns the target of an alias that is only a source. getSourceOrDefault correctly calls getSource. No production caller yet.
+
+## AQA-86: CrossProduct and ChooseK iterators apply skip(level) to the element hasNext() pre-fetched
+- status: open
+- found: 2026-12-30
+- test: fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/query/plan/cascades/CrossProductAutoQATest.java#skipAfterHasNextAppliesToLastReturnedTuple; fdb-record-layer-core/src/test/java/com/apple/foundationdb/record/query/plan/cascades/ChooseKAutoQATest.java#skipAfterHasNextAppliesToLastReturnedCombination
+- spec: EnumeratingIterator.skip javadoc (EnumeratingIterator.java:30-41: "Consider the last returned ordering of the iterator ...")
+- details: Both ComplexIterators extend Guava AbstractIterator, so hasNext() runs computeNext() and advances the level state; skip(level)
+  then works on that state and next() returns the cached element. [[a1,a2],[b1,b2]]: next, hasNext, skip(0), next gives (a1,b2)
+  instead of (a2,b1). Latent: production callers call skip right after next.
+
+## AQA-87: EXECUTE CONTINUATION resumes a continuation whose plan constraint fails
+- status: open
+- found: 2026-12-30
+- test: fdb-relational-core/src/test/java/com/apple/foundationdb/relational/recordlayer/query/QueryPlanAutoQATest.java#continuedPlanRejectsContinuationWhoseConstraintFails
+- spec: PlanValidator.validateContinuationConstraint ("Plan provided by continuation cannot be continued due to an incompatible environment"); DatabaseObjectDependenciesPredicate javadoc ("can determine if a given plan can be executed under the currently available database objects")
+- details: ContinuedPhysicalQueryPlan.validatePlanAgainstEnvironment (QueryPlan.java:573-584) catches the PlanValidationException, counts
+  CONTINUATION_REJECTED, does not rethrow, and then also counts CONTINUATION_ACCEPTED. validateHashes rethrows after counting a
+  rejection. Visible effect (ReplacedIndexContinuationTest): a disabled index fails later as UNKNOWN, not INVALID_CONTINUATION.
+
+## AQA-88: JDBC driver: createStatement() works on a closed connection
+- status: open
+- found: 2026-12-30
+- test: fdb-relational-jdbc/src/test/java/com/apple/foundationdb/relational/jdbc/JDBCRelationalConnectionAutoQATest.java#createStatementOnClosedConnectionThrows
+- spec: java.sql.Connection#createStatement javadoc ("@throws SQLException if a database access error occurs or this method is called on a closed connection")
+- details: JDBCRelationalConnection.createStatement (JDBCRelationalConnection.java:326-328) returns new JDBCRelationalStatement(this)
+  without checking closed; EmbeddedRelationalConnection.createStatement calls checkOpen().
+
+## AQA-89: JDBC driver: unwrap() of an unsupported interface throws ClassCastException instead of SQLException
+- status: open
+- found: 2026-12-30
+- test: fdb-relational-jdbc/src/test/java/com/apple/foundationdb/relational/jdbc/JDBCRelationalConnectionAutoQATest.java#unwrapUnsupportedInterfaceThrowsSqlException
+- spec: java.sql.Wrapper#unwrap javadoc ("If the receiver is not a wrapper and does not implement the interface, then an SQLException is thrown")
+- details: JDBCRelationalConnection.unwrap (JDBCRelationalConnection.java:490-493) is iface.cast(this) with no isInstance check.
+  JDBCRelationalDatabaseMetaData.unwrap (line 196) has the same pattern (not tested).
+
+## AQA-90: JDBC driver: createArrayOf() with an unknown type name throws IllegalStateException instead of SQLException
+- status: open
+- found: 2026-12-30
+- test: fdb-relational-jdbc/src/test/java/com/apple/foundationdb/relational/jdbc/JDBCRelationalConnectionAutoQATest.java#createArrayOfUnknownTypeNameThrowsSqlException
+- spec: java.sql.Connection#createArrayOf javadoc ("@throws SQLException if a database error occurs, the JDBC type is not appropriate for the typeName and the conversion is not supported, ...")
+- details: JDBCRelationalConnection.createArrayOf (JDBCRelationalConnection.java:410-418) passes the name to
+  SqlTypeNamesSupport.getSqlTypeCode, whose default branch throws IllegalStateException("Unexpected sql type name:...").
+
+## AQA-91: RelationalDomainPath.database(name) rejects every ordinary database name (inverted check)
+- status: open
+- found: 2026-12-30
+- test: fdb-relational-core/src/test/java/com/apple/foundationdb/relational/recordlayer/RelationalKeyspaceProviderAutoQATest.java#domainPathDatabaseReturnsDatabasePath
+- spec: RelationalKeyspaceProvider class javadoc ("domain_name |- dbName (string)") and the "Invalid database name" error message
+- details: RelationalKeyspaceProvider.java:87 asserts INTERNING_LAYER.equals(dbName) (missing "!"); Assert.thatUnchecked throws when the
+  condition is false, so only the reserved "__internedStrings" is accepted. RelationalSystemDomainPath.database calls it too.
+  No production caller in the repo.
+
+## AQA-92: SQL literal 1E5 (exponent without a decimal point) fails with NumberFormatException
+- status: open
+- found: 2026-12-30
+- test: fdb-relational-core/src/test/java/com/apple/foundationdb/relational/recordlayer/query/ParseHelpersAutoQATest.java#parseDecimalExponentWithoutDecimalPoint
+- spec: RelationalLexer.g4:1345 REAL_LITERAL ("DEC_DIGIT+ EXPONENT_NUM_PART REAL_TYPE_MODIFIER?"); ISO/IEC 9075-2 5.3 approximate numeric literal (mantissa E exponent)
+- details: ParseHelpers.parseDecimal (~123) takes the floating-point branch only when the text contains '.', so 1E5 goes to
+  Long.parseLong. Reached from ExpressionVisitor.resolveDecimal and AstNormalizer (decimalConstant).
+
+## AQA-93: A syntax error at the end of a query that ends with a newline throws ArrayIndexOutOfBoundsException
+- status: open
+- found: 2026-12-30
+- test: fdb-relational-core/src/test/java/com/apple/foundationdb/relational/recordlayer/query/ParseHelpersAutoQATest.java#syntaxErrorAtEndOfQueryWithTrailingNewline
+- spec: QueryParser.ErrorStringifier.withParseErrorHandling (syntax errors surface as RelationalException with ErrorCode.SYNTAX_ERROR); QueryParser.parse is declared throws RelationalException
+- details: ParseHelpers.underlineParsingError (ParseHelpers.java:143) uses input.split("\n"), which drops trailing empty strings; for
+  "SELECT * FROM\n" the EOF token is on line 2 and lines[1] is out of bounds. The exception escapes the ANTLR listener.
+
+## AQA-94: JDBC server scan calls onError after onCompleted on every successful scan
+- status: open
+- found: 2026-12-30
+- test: fdb-relational-server/src/test/java/com/apple/foundationdb/relational/server/jdbc/v1/JDBCServiceAutoQATest.java#scanCompletesWithoutTrailingError
+- spec: io.grpc.stub.StreamObserver#onCompleted and #onError javadoc ("May only be called once and if called it must be the last method called")
+- details: FRL.scan (FRL.java:363-372) returns the result set from inside try-with-resources on the connection, so the connection is
+  closed; JDBCService.scan then calls onNext, onCompleted, and its rs.close() fails in RecordLayerResultSet.close -> canCommit ->
+  checkOpen ("Connection is closed!"), which the catch reports through onError.
+
+## AQA-95: yaml-tests SemanticVersion.toString() of a SNAPSHOT version gives "X-[SNAPSHOT]"
+- status: open
+- found: 2026-12-30
+- test: yaml-tests/src/test/java/com/apple/foundationdb/relational/yamltests/server/SemanticVersionAutoQATest.java#toStringRoundTripsSnapshot
+- spec: SemanticVersion class javadoc ("an optional -SNAPSHOT at the end") and parse javadoc example "4.0.560.0-SNAPSHOT"
+- details: SemanticVersion.java:258 does version + "-" + prerelease with a List<String>, so the result fails VERSION_PATTERN.
+  ExternalServer.validateConnectionVersion (ExternalServer.java:315) compares the server version with getVersion().toString(), so
+  a SNAPSHOT external server that is not the current build always fails validation. Test-framework code, not shipped.
+
+## AQA-96: BaseVisitor.visitFunctionSpecification recurses forever (StackOverflowError)
+- status: open
+- found: 2026-12-30
+- test: fdb-relational-core/src/test/java/com/apple/foundationdb/relational/recordlayer/query/DelegatingVisitorAutoQATest.java#baseVisitorVisitFunctionSpecificationDoesNotOverflow
+- spec: TypedVisitor.java:51-52 ("provide an implementation of it in the corresponding specialized visitor")
+- details: BaseVisitor.visitFunctionSpecification (BaseVisitor.java:551-552) delegates to ddlVisitor, but DdlVisitor does not override it,
+  so DelegatingVisitor.visitFunctionSpecification (484-485) calls the BaseVisitor again. Latent: DdlVisitor reads
+  ctx.functionSpecification() directly, so no SQL statement reaches this path today.

@@ -26,9 +26,11 @@ import com.apple.foundationdb.record.RecordCoreException;
 import com.apple.foundationdb.record.ScanProperties;
 import com.apple.foundationdb.record.TestRecordsTextProto;
 import com.apple.foundationdb.record.metadata.Index;
+import com.apple.foundationdb.record.metadata.expressions.KeyExpression;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordContext;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStore;
 import com.apple.foundationdb.record.provider.foundationdb.FDBRecordStoreConcurrentTestBase;
+import com.apple.foundationdb.record.provider.foundationdb.FDBStoreTimer;
 import com.apple.foundationdb.record.provider.foundationdb.indexes.TextIndexTestUtils;
 import com.apple.foundationdb.record.provider.foundationdb.keyspace.KeySpacePath;
 import com.apple.foundationdb.record.provider.foundationdb.properties.RecordLayerPropertyStorage;
@@ -43,6 +45,7 @@ import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
 import javax.annotation.Nonnull;
+import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 
@@ -172,6 +175,99 @@ public class LucenePartitionerAutoQATest extends FDBRecordStoreConcurrentTestBas
                     new LucenePartitioner.RepartitioningLogMessages(-1, Tuple.from(), 0)).join())
                     .hasCauseInstanceOf(RecordCoreException.class)
                     .hasMessageContaining("0 records fetched");
+        }
+    }
+
+    @Test
+    void rebalanceWithFanOutGroupingKeepsPartitionCountsInSync() throws IOException {
+        // BUG AQA-79: with a fan-out grouping key, LucenePartitioner.moveDocsFromPartition loops over every group entry
+        // of each moved record, writes the document into each entry's group directory at the destination partition id,
+        // and increments only the rebalanced group's count once per entry. Spec: LucenePartitioner
+        // addToAndSavePartitionMetadata javadoc ("The count will be incremented"), "The counts, nonetheless, remain
+        // valid.", and moveDocsFromPartition javadoc ("Move documents from one Lucene partition to another").
+        // checks that moving documents of a record that belongs to two groups (fan-out grouping) keeps each partition's count equal to its documents
+        final Index index = new Index("Complex$fanOutGroups",
+                concat(function(LuceneFunctionNames.LUCENE_TEXT, field("text")),
+                        function(LuceneFunctionNames.LUCENE_SORTED, field("timestamp")))
+                        .groupBy(field("tag", KeyExpression.FanType.FanOut)),
+                LuceneIndexTypes.LUCENE,
+                Map.of(LuceneIndexOptions.INDEX_PARTITION_BY_FIELD_NAME, "timestamp",
+                        LuceneIndexOptions.INDEX_PARTITION_HIGH_WATERMARK, "3"));
+        final KeySpacePath path = pathManager.createPath(TestKeySpace.RECORD_STORE);
+        final int docCount = 6;
+        saveDocuments(path, index, docCount, "a", "b");
+
+        rebalanceGroup(path, index, Tuple.from("a"));
+
+        assertPartitionCountsMatchDocuments(path, index, Tuple.from("a"), docCount);
+        assertPartitionCountsMatchDocuments(path, index, Tuple.from("b"), docCount);
+    }
+
+    @Test
+    void rebalanceSingleGroupKeepsPartitionCountsInSync() throws IOException {
+        // checks that after one rebalancing step completes, each partition's count equals the documents it holds
+        final Index index = new Index("Complex$singleTagGroups",
+                concat(function(LuceneFunctionNames.LUCENE_TEXT, field("text")),
+                        function(LuceneFunctionNames.LUCENE_SORTED, field("timestamp")))
+                        .groupBy(field("tag", KeyExpression.FanType.FanOut)),
+                LuceneIndexTypes.LUCENE,
+                Map.of(LuceneIndexOptions.INDEX_PARTITION_BY_FIELD_NAME, "timestamp",
+                        LuceneIndexOptions.INDEX_PARTITION_HIGH_WATERMARK, "3"));
+        final KeySpacePath path = pathManager.createPath(TestKeySpace.RECORD_STORE);
+        final int docCount = 6;
+        saveDocuments(path, index, docCount, "a");
+
+        rebalanceGroup(path, index, Tuple.from("a"));
+
+        assertPartitionCountsMatchDocuments(path, index, Tuple.from("a"), docCount);
+    }
+
+    private void saveDocuments(@Nonnull KeySpacePath path, @Nonnull Index index, int docCount, @Nonnull String... tags) {
+        try (FDBRecordContext context = openContext()) {
+            final FDBRecordStore store = openStore(context, path, index);
+            store.getIndexDeferredMaintenanceControl().setAutoMergeDuringCommit(false);
+            for (int i = 0; i < docCount; i++) {
+                store.saveRecord(TestRecordsTextProto.ComplexDocument.newBuilder()
+                        .setGroup(1)
+                        .setDocId(i)
+                        .setText("some words about things")
+                        .addAllTag(List.of(tags))
+                        .setTimestamp(1000L + i)
+                        .build());
+            }
+            commit(context);
+        }
+    }
+
+    private void rebalanceGroup(@Nonnull KeySpacePath path, @Nonnull Index index, @Nonnull Tuple groupingKey) {
+        try (FDBRecordContext context = openContext()) {
+            final FDBRecordStore store = openStore(context, path, index);
+            store.getIndexDeferredMaintenanceControl().setAutoMergeDuringCommit(false);
+            final LucenePartitioner partitioner = ((LuceneIndexMaintainer)store.getIndexMaintainer(index)).getPartitioner();
+            final int moved = context.asyncToSync(FDBStoreTimer.Waits.WAIT_EXECUTE_QUERY,
+                    partitioner.processPartitionRebalancing(groupingKey, 2,
+                            new LucenePartitioner.RepartitioningLogMessages(-1, Tuple.from(), 0)));
+            assertThat(moved).isPositive();
+            commit(context);
+        }
+    }
+
+    private void assertPartitionCountsMatchDocuments(@Nonnull KeySpacePath path, @Nonnull Index index,
+                                                     @Nonnull Tuple groupingKey, int expectedTotal) throws IOException {
+        try (FDBRecordContext context = openContext()) {
+            final FDBRecordStore store = openStore(context, path, index);
+            final LucenePartitioner partitioner = ((LuceneIndexMaintainer)store.getIndexMaintainer(index)).getPartitioner();
+            final List<LucenePartitionInfoProto.LucenePartitionInfo> partitions =
+                    context.asyncToSync(FDBStoreTimer.Waits.WAIT_EXECUTE_QUERY, partitioner.getAllPartitionMetaInfo(groupingKey));
+            int total = 0;
+            for (LucenePartitionInfoProto.LucenePartitionInfo partition : partitions) {
+                final int docs = LuceneIndexTestValidator.getIndexReader(store, index, groupingKey, partition.getId()).numDocs();
+                assertThat(partition.getCount())
+                        .as("count of partition %d in group %s", partition.getId(), groupingKey)
+                        .isEqualTo(docs);
+                total += partition.getCount();
+            }
+            assertThat(total).as("total count of group %s", groupingKey).isEqualTo(expectedTotal);
         }
     }
 
