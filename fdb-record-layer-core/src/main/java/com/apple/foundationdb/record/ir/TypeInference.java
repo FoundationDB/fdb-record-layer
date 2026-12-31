@@ -35,7 +35,6 @@ import com.apple.foundationdb.record.ir.fragments.IRecordType;
 import com.apple.foundationdb.record.ir.fragments.IStreamType;
 import com.apple.foundationdb.record.ir.fragments.IType;
 import com.google.common.base.Preconditions;
-import com.google.common.base.Verify;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
@@ -45,7 +44,7 @@ import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.LinkedHashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -89,9 +88,10 @@ import java.util.Set;
  * <p>A nullability constraint from a value that is not nullable does not decide its target. So nullabilities can be
  * open at the end of the statement. Then {@link #solve()} decides them by the rule of Swift, see
  * {@link Nullabilities#decide}. A nullability constraint has a nullability difference if its source is "not nullable"
- * and its target is "nullable". The rule chooses the values with the fewest nullability differences, and on a tie the
- * values with the fewest "nullable". Without a nullability difference, the two types of each subtype requirement are
- * equal. So a program that equations alone can type gets the types that the equations give.</p>
+ * and its target is "nullable". The rule chooses the values with the fewest nullability differences, and of these the
+ * values that are "nullable" only where each other one of them is "nullable" too. Without a nullability difference,
+ * the two types of each subtype requirement are equal. So a program that equations alone can type gets the types that
+ * the equations give.</p>
  *
  * <p>An inference has three phases:</p>
  * <ol>
@@ -245,18 +245,21 @@ final class TypeInference {
             + "another one is not; type arguments select one";
 
     /**
-     * The start of the message of the exception if the search of the variants of a statement needs more nodes than its
-     * limit, see {@link FrlIrOptions#maxVariantSearchNodes()}. The limit and {@link #SEARCH_LIMIT_END} follow it.
+     * The start of the message of the exception if a search of the variants or of the nullabilities of one component of
+     * a statement needs more nodes than its limit, see {@link FrlIrOptions#maxVariantSearchNodes()}. The limit and
+     * {@link #SEARCH_LIMIT_END} follow it.
      */
     @Nonnull
-    static final String SEARCH_LIMIT_START = "the choice of the variants of the calls of this statement needs more than ";
+    static final String SEARCH_LIMIT_START = "a search for the variants or the nullabilities of this statement needs "
+            + "more than ";
 
     /**
-     * The end of the message of the exception if the search of the variants of a statement needs more nodes than its
-     * limit, see {@link #SEARCH_LIMIT_START}.
+     * The end of the message of the exception if a search of the variants or of the nullabilities of one component of
+     * a statement needs more nodes than its limit, see {@link #SEARCH_LIMIT_START}.
      */
     @Nonnull
-    static final String SEARCH_LIMIT_END = " nodes of the variant search; type arguments can select the variants";
+    static final String SEARCH_LIMIT_END = " nodes; type arguments and stated types can make these choices without a "
+            + "search";
 
     /**
      * The inference variables that this inference made, in the order of their creation. {@link #solve()} examines
@@ -301,16 +304,17 @@ final class TypeInference {
      * The nullabilities of the terms of this inference, and their equalities and constraints.
      */
     @Nonnull
-    private final Nullabilities nullabilities = new Nullabilities(this::remember);
+    private final Nullabilities nullabilities;
 
     /**
-     * The limit of the number of nodes of one search of the variants, see {@link #search} and
-     * {@link FrlIrOptions#maxVariantSearchNodes()}.
+     * The limit of the number of nodes of one search of the variants of a component of the statement, see
+     * {@link #search} and {@link FrlIrOptions#maxVariantSearchNodes()}. The search of the nullabilities of a component
+     * has the same limit, see {@link Nullabilities#decide}.
      */
     private final int maxSearchNodes;
 
     /**
-     * The number of nodes that the running search of the variants has tried, see {@link #search}.
+     * The number of nodes that the running search of the variants of a component has tried, see {@link #search}.
      */
     private int searchNodes;
 
@@ -339,12 +343,13 @@ final class TypeInference {
     /**
      * Creates an inference for one statement.
      *
-     * @param maxSearchNodes the limit of the number of nodes of one search of the variants, at least 1, see
-     *        {@link FrlIrOptions#maxVariantSearchNodes()}
+     * @param maxSearchNodes the limit of the number of nodes of one search of the variants or of the nullabilities of a
+     *        component of the statement, at least 1, see {@link FrlIrOptions#maxVariantSearchNodes()}
      */
     TypeInference(final int maxSearchNodes) {
         Preconditions.checkArgument(maxSearchNodes >= 1, "the limit of the variant search must be at least 1");
         this.maxSearchNodes = maxSearchNodes;
+        this.nullabilities = new Nullabilities(this::remember, maxSearchNodes);
     }
 
     /**
@@ -509,36 +514,51 @@ final class TypeInference {
      * @return {@code true} if the term can be resolved without solving anything
      */
     static boolean isResolved(@Nonnull final Term term) {
+        final List<Object> openParts = new ArrayList<>();
+        addOpenParts(term, openParts);
+        return openParts.isEmpty();
+    }
+
+    /**
+     * Adds the open parts of a term to a list: each open variable, and the representative of each open nullability.
+     * These are the parts of the type of the term that the solution of the statement still decides. A part can occur
+     * more than one time.
+     */
+    private static void addOpenParts(@Nonnull final Term term, @Nonnull final List<Object> openParts) {
         final Term pruned = prune(term);
-        if (pruned instanceof Known) {
-            return true;
+        if (pruned instanceof VariableTerm variableTerm) {
+            // a bound variable does not occur in a pruned term
+            openParts.add(variableTerm.variable());
+        } else if (pruned instanceof LeafTerm leafTerm) {
+            addIfOpen(leafTerm.nullability(), openParts);
+        } else if (pruned instanceof ArrayTerm arrayTerm) {
+            addIfOpen(arrayTerm.nullability(), openParts);
+            addOpenParts(arrayTerm.elementType(), openParts);
+        } else if (pruned instanceof RecordTerm recordTerm) {
+            addIfOpen(recordTerm.nullability(), openParts);
+            recordTerm.fields().forEach(field -> addOpenParts(field.type(), openParts));
+        } else if (pruned instanceof FunctionTerm functionTerm) {
+            addIfOpen(functionTerm.nullability(), openParts);
+            functionTerm.parameterTypes().forEach(parameterType -> addOpenParts(parameterType, openParts));
+            addOpenParts(functionTerm.resultType(), openParts);
+        } else if (pruned instanceof StreamTerm streamTerm) {
+            addOpenParts(streamTerm.elementType(), openParts);
+        } else if (pruned instanceof MetaTerm metaTerm) {
+            addOpenParts(metaTerm.type(), openParts);
+        } else if (pruned instanceof TagTerm tagTerm) {
+            addOpenParts(tagTerm.union(), openParts);
+            addOpenParts(tagTerm.member(), openParts);
         }
-        if (pruned instanceof LeafTerm leafTerm) {
-            return Nullabilities.isDecided(leafTerm.nullability());
+        // a known term has no open parts
+    }
+
+    /**
+     * Adds the representative of a nullability to a list if the nullability is open, see {@link #addOpenParts}.
+     */
+    private static void addIfOpen(@Nonnull final Nullability nullability, @Nonnull final List<Object> openParts) {
+        if (!Nullabilities.isDecided(nullability)) {
+            openParts.add(nullability.representative());
         }
-        if (pruned instanceof ArrayTerm arrayTerm) {
-            return Nullabilities.isDecided(arrayTerm.nullability()) && isResolved(arrayTerm.elementType());
-        }
-        if (pruned instanceof RecordTerm recordTerm) {
-            return Nullabilities.isDecided(recordTerm.nullability())
-                    && recordTerm.fields().stream().allMatch(field -> isResolved(field.type()));
-        }
-        if (pruned instanceof FunctionTerm functionTerm) {
-            return Nullabilities.isDecided(functionTerm.nullability())
-                    && functionTerm.parameterTypes().stream().allMatch(TypeInference::isResolved)
-                    && isResolved(functionTerm.resultType());
-        }
-        if (pruned instanceof StreamTerm streamTerm) {
-            return isResolved(streamTerm.elementType());
-        }
-        if (pruned instanceof MetaTerm metaTerm) {
-            return isResolved(metaTerm.type());
-        }
-        if (pruned instanceof TagTerm tagTerm) {
-            return isResolved(tagTerm.union()) && isResolved(tagTerm.member());
-        }
-        // an open variable
-        return false;
     }
 
     /**
@@ -1017,12 +1037,11 @@ final class TypeInference {
      * {@code size<record<int, int>?>}, and {@code size<record<bigint, bigint>>}, the first two leave both literals at
      * their default kind {@code int}, and the first one is nullable nowhere.</p>
      *
-     * <p>Most variant sets need no search. If the variants that fit a choice have one shape, and the requirements that
-     * all of them share permit exactly their combinations of nullabilities, see {@link #encode}, the minimum cut of
-     * {@link Nullabilities#decide} chooses the variant, and {@link #commitByNullabilities} commits it. The variant
-     * pairs of the module Logic are of this kind: for {@code lt<int, int>} and {@code lt<int?, int?>}, the two operands
-     * and the result are all nullable or all not nullable. For each other choice, the method searches the combinations
-     * of the variants, see {@link #search}.</p>
+     * <p>A search chooses the variants, see {@link #search}. The method first splits the choices into components, see
+     * {@link #components}, and it searches each component alone. The variants of one component change neither which
+     * variants fit a choice of another component nor their costs. So the cheapest solution of the statement consists of
+     * the cheapest solutions of its components. The search of two components with {@code a} and {@code b} choices of
+     * two variants each tries at most {@code 2^a + 2^b} combinations, and not {@code 2^(a + b)}.</p>
      *
      * <p>Example: in {@code let b: boolean? = !c} with {@code c: boolean}, each variant of {@code not} gives one
      * nullability difference. The solution with {@code not<boolean>} is nullable nowhere, so the method takes it. With
@@ -1030,15 +1049,12 @@ final class TypeInference {
      * solutions with one nullability difference each, and each is nullable where the other one is not, so the call is
      * ambiguous.</p>
      *
-     * @return the choices whose variants the decided nullabilities give, see {@link #commitByNullabilities}
-     * @throws IllegalArgumentException if no solution exists, or if no cheapest solution is nullable only where each
-     *         other one is nullable too
+     * @throws IllegalArgumentException if no solution exists, if no cheapest solution is nullable only where each
+     *         other one is nullable too, or if a search needs more nodes than its limit
      */
-    @Nonnull
-    private List<Choice> chooseByCost() {
-        final List<Choice> encoded = new ArrayList<>();
+    private void chooseByCost() {
         final List<Choice> searched = new ArrayList<>();
-        final List<List<IFunctionFragment>> candidates = new ArrayList<>();
+        final Map<Choice, List<IFunctionFragment>> candidates = new IdentityHashMap<>();
         markDependentChoices();
         for (final Choice choice : choices) {
             if (choice.isOpen()) {
@@ -1048,155 +1064,93 @@ final class TypeInference {
                 }
                 if (fitting.size() == 1) {
                     commit(choice, fitting.get(0));
-                } else if (encode(choice, fitting)) {
-                    encoded.add(choice);
                 } else {
                     searched.add(choice);
-                    candidates.add(fitting);
+                    candidates.put(choice, fitting);
                 }
             }
         }
-        if (!searched.isEmpty()) {
-            final List<IFunctionFragment> least = leastCheapestVariants(searched, candidates);
-            for (int i = 0; i < searched.size(); i++) {
-                commit(searched.get(i), least.get(i));
+        if (searched.isEmpty()) {
+            return;
+        }
+        for (final List<Choice> component : components(searched)) {
+            final List<IFunctionFragment> least = leastCheapestVariants(component, component.stream()
+                    .map(candidates::get)
+                    .collect(ImmutableList.toImmutableList()));
+            for (int i = 0; i < component.size(); i++) {
+                commit(component.get(i), least.get(i));
             }
         }
-        return encoded;
     }
 
     /**
-     * States the requirements that all variants that fit a choice share, if these variants have one shape: the terms
-     * of the choice get the shape, a nullability that has one value in all variants gets that value, and the
-     * nullabilities that are equal in each variant become equal. The method returns whether these requirements permit
-     * exactly the combinations of nullabilities of the variants. Then each value of the nullabilities that meets them
-     * is the combination of one variant, and the minimum cut chooses the variant. Otherwise a search must choose it,
-     * see {@link #search}. Each variant that fits meets the requirements, so they are correct in both cases.
+     * Returns the components of the searched choices of the statement. Two choices are in one component if a sequence
+     * of connections connects them. A connection relates two parts of the statement: two choices, open variables, or
+     * open nullabilities, see {@link #addOpenParts}. These are the connections:
+     * <ul>
+     *     <li>a choice and each open part of its terms and of the terms of its pattern instances;</li>
+     *     <li>the open parts of one deferred subtype requirement, of one deferred concatenation, or of one deferred
+     *     token;</li>
+     *     <li>the source and the target of a nullability constraint between two open nullabilities, see
+     *     {@link Nullabilities#forEachOpenConstraint}.</li>
+     * </ul>
+     * An equation makes no connection of its own: unification made the matching parts of its two terms the same parts
+     * already. A known type is no open part, so it connects nothing. So a variable that two calls share connects them,
+     * but a value of a known type that two calls share does not.
      *
-     * <p>Example: for {@code not<boolean>} and {@code not<boolean?>}, the parameter and the result are both nullable or
-     * both not nullable. So the method makes the two nullabilities equal, and the two values of that nullability give
-     * the two variants. For {@code m<int?, int>} and {@code m<int, int?>}, the two parameters have no common value and
-     * are not equal in each variant. So the requirements permit four combinations, two more than the variants.</p>
+     * <p>Example: in {@code #record(a: ifNull(1, 0), b: ifNull(1, 0))}, each call has its own variables, so the two
+     * choices are two components. In {@code ifNull(ifNull(1, 0), 0)}, a subtype requirement relates the result type of
+     * the inner call to the type of the first parameter of the outer call, so the two choices are one component.</p>
      *
-     * @param choice an open choice
-     * @param candidates the variants that fit the choice, at least two
-     * @return whether the requirements permit exactly the combinations of nullabilities of the candidates
+     * @param searched the choices, each one time
+     * @return the choices of each component, in the order of the first choice of each component; the choices of a
+     *         component keep their order
      */
-    private boolean encode(@Nonnull final Choice choice, @Nonnull final List<IFunctionFragment> candidates) {
-        if (candidates.stream().anyMatch(candidate -> !candidate.typeParameters().isEmpty())) {
-            // the nullabilities of a pattern key are not fixed values: those in the types that its type parameters
-            // stand for are open nullabilities of the choice, so only the search can choose
-            return false;
-        }
-        final List<IType> firstTypes = variantTypes(candidates.get(0));
-        final List<IType> shape = shapesOf(firstTypes);
-        if (!candidates.stream().allMatch(candidate -> shapesOf(variantTypes(candidate)).equals(shape))) {
-            return false;
-        }
-        final List<Nullability> parts = new ArrayList<>();
-        final List<Term> terms = choice.terms();
-        boolean isShaped = true;
-        for (int i = 0; isShaped && i < terms.size(); i++) {
-            isShaped = collectNullabilities(terms.get(i), firstTypes.get(i), parts);
-        }
-        // a shape can make a deferred subtype requirement checkable, and its check can add nullabilities, which the
-        // minimum cut must see before it decides
-        checkDeferredRequirementsOrThrow();
-        if (!isShaped) {
-            return false;
-        }
-        final List<List<Boolean>> combinations = candidates.stream()
-                .map(candidate -> nullabilityValues(variantTypes(candidate)))
-                .collect(ImmutableList.toImmutableList());
-        // the parts that have the same value in each variant form a group of equal nullabilities
-        final Map<List<Boolean>, Nullability> groups = new LinkedHashMap<>();
-        for (int part = 0; part < parts.size(); part++) {
-            final int index = part;
-            final List<Boolean> values = combinations.stream()
-                    .map(combination -> combination.get(index))
-                    .collect(ImmutableList.toImmutableList());
-            final Nullability nullability = parts.get(part);
-            if (!values.contains(true) || !values.contains(false)) {
-                // each variant that fits has this value, so the requirement cannot fail
-                Verify.verify(nullabilities.require(nullability, values.get(0)));
-            } else {
-                final Nullability first = groups.putIfAbsent(values, nullability);
-                if (first != null) {
-                    Verify.verify(nullabilities.equate(first, nullability));
-                }
+    @Nonnull
+    private List<List<Choice>> components(@Nonnull final List<Choice> searched) {
+        final UnionFind<Object> components = new UnionFind<>();
+        for (final Choice choice : searched) {
+            final List<Object> parts = new ArrayList<>();
+            parts.add(choice);
+            choice.terms().forEach(term -> addOpenParts(term, parts));
+            for (final PatternInstance pattern : choice.patterns.values()) {
+                pattern.terms().forEach(term -> addOpenParts(term, parts));
+                pattern.typeArguments().forEach(term -> addOpenParts(term, parts));
             }
+            connectAll(components, parts);
         }
-        // the variants have distinct combinations, so they are all combinations of the groups if their number fits
-        return groups.size() < Integer.SIZE - 1 && candidates.size() == 1 << groups.size();
+        for (final DeferredSubtypeRequirement requirement : deferredRequirements) {
+            final List<Object> parts = new ArrayList<>();
+            addOpenParts(requirement.value(), parts);
+            addOpenParts(requirement.expected(), parts);
+            connectAll(components, parts);
+        }
+        for (final DeferredConcatenation concatenation : deferredConcatenations) {
+            final List<Object> parts = new ArrayList<>();
+            addOpenParts(new VariableTerm(concatenation.result(), false), parts);
+            addIfOpen(concatenation.nullability(), parts);
+            for (final ConcatenationPart part : concatenation.parts()) {
+                addOpenParts(part.field() == null ? Objects.requireNonNull(part.pack()) : part.field().type(), parts);
+            }
+            connectAll(components, parts);
+        }
+        for (final DeferredTag tag : deferredTags) {
+            final List<Object> parts = new ArrayList<>();
+            addOpenParts(tag.union(), parts);
+            addOpenParts(tag.member(), parts);
+            connectAll(components, parts);
+        }
+        nullabilities.forEachOpenConstraint(components::union);
+        return components.components(searched);
     }
 
     /**
-     * Adds the nullability of each part of a term to a list, in the order of {@link #addNullabilityValues}. A type
-     * gives the shape: each open variable in the term gets that shape first, see {@link #bindToShape}, so that each
-     * part has a nullability.
-     *
-     * @return {@code false} if the term cannot have the shape of the type
+     * Connects each part of a list with the first part of the list, see {@link #components}.
      */
-    private boolean collectNullabilities(@Nonnull final Term term, @Nonnull final IType shape,
-                                         @Nonnull final List<Nullability> parts) {
-        if (prune(term) instanceof VariableTerm variableTerm && !bindToShape(variableTerm, new Known(shape))) {
-            return false;
+    private static void connectAll(@Nonnull final UnionFind<Object> components, @Nonnull final List<Object> parts) {
+        for (int i = 1; i < parts.size(); i++) {
+            components.union(parts.get(0), parts.get(i));
         }
-        final Term decomposed = decompose(prune(term));
-        if (shape instanceof IArrayType arrayType) {
-            if (!(decomposed instanceof ArrayTerm arrayTerm)) {
-                return false;
-            }
-            parts.add(arrayTerm.nullability());
-            return collectNullabilities(arrayTerm.elementType(), arrayType.elementType(), parts);
-        }
-        if (shape instanceof IRecordType recordType) {
-            if (!(decomposed instanceof RecordTerm recordTerm)
-                    || recordTerm.fields().size() != recordType.fields().size()) {
-                return false;
-            }
-            parts.add(recordTerm.nullability());
-            for (int i = 0; i < recordType.fields().size(); i++) {
-                if (!collectNullabilities(recordTerm.fields().get(i).type(), recordType.fields().get(i).type(),
-                        parts)) {
-                    return false;
-                }
-            }
-            return true;
-        }
-        if (shape instanceof IFunctionType functionType) {
-            if (!(decomposed instanceof FunctionTerm functionTerm)
-                    || functionTerm.parameterTypes().size() != functionType.parameterTypes().size()) {
-                return false;
-            }
-            parts.add(functionTerm.nullability());
-            for (int i = 0; i < functionType.parameterTypes().size(); i++) {
-                if (!collectNullabilities(functionTerm.parameterTypes().get(i), functionType.parameterTypes().get(i),
-                        parts)) {
-                    return false;
-                }
-            }
-            return collectNullabilities(functionTerm.resultType(), functionType.resultType(), parts);
-        }
-        if (shape instanceof IStreamType streamType) {
-            return decomposed instanceof StreamTerm streamTerm
-                    && collectNullabilities(streamTerm.elementType(), streamType.elementType(), parts);
-        }
-        if (shape instanceof IMetaType metaType) {
-            return decomposed instanceof MetaTerm metaTerm
-                    && collectNullabilities(metaTerm.type(), metaType.type(), parts);
-        }
-        if (shape instanceof ITagType || shape instanceof ITagsType) {
-            final List<IType> shapeParts = IGenericType.parts(shape);
-            return decomposed instanceof TagTerm tagTerm && tagTerm.isTags() == (shape instanceof ITagsType)
-                    && collectNullabilities(tagTerm.union(), shapeParts.get(0), parts)
-                    && collectNullabilities(tagTerm.member(), shapeParts.get(1), parts);
-        }
-        if (!(decomposed instanceof LeafTerm leafTerm)) {
-            return false;
-        }
-        parts.add(leafTerm.nullability());
-        return true;
     }
 
     /**
@@ -1279,14 +1233,15 @@ final class TypeInference {
     }
 
     /**
-     * Searches the combinations of variants for the choices that {@link #encode} cannot express, and returns the
-     * variants of the cheapest solution that is nullable only where each other cheapest solution is nullable too.
-     * The variants of the solutions decide this comparison: if the variants of one solution are nullable only where
-     * those of another one are, then the least values of the open nullabilities of the first solution are nullable
-     * only where those of the other one are too, because a minimum cut with fewer nullabilities fixed as "nullable"
-     * and more fixed as "not nullable" has a smallest source side that is a subset of the other one.
+     * Searches the combinations of variants for the choices of one component, see {@link #components}, and returns
+     * the variants of the cheapest solution that is nullable only where each other cheapest solution is nullable too.
+     * The variants of the solutions decide this comparison. If the variants of one solution are nullable only where
+     * those of another solution are, then the values that {@link Nullabilities#decide} gives the open nullabilities of
+     * the first solution are nullable only where those of the other solution are nullable too. The argument is the one
+     * of {@link Nullabilities#decide}: the values that are nullable only where the values of both solutions are
+     * nullable meet the requirements of the first solution, and they are cheapest for it, so they are its values.
      *
-     * @param searched the open choices that the search chooses, in order
+     * @param searched the open choices of the component, in order
      * @param candidates the variants that fit each of these choices, in the same order
      * @return the variant for each of these choices, in the same order
      * @throws IllegalArgumentException if no combination of variants fits, or if no cheapest combination is nullable
@@ -1317,10 +1272,10 @@ final class TypeInference {
      * they cannot decrease the fewest nullability differences. So the search does not continue a combination whose
      * lower bound exceeds the cost of the cheapest combination so far, compared first by the literals and then by the
      * nullability differences. It keeps the combinations of equal cost, which {@link #leastCheapestVariants} compares.
-     * The number of combinations that the search tries can grow exponentially with the number of searched choices of a
-     * statement, but only the choices that {@link #encode} cannot express are searched. The search counts its nodes,
-     * one for each call of this method, and it fails when their number exceeds the limit of the inference, see
-     * {@link FrlIrOptions#maxVariantSearchNodes()}.
+     * The number of combinations that the search tries can grow exponentially with the number of choices of a
+     * component, see {@link #components}. The search counts its nodes, one for each call of this method, and it fails
+     * when their number exceeds the limit of the inference, see {@link FrlIrOptions#maxVariantSearchNodes()}. Each
+     * component starts with no nodes.
      */
     private void search(@Nonnull final List<Choice> searched, @Nonnull final List<List<IFunctionFragment>> candidates,
                         final int index, @Nonnull final IFunctionFragment[] current,
@@ -1388,8 +1343,8 @@ final class TypeInference {
      * Returns the types of the key and of the result type of each searched choice in a complete combination of
      * variants of the search, for the comparison of {@link #isNullableOnlyWhere}. For a concrete key, these are the
      * types of the variant. For a pattern key, they are the types that the terms of the choice resolve to, once the
-     * literals have their default types and the minimum cut has decided the open nullabilities, as at the end of
-     * {@link #solve()}. The method does both on trial, so it changes nothing.
+     * literals have their default types and {@link Nullabilities#decide} has decided the open nullabilities, as at the
+     * end of {@link #solve()}. The method does both on trial, so it changes nothing.
      *
      * @param searched the searched choices, in order
      * @param variants the variant of each of these choices, in the same order
@@ -1428,25 +1383,6 @@ final class TypeInference {
             return terms.stream().map(TypeInference::resolve).collect(ImmutableList.toImmutableList());
         } catch (final IllegalArgumentException e) {
             return null;
-        }
-    }
-
-    /**
-     * Commits the choices that {@link #encode} expressed, once {@link Nullabilities#decide} decided their
-     * nullabilities: each choice takes the variant whose types its terms denote.
-     */
-    private void commitByNullabilities(@Nonnull final List<Choice> encoded) {
-        for (final Choice choice : encoded) {
-            final List<IType> types = choice.terms()
-                    .stream()
-                    .map(TypeInference::resolve)
-                    .collect(ImmutableList.toImmutableList());
-            final Optional<IFunctionFragment> variant = choice.variants.stream()
-                    .filter(candidate -> variantTypes(candidate).equals(types))
-                    .findFirst();
-            // the requirements of encode permit only the combinations of the variants that fit
-            Verify.verify(variant.isPresent());
-            commit(choice, variant.get());
         }
     }
 
@@ -1685,9 +1621,8 @@ final class TypeInference {
      * {@code add<bigint, int?>}, the literal is an {@code int?} with the second variant and a {@code bigint} with the
      * first one. So the method chooses the second variant.</p>
      *
-     * <p>At the end, each open variable of a literal gets its default type, the minimum cut decides all other open
-     * nullabilities, see {@link Nullabilities#decide}, and the method commits the choices whose variants these
-     * nullabilities give, see {@link #commitByNullabilities}.</p>
+     * <p>At the end, each open variable of a literal gets its default type, and {@link Nullabilities#decide} decides
+     * all other open nullabilities.</p>
      *
      * <p>Example: in {@code let x = 42}, no requirement fixes the variable of {@code 42}, so this method binds it to
      * {@code int}. In {@code let x = null}, the variable of {@code null} has no default type. It stays open, and
@@ -1774,7 +1709,7 @@ final class TypeInference {
      */
     private void solveChoices() {
         propagate();
-        final List<Choice> encoded = chooseByCost();
+        chooseByCost();
         // the check of a deferred subtype requirement can make new variables, so the loop reads the list by its index
         int index = 0;
         while (index < variables.size()) {
@@ -1788,7 +1723,6 @@ final class TypeInference {
         Preconditions.checkArgument(deferredConcatenations.isEmpty(), CONCATENATION_OPEN);
         Preconditions.checkArgument(deferredTags.isEmpty(), TAG_UNION_OPEN);
         nullabilities.decide();
-        commitByNullabilities(encoded);
     }
 
     /**

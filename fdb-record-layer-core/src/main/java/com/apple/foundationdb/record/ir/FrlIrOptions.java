@@ -34,8 +34,9 @@ import java.util.Objects;
  *
  * <ul>
  *     <li>{@link #maxVariantSearchNodes()}: the checker searches the combinations of the variants of the calls of a
- *     statement whose choices the minimum cut cannot make. The number of combinations can grow exponentially with the
- *     number of such calls.</li>
+ *     statement, and the values of the nullabilities that no requirement decides. It splits each statement into
+ *     components and searches each component alone. The number of combinations can grow exponentially with the size
+ *     of a component.</li>
  *     <li>{@link #maxInstantiationDepth()}: the checker makes a template instance for each list of type arguments of a
  *     reference to a template. A template instance whose type arguments grow at each level, such as a template instance
  *     for {@code T} that refers to the template instance for {@code [T]}, makes new template instances without
@@ -109,12 +110,13 @@ public final class FrlIrOptions {
     }
 
     /**
-     * Returns the limit of the variant search for one statement. A node of the search is one step of the search: the
-     * search tries a variant for one choice, and it computes the lower bound of the cost with a maximum flow. If the
-     * search of a statement needs more nodes, the check of the statement fails, and type arguments can then select the
-     * variants.
+     * Returns the limit of one search of the checker: of the search for the variants of the calls of one component of a
+     * statement, and of the search for the values of the nullabilities of one component. A node of the search is one
+     * step of the search: the search tries a variant for one choice, or a value for one nullability, and it computes
+     * the lower bound of the cost. If a search needs more nodes, the check of the statement fails. Type arguments and
+     * stated types can then make the choices without a search.
      *
-     * @return the largest number of nodes of the search of one statement, at least 1
+     * @return the largest number of nodes of one search, at least 1
      */
     public int maxVariantSearchNodes() {
         return maxVariantSearchNodes;
@@ -206,9 +208,9 @@ public final class FrlIrOptions {
         }
 
         /**
-         * Sets the limit of the variant search for one statement, see {@link FrlIrOptions#maxVariantSearchNodes()}.
+         * Sets the limit of one search of the checker, see {@link FrlIrOptions#maxVariantSearchNodes()}.
          *
-         * @param maxVariantSearchNodes the largest number of nodes of the search of one statement, at least 1
+         * @param maxVariantSearchNodes the largest number of nodes of one search, at least 1
          * @return this builder
          * @throws IllegalArgumentException if the limit is less than 1
          */

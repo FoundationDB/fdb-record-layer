@@ -43,16 +43,16 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Tests the limit of the variant search, see {@link FrlIrOptions#maxVariantSearchNodes()}. The search tries the
- * combinations of the variants of the choices that the minimum cut cannot make, and each call of the search method is
- * one node.
+ * Tests the components of a statement and the limit of the searches of the checker, see
+ * {@link FrlIrOptions#maxVariantSearchNodes()}. The checker splits a statement into components, and it searches each
+ * component alone: the variants of its choices, and the values of its open nullabilities. Each call of a search method
+ * is one node, and the limit holds for each search.
  */
 class FrlIrVariantSearchLimitTest {
     /**
-     * Three variants whose nullabilities form two groups: the minimum cut cannot express three combinations of two
-     * groups, so the choice needs the search. The search tries the three variants, so it needs four nodes: one for the
-     * choice and one for each variant. Each variant fits {@code m(k, k)}, and {@code m<int, int>} has no nullability
-     * difference, so the search takes it.
+     * Three variants of one overloaded function. The search tries the three variants, so it needs four nodes: one for
+     * the choice and one for each variant. Each variant fits {@code m(k, k)}, and {@code m<int, int>} has no
+     * nullability difference, so the search takes it.
      */
     private static final String THREE_VARIANTS = """
             overloaded func m<A, B>(_ a: A, _ b: B) {
@@ -62,6 +62,26 @@ class FrlIrVariantSearchLimitTest {
             }
             let k = 1
             let r = m(k, k)
+            """;
+
+    /**
+     * An overloaded function with three variants, for the tests of the components of a statement.
+     */
+    private static final String IF_NULL = """
+            overloaded func ifNull<A, B>(_ value: A, _ otherwise: B) {
+                extern variant <int, int> -> int
+                extern variant <int?, int> -> int
+                extern variant <int?, int?> -> int?
+            }
+            """;
+
+    /**
+     * A generic function and two values, for the tests of the search for the values of nullabilities.
+     */
+    private static final String ID = """
+            extern func id<T>(_ x: T) -> T
+            let k: int = 1
+            let j: int? = null
             """;
 
     @Test
@@ -97,6 +117,80 @@ class FrlIrVariantSearchLimitTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage(TypeInference.SEARCH_LIMIT_START + FrlIrOptions.DEFAULT_MAX_VARIANT_SEARCH_NODES
                         + TypeInference.SEARCH_LIMIT_END);
+    }
+
+    /**
+     * Two calls that share no variable are two components. Each component has one choice with three fitting variants,
+     * so its search needs four nodes, and a limit of four nodes suffices. One search over both choices would need 13
+     * nodes: one for the first choice, three for its variants, and nine for the variants of the second choice.
+     */
+    @Test
+    void searchOfIndependentCallsSearchesEachComponentAlone() {
+        final IProgramFragment program = parseProgram(IF_NULL + "let r = #record(a: ifNull(1, 0), b: ifNull(1, 0))",
+                FrlIrOptions.newBuilder().setMaxVariantSearchNodes(4).build());
+        assertThat(FrlIrPrinter.print(program)).contains("a: ifNull<int, int>(1, 0), b: ifNull<int, int>(1, 0)");
+    }
+
+    /**
+     * The result of the inner call is the first argument of the outer call, so the two choices are one component, and
+     * the search tries their combinations together. Four nodes do not suffice for that.
+     */
+    @Test
+    void searchOfNestedCallsSearchesOneComponent() {
+        assertThatThrownBy(() -> parseProgram(IF_NULL + "let r = ifNull(ifNull(1, 0), 0)",
+                FrlIrOptions.newBuilder().setMaxVariantSearchNodes(4).build()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(TypeInference.SEARCH_LIMIT_START + 4 + TypeInference.SEARCH_LIMIT_END);
+        assertThat(FrlIrPrinter.print(parseProgram(IF_NULL + "let r = ifNull(ifNull(1, 0), 0)")))
+                .contains("ifNull<int, int>(ifNull<int, int>(1, 0), 0)");
+    }
+
+    /**
+     * The limit also holds for the search for the values of open nullabilities. The statement has no overloaded
+     * function, but the nullability of the type argument of {@code id} is open: "not nullable" gives a difference with
+     * the element type, which {@code j} makes nullable, and "nullable" gives a difference with the type of {@code k}.
+     * The search needs three nodes: one for the nullability and one for each of its two values.
+     */
+    @Test
+    void nullabilitySearchAboveLimitFails() {
+        assertThatThrownBy(() -> parseProgram(ID + "let r = [id(k), j]",
+                FrlIrOptions.newBuilder().setMaxVariantSearchNodes(2).build()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage(TypeInference.SEARCH_LIMIT_START + 2 + TypeInference.SEARCH_LIMIT_END);
+        assertThat(FrlIrPrinter.print(parseProgram(ID + "let r = [id(k), j]",
+                FrlIrOptions.newBuilder().setMaxVariantSearchNodes(3).build())))
+                .contains("id<int>(k)");
+    }
+
+    /**
+     * Each call {@code id(k)} has two values for its type argument, and each value gives one difference. Swift takes
+     * {@code Int} for each call in {@code [id(k), id(k), j]} with {@code k: Int} and {@code j: Int?}, as the Swift
+     * compiler 6.4.2 shows. The checker takes the same for 100 calls, because the search tries "not nullable" first and
+     * keeps no other values of the same cost.
+     */
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    void nullabilitySearchOfEqualCostsTakesNotNullable() {
+        final String calls = String.join(", ", Collections.nCopies(100, "id(k)"));
+        assertThat(FrlIrPrinter.print(parseProgram(ID + "let r = [" + calls + ", j]")))
+                .contains("id<int>(k)")
+                .doesNotContain("id<int?>");
+    }
+
+    /**
+     * The parameter of the closure is an argument of 100 calls in one array with the element {@code j: int?}, so the
+     * nullabilities of the parameter and of the 100 type arguments are one component. With a nullable parameter, all
+     * type arguments are nullable, and the statement has no difference. Swift infers {@code (Int?) -> [Int?]} for the
+     * closure {@code { v in [id(v), id(v), id(v), j] }}, as the Swift compiler 6.4.2 shows.
+     */
+    @Test
+    @Timeout(value = 60, unit = TimeUnit.SECONDS)
+    void nullabilitySearchOfClosureParameterTakesFewestDifferences() {
+        final String calls = String.join(", ", Collections.nCopies(100, "id(v)"));
+        assertThat(FrlIrPrinter.print(parseProgram(ID + "let e = { v in [" + calls + ", j] }")))
+                .contains("(v: int?)")
+                .contains("id<int?>(v)")
+                .doesNotContain("id<int>(v)");
     }
 
     /**

@@ -32,7 +32,9 @@ import java.util.Deque;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 /**
@@ -73,10 +75,6 @@ final class Nullabilities {
      */
     @Nonnull
     static final Nullability NOT_NULLABLE = new Nullability(false);
-    /**
-     * The capacity of an edge of the network of {@link #decide} that no minimum cut contains.
-     */
-    private static final int UNLIMITED = Integer.MAX_VALUE / 2;
 
     /**
      * The open nullabilities that this object made, in the order of their creation.
@@ -88,14 +86,21 @@ final class Nullabilities {
      */
     @Nonnull
     private final Consumer<Runnable> undoLog;
+    /**
+     * The limit of the number of nodes of one search of the values of a component, see {@link Search}.
+     */
+    private final int maxSearchNodes;
 
     /**
      * Creates the nullabilities of an inference.
      *
      * @param undoLog takes an action that undoes a change, see {@code TypeInference.wouldUnify}
+     * @param maxSearchNodes the limit of the number of nodes of one search of the values of a component, see
+     *        {@link #decide}
      */
-    Nullabilities(@Nonnull final Consumer<Runnable> undoLog) {
+    Nullabilities(@Nonnull final Consumer<Runnable> undoLog, final int maxSearchNodes) {
         this.undoLog = undoLog;
+        this.maxSearchNodes = maxSearchNodes;
     }
 
     /**
@@ -223,58 +228,71 @@ final class Nullabilities {
     }
 
     /**
-     * Decides open nullabilities by the rule of Swift. A nullability constraint has a nullability difference if its
+     * Decides each open nullability by the rule of Swift. A nullability constraint has a nullability difference if its
      * source is "not nullable" and its target is "nullable". With other values, a constraint that is met has two equal
-     * nullabilities. The rule chooses the values with the fewest nullability differences. On a tie, it chooses the
-     * values with the fewest "nullable". Without a nullability difference, the two nullabilities of each constraint are
-     * equal, as with equalities. So for a statement whose constraints permit that, the rule gives the values that
-     * equalities alone give.
+     * nullabilities. The rule takes the values with the fewest nullability differences. Of these, it takes the values
+     * that are "nullable" only where each other one of them is "nullable" too. Without a nullability difference, the
+     * two nullabilities of each constraint are equal, as with equalities. So for a statement whose constraints permit
+     * that, the rule gives the values that equalities alone give.
      *
-     * <p>The rule is a minimum cut. Each open nullability is a node of a network. A node on the side of the source is
-     * "nullable", and a node on the side of the sink is "not nullable". A constraint from {@code u} to {@code v} gives
-     * two edges. The edge from {@code u} to {@code v} has an unlimited capacity, so no minimum cut contains it: a cut
-     * that contains it makes {@code u} "nullable" and {@code v} "not nullable", which violates the constraint. The edge
-     * from {@code v} to {@code u} has the capacity 1: a cut that contains it makes {@code u} "not nullable" and
-     * {@code v} "nullable", which is a nullability difference. A constraint to a nullability that is decided as
-     * "nullable" is an edge of capacity 1 from the source, and a constraint from one that is decided as "not nullable"
-     * is an edge of capacity 1 to the sink. A maximum flow gives a cut of the minimum capacity. The nodes that are
-     * reachable from the source in the residual network are the smallest source side of such a cut, which has the
-     * fewest "nullable".</p>
+     * <p>Such values always exist. An assignment gives a value to each open nullability. Take two cheapest assignments,
+     * {@code x} and {@code y}. The assignment that is "nullable" exactly where both are "nullable" meets the
+     * constraints too, and so does the assignment that is "nullable" where one of them is "nullable". For each
+     * constraint, the two new assignments together have as many differences as {@code x} and {@code y} together: in
+     * each assignment that meets the constraint, its source and its target are "not nullable" and "not nullable", "not
+     * nullable" and "nullable", or "nullable" and "nullable", and the two new assignments take the same two of these
+     * three pairs as {@code x} and {@code y}. Neither new assignment has fewer differences than the fewest, so both are
+     * cheapest. So the assignment that is "nullable" exactly where all cheapest assignments are "nullable" is cheapest
+     * too.</p>
      *
-     * <p>Each augmenting path increases the value of the flow by 1. So the computation does one search for each
-     * nullability difference of the result, and one more search. A statement without a nullability difference needs
-     * one search, which is linear in the number of nullabilities and constraints.</p>
+     * <p>A search finds the values, separately for each component of the open nullabilities, see {@link Search}. Two
+     * open nullabilities are in one component if a sequence of constraints between open nullabilities connects them.
+     * The values of one component change no difference of another component, so the values of the statement consist of
+     * the values of its components.</p>
      *
      * <p>{@code TypeInference.solve} calls this method at the end of a statement, so the method decides all open
-     * nullabilities. It also chooses the variants of overloaded functions whose choice {@code TypeInference.encode}
-     * expressed as equalities and fixed nullabilities.</p>
+     * nullabilities.</p>
+     *
+     * @throws IllegalArgumentException if the search of a component needs more nodes than the limit of this object
      */
     void decide() {
-        final List<Nullability> open = openRepresentatives();
-        if (open.isEmpty()) {
-            return;
-        }
-        final Network network = network(open);
-        network.maximizeFlow();
-        final boolean[] isNullable = network.reachable(network.source);
-        for (int index = 0; index < open.size(); index++) {
-            // the values of a minimum cut satisfy every constraint, so no decision can fail
-            Verify.verify(decideAs(open.get(index), isNullable[index]));
+        for (final List<Nullability> component : components()) {
+            final boolean[] isNullable = new Search(component, maxSearchNodes).cheapestValues();
+            for (int index = 0; index < component.size(); index++) {
+                // the values of the search meet every constraint, so no decision can fail
+                Verify.verify(decideAs(component.get(index), isNullable[index]));
+            }
         }
     }
 
     /**
      * Returns the fewest nullability differences that the requirements permit, and decides no nullability. That is
-     * the number of nullability differences between nullabilities that are decided, and the capacity of a minimum
-     * cut of the open nullabilities, see {@link #decide}. More requirements cannot decrease this number. So the
-     * search for the variants of overloaded functions uses it as a lower bound, see {@code TypeInference.search}.
+     * the number of nullability differences between nullabilities that are decided, and for each component of the open
+     * nullabilities the differences of the values of {@link #decide}. More requirements cannot decrease this number.
+     * So the search for the variants of overloaded functions uses it as a lower bound, see
+     * {@code TypeInference.search}.
      *
      * @return the number of nullability differences of the values that {@link #decide} would give
+     * @throws IllegalArgumentException if the search of a component needs more nodes than the limit of this object
      */
     int fewestDifferences() {
-        final List<Nullability> open = openRepresentatives();
-        final int decided = decidedDifferences();
-        return open.isEmpty() ? decided : decided + network(open).maximizeFlow();
+        int differences = decidedDifferences();
+        for (final List<Nullability> component : components()) {
+            differences += new Search(component, maxSearchNodes).cheapestDifferences();
+        }
+        return differences;
+    }
+
+    /**
+     * Gives each nullability constraint between two open nullabilities to an action, as the pair of the representatives
+     * of its source and of its target. These pairs are the connections of the components of the open nullabilities,
+     * see {@link #decide}. The inference adds them to the connections of the components of a statement, see
+     * {@code TypeInference.chooseByCost}.
+     *
+     * @param action the action, which takes the source and then the target
+     */
+    void forEachOpenConstraint(@Nonnull final BiConsumer<Nullability, Nullability> action) {
+        forEachConstraintBetween(openRepresentatives(), action);
     }
 
     /**
@@ -322,40 +340,30 @@ final class Nullabilities {
     }
 
     /**
-     * Returns the network of {@link #decide} for open representatives: one node for each of them, in their order,
-     * and a source and a sink.
+     * Returns the components of the open representatives, see {@link #decide}.
      */
     @Nonnull
-    private static Network network(@Nonnull final List<Nullability> open) {
-        final Map<Nullability, Integer> indexes = new IdentityHashMap<>();
-        for (int index = 0; index < open.size(); index++) {
-            indexes.put(open.get(index), index);
-        }
-        final Network network = new Network(open.size());
-        for (int index = 0; index < open.size(); index++) {
-            final Nullability nullability = open.get(index);
-            for (final Nullability target : nullability.targets) {
+    private List<List<Nullability>> components() {
+        final List<Nullability> open = openRepresentatives();
+        final UnionFind<Nullability> components = new UnionFind<>();
+        forEachConstraintBetween(open, components::union);
+        return components.components(open);
+    }
+
+    /**
+     * Gives each constraint from one of the open representatives to an open nullability to an action, see
+     * {@link #forEachOpenConstraint}.
+     */
+    private static void forEachConstraintBetween(@Nonnull final List<Nullability> open,
+                                                 @Nonnull final BiConsumer<Nullability, Nullability> action) {
+        for (final Nullability source : open) {
+            for (final Nullability target : source.targets) {
                 final Nullability to = target.representative();
-                final Integer toIndex = indexes.get(to);
-                if (toIndex != null) {
-                    if (toIndex != index) {
-                        network.addEdge(index, toIndex, UNLIMITED);
-                        network.addEdge(toIndex, index, 1);
-                    }
-                } else if (to.isNullable) {
-                    // a nullability difference if this nullability is "not nullable"
-                    network.addEdge(network.source, index, 1);
-                }
-            }
-            for (final Nullability nullabilitySource : nullability.sources) {
-                // a constraint between two open nullabilities is an edge of the targets of its source already
-                if (nullabilitySource.representative().isNotNullable) {
-                    // a nullability difference if this nullability is "nullable"
-                    network.addEdge(index, network.sink, 1);
+                if (!to.isNullable && !to.isNotNullable) {
+                    action.accept(source, to);
                 }
             }
         }
-        return network;
     }
 
     /**
@@ -482,7 +490,7 @@ final class Nullabilities {
          * Returns the representative of this nullability, which stores its value and its constraints.
          */
         @Nonnull
-        private Nullability representative() {
+        Nullability representative() {
             Nullability current = this;
             while (current.parent != null) {
                 current = current.parent;
@@ -492,128 +500,260 @@ final class Nullabilities {
     }
 
     /**
-     * A flow network for the minimum cut of {@link #decide}. Edge {@code e} and its reverse edge {@code e ^ 1} are
-     * added together, and the capacity of an edge is its residual capacity.
+     * The search for the values of the open nullabilities of one component that {@link #decide} takes: the cheapest
+     * values that are "nullable" only where each other one of the cheapest values is "nullable" too.
+     *
+     * <p>The search is depth-first. It decides the nullabilities in the order of the component, which is the order of
+     * their creation, and it tries "not nullable" first and then "nullable" for each one. A value decides other
+     * nullabilities too, as the constraints require: "nullable" makes each target nullable, and "not nullable" makes
+     * each source not nullable. So both values of the next open nullability always meet the constraints.</p>
+     *
+     * <p>The search continues a branch only if the lower bound of its differences is below the differences of the
+     * cheapest values so far. The lower bound counts the differences of the constraints that the branch decides:</p>
+     * <ul>
+     *     <li>each constraint between two decided nullabilities counts its difference;</li>
+     *     <li>for each open nullability, the constraints between it and decided nullabilities count the smaller of the
+     *     two numbers of differences that its two values give.</li>
+     * </ul>
+     *
+     * <p>A constraint between two open nullabilities counts nothing. So each constraint counts at most one time, and
+     * the bound is never above the differences of a branch that the search completes. So the search finds the
+     * cheapest values.</p>
+     *
+     * <p>The search keeps values only if they are cheaper than the values it keeps already. So it keeps the first
+     * cheapest values in its order. These are the values that are "nullable" only where each other cheapest values are
+     * "nullable" too. Those values exist, see {@link #decide}, and where they differ from other cheapest values for the
+     * first time, they are "not nullable", which the search tries first.</p>
+     *
+     * <p>The number of nodes of the search can grow exponentially with the size of the component. Each call of
+     * {@link #search} is one node. The search fails when the number of its nodes exceeds the limit, as the search for
+     * the variants of overloaded functions does, see {@code TypeInference.search}.</p>
      */
-    private static final class Network {
+    private static final class Search {
         /**
-         * The source, the node after the nodes of the nullabilities.
-         */
-        private final int source;
-        /**
-         * The sink, the last node.
-         */
-        private final int sink;
-        /**
-         * The indexes of the edges that leave each node.
+         * The open targets of the constraints of each nullability of the component, by index, one entry for each
+         * constraint.
          */
         @Nonnull
-        private final List<List<Integer>> outgoing;
+        private final int[][] targets;
         /**
-         * The node that each edge goes to.
+         * The open sources of the constraints of each nullability of the component, by index, one entry for each
+         * constraint.
          */
         @Nonnull
-        private final List<Integer> heads = new ArrayList<>();
+        private final int[][] sources;
         /**
-         * The residual capacity of each edge.
+         * The number of constraints of each nullability from a source that is decided as "not nullable": the
+         * differences if the nullability is "nullable".
          */
         @Nonnull
-        private final List<Integer> capacities = new ArrayList<>();
+        private final int[] differencesIfNullable;
+        /**
+         * The number of constraints of each nullability to a target that is decided as "nullable": the differences
+         * if the nullability is "not nullable".
+         */
+        @Nonnull
+        private final int[] differencesIfNotNullable;
+        /**
+         * Whether the running branch decided each nullability.
+         */
+        @Nonnull
+        private final boolean[] isDecided;
+        /**
+         * The value that the running branch gave each decided nullability.
+         */
+        @Nonnull
+        private final boolean[] isNullable;
+        /**
+         * The indexes of the nullabilities that the running branch decided, the latest last.
+         */
+        @Nonnull
+        private final List<Integer> decided = new ArrayList<>();
+        private final int maxNodes;
+        private int nodes;
+        /**
+         * The differences of the cheapest values so far, or {@link Integer#MAX_VALUE} before the first.
+         */
+        private int cheapest = Integer.MAX_VALUE;
+        /**
+         * The cheapest values so far, or {@code null} before the search.
+         */
+        @Nullable
+        private boolean[] cheapestValues;
 
         /**
-         * Creates a network without edges.
+         * Prepares the search for one component.
          *
-         * @param nullabilities the number of nodes of nullabilities, which the source and the sink follow
+         * @param component the open representatives of the component, in the order of the search
+         * @param maxNodes the limit of the number of nodes
          */
-        private Network(final int nullabilities) {
-            source = nullabilities;
-            sink = nullabilities + 1;
-            outgoing = new ArrayList<>(nullabilities + 2);
-            for (int node = 0; node < nullabilities + 2; node++) {
-                outgoing.add(new ArrayList<>());
+        private Search(@Nonnull final List<Nullability> component, final int maxNodes) {
+            final int size = component.size();
+            final Map<Nullability, Integer> indexes = new IdentityHashMap<>();
+            for (int index = 0; index < size; index++) {
+                indexes.put(component.get(index), index);
             }
-        }
-
-        private void addEdge(final int from, final int to, final int capacity) {
-            outgoing.get(from).add(heads.size());
-            heads.add(to);
-            capacities.add(capacity);
-            outgoing.get(to).add(heads.size());
-            heads.add(from);
-            capacities.add(0);
-        }
-
-        /**
-         * Computes a maximum flow from the source to the sink with the algorithm of Edmonds and Karp, which augments
-         * the flow along shortest paths.
-         *
-         * @return the value of the flow, which is the capacity of a minimum cut
-         */
-        private int maximizeFlow() {
-            int flow = 0;
-            int augmented = augment();
-            while (augmented > 0) {
-                flow += augmented;
-                augmented = augment();
+            final List<List<Integer>> targetLists = new ArrayList<>(size);
+            final List<List<Integer>> sourceLists = new ArrayList<>(size);
+            for (int index = 0; index < size; index++) {
+                targetLists.add(new ArrayList<>());
+                sourceLists.add(new ArrayList<>());
             }
-            return flow;
-        }
-
-        /**
-         * Augments the flow along one shortest path with residual capacity from the source to the sink.
-         *
-         * @return the increase of the flow, or 0 if no such path exists
-         */
-        private int augment() {
-            final int[] reachedBy = new int[outgoing.size()];
-            final boolean[] reached = new boolean[outgoing.size()];
-            final Deque<Integer> queue = new ArrayDeque<>();
-            reached[source] = true;
-            queue.add(source);
-            while (!queue.isEmpty() && !reached[sink]) {
-                for (final int edge : outgoing.get(queue.remove())) {
-                    final int head = heads.get(edge);
-                    if (capacities.get(edge) > 0 && !reached[head]) {
-                        reached[head] = true;
-                        reachedBy[head] = edge;
-                        queue.add(head);
+            differencesIfNullable = new int[size];
+            differencesIfNotNullable = new int[size];
+            for (int index = 0; index < size; index++) {
+                final Nullability nullability = component.get(index);
+                for (final Nullability target : nullability.targets) {
+                    final Nullability to = target.representative();
+                    final Integer toIndex = indexes.get(to);
+                    if (toIndex == null) {
+                        // an open nullability with a target that is "not nullable" is "not nullable" itself
+                        Verify.verify(to.isNullable || to.isNotNullable);
+                        if (to.isNullable) {
+                            differencesIfNotNullable[index]++;
+                        }
+                    } else if (toIndex != index) {
+                        targetLists.get(index).add(toIndex);
+                        sourceLists.get(toIndex).add(index);
+                    }
+                }
+                for (final Nullability source : nullability.sources) {
+                    // a constraint from an open source is a target of that source, which the loop above adds
+                    if (source.representative().isNotNullable) {
+                        differencesIfNullable[index]++;
                     }
                 }
             }
-            if (!reached[sink]) {
-                return 0;
-            }
-            int bottleneck = UNLIMITED;
-            for (int node = sink; node != source; node = heads.get(reachedBy[node] ^ 1)) {
-                bottleneck = Math.min(bottleneck, capacities.get(reachedBy[node]));
-            }
-            for (int node = sink; node != source; node = heads.get(reachedBy[node] ^ 1)) {
-                final int edge = reachedBy[node];
-                capacities.set(edge, capacities.get(edge) - bottleneck);
-                capacities.set(edge ^ 1, capacities.get(edge ^ 1) + bottleneck);
-            }
-            return bottleneck;
+            targets = toArrays(targetLists);
+            sources = toArrays(sourceLists);
+            isDecided = new boolean[size];
+            isNullable = new boolean[size];
+            this.maxNodes = maxNodes;
         }
 
         /**
-         * Returns the nodes that are reachable from a node through edges with residual capacity.
+         * Returns the values of the nullabilities of the component that {@link #decide} takes, in the order of the
+         * component: {@code true} for "nullable".
          */
         @Nonnull
-        private boolean[] reachable(final int start) {
-            final boolean[] reached = new boolean[outgoing.size()];
-            final Deque<Integer> queue = new ArrayDeque<>();
-            reached[start] = true;
-            queue.add(start);
-            while (!queue.isEmpty()) {
-                for (final int edge : outgoing.get(queue.remove())) {
-                    final int head = heads.get(edge);
-                    if (capacities.get(edge) > 0 && !reached[head]) {
-                        reached[head] = true;
-                        queue.add(head);
+        private boolean[] cheapestValues() {
+            search(0);
+            return Objects.requireNonNull(cheapestValues);
+        }
+
+        /**
+         * Returns the number of differences of the values that {@link #decide} takes for the component.
+         */
+        private int cheapestDifferences() {
+            search(0);
+            return cheapest;
+        }
+
+        /**
+         * Completes the running branch: decides the first open nullability from an index on with each of its two
+         * values, and searches on from there. A branch without open nullabilities is complete, and its values are the
+         * cheapest so far if no values that the search keeps already are as cheap.
+         */
+        private void search(final int start) {
+            nodes++;
+            if (nodes > maxNodes) {
+                throw new IllegalArgumentException(TypeInference.SEARCH_LIMIT_START + maxNodes
+                        + TypeInference.SEARCH_LIMIT_END);
+            }
+            final int bound = lowerBound();
+            if (bound >= cheapest) {
+                return;
+            }
+            int next = start;
+            while (next < isDecided.length && isDecided[next]) {
+                next++;
+            }
+            if (next == isDecided.length) {
+                cheapest = bound;
+                cheapestValues = isNullable.clone();
+                return;
+            }
+            branch(next, false);
+            branch(next, true);
+        }
+
+        /**
+         * Gives a value to an open nullability, searches on, and then undoes the decisions of the value.
+         */
+        private void branch(final int index, final boolean value) {
+            final int mark = decided.size();
+            decide(index, value);
+            search(index + 1);
+            while (decided.size() > mark) {
+                isDecided[decided.remove(decided.size() - 1)] = false;
+            }
+        }
+
+        /**
+         * Decides an open nullability, and the open nullabilities that its value decides through the constraints:
+         * each direct or indirect target for "nullable", and each direct or indirect source for "not nullable".
+         */
+        private void decide(final int index, final boolean value) {
+            final Deque<Integer> work = new ArrayDeque<>();
+            set(index, value, work);
+            while (!work.isEmpty()) {
+                final int current = work.remove();
+                for (final int other : value ? targets[current] : sources[current]) {
+                    if (isDecided[other]) {
+                        // a decided nullability with the other value would have decided this one already
+                        Verify.verify(isNullable[other] == value);
+                    } else {
+                        set(other, value, work);
                     }
                 }
             }
-            return reached;
+        }
+
+        private void set(final int index, final boolean value, @Nonnull final Deque<Integer> work) {
+            isDecided[index] = true;
+            isNullable[index] = value;
+            decided.add(index);
+            work.add(index);
+        }
+
+        /**
+         * Returns the lower bound of the differences of each completion of the running branch, see {@link Search}.
+         */
+        private int lowerBound() {
+            int bound = 0;
+            for (int index = 0; index < isDecided.length; index++) {
+                if (isDecided[index] && isNullable[index]) {
+                    bound += differencesIfNullable[index];
+                } else if (isDecided[index]) {
+                    bound += differencesIfNotNullable[index] + decidedAs(targets[index], true);
+                } else {
+                    bound += Math.min(differencesIfNotNullable[index] + decidedAs(targets[index], true),
+                            differencesIfNullable[index] + decidedAs(sources[index], false));
+                }
+            }
+            return bound;
+        }
+
+        /**
+         * Returns the number of entries of a list of indexes whose nullability the running branch decided with a value.
+         */
+        private int decidedAs(@Nonnull final int[] indexes, final boolean value) {
+            int count = 0;
+            for (final int index : indexes) {
+                if (isDecided[index] && isNullable[index] == value) {
+                    count++;
+                }
+            }
+            return count;
+        }
+
+        @Nonnull
+        private static int[][] toArrays(@Nonnull final List<List<Integer>> lists) {
+            final int[][] arrays = new int[lists.size()][];
+            for (int index = 0; index < lists.size(); index++) {
+                arrays[index] = lists.get(index).stream().mapToInt(Integer::intValue).toArray();
+            }
+            return arrays;
         }
     }
 }
