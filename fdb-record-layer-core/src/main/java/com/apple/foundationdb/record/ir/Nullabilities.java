@@ -235,6 +235,11 @@ final class Nullabilities {
      * two nullabilities of each constraint are equal, as with equalities. So for a statement whose constraints permit
      * that, the rule gives the values that equalities alone give.
      *
+     * <p>A literal whose type is nullable costs nothing here, as in Swift: for {@code let x: Int? = id(42)} with a
+     * generic {@code id}, the Swift compiler infers {@code T = Int?} and converts the literal to an optional, but for
+     * {@code id(k)} with {@code k: Int}, it infers {@code T = Int}. Only the choice of variants counts literals of a
+     * nullable type, see {@link #cheapestCost}.</p>
+     *
      * <p>Such values always exist. An assignment gives a value to each open nullability. Take two cheapest assignments,
      * {@code x} and {@code y}. The assignment that is "nullable" exactly where both are "nullable" meets the
      * constraints too, and so does the assignment that is "nullable" where one of them is "nullable". For each
@@ -266,21 +271,36 @@ final class Nullabilities {
     }
 
     /**
-     * Returns the fewest nullability differences that the requirements permit, and decides no nullability. That is
-     * the number of nullability differences between nullabilities that are decided, and for each component of the open
-     * nullabilities the differences of the values of {@link #decide}. More requirements cannot decrease this number.
-     * So the search for the variants of overloaded functions uses it as a lower bound, see
+     * Returns the cost of the nullabilities for the choice of variants, and decides no nullability. The cost has two
+     * parts, see {@link Cost}:
+     * <ol>
+     *     <li>the number of literals whose type the requirements decide as nullable at its top: the literals and the
+     *     array constructors whose nullability is decided as "nullable", for example because the key of a variant has
+     *     a nullable type where the literal is an argument;</li>
+     *     <li>the fewest nullability differences that the requirements permit: the differences between nullabilities
+     *     that are decided, and for each component of the open nullabilities the differences of the values of
+     *     {@link #decide}.</li>
+     * </ol>
+     * The choice of variants compares the first part before the second, as Swift does: with {@code f(_: Int?, _: Int)}
+     * and {@code f(_: Int, _: Int?)}, the Swift compiler calls the second for {@code f(1, k)}, and it converts even
+     * five variables to optionals before it converts one literal. A literal whose nullability is still open counts
+     * as not nullable, because {@link #decide} gives it no cost later. More requirements cannot decrease either part.
+     * So the search for the variants of overloaded functions uses this cost as a lower bound, see
      * {@code TypeInference.search}.
      *
-     * @return the number of nullability differences of the values that {@link #decide} would give
+     * @param literals the nullability of the type of each literal and each array constructor of the statement, at the
+     *        top of the type, also if two of them are the same nullability; a literal whose type has no shape yet has
+     *        none
+     * @return the cost of the nullabilities
      * @throws IllegalArgumentException if the search of a component needs more nodes than the limit of this object
      */
-    int fewestDifferences() {
+    @Nonnull
+    Cost cheapestCost(@Nonnull final List<Nullability> literals) {
         int differences = decidedDifferences();
         for (final List<Nullability> component : components()) {
             differences += new Search(component, maxSearchNodes).cheapestDifferences();
         }
-        return differences;
+        return new Cost(decidedNullableLiterals(literals), differences);
     }
 
     /**
@@ -293,6 +313,19 @@ final class Nullabilities {
      */
     void forEachOpenConstraint(@Nonnull final BiConsumer<Nullability, Nullability> action) {
         forEachConstraintBetween(openRepresentatives(), action);
+    }
+
+    /**
+     * Returns the number of nullabilities of literals that are decided as "nullable", see {@link #decide}.
+     */
+    private static int decidedNullableLiterals(@Nonnull final List<Nullability> literals) {
+        int count = 0;
+        for (final Nullability literal : literals) {
+            if (literal.representative().isNullable) {
+                count++;
+            }
+        }
+        return count;
     }
 
     /**
@@ -496,6 +529,23 @@ final class Nullabilities {
                 current = current.parent;
             }
             return current;
+        }
+    }
+
+    /**
+     * The cost of the nullabilities for the choice of variants, see {@link #cheapestCost}. A cost is lower than another
+     * cost if it has fewer nullable literals, or as many nullable literals and fewer nullability differences.
+     *
+     * @param nullableLiterals the number of literals and array constructors whose type the requirements decide as
+     *        nullable at its top
+     * @param differences the fewest nullability differences that the requirements permit
+     */
+    record Cost(int nullableLiterals, int differences) implements Comparable<Cost> {
+        @Override
+        public int compareTo(@Nonnull final Cost other) {
+            return nullableLiterals == other.nullableLiterals
+                    ? Integer.compare(differences, other.differences)
+                    : Integer.compare(nullableLiterals, other.nullableLiterals);
         }
     }
 

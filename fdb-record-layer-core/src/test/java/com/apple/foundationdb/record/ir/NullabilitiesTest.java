@@ -35,8 +35,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Tests the decision of open nullabilities, see {@link Nullabilities#decide}. The random test compares the search with
- * an enumeration of all values of the open nullabilities.
+ * Tests the decision of open nullabilities, see {@link Nullabilities#decide}, and the cost of the nullabilities for the
+ * choice of variants, see {@link Nullabilities#cheapestCost}. The random test compares the search with an enumeration
+ * of all values of the open nullabilities.
  */
 class NullabilitiesTest {
     /**
@@ -49,10 +50,11 @@ class NullabilitiesTest {
     private static final int NULLABLE_TARGET = -2;
 
     /**
-     * For random equalities and constraints, the search gives the fewest differences of an enumeration of all values,
-     * and the values that are nullable only where each other cheapest values are nullable too. The constraints never
-     * decide a nullability before {@link Nullabilities#decide}: a source "not nullable" permits both values of its
-     * target, and a target "nullable" permits both values of its source.
+     * For random equalities, constraints, and literals, the search gives the fewest differences of an enumeration of all
+     * values, and the values that are nullable only where each other cheapest values are nullable too. The literals
+     * change nothing: an open literal costs nothing in the decision. The constraints never decide a nullability before
+     * {@link Nullabilities#decide}: a source "not nullable" permits both values of its target, and a target "nullable"
+     * permits both values of its source. So no literal is decided as nullable, and the cost has no nullable literal.
      */
     @ParameterizedTest(name = "decideOfRandomConstraintsGivesLeastCheapestValues[seed={0}]")
     @RandomSeedSource({0x0fdb5eedL, 0xba5eba11L, 0x5eed1e55L})
@@ -82,9 +84,39 @@ class NullabilitiesTest {
     void decideOfComponentWithinLimitTakesNotNullable() {
         final Nullabilities nullabilities = new Nullabilities(undo -> { }, 5);
         final List<Nullability> chain = chain(nullabilities);
-        assertThat(nullabilities.fewestDifferences()).isEqualTo(1);
+        assertThat(nullabilities.cheapestCost(ImmutableList.of())).isEqualTo(new Nullabilities.Cost(0, 1));
         nullabilities.decide();
         assertThat(chain).noneMatch(Nullabilities::isNullable);
+    }
+
+    /**
+     * The nullability of a literal whose value is used where a nullable type is expected: "not nullable" gives one
+     * nullability difference, and "nullable" gives none. The decision gives a literal no cost, as the Swift compiler
+     * does when it infers a type argument: for {@code let x: Int? = id(42)}, it infers {@code T = Int?}. While the
+     * nullability is open, the cost for the choice of variants counts no nullable literal.
+     */
+    @Test
+    void decideMakesLiteralNullableWithoutCost() {
+        final Nullabilities nullabilities = new Nullabilities(undo -> { }, 10);
+        final Nullability literal = nullabilities.newNullability();
+        assertThat(nullabilities.constrain(literal, Nullabilities.NULLABLE)).isTrue();
+        assertThat(nullabilities.cheapestCost(ImmutableList.of(literal))).isEqualTo(new Nullabilities.Cost(0, 0));
+        nullabilities.decide();
+        assertThat(Nullabilities.isNullable(literal)).isTrue();
+    }
+
+    /**
+     * A literal whose nullability an equality decides as "nullable", as the key of a variant does for a literal
+     * argument, counts as one nullable literal for the choice of variants, once for each literal of the nullability.
+     */
+    @Test
+    void cheapestCostCountsLiteralsDecidedAsNullable() {
+        final Nullabilities nullabilities = new Nullabilities(undo -> { }, 10);
+        final Nullability nullable = nullabilities.newNullability();
+        final Nullability open = nullabilities.newNullability();
+        assertThat(nullabilities.equate(nullable, Nullabilities.NULLABLE)).isTrue();
+        assertThat(nullabilities.cheapestCost(ImmutableList.of(nullable, nullable, open)))
+                .isEqualTo(new Nullabilities.Cost(2, 0));
     }
 
     /**
@@ -101,7 +133,7 @@ class NullabilitiesTest {
             assertThat(nullabilities.constrain(nullability, Nullabilities.NULLABLE)).isTrue();
             open.add(nullability);
         }
-        assertThat(nullabilities.fewestDifferences()).isEqualTo(100);
+        assertThat(nullabilities.cheapestCost(ImmutableList.of())).isEqualTo(new Nullabilities.Cost(0, 100));
         nullabilities.decide();
         assertThat(open).noneMatch(Nullabilities::isNullable);
     }
@@ -120,8 +152,8 @@ class NullabilitiesTest {
     }
 
     /**
-     * Makes up to eight open nullabilities with random equalities and constraints, and compares the search with the
-     * enumeration of all values.
+     * Makes up to eight open nullabilities with random equalities, constraints, and literals, and compares the search
+     * with the enumeration of all values.
      */
     private static void checkRandomStatement(@Nonnull final Random random) {
         final Nullabilities nullabilities = new Nullabilities(undo -> { }, Integer.MAX_VALUE);
@@ -132,6 +164,7 @@ class NullabilitiesTest {
         }
         final List<Constraint> constraints = new ArrayList<>();
         final List<Constraint> equalities = new ArrayList<>();
+        final List<Integer> literals = new ArrayList<>();
         final int count = random.nextInt(3 * size + 1);
         for (int index = 0; index < count; index++) {
             final int kind = random.nextInt(10);
@@ -140,7 +173,9 @@ class NullabilitiesTest {
             if (kind == 0) {
                 assertThat(nullabilities.equate(open.get(first), open.get(second))).isTrue();
                 equalities.add(new Constraint(first, second));
-            } else if (kind <= 2) {
+            } else if (kind == 1) {
+                literals.add(first);
+            } else if (kind == 2) {
                 assertThat(nullabilities.constrain(Nullabilities.NOT_NULLABLE, open.get(first))).isTrue();
                 constraints.add(new Constraint(NOT_NULLABLE_SOURCE, first));
             } else if (kind <= 4) {
@@ -166,9 +201,12 @@ class NullabilitiesTest {
                 }
             }
         }
+        final List<Nullability> literalNullabilities = literals.stream()
+                .map(open::get)
+                .collect(ImmutableList.toImmutableList());
         assertThat(meetsAll(least, constraints, equalities)).isTrue();
         assertThat(differences(least, constraints)).isEqualTo(fewest);
-        assertThat(nullabilities.fewestDifferences()).isEqualTo(fewest);
+        assertThat(nullabilities.cheapestCost(literalNullabilities)).isEqualTo(new Nullabilities.Cost(0, fewest));
         nullabilities.decide();
         for (int index = 0; index < size; index++) {
             assertThat(Nullabilities.isNullable(open.get(index))).isEqualTo(isNullable(least, index));

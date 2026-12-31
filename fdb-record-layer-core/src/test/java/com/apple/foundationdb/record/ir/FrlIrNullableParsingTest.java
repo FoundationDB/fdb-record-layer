@@ -58,6 +58,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import javax.annotation.Nonnull;
 import java.util.List;
+import java.util.Locale;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 import static com.apple.foundationdb.record.ir.FrlIrParsing.parseProgram;
@@ -350,7 +352,18 @@ class FrlIrNullableParsingTest {
                         new IFunctionType(false, ImmutableList.of(NULLABLE_INT), NULLABLE_INT)),
                 // k gives a nullability difference in each case, and an int? v gives no other one
                 Arguments.of("let e = { v in pick3(v, k, j) }",
-                        new IFunctionType(false, ImmutableList.of(NULLABLE_INT), NULLABLE_INT)));
+                        new IFunctionType(false, ImmutableList.of(NULLABLE_INT), NULLABLE_INT)),
+                // a literal of a nullable type costs nothing in the inference of a type argument: T = int? gives no
+                // nullability difference, and T = int gives one for the result
+                Arguments.of("let e: int? = id(42)", NULLABLE_INT),
+                Arguments.of("let e: int? = pick(42, 43)", NULLABLE_INT),
+                Arguments.of("let e: [int]? = id([1])", parseType("[int]?")),
+                Arguments.of("let e: string? = id(\"a\")", parseType("string?")),
+                // a variable, a record constructor, and a closure count: each value of T gives one nullability
+                // difference, and on this tie T is not nullable
+                Arguments.of("let e: int? = id(k)", INT),
+                Arguments.of("let e: record<int, int>? = id((1, 2))", parseType("record<int, int>")),
+                Arguments.of("let e: ((int) -> int)? = id({ (y: int) -> int in y })", parseType("(int) -> int")));
     }
 
     @ParameterizedTest
@@ -368,6 +381,82 @@ class FrlIrNullableParsingTest {
         // T = int gives a nullability difference for v, and T = int? gives one for k: on this tie, T is not nullable
         assertThat(typeArgumentsOfCall(SWIFT_DECLARATIONS + "let e = apply({ v in f(v) }, k)"))
                 .containsExactly(INT, STRING);
+    }
+
+    /**
+     * Choices of variants that the Swift compiler 6.4.2 makes in the same way, each with two variants of an overloaded
+     * function: a literal or an array constructor that a variant makes nullable counts before all nullability
+     * differences, as one literal against five variables shows.
+     */
+    @Nonnull
+    static Stream<Arguments> swiftVariantChoices() {
+        return Stream.of(
+                Arguments.of("A, B, C", "<int?, int?, int>", "<int, int, int?>", "over(1, 2, k)",
+                        ImmutableList.of("int", "int", "int?")),
+                Arguments.of("A, B", "<int?, int>", "<int, int?>", "over(1, k)", ImmutableList.of("int", "int?")),
+                Arguments.of("A, B, C", "<int?, int, int>", "<int, int?, int?>", "over(1, k, k)",
+                        ImmutableList.of("int", "int?", "int?")),
+                Arguments.of("A, B, C, D, E, F", "<int?, int, int, int, int, int>",
+                        "<int, int?, int?, int?, int?, int?>", "over(1, k, k, k, k, k)",
+                        ImmutableList.of("int", "int?", "int?", "int?", "int?", "int?")),
+                Arguments.of("A, B", "<[int]?, int>", "<[int], int?>", "over([1], k)",
+                        ImmutableList.of("[int]", "int?")),
+                Arguments.of("A, B", "<[int?], int>", "<[int], int?>", "over([1], k)",
+                        ImmutableList.of("[int]", "int?")),
+                Arguments.of("A, B", "<string?, int>", "<string, int?>", "over(\"x\", k)",
+                        ImmutableList.of("string", "int?")),
+                Arguments.of("A, B", "<int?, int>", "<int, int?>", "over(1, id(k))", ImmutableList.of("int", "int?")));
+    }
+
+    @ParameterizedTest
+    @MethodSource("swiftVariantChoices")
+    void parseProgramVariantChoiceCountsNullableLiteralsBeforeDifferences(@Nonnull final String typeParameters,
+                                                                         @Nonnull final String firstKey,
+                                                                         @Nonnull final String secondKey,
+                                                                         @Nonnull final String call,
+                                                                         @Nonnull final List<String> expectedKey) {
+        final String text = overloaded(typeParameters, firstKey, secondKey) + "let e = " + call;
+        assertThat(variantKey(lastExpression(SWIFT_DECLARATIONS + text)))
+                .isEqualTo(expectedKey.stream().map(FrlIrParsing::parseType).collect(ImmutableList.toImmutableList()));
+    }
+
+    /**
+     * Ties that the Swift compiler 6.4.2 reports as ambiguous too: two nullable literals, and one nullable value of a
+     * record constructor, a closure, or an array constructor against another value of the same kind of cost.
+     */
+    @Nonnull
+    static Stream<Arguments> swiftAmbiguousChoices() {
+        return Stream.of(
+                Arguments.of("A, B", "<int?, int>", "<int, int?>", "over(1, 2)"),
+                Arguments.of("A, B", "<record<int, int>?, int>", "<record<int, int>, int?>", "over((1, 2), k)"),
+                Arguments.of("A, B", "<((int) -> int)?, int>", "<(int) -> int, int?>",
+                        "over({ (x: int) -> int in x }, k)"),
+                Arguments.of("A, B", "<int?, [int]>", "<int, [int]?>", "over(1, [2])"));
+    }
+
+    @ParameterizedTest
+    @MethodSource("swiftAmbiguousChoices")
+    void parseProgramVariantChoiceOfSwiftTieFails(@Nonnull final String typeParameters, @Nonnull final String firstKey,
+                                                  @Nonnull final String secondKey, @Nonnull final String call) {
+        final String text = overloaded(typeParameters, firstKey, secondKey) + "let e = " + call;
+        assertThatThrownBy(() -> parseProgram(SWIFT_DECLARATIONS + text))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageStartingWith("more than one variant of the overloaded function fits the call");
+    }
+
+    /**
+     * Returns the declaration of the overloaded function {@code over} with two variants that return an {@code int}.
+     */
+    @Nonnull
+    private static String overloaded(@Nonnull final String typeParameters, @Nonnull final String firstKey,
+                                     @Nonnull final String secondKey) {
+        final String parameters = Stream.of(typeParameters.split(", "))
+                .map(name -> "_ " + name.toLowerCase(Locale.ROOT) + ": " + name)
+                .collect(Collectors.joining(", "));
+        return "overloaded func over<" + typeParameters + ">(" + parameters + ") {\n"
+                + "    extern variant " + firstKey + " -> int\n"
+                + "    extern variant " + secondKey + " -> int\n"
+                + "}\n";
     }
 
     @Nonnull
@@ -562,9 +651,10 @@ class FrlIrNullableParsingTest {
         assertThatThrownBy(() -> parseProgram(VARIANT_DECLARATIONS + text))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("more than one variant of the overloaded function fits the call or the "
-                        + "reference with the fewest literals whose kind is not their default kind and then the "
-                        + "fewest nullability differences, and these variants differ in their shapes, or each of "
-                        + "them is nullable where another one is not; type arguments select one");
+                        + "reference with the fewest literals whose kind is not their default kind, then the fewest "
+                        + "nullable literals, and then the fewest nullability differences, and these variants differ "
+                        + "in their shapes, or each of them is nullable where another one is not; type arguments "
+                        + "select one");
     }
 
     @Test

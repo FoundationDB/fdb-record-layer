@@ -35,6 +35,7 @@ import com.apple.foundationdb.record.ir.fragments.IRecordType;
 import com.apple.foundationdb.record.ir.fragments.IStreamType;
 import com.apple.foundationdb.record.ir.fragments.IType;
 import com.google.common.base.Preconditions;
+import com.google.common.base.Verify;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.ImmutableSet;
@@ -147,7 +148,17 @@ import java.util.Set;
  * record constructor gets the record term of its fields with an open nullability, see {@link #recordConstructor}:
  * {@code (1, 2)} is a {@code record<int, int>}, and in {@code let r: record<int, int>? = (1, 2)} it is a
  * {@code record<int, int>?}. An array constructor gets the array term of its elements with an open nullability, see
- * {@link #arrayConstructor}.</p>
+ * {@link #arrayConstructor}. The value of each of them is never null, as the value of a closure and of an enum value.
+ * Swift converts such a value to an optional where its context expects one, and FRL-IR counts their nullable types
+ * where Swift counts these conversions:</p>
+ * <ul>
+ *     <li>A record constructor, a closure, or an enum value of a nullable type counts as one nullability difference,
+ *     see {@link #neverNullNullability()}.</li>
+ *     <li>A literal or an array constructor counts as a nullable literal in the choice of a variant if the requirements
+ *     and the variants decide its type as nullable, see {@link #literalNullabilities()}. The choice of a variant
+ *     compares this number before the nullability differences. The decision of the open nullabilities gives no cost
+ *     to it, see {@link Nullabilities#decide}.</li>
+ * </ul>
  *
  * <p>A call or a reference of an overloaded function needs one more step: the choice of its variant, see
  * {@link #choose}. The reference gets the types of the overloaded function, with a new variable for each type
@@ -156,9 +167,11 @@ import java.util.Set;
  * its result type can be the types of the variables. A trial unification that is undone afterwards tests each variant.
  * The choice then binds the variables to the types of the variant. If more than one variant still fits at the end,
  * the inference compares the solutions of the statement, as Swift does: it takes the solutions with the fewest
- * literals whose kind is not their default kind, of these the solutions with the fewest nullability differences, and
- * on a tie the solution that is nullable only where each other one is nullable too, see {@link #chooseByCost()}. If
- * no such solution exists, {@link #solve()} fails, and type arguments must select the variant.</p>
+ * literals whose kind is not their default kind, of these the solutions with the fewest literals that the requirements
+ * make nullable,
+ * of these the solutions with the fewest nullability differences, and on a tie the solution that is nullable only where
+ * each other one is nullable too, see {@link #chooseByCost()}. If no such solution exists, {@link #solve()} fails, and
+ * type arguments must select the variant.</p>
  *
  * <p>Example: after {@code overloaded func add<A, B>(a: A, b: B)} with the variants {@code add<int, int> -> int} and
  * {@code add<bigint, bigint> -> bigint}, the call {@code x + 1} with {@code x: int} gives the term
@@ -240,9 +253,9 @@ final class TypeInference {
      */
     @Nonnull
     private static final String AMBIGUOUS_VARIANT = "more than one variant of the overloaded function fits the call or "
-            + "the reference with the fewest literals whose kind is not their default kind and then the fewest "
-            + "nullability differences, and these variants differ in their shapes, or each of them is nullable where "
-            + "another one is not; type arguments select one";
+            + "the reference with the fewest literals whose kind is not their default kind, then the fewest nullable "
+            + "literals, and then the fewest nullability differences, and these variants differ in their shapes, or "
+            + "each of them is nullable where another one is not; type arguments select one";
 
     /**
      * The start of the message of the exception if a search of the variants or of the nullabilities of one component of
@@ -281,6 +294,14 @@ final class TypeInference {
      */
     @Nonnull
     private final List<InferredLiteral> literals = new ArrayList<>();
+
+    /**
+     * The terms of the literals of the statement other than {@code null}, and of its array constructors, in the order
+     * of their creation. The choice of the variants counts those whose type the requirements make nullable, see
+     * {@link #literalNullabilities()}.
+     */
+    @Nonnull
+    private final List<Term> literalValues = new ArrayList<>();
 
     /**
      * The subtype requirements between two open variables, which the inference defers until one of the two variables
@@ -566,7 +587,9 @@ final class TypeInference {
      * permits only the types that the literal can have. Example: {@code 42} gets a variable that can become a numeric
      * type, and {@code null} gets a variable that can become only a nullable type. The method records each literal
      * whose kind has a default kind, so that the cost of a solution can count the literals of another kind, see
-     * {@link #literalsOfOtherKinds()}. {@code null} has no default kind.
+     * {@link #literalsOfOtherKinds()}, and the literals whose type the requirements make nullable, see
+     * {@link #literalNullabilities()}.
+     * {@code null} has no default kind.
      *
      * @param kind the kind of the literal
      * @return a term for the type of the literal
@@ -574,15 +597,20 @@ final class TypeInference {
     @Nonnull
     Term literal(@Nonnull final LiteralKind kind) {
         final Variable variable = newVariable(kind.constraint);
-        defaultKind(kind.constraint).ifPresent(defaultKind -> literals.add(new InferredLiteral(variable, defaultKind)));
-        return new VariableTerm(variable, false);
+        final Term term = new VariableTerm(variable, false);
+        defaultKind(kind.constraint).ifPresent(defaultKind -> {
+            literals.add(new InferredLiteral(variable, defaultKind));
+            literalValues.add(term);
+        });
+        return term;
     }
 
     /**
      * Returns a term for the type of a record constructor: the record of the fields, with an open nullability. An
      * equation with the context can make the record nullable, as it can make a literal nullable, and without one,
-     * {@link #solve()} makes it the record that is not nullable. A field access needs a record that is not nullable,
-     * so it decides the nullability, see {@link #fieldType}. Example: {@code (1, null)} gets the term
+     * {@link #solve()} makes it the record that is not nullable. A nullable record counts as one nullability
+     * difference, see {@link #neverNullNullability()}. A field access needs a record that is not nullable, so it
+     * decides the nullability, see {@link #fieldType}. Example: {@code (1, null)} gets the term
      * {@code record<vA, vB>}, with an open nullability, where {@code vA} and {@code vB} are the variables of the two
      * literals. A field has a number only if an expansion adds it from a record whose field has one: with
      * {@code a: record<id(1): int>}, {@code #record(repeat each a)} gets the term {@code record<id(1): int>}, see
@@ -600,7 +628,7 @@ final class TypeInference {
         for (int i = 0; i < fieldTypes.size(); i++) {
             fields.add(new FieldTerm(fieldTypes.get(i), names.get(i), numbers.get(i)));
         }
-        return new RecordTerm(nullabilities.newNullability(), fields.build());
+        return new RecordTerm(neverNullNullability(), fields.build());
     }
 
     /**
@@ -651,34 +679,39 @@ final class TypeInference {
      * Returns a term for the type of a record constructor whose type arguments state its fields, as in
      * {@code #record<id(1): bigint>(id: 5)}: the stated record type with an open nullability. The type arguments state
      * the types, the names, and the numbers of the fields, but not the nullability, so the context can still make the
-     * record nullable, as for {@link #recordConstructor(List, List, List)}.
+     * record nullable, and a nullable record counts as one nullability difference, as for
+     * {@link #recordConstructor(List, List, List)}.
      *
      * @param type the record type that the type arguments state; its nullability does not count
      * @return a term for the type of the record constructor
      */
     @Nonnull
     Term recordConstructor(@Nonnull final IRecordType type) {
-        return withTop(decompose(new Known(type.withNullability(false))), nullabilities.newNullability());
+        return withTop(decompose(new Known(type.withNullability(false))), neverNullNullability());
     }
 
     /**
      * Returns a term for the type of an array constructor: the array of the elements, with an open nullability. As for
      * a record constructor, an equation can make the array nullable, and without one, {@link #solve()} makes it the
-     * array that is not nullable. Example: {@code [1, 2]} gets the term {@code [vE]}, with an open nullability, where
-     * {@code vE} is the variable of the elements.
+     * array that is not nullable. A nullable array counts as a nullable literal, as in Swift, where an array literal
+     * is a literal, see {@link #literalNullabilities()}. Example: {@code [1, 2]} gets the term {@code [vE]}, with an
+     * open nullability, where {@code vE} is the variable of the elements.
      *
      * @param elementType the term of the type of the elements
      * @return a term for the type of the array constructor
      */
     @Nonnull
     Term arrayConstructor(@Nonnull final Term elementType) {
-        return new ArrayTerm(nullabilities.newNullability(), elementType);
+        final Term term = new ArrayTerm(nullabilities.newNullability(), elementType);
+        literalValues.add(term);
+        return term;
     }
 
     /**
      * Returns a term for the type of a closure: the function type of its parameters and its result, with an open
      * nullability. A closure gets the expected type with an equation. Its value is never null, so the expected type can
-     * also be a nullable function type. Its fragment then has the function type that is not nullable, a subtype of the
+     * also be a nullable function type, which counts as one nullability difference, see
+     * {@link #neverNullNullability()}. Its fragment then has the function type that is not nullable, a subtype of the
      * nullable one.
      *
      * @param parameterTypes the terms for the types of the parameters
@@ -687,19 +720,54 @@ final class TypeInference {
      */
     @Nonnull
     Term closure(@Nonnull final List<Term> parameterTypes, @Nonnull final Term resultType) {
-        return new FunctionTerm(nullabilities.newNullability(), ImmutableList.copyOf(parameterTypes), resultType);
+        return new FunctionTerm(neverNullNullability(), ImmutableList.copyOf(parameterTypes), resultType);
     }
 
     /**
      * Returns a term for the type of an enum value of an enum type, with an open nullability. Like a literal, the
-     * value takes the type of its context, nullable or not.
+     * value takes the type of its context, nullable or not. A nullable type counts as one nullability difference, see
+     * {@link #neverNullNullability()}.
      *
      * @param type the enum type
      * @return a term for the type of the enum value
      */
     @Nonnull
     Term enumValue(@Nonnull final IEnumType type) {
-        return new LeafTerm(type.withNullability(false), nullabilities.newNullability());
+        return new LeafTerm(type.withNullability(false), neverNullNullability());
+    }
+
+    /**
+     * Returns a new open nullability for the type of a value that is never null: a record constructor, a closure, or an
+     * enum value. The value gets the type of its context with an equation, so its type can be nullable. A nullability
+     * constraint from "not nullable" to the new nullability makes a nullable type one nullability difference, as for a
+     * value of a type that is not nullable where a nullable type is expected. Swift counts these values in the same
+     * way, in the choice of overloads and in the inference of type arguments: a tuple, a closure, or an enum value
+     * whose context expects an optional is converted to one.
+     */
+    @Nonnull
+    private Nullability neverNullNullability() {
+        final Nullability nullability = nullabilities.newNullability();
+        // a source that is "not nullable" decides nothing, so the constraint cannot fail
+        Verify.verify(nullabilities.constrain(Nullabilities.NOT_NULLABLE, nullability));
+        return nullability;
+    }
+
+    /**
+     * Returns the nullability at the top of the type of each literal and each array constructor of the statement, see
+     * {@link #literalValues}, for the cost of the nullabilities in the choice of variants, see
+     * {@link Nullabilities#cheapestCost}. A literal whose type is still an open variable has no nullability yet: it
+     * gets a default type that is not nullable at the end of {@link #solve()}.
+     */
+    @Nonnull
+    private List<Nullability> literalNullabilities() {
+        final List<Nullability> result = new ArrayList<>(literalValues.size());
+        for (final Term value : literalValues) {
+            final Term decomposed = decompose(prune(value));
+            if (!(decomposed instanceof VariableTerm)) {
+                result.add(top(decomposed));
+            }
+        }
+        return result;
     }
 
     /**
@@ -929,7 +997,9 @@ final class TypeInference {
      * Starts the choice of the variant of an overloaded function for a call or a reference of it. The choice is made
      * as soon as exactly one variant fits, see {@link #propagate()}, and at the latest in {@link #solve()}, where the
      * cost of the solutions of the statement decides: first the number of literals whose kind is not their default
-     * kind, then the number of nullability differences, see {@link #chooseByCost()}. A variant fits if its key can be
+     * kind, then the number of literals that the requirements make nullable, then the number of nullability
+     * differences, see
+     * {@link #chooseByCost()}. A variant fits if its key can be
      * the type arguments of the reference and its result type can be the result type of the reference.
      *
      * <p>Example: in {@code x + 1} with {@code x: int} and the variants {@code add<int, int> -> int} and
@@ -1026,12 +1096,17 @@ final class TypeInference {
     /**
      * Chooses the variants of the open choices by the cost of the solutions of the statement, once {@link #propagate()}
      * cannot choose them. A solution of the statement is a variant for each choice and a value for each open
-     * nullability that meet all requirements. Its cost has two parts, which the method compares in this order: the
-     * number of literals whose kind is not their default kind, see {@link #literalsOfOtherKinds()}, and the number of
-     * nullability differences, see {@link Nullabilities#fewestDifferences}. The method takes the cheapest solutions. Of
-     * these, it takes the solution that is nullable only where each other one is nullable too, compared part by part.
-     * This is the rule of Swift, which ranks a literal of a type other than its default type before a conversion of a
-     * value to an optional, with the tie-break that {@link Nullabilities#decide} applies to open nullabilities.
+     * nullability that meet all requirements. Its cost has three parts, which the method compares in this order:
+     * <ol>
+     *     <li>the number of literals whose kind is not their default kind, see {@link #literalsOfOtherKinds()};</li>
+     *     <li>the number of literals and array constructors whose type the requirements make nullable, see
+     *     {@link #literalNullabilities()};</li>
+     *     <li>the number of nullability differences, see {@link Nullabilities#cheapestCost}.</li>
+     * </ol>
+     * The method takes the cheapest solutions. Of these, it takes the solution that is nullable only where each other
+     * one is nullable too, compared part by part. This is the rule of Swift, which ranks a literal of a type other than
+     * its default type before a literal that it converts to an optional, and that before another conversion of a value
+     * to an optional, with the tie-break that {@link Nullabilities#decide} applies to open nullabilities.
      *
      * <p>Example: for {@code size(r: (1, 2))} with the variants {@code size<record<int, int>>},
      * {@code size<record<int, int>?>}, and {@code size<record<bigint, bigint>>}, the first two leave both literals at
@@ -1269,9 +1344,10 @@ final class TypeInference {
      * choices before it, and records the cheapest complete combinations, see {@link #chooseByCost()}. The cost of the
      * current requirements is a lower bound of the cost of each combination that the search can still complete: more
      * requirements cannot decrease the number of literals of another kind, see {@link #literalsOfOtherKinds()}, and
-     * they cannot decrease the fewest nullability differences. So the search does not continue a combination whose
-     * lower bound exceeds the cost of the cheapest combination so far, compared first by the literals and then by the
-     * nullability differences. It keeps the combinations of equal cost, which {@link #leastCheapestVariants} compares.
+     * they cannot decrease the cost of the nullabilities, see {@link Nullabilities#cheapestCost}. So
+     * the search does not continue a combination whose lower bound exceeds the cost of the cheapest combination so far,
+     * compared first by the literals of another kind, then by the nullable literals, and then by the nullability
+     * differences. It keeps the combinations of equal cost, which {@link #leastCheapestVariants} compares.
      * The number of combinations that the search tries can grow exponentially with the number of choices of a
      * component, see {@link #components}. The search counts its nodes, one for each call of this method, and it fails
      * when their number exceeds the limit of the inference, see {@link FrlIrOptions#maxVariantSearchNodes()}. Each
@@ -1285,15 +1361,15 @@ final class TypeInference {
             throw new IllegalArgumentException(SEARCH_LIMIT_START + maxSearchNodes + SEARCH_LIMIT_END);
         }
         final int literalCount = literalsOfOtherKinds();
-        final int differences = nullabilities.fewestDifferences();
-        final int order = cheapest.compare(literalCount, differences);
+        final Nullabilities.Cost cost = nullabilities.cheapestCost(literalNullabilities());
+        final int order = cheapest.compare(literalCount, cost);
         if (order > 0) {
             return;
         }
         if (index == searched.size()) {
             if (order < 0) {
                 cheapest.literals = literalCount;
-                cheapest.differences = differences;
+                cheapest.cost = cost;
                 cheapest.solutions.clear();
             }
             cheapest.solutions.add(new Solution(ImmutableList.copyOf(current), solutionTypes(searched, current)));
@@ -1606,7 +1682,8 @@ final class TypeInference {
      *
      * <p>The choices that exactly one variant fits come first, see {@link #propagate()}. Then the cost of the solutions
      * of the statement decides the other choices: first the number of literals whose kind is not their default kind,
-     * then the number of nullability differences, see {@link #chooseByCost()}. The method has two levels. Level 0 is a
+     * then the number of literals that the requirements make nullable, then the number of nullability differences, see
+     * {@link #chooseByCost()}. The method has two levels. Level 0 is a
      * trial in which each literal whose type is still open has its default kind, see {@link #solveWithDefaultKinds()}.
      * If the trial gives a solution, no other solution has fewer literals of another kind, and the method keeps it.
      * Otherwise, the search of {@link #chooseByCost()} compares all solutions. Example: in
@@ -1619,7 +1696,8 @@ final class TypeInference {
      * <p>A literal of its default kind can be nullable, as in Swift, where a literal of its default type converts to an
      * optional: in {@code b + 1} with {@code b: bigint} and the variants {@code add<bigint, bigint>} and
      * {@code add<bigint, int?>}, the literal is an {@code int?} with the second variant and a {@code bigint} with the
-     * first one. So the method chooses the second variant.</p>
+     * first one. The literal of another kind counts first, so the method chooses the second variant. The Swift compiler
+     * does the same: with {@code f(_: Int64)} and {@code f(_: Int?)}, {@code f(1)} takes the second.</p>
      *
      * <p>At the end, each open variable of a literal gets its default type, and {@link Nullabilities#decide} decides
      * all other open nullabilities.</p>
@@ -2969,8 +3047,8 @@ final class TypeInference {
 
     /**
      * The cheapest combinations of variants that a search found so far, see {@link TypeInference#search}. The cost of a
-     * combination is first the number of literals whose kind is not their default kind, then the number of nullability
-     * differences, see {@link TypeInference#chooseByCost()}.
+     * combination is first the number of literals whose kind is not their default kind, then the cost of the
+     * nullabilities, see {@link Nullabilities.Cost} and {@link TypeInference#chooseByCost()}.
      */
     private static final class CheapestSolutions {
         /**
@@ -2979,10 +3057,11 @@ final class TypeInference {
          */
         private int literals = Integer.MAX_VALUE;
         /**
-         * The number of nullability differences of the cheapest combination so far, or {@link Integer#MAX_VALUE}
-         * before the first.
+         * The cost of the nullabilities of the cheapest combination so far, or {@code null} before
+         * the first.
          */
-        private int differences = Integer.MAX_VALUE;
+        @Nullable
+        private Nullabilities.Cost cost;
         /**
          * The combinations of that cost, each with one variant for each searched choice, in order.
          */
@@ -2991,14 +3070,15 @@ final class TypeInference {
 
         /**
          * Compares a cost with the cost of the cheapest combination so far, first by the literals of another kind and
-         * then by the nullability differences.
+         * then by the cost of the nullabilities.
          *
          * @return a negative number if the cost is lower, zero if it is the same, and a positive number if it is higher
          */
-        private int compare(final int otherLiterals, final int otherDifferences) {
-            return otherLiterals == literals
-                    ? Integer.compare(otherDifferences, differences)
-                    : Integer.compare(otherLiterals, literals);
+        private int compare(final int otherLiterals, @Nonnull final Nullabilities.Cost otherCost) {
+            if (cost == null) {
+                return -1;
+            }
+            return otherLiterals == literals ? otherCost.compareTo(cost) : Integer.compare(otherLiterals, literals);
         }
     }
 
