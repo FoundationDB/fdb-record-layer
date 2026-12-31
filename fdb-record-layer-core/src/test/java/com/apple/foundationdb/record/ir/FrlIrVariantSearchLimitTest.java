@@ -121,8 +121,9 @@ class FrlIrVariantSearchLimitTest {
 
     /**
      * Two calls that share no variable are two components. Each component has one choice with three fitting variants,
-     * so its search needs four nodes, and a limit of four nodes suffices. One search over both choices would need 13
-     * nodes: one for the first choice, three for its variants, and nine for the variants of the second choice.
+     * so its search needs four nodes, and a limit of four nodes suffices. One search over both choices would need seven
+     * nodes: one without a variant, one for the first variant of the first choice, three for the variants of the second
+     * choice after it, and two for the other variants of the first choice, which stop at their nullable literals.
      */
     @Test
     void searchOfIndependentCallsSearchesEachComponentAlone() {
