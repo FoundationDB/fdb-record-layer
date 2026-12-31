@@ -20,10 +20,12 @@
 
 package com.apple.foundationdb.async.guardiann;
 
+import com.google.common.base.Preconditions;
+
 /**
  * The metrics of the results of one search against the query's ground truth (see
  * {@link RetrievalMetricsCalculator}). Each is in {@code [0, 1]}, higher is better, and {@link Double#NaN} if the query
- * has no ground truth.
+ * has no ground truth. The three are either all {@link Double#NaN} or none is.
  *
  * @param recall the share of the ground truth found
  * @param ndcg the normalized discounted cumulative gain: how near the top the best records were found
@@ -33,6 +35,13 @@ package com.apple.foundationdb.async.guardiann;
 public record QueryRetrievalMetrics(double recall, double ndcg, double kendallSimilarity) {
     /** The metrics of a query without ground truth. */
     public static final QueryRetrievalMetrics UNDEFINED = new QueryRetrievalMetrics(Double.NaN, Double.NaN, Double.NaN);
+
+    public QueryRetrievalMetrics {
+        final boolean recallUndefined = Double.isNaN(recall);
+        Preconditions.checkArgument(recallUndefined == Double.isNaN(ndcg) && recallUndefined == Double.isNaN(kendallSimilarity),
+                "metrics must be all NaN or all defined: recall=%s, ndcg=%s, kendallSimilarity=%s",
+                recall, ndcg, kendallSimilarity);
+    }
 
     /**
      * Whether the query had ground truth to measure against.

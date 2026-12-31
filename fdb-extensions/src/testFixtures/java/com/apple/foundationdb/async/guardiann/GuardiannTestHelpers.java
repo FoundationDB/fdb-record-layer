@@ -439,14 +439,14 @@ public class GuardiannTestHelpers {
     }
 
     /**
-     * Logs, at debug level, the recall, nDCG and Kendall similarity of each query that had ground truth.
+     * Logs, at info level, the recall, nDCG and Kendall similarity of each query that had ground truth.
      */
     private static void logPerQueryMetrics(@Nonnull final String caller, @Nonnull final RetrievalMetrics metrics,
                                            final int k) {
         final List<QueryRetrievalMetrics> perQuery = metrics.perQuery();
         for (int i = 0; i < perQuery.size(); i++) {
             if (perQuery.get(i).isDefined()) {
-                logger.debug("{}: recall@{} = {}, nDCG@{} = {}, KendallSimilarity@{} = {} for query {}",
+                logger.info("{}: recall@{} = {}, nDCG@{} = {}, KendallSimilarity@{} = {} for query {}",
                         caller, k, String.format(Locale.ROOT, "%.4f", perQuery.get(i).recall()),
                         k, String.format(Locale.ROOT, "%.4f", perQuery.get(i).ndcg()),
                         k, String.format(Locale.ROOT, "%.4f", perQuery.get(i).kendallSimilarity()), i);
@@ -692,8 +692,10 @@ public class GuardiannTestHelpers {
                             ORDERED_BY_DISTANCE_FROM_START_MIN_RADIUS,
                             null, false, query).join());
             final double quality = orderedByDistanceQuality(results, indexSize);
-            logger.debug("assertOrderedByDistanceQualityAtLeast: quality = {} (returned {}/{}) for query {}",
-                    String.format(Locale.ROOT, "%.4f", quality), results.size(), indexSize, i);
+            if (logger.isDebugEnabled()) {
+                logger.debug("assertOrderedByDistanceQualityAtLeast: quality = {} (returned {}/{}) for query {}",
+                        String.format(Locale.ROOT, "%.4f", quality), results.size(), indexSize, i);
+            }
             sumQuality += quality;
             countedQueries++;
         }
@@ -763,7 +765,7 @@ public class GuardiannTestHelpers {
      * Brute-force top-{@code k} records of {@code active} by {@code metric} distance to {@code query}, nearest first,
      * ties broken by primary key (the order of {@code CommonTestHelpers.orderedByDistances}). Maintains a max-heap of
      * size {@code k} so the per-query work is {@code O(|active| * log k)} (and {@code O(|active| * d)} for the
-     * distances).
+     * distance computation, where {@code d} is the dimension).
      */
     @Nonnull
     static List<PrimaryKeyVectorAndDistance> bruteForceTopK(@Nonnull final Metric metric,

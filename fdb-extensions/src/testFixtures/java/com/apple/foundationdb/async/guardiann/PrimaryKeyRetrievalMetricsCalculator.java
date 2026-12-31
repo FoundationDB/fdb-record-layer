@@ -33,10 +33,10 @@ import java.util.Set;
 import java.util.stream.IntStream;
 
 /**
- * A {@link RetrievalMetricsCalculator} that matches results to the ground truth by primary key: a result is relevant
+ * A {@link RetrievalMetricsCalculator} that matches results to the ground truth by primary key. A result is relevant
  * iff its primary key is in the ground truth, and its rank is the position at which the ground truth lists that key.
  * A record the ground truth does not list is not relevant, even one exactly as near the query as a listed one (such as
- * a duplicate vector under another primary key). Set {@code G} the first {@code k} records of the ground truth and
+ * a duplicate vector under another primary key). Let {@code G} be the first {@code k} records of the ground truth and
  * {@code R} the first {@code k} distinct results:
  * <ul>
  *     <li>recall is {@code |R ∩ G| / |G|};</li>

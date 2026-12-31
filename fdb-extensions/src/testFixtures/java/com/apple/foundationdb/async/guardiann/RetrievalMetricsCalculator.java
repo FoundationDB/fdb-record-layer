@@ -42,18 +42,23 @@ import java.util.function.BiFunction;
  * (see {@link PrimaryKeyRetrievalMetricsCalculator}). The ground truth comes from one of two places:
  * <ul>
  *   <li><b>A dataset's ground-truth file</b> ({@link #compute}): the exact nearest records the dataset lists per
- *       query. It describes the index only while the index holds exactly the records the file was computed over.</li>
+ *       query. It describes the index only while the index holds exactly the records the file was computed over.
  *   <li><b>The records live in the index</b> ({@link #computeDynamic}): the exact nearest records, computed by brute
- *       force over the records the caller knows to be live. It stays correct under inserts and deletes.</li>
+ *       force over the records the caller knows to be live. It stays correct under inserts and deletes.
  * </ul>
  *
- * <p>The search is any function from a query vector and {@code k} to the primary keys found, best first, so the same
- * calculator measures a raw structure, a record-store index, or a search with custom options:
+ * <p>The search is any function from a query vector and {@code k} to the primary keys found, best first. The
+ * calculator never sees how the search runs, so the same calculator measures a raw {@link Guardiann}, a record-store
+ * index, or one structure under different search settings, with one {@link RetrievalMetrics} per setting to compare:
  * <pre>{@code
- * RetrievalMetrics metrics = new PrimaryKeyRetrievalMetricsCalculator()
- *         .computeDynamic((query, k) -> search(query, k), Metric.COSINE_METRIC, queries, liveRecords, 100);
- * double meanRecall = metrics.meanRecall();
- * List<QueryRetrievalMetrics> perQuery = metrics.perQuery();
+ * RetrievalMetricsCalculator calculator = new PrimaryKeyRetrievalMetricsCalculator();
+ * SearchConfig wider = new SearchConfig.SearchConfigBuilder().setSearchMaxClusters(96).build();
+ *
+ * RetrievalMetrics byDefault = calculator.computeDynamic((query, k) -> search(query, k, recallSearchConfig()),
+ *         Metric.COSINE_METRIC, queries, liveRecords, 100);
+ * RetrievalMetrics widened = calculator.computeDynamic((query, k) -> search(query, k, wider),
+ *         Metric.COSINE_METRIC, queries, liveRecords, 100);
+ * double recallGain = widened.meanRecall() - byDefault.meanRecall();
  * }</pre>
  */
 public interface RetrievalMetricsCalculator {
