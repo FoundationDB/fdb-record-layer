@@ -66,10 +66,10 @@ class NullabilitiesTest {
     }
 
     /**
-     * A chain of two open nullabilities between the constants: "not nullable" to {@code a}, {@code a} to {@code b},
-     * and {@code b} to "nullable". Each value of the two has one difference. The search needs five nodes: the root,
+     * A chain of two open nullabilities between the constants: "not nullable" to {@code a}, {@code a} to {@code b}, and
+     * {@code b} to "nullable". Each value of the two has one difference. The search needs five calls: the first call,
      * "not nullable" for {@code a}, the two values of {@code b} after it, and "nullable" for {@code a}, which makes
-     * {@code b} nullable too. With four nodes, it fails.
+     * {@code b} nullable too. With a limit of four calls, it fails.
      */
     @Test
     void decideOfComponentAboveLimitFails() {
@@ -120,8 +120,9 @@ class NullabilitiesTest {
     }
 
     /**
-     * 100 open nullabilities without constraints between them are 100 components. Each search needs three nodes: the
-     * root and the two values. So a limit of three nodes suffices, although all searches together need 300 nodes.
+     * 100 open nullabilities without constraints between them are 100 components. Each search needs three calls: the
+     * first call and one for each of the two values. So a limit of three calls suffices, although all searches together
+     * need 300 calls.
      */
     @Test
     void decideOfManyComponentsNeedsLimitOfOneComponent() {

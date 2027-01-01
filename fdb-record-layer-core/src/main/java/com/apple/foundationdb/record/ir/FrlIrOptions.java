@@ -66,7 +66,7 @@ public final class FrlIrOptions {
 
     /**
      * The default limit of the variant search, see {@link #maxVariantSearchNodes()}. The library, the example
-     * scripts, and the tests need at most 4 nodes for one statement.
+     * scripts, and the tests need at most 4 calls of one search for one statement.
      */
     public static final int DEFAULT_MAX_VARIANT_SEARCH_NODES = 1024;
 
@@ -111,12 +111,13 @@ public final class FrlIrOptions {
 
     /**
      * Returns the limit of one search of the checker: of the search for the variants of the calls of one component of a
-     * statement, and of the search for the values of the nullabilities of one component. A node of the search is one
-     * step of the search: the search tries a variant for one choice, or a value for one nullability, and it computes
-     * the lower bound of the cost. If a search needs more nodes, the check of the statement fails. Type arguments and
+     * statement, and of the search for the values of the nullabilities of one component. Each search is a recursive
+     * method, and the limit counts its calls. One call computes the lower bound of the cost of the variants or the
+     * values on trial, and then it tries the variants of the next choice, or the two values of the next nullability,
+     * each with a call of its own. If a search needs more calls, the check of the statement fails. Type arguments and
      * stated types can then make the choices without a search.
      *
-     * @return the largest number of nodes of one search, at least 1
+     * @return the largest number of calls of one search, at least 1
      */
     public int maxVariantSearchNodes() {
         return maxVariantSearchNodes;
@@ -210,7 +211,7 @@ public final class FrlIrOptions {
         /**
          * Sets the limit of one search of the checker, see {@link FrlIrOptions#maxVariantSearchNodes()}.
          *
-         * @param maxVariantSearchNodes the largest number of nodes of one search, at least 1
+         * @param maxVariantSearchNodes the largest number of calls of one search, at least 1
          * @return this builder
          * @throws IllegalArgumentException if the limit is less than 1
          */

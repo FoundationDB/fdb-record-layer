@@ -45,14 +45,14 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 /**
  * Tests the components of a statement and the limit of the searches of the checker, see
  * {@link FrlIrOptions#maxVariantSearchNodes()}. The checker splits a statement into components, and it searches each
- * component alone: the variants of its choices, and the values of its open nullabilities. Each call of a search method
- * is one node, and the limit holds for each search.
+ * component alone: the variants of its choices, and the values of its open nullabilities. Each search is a recursive
+ * method, and the limit holds for the number of calls of each search.
  */
 class FrlIrVariantSearchLimitTest {
     /**
-     * Three variants of one overloaded function. The search tries the three variants, so it needs four nodes: one for
-     * the choice and one for each variant. Each variant fits {@code m(k, k)}, and {@code m<int, int>} has no
-     * nullability difference, so the search takes it.
+     * Three variants of one overloaded function. The search tries the three variants, so the search method needs four
+     * calls: one without a variant and one for each variant. Each variant fits {@code m(k, k)}, and {@code m<int, int>}
+     * has no nullability difference, so the search takes it.
      */
     private static final String THREE_VARIANTS = """
             overloaded func m<A, B>(_ a: A, _ b: B) {
@@ -101,7 +101,8 @@ class FrlIrVariantSearchLimitTest {
 
     /**
      * Two variants that tie for each of 24 calls in one statement: without a limit, the search tries all 2^24
-     * combinations before it reports the ambiguity. With the default limit, the check stops after 1,024 nodes.
+     * combinations before it reports the ambiguity. With the default limit, the check stops after 1,024 calls of the
+     * search method.
      */
     @Test
     @Timeout(value = 60, unit = TimeUnit.SECONDS)
@@ -121,9 +122,10 @@ class FrlIrVariantSearchLimitTest {
 
     /**
      * Two calls that share no variable are two components. Each component has one choice with three fitting variants,
-     * so its search needs four nodes, and a limit of four nodes suffices. One search over both choices would need seven
-     * nodes: one without a variant, one for the first variant of the first choice, three for the variants of the second
-     * choice after it, and two for the other variants of the first choice, which stop at their nullable literals.
+     * so its search needs four calls of the search method, and a limit of four suffices. One search over both choices
+     * would need seven calls of the search method: one without a variant, one for the first variant of the first
+     * choice, three for the variants of the second choice after it, and two for the other variants of the first choice,
+     * which stop at their nullable literals.
      */
     @Test
     void searchOfIndependentCallsSearchesEachComponentAlone() {
@@ -134,7 +136,7 @@ class FrlIrVariantSearchLimitTest {
 
     /**
      * The result of the inner call is the first argument of the outer call, so the two choices are one component, and
-     * the search tries their combinations together. Four nodes do not suffice for that.
+     * the search tries their combinations together. Four calls of the search method do not suffice for that.
      */
     @Test
     void searchOfNestedCallsSearchesOneComponent() {
@@ -150,7 +152,7 @@ class FrlIrVariantSearchLimitTest {
      * The limit also holds for the search for the values of open nullabilities. The statement has no overloaded
      * function, but the nullability of the type argument of {@code id} is open: "not nullable" gives a difference with
      * the element type, which {@code j} makes nullable, and "nullable" gives a difference with the type of {@code k}.
-     * The search needs three nodes: one for the nullability and one for each of its two values.
+     * The search method needs three calls: one for the open nullability and one for each of its two values.
      */
     @Test
     void nullabilitySearchAboveLimitFails() {

@@ -274,6 +274,32 @@ class FrlIrTemplateParsingTest {
                 .hasMessage("unknown name");
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+            // only the dependent result of max, the last argument, makes the call of min dependent
+            "func clamp<T>(_ x: T, _ lo: T) -> T { return min(3, max(x, lo)) }\nlet r = clamp(5, 1)",
+            // only the last argument makes the call of min dependent, and before it, no variant gives a T
+            "func lower<T>(_ x: T) -> T { return min(max(1, 2), x) }\nlet r = lower(5)",
+            // only the last argument makes the call of min dependent, and before it, one variant gives an int
+            "func lower<T>(_ x: T) -> int { return min(max(1, 2), x) }\nlet r = lower(5)"})
+    void parseProgramCallWithDependentArgumentIsDependent(@Nonnull final String template) {
+        // the template instance for int calls the variant of min for ints
+        final IProgramFragment program = parseProgram("""
+                overloaded func min<A, B>(_ a: A, _ b: B) {
+                    extern variant <int, int> -> int
+                    extern variant <double, double> -> double
+                }
+                overloaded func max<A, B>(_ a: A, _ b: B) {
+                    extern variant <int, int> -> int
+                    extern variant <double, double> -> double
+                }
+                """ + template);
+        final IFunctionCallFragment call =
+                (IFunctionCallFragment)FrlIrParsing.returnedValue(calledFunction(program, "r"));
+        assertThat(referencedFunction(program, (IFunctionReferenceFragment)call.callee()).variant().orElseThrow()
+                .typeArguments()).containsExactly(INT, INT);
+    }
+
     /**
      * Returns the function that the call in the let of the given name refers to.
      */

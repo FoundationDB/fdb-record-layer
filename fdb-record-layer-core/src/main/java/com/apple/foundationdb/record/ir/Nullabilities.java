@@ -87,20 +87,20 @@ final class Nullabilities {
     @Nonnull
     private final Consumer<Runnable> undoLog;
     /**
-     * The limit of the number of nodes of one search of the values of a component, see {@link Search}.
+     * The limit of the number of calls of one search of the values of a component, see {@link Search}.
      */
-    private final int maxSearchNodes;
+    private final int maxSearchCalls;
 
     /**
      * Creates the nullabilities of an inference.
      *
      * @param undoLog takes an action that undoes a change, see {@code TypeInference.wouldUnify}
-     * @param maxSearchNodes the limit of the number of nodes of one search of the values of a component, see
+     * @param maxSearchCalls the limit of the number of calls of one search of the values of a component, see
      *        {@link #decide}
      */
-    Nullabilities(@Nonnull final Consumer<Runnable> undoLog, final int maxSearchNodes) {
+    Nullabilities(@Nonnull final Consumer<Runnable> undoLog, final int maxSearchCalls) {
         this.undoLog = undoLog;
-        this.maxSearchNodes = maxSearchNodes;
+        this.maxSearchCalls = maxSearchCalls;
     }
 
     /**
@@ -258,11 +258,11 @@ final class Nullabilities {
      * <p>{@code TypeInference.solve} calls this method at the end of a statement, so the method decides all open
      * nullabilities.</p>
      *
-     * @throws IllegalArgumentException if the search of a component needs more nodes than the limit of this object
+     * @throws IllegalArgumentException if the search of a component needs more calls than the limit of this object
      */
     void decide() {
         for (final List<Nullability> component : components()) {
-            final boolean[] isNullable = new Search(component, maxSearchNodes).cheapestValues();
+            final boolean[] isNullable = new Search(component, maxSearchCalls).cheapestValues();
             for (int index = 0; index < component.size(); index++) {
                 // the values of the search meet every constraint, so no decision can fail
                 Verify.verify(decideAs(component.get(index), isNullable[index]));
@@ -292,13 +292,13 @@ final class Nullabilities {
      *        top of the type, also if two of them are the same nullability; a literal whose type has no shape yet has
      *        none
      * @return the cost of the nullabilities
-     * @throws IllegalArgumentException if the search of a component needs more nodes than the limit of this object
+     * @throws IllegalArgumentException if the search of a component needs more calls than the limit of this object
      */
     @Nonnull
     Cost cheapestCost(@Nonnull final List<Nullability> literals) {
         int differences = decidedDifferences();
         for (final List<Nullability> component : components()) {
-            differences += new Search(component, maxSearchNodes).cheapestDifferences();
+            differences += new Search(component, maxSearchCalls).cheapestDifferences();
         }
         return new Cost(decidedNullableLiterals(literals), differences);
     }
@@ -575,9 +575,9 @@ final class Nullabilities {
      * "nullable" too. Those values exist, see {@link #decide}, and where they differ from other cheapest values for the
      * first time, they are "not nullable", which the search tries first.</p>
      *
-     * <p>The number of nodes of the search can grow exponentially with the size of the component. Each call of
-     * {@link #search} is one node. The search fails when the number of its nodes exceeds the limit, as the search for
-     * the variants of overloaded functions does, see {@code TypeInference.search}.</p>
+     * <p>The number of calls of {@link #search} can grow exponentially with the size of the component. The search
+     * fails when their number exceeds the limit, as the search for the variants of overloaded functions does, see
+     * {@code TypeInference.search}.</p>
      */
     private static final class Search {
         /**
@@ -619,8 +619,8 @@ final class Nullabilities {
          */
         @Nonnull
         private final List<Integer> decided = new ArrayList<>();
-        private final int maxNodes;
-        private int nodes;
+        private final int maxCalls;
+        private int calls;
         /**
          * The differences of the cheapest values so far, or {@link Integer#MAX_VALUE} before the first.
          */
@@ -635,9 +635,9 @@ final class Nullabilities {
          * Prepares the search for one component.
          *
          * @param component the open representatives of the component, in the order of the search
-         * @param maxNodes the limit of the number of nodes
+         * @param maxCalls the limit of the number of calls of {@link #search}
          */
-        private Search(@Nonnull final List<Nullability> component, final int maxNodes) {
+        private Search(@Nonnull final List<Nullability> component, final int maxCalls) {
             final int size = component.size();
             final Map<Nullability, Integer> indexes = new IdentityHashMap<>();
             for (int index = 0; index < size; index++) {
@@ -678,7 +678,7 @@ final class Nullabilities {
             sources = toArrays(sourceLists);
             isDecided = new boolean[size];
             isNullable = new boolean[size];
-            this.maxNodes = maxNodes;
+            this.maxCalls = maxCalls;
         }
 
         /**
@@ -705,9 +705,9 @@ final class Nullabilities {
          * cheapest so far if no values that the search keeps already are as cheap.
          */
         private void search(final int start) {
-            nodes++;
-            if (nodes > maxNodes) {
-                throw new IllegalArgumentException(TypeInference.SEARCH_LIMIT_START + maxNodes
+            calls++;
+            if (calls > maxCalls) {
+                throw new IllegalArgumentException(TypeInference.SEARCH_LIMIT_START + maxCalls
                         + TypeInference.SEARCH_LIMIT_END);
             }
             final int bound = lowerBound();

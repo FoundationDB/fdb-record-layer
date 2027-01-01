@@ -2350,7 +2350,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                 // f(x:) names one function of the name by its full name; as in Swift, it is a function value, whose
                 // call has no labels
                 final Inferred reference = reference(labeledFunction(functions, labels), typeArguments);
-                expression = new Inferred(reference.type(), reference.builder());
+                expression = new Inferred(reference.type(), reference.builder(), null, reference.choice());
                 if (last == 0 && expected != null) {
                     inference().requireSubtype(expression.type(), expected, mismatch);
                 }
@@ -2509,7 +2509,9 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      *
      * <p>A call of an overloaded function states the same requirements. Its variant is chosen later, by the types of
      * the arguments and the expected type, see {@code TypeInference.choose}. With written type arguments, the key of
-     * the variant is known before the arguments, as in {@code x <<int?, int?> y}.</p>
+     * the variant is known before the arguments, as in {@code x <<int?, int?> y}. The inference does not choose the
+     * variant while the visitor reads the arguments, because a later argument can make the call dependent, see
+     * {@code TypeInference.readArguments}.</p>
      *
      * @param arguments the arguments in order, each of which is inferred given the type of its parameter
      */
@@ -2526,9 +2528,11 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             inference.requireSubtype(resultType, expected, mismatch);
         }
         final ImmutableList.Builder<Inferred> inferredArguments = ImmutableList.builder();
-        for (int i = 0; i < parameterTypes.size(); i++) {
-            inferredArguments.add(arguments.get(i).inference().apply(parameterTypes.get(i)));
-        }
+        inference.readArguments(callee.choice(), () -> {
+            for (int i = 0; i < parameterTypes.size(); i++) {
+                inferredArguments.add(arguments.get(i).inference().apply(parameterTypes.get(i)));
+            }
+        });
         // the arguments can decide the variant of an overloaded function, which the code after the call can need
         inference.propagate();
         final ImmutableList<Inferred> builtArguments = inferredArguments.build();
@@ -2876,16 +2880,17 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
     private Inferred overloadedReference(@Nonnull final Scope.OverloadedFunctionBinding binding,
                                          @Nullable final List<IType> typeArguments) {
         Preconditions.checkArgument(!infersResultAtCall(binding), INFERRED_TEMPLATE_REFERENCE);
-        return overloadedCallee(binding, typeArguments).reference();
+        return overloadedCallee(binding, typeArguments);
     }
 
     /**
-     * Returns the reference to an overloaded function and the choice of its variant, see {@link #overloadedReference}.
-     * A call with an inference of its own reads the choice after it solves its inference, see {@link #separateCall}.
+     * Returns the reference to an overloaded function, with the choice of its variant, see
+     * {@link #overloadedReference}. A call with an inference of its own reads the choice after it solves its
+     * inference, see {@link #separateCall}.
      */
     @Nonnull
-    private OverloadedCallee overloadedCallee(@Nonnull final Scope.OverloadedFunctionBinding binding,
-                                              @Nullable final List<IType> typeArguments) {
+    private Inferred overloadedCallee(@Nonnull final Scope.OverloadedFunctionBinding binding,
+                                      @Nullable final List<IType> typeArguments) {
         final TypeInference inference = inference();
         final IOverloadedFunctionFragment function = binding.function();
         final ImmutableList<IType> parameterTypes = function.parameters()
@@ -2902,7 +2907,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
         fixTypeArguments(instantiation, typeArguments);
         final TypeInference.Choice choice =
                 inference.choose(instantiation.typeArguments(), resultType, binding.variants());
-        return new OverloadedCallee(new Inferred(instantiation.type(), () -> {
+        return new Inferred(instantiation.type(), () -> {
             final IFunctionFragment variant = choice.chosen();
             if (variant.typeParameters().isEmpty()) {
                 return referenceToFunction(variant, ImmutableList.of(), variant.type());
@@ -2915,7 +2920,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
             checkPackArguments(variant.typeParameters(), patternArguments);
             final IFunctionType type = (IFunctionType)TypeInference.resolve(instantiation.type());
             return referenceToFunction(variant, patternArguments, type);
-        }, function.parameters()), choice);
+        }, function.parameters(), choice);
     }
 
     /**
@@ -3054,12 +3059,12 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                                            @Nonnull final List<CallArgument> arguments,
                                            @Nonnull final AtomicReference<IFunctionReferenceFragment> instanceReference) {
         if (callee instanceof Scope.OverloadedFunctionBinding overloaded) {
-            final OverloadedCallee reference = overloadedCallee(overloaded, typeArguments);
-            final Inferred inferred = new Inferred(reference.reference().type(), () -> {
+            final Inferred reference = overloadedCallee(overloaded, typeArguments);
+            final TypeInference.Choice choice = Objects.requireNonNull(reference.choice());
+            final Inferred inferred = new Inferred(reference.type(), () -> {
                 final IFunctionReferenceFragment instance = instanceReference.get();
-                return instance == null ? reference.reference().builder().get() : instance;
-            }, overloaded.function().parameters());
-            final TypeInference.Choice choice = reference.choice();
+                return instance == null ? reference.builder().get() : instance;
+            }, overloaded.function().parameters(), choice);
             return new SeparateCall(inferCall(inferred, arguments, null, ARGUMENT_MISMATCH), choice::chosen, () ->
                     choice.chosen().typeParameters().isEmpty()
                             ? ImmutableList.of()
@@ -5728,7 +5733,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
                 // scan.f(x:) names a function of the module by its full name, a function value
                 final Inferred reference = reference(labeledFunction(members(ctx.nameAfterDot()), labels),
                         optionalTypeArguments(ctx.typeArguments()));
-                return expected(new Inferred(reference.type(), reference.builder()));
+                return expected(new Inferred(reference.type(), reference.builder(), null, reference.choice()));
             }
             return memberCall(ctx.nameAfterDot(), ctx.typeArguments(), callArguments(ctx.callArguments()));
         }
@@ -5836,9 +5841,25 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      * @param parameters the parameters of the declared function that the expression names, also of an overloaded
      *        one, or {@code null} if the expression does not name one. A call of the expression checks its arguments
      *        against the labels of these parameters.
+     * @param choice the choice of the variant of an overloaded function that the expression refers to, see
+     *        {@code TypeInference.choose}, or {@code null} if the expression is not a reference to an overloaded
+     *        function
      */
     private record Inferred(@Nonnull TypeInference.Term type, @Nonnull Supplier<IExpressionFragment> builder,
-                            @Nullable List<IFunctionDefinitionFragment.Parameter> parameters) {
+                            @Nullable List<IFunctionDefinitionFragment.Parameter> parameters,
+                            @Nullable TypeInference.Choice choice) {
+        /**
+         * Creates an expression that does not refer to an overloaded function.
+         *
+         * @param type the term of the type of the expression
+         * @param builder builds the expression; call it only after the inference is solved
+         * @param parameters the parameters of the declared function that the expression names, or {@code null}
+         */
+        private Inferred(@Nonnull final TypeInference.Term type, @Nonnull final Supplier<IExpressionFragment> builder,
+                         @Nullable final List<IFunctionDefinitionFragment.Parameter> parameters) {
+            this(type, builder, parameters, null);
+        }
+
         /**
          * Creates an expression that does not name a declared function.
          *
@@ -5846,7 +5867,7 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
          * @param builder builds the expression; call it only after the inference is solved
          */
         private Inferred(@Nonnull final TypeInference.Term type, @Nonnull final Supplier<IExpressionFragment> builder) {
-            this(type, builder, null);
+            this(type, builder, null, null);
         }
     }
 
@@ -5869,15 +5890,6 @@ public class FrlIrFragmentVisitor extends FrlIrParserBaseVisitor<IFragment> {
      * @param addsFields whether the value is a record whose fields the constructor adds
      */
     private record RecordItem(@Nonnull Inferred value, @Nonnull Optional<String> name, boolean addsFields) {
-    }
-
-    /**
-     * The reference to an overloaded function and the choice of its variant, see {@link #overloadedCallee}.
-     *
-     * @param reference the reference, whose builder refers to the chosen variant
-     * @param choice the choice of the variant, which the inference makes
-     */
-    private record OverloadedCallee(@Nonnull Inferred reference, @Nonnull TypeInference.Choice choice) {
     }
 
     /**
