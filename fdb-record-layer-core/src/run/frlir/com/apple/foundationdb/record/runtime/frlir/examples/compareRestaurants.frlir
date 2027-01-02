@@ -1,0 +1,70 @@
+//
+// compareRestaurants.frlir
+//
+// This source file is part of the FoundationDB open source project
+//
+// Copyright 2015-2026 Apple Inc. and the FoundationDB project authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+
+package com.apple.foundationdb.record.runtime.frlir.examples
+
+import com.apple.foundationdb.record.runtime.frlir.Comparisons
+import com.apple.foundationdb.record.runtime.frlir.Compare.*
+import com.apple.foundationdb.record.runtime.frlir.Scan.*
+import com.apple.foundationdb.record.runtime.frlir.Streams.*
+
+//
+// The comparisons of the module Compare on the restaurants: a total order of values, with null first. Each call below
+// calls an instance of a template of Compare for the types of its arguments: a record of two fields, a nullable
+// record, a nullable string, and the primitive types of their fields.
+//
+typealias review = record<rating: int, opinion: string>
+typealias restaurantType = record<id: int, name: string?, reviews: array<review>>
+
+// The best review of a restaurant: the greatest review in the order of Compare, which compares the rating first and
+// then the opinion. It is null for a restaurant without reviews.
+func bestReview(_ reviews: [review]) -> review? {
+    var best: review? = null
+    for candidate in reviews {
+        if let current = best {
+            if greater(candidate, current) {
+                best = candidate
+            }
+        } else {
+            best = candidate
+        }
+    }
+    return best
+}
+
+let restaurants = scan(comparisons: Comparisons.of(equals: [], inequals: []), reverse: false,
+                       shape: #meta<restaurantType>())
+
+// The description of a restaurant:
+// - its name and its best review;
+// - nameBefore: whether the name is less than "M", which a restaurant without a name is too, since null is less than
+//   every string;
+// - good: whether its best review is at least (4, ""), so a restaurant without reviews is not good, since null is
+//   less than every review.
+typealias description = record<name: string?, best: review?, nameBefore: boolean, good: boolean>
+
+func describe(_ r: restaurantType) -> description {
+    let best = bestReview(r.reviews)
+    return (name: r.name, best: best, nameBefore: less(r.name, "M"),
+            good: greaterOrEqual(best, (rating: 4, opinion: "")))
+}
+
+// the description of each restaurant, in the order of the id, which is the result of the script
+restaurants.map { r in describe(r) }

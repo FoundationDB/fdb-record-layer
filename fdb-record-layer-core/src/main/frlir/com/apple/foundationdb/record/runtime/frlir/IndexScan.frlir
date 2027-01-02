@@ -1,0 +1,61 @@
+//
+// IndexScan.frlir
+//
+// This source file is part of the FoundationDB open source project
+//
+// Copyright 2015-2026 Apple Inc. and the FoundationDB project authors
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+//
+
+// The Java side of the module is the class com.apple.foundationdb.record.runtime.frlir.IndexScan.
+@java("com.apple.foundationdb.record.runtime.frlir")
+package com.apple.foundationdb.record.runtime.frlir
+
+import com.apple.foundationdb.record.runtime.frlir.Comparisons
+
+// The scans of indexes over a range of their keys, as RecordQueryIndexPlan runs them, with one function for each scan
+// type. A scan gives the entries of the index, not the records. A plan that needs only fields of the entries maps them,
+// as a covering index scan does. A plan that needs other fields fetches the records by their primary keys, see
+// Fetch.fetch, if the entries have primary keys. The comparisons give a range of keys, as they give a range of primary
+// keys for a scan, see ScanComparisons.toTupleRange. The token stands for the type of an entry: a record of two
+// records, the key and the value of the entry, whose fields are the items of the key and of the value, in order. The
+// index of the name must be of a type that the scan type fits. An index that needs other bounds than a range of keys,
+// such as a vector index, has a function of its own.
+module IndexScan {
+    // The entries of the index whose keys meet the comparisons, in the order of the keys or in the reverse order, as
+    // the scan type BY_VALUE gives them. The index is of one of these types:
+    // - value: the key holds the indexed fields, and then the fields of the primary key that the indexed fields do not
+    //   hold. The value holds the value fields of an index with a KeyWithValue expression, and no fields otherwise.
+    // - version: as for value; the key holds the version of the record as a version.
+    // - permuted_min and permuted_max: the key holds the grouping fields, the aggregated field, and the fields of the
+    //   primary key, for each record, and the value holds no fields.
+    extern func byValue<E>(index: string, comparisons: Comparisons.comparisons, reverse: boolean,
+                           shape: meta<E>) -> stream<E>
+
+    // The entries of the aggregate index whose groups meet the comparisons, in the order of the groups or in the
+    // reverse order, as the scan type BY_GROUP gives them. An entry has no primary key, so a plan cannot fetch records
+    // for it. The index is of one of these types:
+    // - count, count_not_null, count_updates, sum, min_ever_long, and max_ever_long: the key holds the grouping fields,
+    //   and the value holds the aggregate as a bigint.
+    // - min_ever_tuple, max_ever_tuple, max_ever_version, and the deprecated min_ever and max_ever: the key holds the
+    //   grouping fields, and the value holds the fields of the extreme value.
+    // - permuted_min and permuted_max: the key holds the grouping fields before the permuted ones, then the extreme
+    //   value, and then the permuted grouping fields, for each group. The value holds no fields.
+    // - bitmap_value: the key holds the grouping fields and the first position of a bucket of positions, and the value
+    //   holds the bitmap of the bucket as bytes, with position i of the bucket in bit i % 8 of byte i / 8. The
+    //   comparisons can also range over the position, and then the first and the last bitmap hold only the positions
+    //   in the range.
+    extern func byGroup<E>(index: string, comparisons: Comparisons.comparisons, reverse: boolean,
+                           shape: meta<E>) -> stream<E>
+}
