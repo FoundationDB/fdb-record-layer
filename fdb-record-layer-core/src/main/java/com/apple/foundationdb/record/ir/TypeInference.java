@@ -50,7 +50,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
+import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
 
 /**
  * Infers the types of one statement, together with the closures and stream blocks in it. The visitor makes one
@@ -87,11 +91,11 @@ import java.util.Set;
  *
  * <p>A nullability constraint from a value that is not nullable does not decide its target. So nullabilities can be
  * open at the end of the statement. Then {@link #solve()} decides them by the rule of Swift, see
- * {@link Nullabilities#decide}. A nullability constraint has a nullability difference if its source is "not nullable"
- * and its target is "nullable". The rule chooses the values with the fewest nullability differences, and of these the
- * values that are "nullable" only where each other one of them is "nullable" too. Without a nullability difference,
- * the two types of each subtype requirement are equal. So a program that equations alone can type gets the types that
- * the equations give.</p>
+ * {@link Nullabilities#tryDecide}. A nullability constraint has a nullability difference if its source is "not
+ * nullable" and its target is "nullable". The rule chooses the values with the fewest nullability differences, and of
+ * these the values that are "nullable" only where each other one of them is "nullable" too. Without a nullability
+ * difference, the two types of each subtype requirement are equal. So a program that equations alone can type gets the
+ * types that the equations give.</p>
  *
  * <p>An inference has three phases:</p>
  * <ol>
@@ -156,7 +160,7 @@ import java.util.Set;
  *     <li>A literal or an array constructor counts as a nullable literal in the choice of a variant if the requirements
  *     and the variants decide its type as nullable, see {@link #literalNullabilities()}. The choice of a variant
  *     compares this number before the nullability differences. The decision of the open nullabilities gives no cost
- *     to it, see {@link Nullabilities#decide}.</li>
+ *     to it, see {@link Nullabilities#tryDecide}.</li>
  * </ul>
  *
  * <p>A call or a reference of an overloaded function needs one more step: the choice of its variant, see
@@ -169,8 +173,8 @@ import java.util.Set;
  * literals whose kind is not their default kind, of these the solutions with the fewest literals that the requirements
  * make nullable,
  * of these the solutions with the fewest nullability differences, and on a tie the solution that is nullable only where
- * each other one is nullable too, see {@link #chooseByCost()}. If no such solution exists, {@link #solve()} fails, and
- * type arguments must select the variant.</p>
+ * each other one is nullable too, see {@link #tryChooseByCost()}. If no such solution exists, {@link #solve()} fails,
+ * and type arguments must select the variant.</p>
  *
  * <p>Example: after {@code overloaded func add<A, B>(a: A, b: B)} with the variants {@code add<int, int> -> int} and
  * {@code add<bigint, bigint> -> bigint}, the call {@code x + 1} with {@code x: int} gives the term
@@ -248,7 +252,7 @@ final class TypeInference {
     /**
      * The message of the exception if more than one variant of an overloaded function fits a call or a reference of it
      * with the lowest cost, and no such solution is nullable only where each other one is nullable too, see
-     * {@link #chooseByCost()}.
+     * {@link #tryChooseByCost()}.
      */
     @Nonnull
     private static final String AMBIGUOUS_VARIANT = "more than one variant of the overloaded function fits the call or "
@@ -275,10 +279,11 @@ final class TypeInference {
 
     /**
      * The inference variables that this inference made, in the order of their creation. {@link #solve()} examines
-     * them.
+     * them. The trail records each change, so a trial that ends without its changes also removes the variables that it
+     * made, see {@link UndoableList}.
      */
     @Nonnull
-    private final List<Variable> variables = new ArrayList<>();
+    private final UndoableList<Variable> variables = new UndoableList<>(this::remember);
 
     /**
      * The choices of variants of overloaded functions that this inference makes, in the order of their creation, see
@@ -304,21 +309,22 @@ final class TypeInference {
 
     /**
      * The subtype requirements between two open variables, which the inference defers until one of the two variables
-     * is bound, see {@link #requireSubtype}.
+     * is bound, see {@link #requireSubtype}. The trail records each change, see {@link UndoableList}.
      */
     @Nonnull
-    private final List<DeferredSubtypeRequirement> deferredRequirements = new ArrayList<>();
+    private final UndoableList<DeferredSubtypeRequirement> deferredRequirements = new UndoableList<>(this::remember);
     /**
      * The records that expand packs together with other fields, whose packs have no record structures yet, see
-     * {@link #concatenation}.
+     * {@link #concatenation}. The trail records each change, see {@link UndoableList}.
      */
     @Nonnull
-    private final List<DeferredConcatenation> deferredConcatenations = new ArrayList<>();
+    private final UndoableList<DeferredConcatenation> deferredConcatenations = new UndoableList<>(this::remember);
     /**
-     * The tokens of tags whose union comes from their context and is not known yet, see {@link #contextTag}.
+     * The tokens of tags whose union comes from their context and is not known yet, see {@link #contextTag}. The trail
+     * records each change, see {@link UndoableList}.
      */
     @Nonnull
-    private final List<DeferredTag> deferredTags = new ArrayList<>();
+    private final UndoableList<DeferredTag> deferredTags = new UndoableList<>(this::remember);
 
     /**
      * The nullabilities of the terms of this inference, and their equalities and constraints.
@@ -327,9 +333,16 @@ final class TypeInference {
     private final Nullabilities nullabilities;
 
     /**
+     * Whether the statement is in the body of a generic function, where a call can be dependent, see
+     * {@link #DEPENDENT}. There, {@link #propagate()} does not decide a choice that a later part of the statement can
+     * still make dependent.
+     */
+    private final boolean isInGenericBody;
+
+    /**
      * The limit of the number of calls of one search of the variants of a component of the statement, see
      * {@link #search} and {@link FrlIrOptions#maxVariantSearchNodes()}. The search of the nullabilities of a component
-     * has the same limit, see {@link Nullabilities#decide}.
+     * has the same limit, see {@link Nullabilities#tryDecide}.
      */
     private final int maxSearchCalls;
 
@@ -346,18 +359,18 @@ final class TypeInference {
     private List<Runnable> trail;
 
     /**
-     * The number of trials that are running. Trials nest: the search of {@link #chooseByCost()} keeps the variant of
+     * The number of trials that are running. Trials nest: the search of {@link #tryChooseByCost()} keeps the variant of
      * a choice on trial while it tries the variants of the next choice, and all of {@link #solve()} can run in the
      * trial with default kinds, see {@link #solveWithDefaultKinds()}.
      */
     private int trialDepth;
 
     /**
-     * Creates an inference for one statement, with the default limit of the variant search, see
-     * {@link FrlIrOptions#DEFAULT_MAX_VARIANT_SEARCH_NODES}.
+     * Creates an inference for one statement outside the body of a generic function, with the default limit of the
+     * variant search, see {@link FrlIrOptions#DEFAULT_MAX_VARIANT_SEARCH_NODES}.
      */
     TypeInference() {
-        this(FrlIrOptions.DEFAULT_MAX_VARIANT_SEARCH_NODES);
+        this(FrlIrOptions.DEFAULT_MAX_VARIANT_SEARCH_NODES, false);
     }
 
     /**
@@ -365,10 +378,13 @@ final class TypeInference {
      *
      * @param maxSearchCalls the limit of the number of calls of one search of the variants or of the nullabilities of a
      *        component of the statement, at least 1, see {@link FrlIrOptions#maxVariantSearchNodes()}
+     * @param isInGenericBody whether the statement is in the body of a generic function, where a call can be
+     *        dependent, see {@link #DEPENDENT} and {@link #propagate()}
      */
-    TypeInference(final int maxSearchCalls) {
+    TypeInference(final int maxSearchCalls, final boolean isInGenericBody) {
         Preconditions.checkArgument(maxSearchCalls >= 1, "the limit of the variant search must be at least 1");
         this.maxSearchCalls = maxSearchCalls;
+        this.isInGenericBody = isInGenericBody;
         this.nullabilities = new Nullabilities(this::remember, maxSearchCalls);
     }
 
@@ -487,25 +503,43 @@ final class TypeInference {
     /**
      * Binds each open variable of a term to the dependent type, see {@link #DEPENDENT}: a requirement between the term
      * and a dependent term holds, and the parts of the term that the requirement would determine become dependent.
+     *
+     * <p>Each other requirement can only remove variants from those that fit a choice. The dependent type can make
+     * more variants fit, because a requirement that it absorbs holds for each type. Example: an open variable whose
+     * constraint permits only {@code int} lets no variant with the result type {@code string} fit. Once the variable is
+     * the dependent type, the variant fits. So the method gives each open choice all its variants again, see
+     * {@link Choice#fitting}.</p>
      */
     private void absorb(@Nonnull final Term term) {
+        for (final Choice choice : choices) {
+            if (choice.isOpen() && choice.fitting.size() < choice.variants.size()) {
+                setFitting(choice, choice.variants);
+            }
+        }
+        bindOpenVariablesToDependent(term);
+    }
+
+    /**
+     * Binds each open variable of a term to the dependent type, see {@link #absorb}.
+     */
+    private void bindOpenVariablesToDependent(@Nonnull final Term term) {
         final Term pruned = prune(term);
         if (pruned instanceof VariableTerm variableTerm) {
             setBinding(variableTerm.variable(), new Known(DEPENDENT));
         } else if (pruned instanceof ArrayTerm arrayTerm) {
-            absorb(arrayTerm.elementType());
+            bindOpenVariablesToDependent(arrayTerm.elementType());
         } else if (pruned instanceof RecordTerm recordTerm) {
-            recordTerm.fields().forEach(field -> absorb(field.type()));
+            recordTerm.fields().forEach(field -> bindOpenVariablesToDependent(field.type()));
         } else if (pruned instanceof FunctionTerm functionTerm) {
-            functionTerm.parameterTypes().forEach(this::absorb);
-            absorb(functionTerm.resultType());
+            functionTerm.parameterTypes().forEach(this::bindOpenVariablesToDependent);
+            bindOpenVariablesToDependent(functionTerm.resultType());
         } else if (pruned instanceof StreamTerm streamTerm) {
-            absorb(streamTerm.elementType());
+            bindOpenVariablesToDependent(streamTerm.elementType());
         } else if (pruned instanceof MetaTerm metaTerm) {
-            absorb(metaTerm.type());
+            bindOpenVariablesToDependent(metaTerm.type());
         } else if (pruned instanceof TagTerm tagTerm) {
-            absorb(tagTerm.union());
-            absorb(tagTerm.member());
+            bindOpenVariablesToDependent(tagTerm.union());
+            bindOpenVariablesToDependent(tagTerm.member());
         }
     }
 
@@ -523,26 +557,30 @@ final class TypeInference {
      * type dependent, and the second pass marks {@code min}. Without the second pass, {@link #propagate()} would test
      * the variants of {@code min} after the call, and no variant gives the result type {@code T}.</p>
      *
-     * @throws IllegalArgumentException if a deferred requirement fails
+     * @return the message of the deferred requirement that fails, or {@code null} if none fails
      */
-    private void markDependentChoices() {
+    @Nullable
+    private String tryMarkDependentChoices() {
         boolean marked = true;
         while (marked) {
             marked = false;
             for (final Choice choice : choices) {
                 if (choice.isOpen()
                         && choice.typeArguments.stream().anyMatch(TypeInference::dependsOnTypeParameters)) {
-                    remember(() -> choice.isDependent = false);
-                    choice.isDependent = true;
+                    setDependent(choice);
                     absorb(choice.resultType);
                     dropConcatenationsOfOtherVariants(choice, null);
                     marked = true;
                 }
             }
             if (marked) {
-                checkDeferredRequirementsOrThrow();
+                final DeferredSubtypeRequirement failed = checkDeferredRequirements();
+                if (failed != null) {
+                    return failed.message();
+                }
             }
         }
+        return null;
     }
 
     /**
@@ -773,7 +811,7 @@ final class TypeInference {
     /**
      * Returns the nullability at the top of the type of each literal and each array constructor of the statement, see
      * {@link #literalValues}, for the cost of the nullabilities in the choice of variants, see
-     * {@link Nullabilities#cheapestCost}. A literal whose type is still an open variable has no nullability yet: it
+     * {@link Nullabilities#tryCheapestCost}. A literal whose type is still an open variable has no nullability yet: it
      * gets a default type that is not nullable at the end of {@link #solve()}.
      */
     @Nonnull
@@ -878,7 +916,6 @@ final class TypeInference {
         final DeferredTag tag = new DeferredTag(new VariableTerm(union, false), ImmutableList.copyOf(tagNames),
                 new VariableTerm(member, false), isTags);
         deferredTags.add(tag);
-        remember(() -> deferredTags.remove(deferredTags.size() - 1));
         return new TagTerm(isTags, tag.union(), tag.member());
     }
 
@@ -1017,7 +1054,7 @@ final class TypeInference {
      * cost of the solutions of the statement decides: first the number of literals whose kind is not their default
      * kind, then the number of literals that the requirements make nullable, then the number of nullability
      * differences, see
-     * {@link #chooseByCost()}. A variant fits if its key can be
+     * {@link #tryChooseByCost()}. A variant fits if its key can be
      * the type arguments of the reference and its result type can be the result type of the reference.
      *
      * <p>Example: in {@code x + 1} with {@code x: int} and the variants {@code add<int, int> -> int} and
@@ -1065,34 +1102,56 @@ final class TypeInference {
                 .stream()
                 .map(type -> toTerm(type, substitution))
                 .collect(ImmutableList.toImmutableList());
-        final ImmutableList<DeferredConcatenation> concatenations = ImmutableList.copyOf(
-                deferredConcatenations.subList(concatenationsBefore, deferredConcatenations.size()));
+        final ImmutableList<DeferredConcatenation> concatenations =
+                deferredConcatenations.copyOfRange(concatenationsBefore, deferredConcatenations.size());
         return new PatternInstance(terms, typeArguments(typeParameters, substitution), concatenations);
     }
 
     /**
-     * Makes each open choice of a variant that exactly one variant fits, see {@link #choose}. A choice binds variables,
-     * so it can decide other choices; the method repeats until no choice changes. The visitor calls it after each call,
-     * so that the type of a call of an overloaded function is known as early as possible, for example for a field
-     * access on its result.
+     * Makes each open choice of a variant that exactly one variant fits, see {@link #choose}. This is rule 1 of the
+     * choice of variants. A choice binds variables, so it can decide other choices; the method repeats until no choice
+     * changes. The visitor calls it after each call, so that the type of a call of an overloaded function is known as
+     * early as possible, for example for a field access on its result.
      *
      * <p>More requirements can only remove variants from those that fit. So a choice that one variant fits keeps that
-     * variant, and a choice that no variant fits fails at once. The method skips the choice of a call whose arguments
-     * the visitor still reads, see {@link #readArguments}: in the body of a generic function, a later argument can
-     * make the call dependent, and a dependent call takes no variant.</p>
+     * variant, and a choice that no variant fits fails at once. In the body of a generic function, a later requirement
+     * can also make a call dependent, see {@link #DEPENDENT}, and a dependent call takes no variant. So there, the
+     * method skips each choice that can still become dependent, see {@link #canBecomeDependent}. At the end of the
+     * statement, {@link #solve()} tests these choices too.</p>
      *
-     * @throws IllegalArgumentException if no variant fits an open choice
+     * <p>Example: in {@code func f<T>(_ x: T) -> int { let g = { v in #record(a: one(v), b: same(v, x)) }; ... }}, the
+     * type of the closure parameter {@code v} is open after the call {@code one(v)}. If the method committed the only
+     * variant {@code one<int>} there, {@code v} would be an {@code int}, and the call {@code same(v, x)} would fail.
+     * But {@code same(v, x)} makes the type of {@code v} the type {@code T}, so {@code one(v)} is dependent.</p>
+     *
+     * @throws IllegalArgumentException if no variant fits an open choice that the method tests, or if a deferred
+     *         requirement fails
      */
     void propagate() {
+        throwIfFailed(tryPropagate(isInGenericBody));
+    }
+
+    /**
+     * Makes each open choice that exactly one variant fits, see {@link #propagate()}.
+     *
+     * @param skipsPossiblyDependent whether the method skips each choice that can still become dependent: after a
+     *        call in the body of a generic function, but not at the end of the statement
+     * @return the message of the failure, or {@code null} if no choice fails
+     */
+    @Nullable
+    private String tryPropagate(final boolean skipsPossiblyDependent) {
         boolean changed = true;
         while (changed) {
             changed = false;
-            markDependentChoices();
+            final String failure = tryMarkDependentChoices();
+            if (failure != null) {
+                return failure;
+            }
             for (final Choice choice : choices) {
-                if (choice.isOpen() && !choice.hasUnreadArguments) {
+                if (choice.isOpen() && !(skipsPossiblyDependent && canBecomeDependent(choice))) {
                     final List<IFunctionFragment> fitting = fittingVariants(choice);
                     if (fitting.isEmpty()) {
-                        throw new IllegalArgumentException(NO_FITTING_VARIANT);
+                        return NO_FITTING_VARIANT;
                     }
                     if (fitting.size() == 1) {
                         commit(choice, fitting.get(0));
@@ -1101,43 +1160,64 @@ final class TypeInference {
                 }
             }
         }
+        return null;
     }
 
     /**
-     * Reads the arguments of a call, see {@code FrlIrFragmentVisitor.inferCall}. Until the visitor has read all of
-     * them, {@link #propagate()} neither commits a variant to the choice of the callee nor fails for it: a later
-     * argument can still make the call dependent, see {@link #DEPENDENT}, and a dependent call takes no variant.
+     * Throws the failure of a method that returns the message of its failure, see {@link #tryPropagate}.
      *
-     * <p>Example: in {@code func lower<T>(_ x: T) -> T { return min(max(1, 2), x) }}, {@code propagate} runs after the
-     * call {@code max(1, 2)}. The return type has already made the result type of {@code min} the type {@code T}, and
-     * no variant of {@code min} gives a {@code T}. Only the argument {@code x} makes the call of {@code min}
-     * dependent.</p>
-     *
-     * @param choice the choice of the variant of the callee, or {@code null} if the callee is not a reference to an
-     *        overloaded function
-     * @param read reads the arguments
+     * @param failure the message of the failure, or {@code null} if the method did not fail
+     * @throws IllegalArgumentException if a failure is given
      */
-    void readArguments(@Nullable final Choice choice, @Nonnull final Runnable read) {
-        if (choice == null) {
-            read.run();
-            return;
-        }
-        choice.hasUnreadArguments = true;
-        try {
-            read.run();
-        } finally {
-            choice.hasUnreadArguments = false;
+    private static void throwIfFailed(@Nullable final String failure) {
+        if (failure != null) {
+            throw new IllegalArgumentException(failure);
         }
     }
 
     /**
-     * Returns the variants that fit an open choice on trial, see {@link #wouldUnify}.
+     * Returns whether a later requirement of the statement can still make an open choice dependent, see
+     * {@link #DEPENDENT}: whether a type argument of the choice contains an open variable whose constraint has no
+     * kinds. Such a variable can still get a type that contains a type parameter, for example from an argument of a
+     * later call. A variable with kinds can get only a primitive type. A literal argument gives its kinds to the type
+     * argument of its parameter, so in {@code one(1)}, the choice of {@code one} cannot become dependent.
+     *
+     * <p>Example: in {@code func lower<T>(_ x: T) -> T { return min(max(1, 2), x) }}, {@link #propagate()} runs after
+     * the call {@code max(1, 2)}. The return type has already made the result type of {@code min} the type {@code T},
+     * and no variant of {@code min} gives a {@code T}. But the first type argument of {@code min} is still an open
+     * variable without kinds, because the result of {@code max} is still open. So {@code propagate} skips the choice
+     * of {@code min}, and the later argument {@code x} makes the call dependent.</p>
+     */
+    private static boolean canBecomeDependent(@Nonnull final Choice choice) {
+        final List<Object> openParts = new ArrayList<>();
+        choice.typeArguments.forEach(typeArgument -> addOpenParts(typeArgument, openParts));
+        return openParts.stream()
+                .anyMatch(part -> part instanceof Variable variable && variable.constraint.kinds() == null);
+    }
+
+    /**
+     * Returns the variants that fit an open choice on trial, see {@link #wouldUnify}. The method tests only the
+     * variants that fitted the choice at its last test, and it keeps the result in the choice, see
+     * {@link Choice#fitting}.
      */
     @Nonnull
     private List<IFunctionFragment> fittingVariants(@Nonnull final Choice choice) {
-        return choice.variants.stream()
+        final ImmutableList<IFunctionFragment> fitting = choice.fitting.stream()
                 .filter(variant -> wouldUnify(choice.terms(), variantTerms(choice, variant)))
                 .collect(ImmutableList.toImmutableList());
+        if (fitting.size() < choice.fitting.size()) {
+            setFitting(choice, fitting);
+        }
+        return fitting;
+    }
+
+    /**
+     * Sets the variants that fit a choice, see {@link Choice#fitting}. The trail records the change.
+     */
+    private void setFitting(@Nonnull final Choice choice, @Nonnull final ImmutableList<IFunctionFragment> fitting) {
+        final ImmutableList<IFunctionFragment> previous = choice.fitting;
+        remember(() -> choice.fitting = previous);
+        choice.fitting = fitting;
     }
 
     /**
@@ -1148,21 +1228,21 @@ final class TypeInference {
      *     <li>the number of literals whose kind is not their default kind, see {@link #literalsOfOtherKinds()};</li>
      *     <li>the number of literals and array constructors whose type the requirements make nullable, see
      *     {@link #literalNullabilities()};</li>
-     *     <li>the number of nullability differences, see {@link Nullabilities#cheapestCost}.</li>
+     *     <li>the number of nullability differences, see {@link Nullabilities#tryCheapestCost}.</li>
      * </ol>
      * The method takes the cheapest solutions. Of these, it takes the solution that is nullable only where each other
      * one is nullable too, compared part by part. This is the rule of Swift, which ranks a literal of a type other than
      * its default type before a literal that it converts to an optional, and that before another conversion of a value
-     * to an optional, with the tie-break that {@link Nullabilities#decide} applies to open nullabilities.
+     * to an optional, with the tie-break that {@link Nullabilities#tryDecide} applies to open nullabilities.
      *
      * <p>Example: for {@code size(r: (1, 2))} with the variants {@code size<record<int, int>>},
      * {@code size<record<int, int>?>}, and {@code size<record<bigint, bigint>>}, the first two leave both literals at
      * their default kind {@code int}, and the first one is nullable nowhere.</p>
      *
-     * <p>A search chooses the variants, see {@link #search}. It includes each open choice. After {@link #propagate()},
-     * which {@link #solveChoices()} runs just before, each open choice has at least two fitting variants. The search
-     * does not depend on that: for a choice that one variant fits, it makes one trial. The method first splits the
-     * choices into components, see {@link #components}, and it searches each component alone. The variants of one
+     * <p>A search chooses the variants, see {@link #search}. It includes each open choice. After rule 1, which runs
+     * just before, see {@link #tryPropagate}, each open choice has at least two fitting variants. The search does not
+     * depend on that: for a choice that one variant fits, it makes one trial. The method first splits the
+     * choices into components, see {@link #connections}, and it searches each component alone. The variants of one
      * component change neither which variants fit a choice of another component nor their costs. So the cheapest
      * solution of the statement consists of the cheapest solutions of its components. The search of two components with
      * {@code a} and {@code b} choices of two variants each tries at most {@code 2^a + 2^b} combinations, and not
@@ -1174,26 +1254,32 @@ final class TypeInference {
      * solutions with one nullability difference each, and each is nullable where the other one is not, so the call is
      * ambiguous.</p>
      *
-     * @throws IllegalArgumentException if no solution exists, if no cheapest solution is nullable only where each
-     *         other one is nullable too, or if a search needs more calls than its limit
+     * <p>The method runs after rule 1, see {@link #tryPropagate}, which also marks each dependent choice. So the
+     * variants that fit each open choice are known, see {@link Choice#fitting}, and no open choice is dependent.</p>
+     *
+     * @return the message of the failure, or {@code null} if each component has a solution: the failure if no solution
+     *         exists, if no cheapest solution is nullable only where each other one is nullable too, or if a search
+     *         needs more calls than its limit
      */
-    private void chooseByCost() {
-        markDependentChoices();
+    @Nullable
+    private String tryChooseByCost() {
         final List<Choice> open = choices.stream().filter(Choice::isOpen).collect(ImmutableList.toImmutableList());
-        for (final List<Choice> component : components(open)) {
-            final List<IFunctionFragment> least = leastCheapestVariants(component, component.stream()
-                    .map(this::fittingVariants)
-                    .collect(ImmutableList.toImmutableList()));
-            for (int i = 0; i < component.size(); i++) {
-                commit(component.get(i), least.get(i));
+        final UnionFind<Object> connections = connections(open);
+        for (final List<Choice> component : connections.components(open)) {
+            final Choice first = component.get(0);
+            final String failure = tryChooseComponent(component, part -> connections.isConnected(first, part));
+            if (failure != null) {
+                return failure;
             }
         }
+        return null;
     }
 
     /**
-     * Returns the components of the searched choices of the statement. Two choices are in one component if a sequence
-     * of connections connects them. A connection relates two parts of the statement: two choices, open variables, or
-     * open nullabilities, see {@link #addOpenParts}. These are the connections:
+     * Returns the connections of the searched choices of the statement, which give the components of the statement.
+     * Two choices are in one component if a sequence of connections connects them. A connection relates two parts of
+     * the statement: two choices, open variables, or open nullabilities, see {@link #addOpenParts}. These are the
+     * connections:
      * <ul>
      *     <li>a choice and each open part of its terms and of the terms of its pattern instances;</li>
      *     <li>the open parts of one deferred subtype requirement, of one deferred concatenation, or of one deferred
@@ -1210,12 +1296,12 @@ final class TypeInference {
      * the inner call to the type of the first parameter of the outer call, so the two choices are one component.</p>
      *
      * @param searched the choices, each one time
-     * @return the choices of each component, in the order of the first choice of each component; the choices of a
-     *         component keep their order
+     * @return the connections, whose components contain the choices, the open variables, and the open nullabilities of
+     *         the statement, see {@link UnionFind#components}
      */
     @Nonnull
-    private List<List<Choice>> components(@Nonnull final List<Choice> searched) {
-        final UnionFind<Object> components = new UnionFind<>();
+    private UnionFind<Object> connections(@Nonnull final List<Choice> searched) {
+        final UnionFind<Object> connections = new UnionFind<>();
         for (final Choice choice : searched) {
             final List<Object> parts = new ArrayList<>();
             parts.add(choice);
@@ -1224,13 +1310,13 @@ final class TypeInference {
                 pattern.terms().forEach(term -> addOpenParts(term, parts));
                 pattern.typeArguments().forEach(term -> addOpenParts(term, parts));
             }
-            connectAll(components, parts);
+            connectAll(connections, parts);
         }
         for (final DeferredSubtypeRequirement requirement : deferredRequirements) {
             final List<Object> parts = new ArrayList<>();
             addOpenParts(requirement.value(), parts);
             addOpenParts(requirement.expected(), parts);
-            connectAll(components, parts);
+            connectAll(connections, parts);
         }
         for (final DeferredConcatenation concatenation : deferredConcatenations) {
             final List<Object> parts = new ArrayList<>();
@@ -1239,24 +1325,24 @@ final class TypeInference {
             for (final ConcatenationPart part : concatenation.parts()) {
                 addOpenParts(part.field() == null ? Objects.requireNonNull(part.pack()) : part.field().type(), parts);
             }
-            connectAll(components, parts);
+            connectAll(connections, parts);
         }
         for (final DeferredTag tag : deferredTags) {
             final List<Object> parts = new ArrayList<>();
             addOpenParts(tag.union(), parts);
             addOpenParts(tag.member(), parts);
-            connectAll(components, parts);
+            connectAll(connections, parts);
         }
-        nullabilities.forEachOpenConstraint(components::union);
-        return components.components(searched);
+        nullabilities.forEachOpenConstraint(connections::union);
+        return connections;
     }
 
     /**
-     * Connects each part of a list with the first part of the list, see {@link #components}.
+     * Connects each part of a list with the first part of the list, see {@link #connections}.
      */
-    private static void connectAll(@Nonnull final UnionFind<Object> components, @Nonnull final List<Object> parts) {
+    private static void connectAll(@Nonnull final UnionFind<Object> connections, @Nonnull final List<Object> parts) {
         for (int i = 1; i < parts.size(); i++) {
-            components.union(parts.get(0), parts.get(i));
+            connections.union(parts.get(0), parts.get(i));
         }
     }
 
@@ -1340,85 +1426,168 @@ final class TypeInference {
     }
 
     /**
-     * Searches the combinations of variants for the choices of one component, see {@link #components}, and returns
+     * Searches the combinations of variants for the choices of one component, see {@link #connections}, and commits
      * the variants of the cheapest solution that is nullable only where each other cheapest solution is nullable too.
      * The variants of the solutions decide this comparison. If the variants of one solution are nullable only where
-     * those of another solution are, then the values that {@link Nullabilities#decide} gives the open nullabilities of
-     * the first solution are nullable only where those of the other solution are nullable too. The argument is the one
-     * of {@link Nullabilities#decide}: the values that are nullable only where the values of both solutions are
+     * those of another solution are, then the values that {@link Nullabilities#tryDecide} gives the open nullabilities
+     * of the first solution are nullable only where those of the other solution are nullable too. The argument is the
+     * one of {@link Nullabilities#tryDecide}: the values that are nullable only where the values of both solutions are
      * nullable meet the requirements of the first solution, and they are cheapest for it, so they are its values.
      *
+     * <p>The cost of a solution of the component counts only the parts of the component. It is the cost of the
+     * statement less the cost of the parts outside the component. No trial of the search changes a part outside the
+     * component, because no connection relates such a part to the component. So the method computes the cost of the
+     * parts outside the component one time, before the search: the cost of the statement less the cost of the
+     * component at that time, see {@link #tryComponentCost}.</p>
+     *
      * @param searched the open choices of the component, in order
-     * @param candidates the variants that fit each of these choices, in the same order
-     * @return the variant for each of these choices, in the same order
-     * @throws IllegalArgumentException if no combination of variants fits, or if no cheapest combination is nullable
-     *         only where each other cheapest combination is nullable too
+     * @param isPart tells whether an open variable or the representative of an open nullability is a part of the
+     *        component
+     * @return the message of the failure, or {@code null} if the method commits a variant to each choice: the failure
+     *         if no combination of variants fits, if no cheapest combination is nullable only where each other cheapest
+     *         combination is nullable too, or if a search needs more calls than its limit
      */
-    @Nonnull
-    private List<IFunctionFragment> leastCheapestVariants(@Nonnull final List<Choice> searched,
-                                                         @Nonnull final List<List<IFunctionFragment>> candidates) {
+    @Nullable
+    private String tryChooseComponent(@Nonnull final List<Choice> searched, @Nonnull final Predicate<Object> isPart) {
+        final Optional<SolutionCost> statement = tryStatementCost();
+        final Optional<SolutionCost> component = tryComponentCost(isPart);
+        if (statement.isEmpty() || component.isEmpty()) {
+            return searchLimit();
+        }
         final CheapestSolutions cheapest = new CheapestSolutions();
         searchCalls = 0;
-        search(searched, candidates, 0, new IFunctionFragment[searched.size()], cheapest);
+        final String failure = search(searched, 0, new IFunctionFragment[searched.size()],
+                statement.get().minus(component.get()), cheapest);
+        if (failure != null) {
+            return failure;
+        }
         if (cheapest.solutions.isEmpty()) {
-            throw new IllegalArgumentException(NO_FITTING_VARIANT);
+            return NO_FITTING_VARIANT;
         }
         for (final Solution solution : cheapest.solutions) {
             if (cheapest.solutions.stream().allMatch(other -> isNullableOnlyWhere(solution, other))) {
-                return solution.variants();
+                for (int i = 0; i < searched.size(); i++) {
+                    commit(searched.get(i), solution.variants().get(i));
+                }
+                return null;
             }
         }
-        throw new IllegalArgumentException(AMBIGUOUS_VARIANT);
+        return AMBIGUOUS_VARIANT;
     }
 
     /**
      * Tries each variant of the choice at an index on trial, together with the variants that the search tries for the
-     * choices before it, and records the cheapest complete combinations, see {@link #chooseByCost()}. The cost of the
-     * current requirements is a lower bound of the cost of each combination that the search can still complete: more
-     * requirements cannot decrease the number of literals of another kind, see {@link #literalsOfOtherKinds()}, and
-     * they cannot decrease the cost of the nullabilities, see {@link Nullabilities#cheapestCost}. So
+     * choices before it, and records the cheapest complete combinations, see {@link #tryChooseByCost()}. The cost of
+     * the current requirements is a lower bound of the cost of each combination that the search can still complete:
+     * more requirements cannot decrease the number of literals of another kind, see {@link #literalsOfOtherKinds()},
+     * and they cannot decrease the cost of the nullabilities, see {@link Nullabilities#tryCheapestCost}. So
      * the search does not continue a combination whose lower bound exceeds the cost of the cheapest combination so far,
      * compared first by the literals of another kind, then by the nullable literals, and then by the nullability
-     * differences. It keeps the combinations of equal cost, which {@link #leastCheapestVariants} compares.
+     * differences. It keeps the combinations of equal cost, which {@link #tryChooseComponent} compares. For each
+     * choice, it tries the variants that fitted the choice at its last test, see {@link Choice#fitting}. Each variant
+     * that fits is among them, and the trial of a variant that does not fit fails.
      * The number of combinations that the search tries can grow exponentially with the number of choices of a
-     * component, see {@link #components}. The search counts the calls of this method, and it fails when their number
+     * component, see {@link #connections}. The search counts the calls of this method, and it fails when their number
      * exceeds the limit of the inference, see {@link FrlIrOptions#maxVariantSearchNodes()}. The count starts at 0 for
      * each component.
+     *
+     * @param outside the cost of the parts of the statement outside the component, see {@link #tryChooseComponent}
+     * @return the message of the failure if the search of the variants or of the nullabilities needs more calls than
+     *         its limit, or {@code null}
      */
-    private void search(@Nonnull final List<Choice> searched, @Nonnull final List<List<IFunctionFragment>> candidates,
-                        final int index, @Nonnull final IFunctionFragment[] current,
-                        @Nonnull final CheapestSolutions cheapest) {
+    @Nullable
+    private String search(@Nonnull final List<Choice> searched, final int index,
+                          @Nonnull final IFunctionFragment[] current,
+                          @Nonnull final SolutionCost outside, @Nonnull final CheapestSolutions cheapest) {
         searchCalls++;
-        if (searchCalls > maxSearchCalls) {
-            throw new IllegalArgumentException(SEARCH_LIMIT_START + maxSearchCalls + SEARCH_LIMIT_END);
+        final Optional<SolutionCost> statement = tryStatementCost();
+        if (searchCalls > maxSearchCalls || statement.isEmpty()) {
+            return searchLimit();
         }
-        final int literalCount = literalsOfOtherKinds();
-        final Nullabilities.Cost cost = nullabilities.cheapestCost(literalNullabilities());
-        final int order = cheapest.compare(literalCount, cost);
+        final SolutionCost cost = statement.get().minus(outside);
+        final int order = cheapest.compare(cost);
         if (order > 0) {
-            return;
+            return null;
         }
         if (index == searched.size()) {
+            final Optional<List<List<IType>>> types = trySolutionTypes(searched, current);
+            if (types.isEmpty()) {
+                return searchLimit();
+            }
             if (order < 0) {
-                cheapest.literals = literalCount;
                 cheapest.cost = cost;
                 cheapest.solutions.clear();
             }
-            cheapest.solutions.add(new Solution(ImmutableList.copyOf(current), solutionTypes(searched, current)));
-            return;
+            cheapest.solutions.add(new Solution(ImmutableList.copyOf(current), types.get()));
+            return null;
         }
         final Choice choice = searched.get(index);
-        for (final IFunctionFragment variant : candidates.get(index)) {
-            final int mark = startTrial();
-            try {
-                if (unifyAll(choice.terms(), variantTerms(choice, variant)) && checkDeferredRequirements() == null) {
-                    current[index] = variant;
-                    search(searched, candidates, index + 1, current, cheapest);
+        for (final IFunctionFragment variant : choice.fitting) {
+            final String failure = onTrial(() -> {
+                if (!unifyAll(choice.terms(), variantTerms(choice, variant)) || checkDeferredRequirements() != null) {
+                    // the variant does not fit together with the variants before it
+                    return null;
                 }
-            } finally {
-                undoTrial(mark);
+                current[index] = variant;
+                return search(searched, index + 1, current, outside, cheapest);
+            });
+            if (failure != null) {
+                return failure;
             }
         }
+        return null;
+    }
+
+    /**
+     * Returns the message of the failure if a search of the variants or of the nullabilities of a component needs more
+     * calls than the limit of the inference, see {@link FrlIrOptions#maxVariantSearchNodes()}. Both searches have the
+     * same limit.
+     */
+    @Nonnull
+    private String searchLimit() {
+        return SEARCH_LIMIT_START + maxSearchCalls + SEARCH_LIMIT_END;
+    }
+
+    /**
+     * Returns the cost of the current requirements of the statement, see {@link #tryChooseByCost()}: the literals of
+     * another kind, the nullable literals, and the fewest nullability differences.
+     *
+     * @return the cost, or empty if the search of the nullabilities of a component needs more calls than the limit of
+     *         the inference
+     */
+    @Nonnull
+    private Optional<SolutionCost> tryStatementCost() {
+        return nullabilities.tryCheapestCost(literalNullabilities())
+                .map(cost -> new SolutionCost(literalsOfOtherKinds(), cost));
+    }
+
+    /**
+     * Returns the cost of the parts of a component before its search, see {@link #tryChooseComponent}: the
+     * literals whose type is an open variable of the component and whose kind is not their default kind, see
+     * {@link #literalsOfOtherKinds()}, no nullable literal, and the fewest nullability differences of the open
+     * nullabilities of the component. Before the search, each nullability of the component is open. So no literal of
+     * the component has a nullable type yet, and no difference between two decided nullabilities belongs to the
+     * component.
+     *
+     * @param isPart tells whether an open variable or the representative of an open nullability is a part of the
+     *        component
+     * @return the cost, or empty if the search of the nullabilities of a component needs more calls than the limit of
+     *         the inference
+     */
+    @Nonnull
+    private Optional<SolutionCost> tryComponentCost(@Nonnull final Predicate<Object> isPart) {
+        int literalCount = 0;
+        for (final InferredLiteral literal : literals) {
+            if (prune(new VariableTerm(literal.variable(), false)) instanceof VariableTerm variableTerm
+                    && isPart.test(variableTerm.variable())
+                    && !kindOf(literal.variable()).equals(Optional.of(literal.defaultKind()))) {
+                literalCount++;
+            }
+        }
+        final OptionalInt differences = nullabilities.tryCheapestOpenDifferences(isPart::test);
+        return differences.isPresent()
+                ? Optional.of(new SolutionCost(literalCount, new Nullabilities.Cost(0, differences.getAsInt())))
+                : Optional.empty();
     }
 
     /**
@@ -1451,47 +1620,54 @@ final class TypeInference {
      * Returns the types of the key and of the result type of each searched choice in a complete combination of
      * variants of the search, for the comparison of {@link #isNullableOnlyWhere}. For a concrete key, these are the
      * types of the variant. For a pattern key, they are the types that the terms of the choice resolve to, once the
-     * literals have their default types and {@link Nullabilities#decide} has decided the open nullabilities, as at the
-     * end of {@link #solve()}. The method does both on trial, so it changes nothing.
+     * literals have their default types and {@link Nullabilities#tryDecide} has decided the open nullabilities, as at
+     * the end of {@link #solve()}. The method does both on trial, so it changes nothing.
      *
      * @param searched the searched choices, in order
      * @param variants the variant of each of these choices, in the same order
-     * @return the types of each choice, in the same order, or {@code null} for a choice whose terms do not resolve
+     * @return the types of each choice, in the same order, with {@code null} for a choice whose terms do not resolve;
+     *         or empty if the search of the nullabilities of a component needs more calls than the limit of the
+     *         inference
      */
     @Nonnull
-    private List<List<IType>> solutionTypes(@Nonnull final List<Choice> searched,
-                                            @Nonnull final IFunctionFragment[] variants) {
-        final List<List<IType>> types = new ArrayList<>(searched.size());
+    private Optional<List<List<IType>>> trySolutionTypes(@Nonnull final List<Choice> searched,
+                                                         @Nonnull final IFunctionFragment[] variants) {
         final boolean hasPattern = Arrays.stream(variants).anyMatch(variant -> !variant.typeParameters().isEmpty());
         if (!hasPattern) {
-            Arrays.stream(variants).forEach(variant -> types.add(variantTypes(variant)));
-            return types;
+            return Optional.of(Arrays.stream(variants)
+                    .map(TypeInference::variantTypes)
+                    .collect(ImmutableList.toImmutableList()));
         }
-        final int mark = startTrial();
-        try {
+        return onTrial(() -> {
             bindDefaultTypesOfLiterals();
-            nullabilities.decide();
+            if (!nullabilities.tryDecide()) {
+                return Optional.empty();
+            }
+            final List<List<IType>> types = new ArrayList<>(searched.size());
             for (int i = 0; i < searched.size(); i++) {
                 types.add(variants[i].typeParameters().isEmpty()
                         ? variantTypes(variants[i])
-                        : resolvedOrNull(searched.get(i).terms()));
+                        : tryResolveAll(searched.get(i).terms()).orElse(null));
             }
-        } finally {
-            undoTrial(mark);
-        }
-        return types;
+            return Optional.of(types);
+        });
     }
 
     /**
-     * Returns the types that terms resolve to, or {@code null} if one of them has an open variable.
+     * Returns the types that terms resolve to, or empty if one of them contains an open variable, see
+     * {@link #tryResolve}.
      */
-    @Nullable
-    private static List<IType> resolvedOrNull(@Nonnull final List<Term> terms) {
-        try {
-            return terms.stream().map(TypeInference::resolve).collect(ImmutableList.toImmutableList());
-        } catch (final IllegalArgumentException e) {
-            return null;
+    @Nonnull
+    private static Optional<List<IType>> tryResolveAll(@Nonnull final List<Term> terms) {
+        final ImmutableList.Builder<IType> types = ImmutableList.builder();
+        for (final Term term : terms) {
+            final Optional<IType> type = tryResolve(term);
+            if (type.isEmpty()) {
+                return Optional.empty();
+            }
+            types.add(type.get());
         }
+        return Optional.of(types.build());
     }
 
     /**
@@ -1506,10 +1682,25 @@ final class TypeInference {
             // the trial unification of the same terms succeeded
             unify(terms.get(i), types.get(i), NO_FITTING_VARIANT);
         }
+        setChosen(choice, variant);
+        dropConcatenationsOfOtherVariants(choice, variant);
+    }
+
+    /**
+     * Records the variant of a choice, see {@link #commit}. The trail records the change.
+     */
+    private void setChosen(@Nonnull final Choice choice, @Nonnull final IFunctionFragment variant) {
         final IFunctionFragment previous = choice.chosen;
         remember(() -> choice.chosen = previous);
         choice.chosen = variant;
-        dropConcatenationsOfOtherVariants(choice, variant);
+    }
+
+    /**
+     * Marks a choice as dependent, see {@link #tryMarkDependentChoices}. The trail records the change.
+     */
+    private void setDependent(@Nonnull final Choice choice) {
+        remember(() -> choice.isDependent = false);
+        choice.isDependent = true;
     }
 
     /**
@@ -1545,7 +1736,6 @@ final class TypeInference {
         final int index = deferredConcatenations.indexOf(concatenation);
         if (index >= 0) {
             deferredConcatenations.remove(index);
-            remember(() -> deferredConcatenations.add(index, concatenation));
         }
     }
 
@@ -1581,13 +1771,8 @@ final class TypeInference {
      * unification fails.
      */
     private boolean wouldUnify(@Nonnull final List<Term> firsts, @Nonnull final List<Term> seconds) {
-        final int mark = startTrial();
-        try {
-            // a binding can make a deferred subtype requirement fail
-            return unifyAll(firsts, seconds) && checkDeferredRequirements() == null;
-        } finally {
-            undoTrial(mark);
-        }
+        // a binding can make a deferred subtype requirement fail
+        return onTrial(() -> unifyAll(firsts, seconds) && checkDeferredRequirements() == null);
     }
 
     /**
@@ -1602,6 +1787,46 @@ final class TypeInference {
             }
         }
         return true;
+    }
+
+    /**
+     * Runs an action on a trial, and then undoes each change of the action, also if the action throws, see
+     * {@link #startTrial}.
+     *
+     * @param action the action
+     * @param <T> the type of the result of the action
+     * @return the result of the action
+     */
+    private <T> T onTrial(@Nonnull final Supplier<T> action) {
+        final int mark = startTrial();
+        try {
+            return action.get();
+        } finally {
+            undoTrial(mark);
+        }
+    }
+
+    /**
+     * Runs an action on a trial. The method keeps the changes of the action if the action returns {@code true}, and it
+     * undoes them otherwise, also if the action throws, see {@link #startTrial}. If an enclosing trial is running, it
+     * can still undo the kept changes.
+     *
+     * @param action the action
+     * @return the result of the action
+     */
+    private boolean keepIfTrue(@Nonnull final BooleanSupplier action) {
+        final int mark = startTrial();
+        boolean isKept = false;
+        try {
+            isKept = action.getAsBoolean();
+            return isKept;
+        } finally {
+            if (isKept) {
+                endTrialKeepingChanges();
+            } else {
+                undoTrial(mark);
+            }
+        }
     }
 
     /**
@@ -1641,8 +1866,8 @@ final class TypeInference {
 
     /**
      * Gives each open variable of this inference that has a default type its default type, as {@link #solve()} does at
-     * its end, but without the checks of the deferred subtype requirements, so that {@link #solutionTypes} can resolve
-     * the terms of a solution.
+     * its end, but without the checks of the deferred subtype requirements, so that {@link #trySolutionTypes} can
+     * resolve the terms of a solution.
      */
     private void bindDefaultTypesOfLiterals() {
         for (final Variable variable : variables) {
@@ -1715,10 +1940,10 @@ final class TypeInference {
      * <p>The choices that exactly one variant fits come first, see {@link #propagate()}. Then the cost of the solutions
      * of the statement decides the other choices: first the number of literals whose kind is not their default kind,
      * then the number of literals that the requirements make nullable, then the number of nullability differences, see
-     * {@link #chooseByCost()}. First, the method tries the trial with default kinds: a trial in which each literal
+     * {@link #tryChooseByCost()}. First, the method tries the trial with default kinds: a trial in which each literal
      * whose type is still open has its default kind, see {@link #solveWithDefaultKinds()}.
      * If the trial gives a solution, no other solution has fewer literals of another kind, and the method keeps it.
-     * Otherwise, the search of {@link #chooseByCost()} compares all solutions. Example: in
+     * Otherwise, the search of {@link #tryChooseByCost()} compares all solutions. Example: in
      * {@code explode([1, 4, 2]).filter { x in x < 3 }}, the variants {@code lt<int, int>}, {@code lt<bigint, int>},
      * {@code lt<float, int>}, and {@code lt<double, int>} fit. Only {@code lt<int, int>} leaves each literal at its
      * default kind, so the trial with default kinds chooses it. If another call of the statement accepts only a
@@ -1731,7 +1956,7 @@ final class TypeInference {
      * first one. The literal of another kind counts first, so the method chooses the second variant. The Swift compiler
      * does the same: with {@code f(_: Int64)} and {@code f(_: Int?)}, {@code f(1)} takes the second.</p>
      *
-     * <p>At the end, each open variable of a literal gets its default type, and {@link Nullabilities#decide} decides
+     * <p>At the end, each open variable of a literal gets its default type, and {@link Nullabilities#tryDecide} decides
      * all other open nullabilities.</p>
      *
      * <p>Example: in {@code let x = 42}, no requirement fixes the variable of {@code 42}, so this method binds it to
@@ -1742,10 +1967,24 @@ final class TypeInference {
      *         for a choice, or if the search exceeds its limit
      */
     void solve() {
-        propagate();
-        if (!solveWithDefaultKinds()) {
-            solveChoices();
+        throwIfFailed(trySolve());
+    }
+
+    /**
+     * Solves the statement, see {@link #solve()}.
+     *
+     * @return the message of the failure, or {@code null} if the statement has a solution
+     */
+    @Nullable
+    private String trySolve() {
+        // the statement ends, so no later requirement can make a choice dependent
+        final String failure = tryPropagate(false);
+        if (failure != null) {
+            return failure;
         }
+        // rule 1 reached its fixpoint, and the trial with default kinds undoes its changes if it fails; so without a
+        // solution of that trial, only the open parts are left to decide
+        return solveWithDefaultKinds() ? null : tryDecideOpenParts();
     }
 
     /**
@@ -1754,23 +1993,14 @@ final class TypeInference {
      * solution, the method keeps its changes, because no solution has fewer literals of another kind. Otherwise, it
      * undoes them. The trial fails if a requirement needs a literal of another kind, as in {@code big(pass(1))} with
      * variants of {@code big} only for {@code bigint} and {@code bigint?}, where {@code 1} must be a {@code bigint}.
-     * Each other failure, such as an ambiguity, also occurs in the search over all solutions, which reports it.
+     * Each other failure, such as an ambiguity, also occurs in the search over all solutions, which reports it. On the
+     * trial, rule 1 runs again, because the default kinds can leave one variant for a choice.
      *
      * @return whether the trial gave the solution of the statement
      */
     private boolean solveWithDefaultKinds() {
-        final int mark = startTrial();
-        boolean isSolved = false;
-        try {
-            isSolved = bindDefaultKindsOfLiterals() && checkDeferredRequirements() == null && solvesChoices();
-            return isSolved;
-        } finally {
-            if (isSolved) {
-                endTrialKeepingChanges();
-            } else {
-                undoTrial(mark);
-            }
-        }
+        return keepIfTrue(() -> bindDefaultKindsOfLiterals() && checkDeferredRequirements() == null
+                && tryPropagate(false) == null && tryDecideOpenParts() == null);
     }
 
     /**
@@ -1798,28 +2028,19 @@ final class TypeInference {
     }
 
     /**
-     * Runs {@link #solveChoices()} for the trial with default kinds, see {@link #solveWithDefaultKinds()}.
+     * Decides the open parts of the statement once rule 1 reached its fixpoint, see {@link #solve()}: the open choices
+     * by the cost of the solutions, see {@link #tryChooseByCost()}, each open variable that has a default type by that
+     * type, and the open nullabilities, see {@link Nullabilities#tryDecide}. The method runs on the trial with default
+     * kinds, and without a trial if that trial gives no solution.
      *
-     * @return {@code false} if the statement has no solution in which each literal has its default kind, or if it
-     *         fails in another way, which the search over all solutions reports again
+     * @return the message of the failure, or {@code null} if the statement has a solution
      */
-    private boolean solvesChoices() {
-        try {
-            solveChoices();
-            return true;
-        } catch (final IllegalArgumentException e) {
-            return false;
+    @Nullable
+    private String tryDecideOpenParts() {
+        final String failure = tryChooseByCost();
+        if (failure != null) {
+            return failure;
         }
-    }
-
-    /**
-     * Makes the open choices by the cost of the solutions, gives each open variable of a literal its default type, and
-     * decides the open nullabilities, see {@link #solve()}. The method runs on the trial with default kinds, and
-     * without a trial if that trial gives no solution.
-     */
-    private void solveChoices() {
-        propagate();
-        chooseByCost();
         // the check of a deferred subtype requirement can make new variables, so the loop reads the list by its index
         int index = 0;
         while (index < variables.size()) {
@@ -1827,18 +2048,25 @@ final class TypeInference {
             final Optional<Term> defaultType = variable.constraint.defaultType();
             if (variable.binding == null && defaultType.isPresent()) {
                 setBinding(variable, defaultType.get());
-                checkDeferredRequirementsOrThrow();
+                final DeferredSubtypeRequirement failed = checkDeferredRequirements();
+                if (failed != null) {
+                    return failed.message();
+                }
             }
         }
-        Preconditions.checkArgument(deferredConcatenations.isEmpty(), CONCATENATION_OPEN);
-        Preconditions.checkArgument(deferredTags.isEmpty(), TAG_UNION_OPEN);
-        nullabilities.decide();
+        if (!deferredConcatenations.isEmpty()) {
+            return CONCATENATION_OPEN;
+        }
+        if (!deferredTags.isEmpty()) {
+            return TAG_UNION_OPEN;
+        }
+        return nullabilities.tryDecide() ? null : searchLimit();
     }
 
     /**
      * Returns the number of literals of the statement whose kind is not their default kind: the first part of the cost
-     * of a solution, see {@link #chooseByCost()}. A literal whose variable is still open gets the default type of the
-     * constraint of the variable at the end of {@link #solve()}, so the method takes that default kind as its kind.
+     * of a solution, see {@link #tryChooseByCost()}. A literal whose variable is still open gets the default type of
+     * the constraint of the variable at the end of {@link #solve()}, so the method takes that default kind as its kind.
      * Each literal counts, also if literals share a variable, as in Swift: with the element type {@code bigint},
      * {@code [1, 4, 2]} has three literals of another kind.
      *
@@ -1906,6 +2134,28 @@ final class TypeInference {
      */
     @Nonnull
     static IType resolve(@Nonnull final Term term) {
+        // an open variable: no requirement of the statement determines it, and it has no default
+        return tryResolve(term).orElseThrow(() -> new IllegalArgumentException("the type cannot be inferred"));
+    }
+
+    /**
+     * Returns the type that a term denotes, see {@link #resolve}, or empty if the term contains an open variable.
+     *
+     * @param term the term
+     * @return the type, or empty if the term contains an open variable
+     */
+    @Nonnull
+    static Optional<IType> tryResolve(@Nonnull final Term term) {
+        final List<Object> openParts = new ArrayList<>();
+        addOpenParts(term, openParts);
+        return openParts.stream().anyMatch(Variable.class::isInstance) ? Optional.empty() : Optional.of(typeOf(term));
+    }
+
+    /**
+     * Returns the type that a term without open variables denotes, see {@link #tryResolve}.
+     */
+    @Nonnull
+    private static IType typeOf(@Nonnull final Term term) {
         final Term pruned = prune(term);
         if (pruned instanceof Known known) {
             return known.type();
@@ -1914,33 +2164,33 @@ final class TypeInference {
             return leafTerm.type().withNullability(Nullabilities.isNullable(leafTerm.nullability()));
         }
         if (pruned instanceof ArrayTerm arrayTerm) {
-            return new IArrayType(Nullabilities.isNullable(arrayTerm.nullability()), resolve(arrayTerm.elementType()));
+            return new IArrayType(Nullabilities.isNullable(arrayTerm.nullability()), typeOf(arrayTerm.elementType()));
         }
         if (pruned instanceof RecordTerm recordTerm) {
             return new IRecordType(Nullabilities.isNullable(recordTerm.nullability()), recordTerm.fields()
                     .stream()
-                    .map(field -> new IRecordType.Field(resolve(field.type()), field.name(), field.number()))
+                    .map(field -> new IRecordType.Field(typeOf(field.type()), field.name(), field.number()))
                     .collect(ImmutableList.toImmutableList()));
         }
         if (pruned instanceof FunctionTerm functionTerm) {
             return new IFunctionType(Nullabilities.isNullable(functionTerm.nullability()), functionTerm.parameterTypes()
                     .stream()
-                    .map(TypeInference::resolve)
-                    .collect(ImmutableList.toImmutableList()), resolve(functionTerm.resultType()));
+                    .map(TypeInference::typeOf)
+                    .collect(ImmutableList.toImmutableList()), typeOf(functionTerm.resultType()));
         }
         if (pruned instanceof StreamTerm streamTerm) {
-            return new IStreamType(resolve(streamTerm.elementType()));
+            return new IStreamType(typeOf(streamTerm.elementType()));
         }
         if (pruned instanceof MetaTerm metaTerm) {
-            return new IMetaType(resolve(metaTerm.type()));
+            return new IMetaType(typeOf(metaTerm.type()));
         }
         if (pruned instanceof TagTerm tagTerm) {
             return tagTerm.isTags()
-                    ? new ITagsType(resolve(tagTerm.union()), resolve(tagTerm.member()))
-                    : new ITagType(resolve(tagTerm.union()), resolve(tagTerm.member()));
+                    ? new ITagsType(typeOf(tagTerm.union()), typeOf(tagTerm.member()))
+                    : new ITagType(typeOf(tagTerm.union()), typeOf(tagTerm.member()));
         }
-        // an open variable: no requirement of the statement determines it, and it has no default
-        throw new IllegalArgumentException("the type cannot be inferred");
+        // tryResolve checked that the term contains no open variable
+        throw new IllegalStateException("an open variable has no type");
     }
 
     /**
@@ -2445,7 +2695,6 @@ final class TypeInference {
      */
     private void deferRequirement(@Nonnull final DeferredSubtypeRequirement requirement) {
         deferredRequirements.add(requirement);
-        remember(() -> deferredRequirements.remove(deferredRequirements.size() - 1));
     }
 
     /**
@@ -2494,7 +2743,6 @@ final class TypeInference {
             } else {
                 final int removedIndex = index;
                 deferredRequirements.remove(removedIndex);
-                remember(() -> deferredRequirements.add(removedIndex, requirement));
                 if (!tryRequireSubtype(requirement.value(), requirement.expected(), requirement.message())) {
                     return requirement;
                 }
@@ -2806,7 +3054,6 @@ final class TypeInference {
         }
         final Variable result = newVariable(Constraint.ANY);
         deferredConcatenations.add(new DeferredConcatenation(result, nullability, parts.build()));
-        remember(() -> deferredConcatenations.remove(deferredConcatenations.size() - 1));
         return new VariableTerm(result, false);
     }
 
@@ -2827,7 +3074,6 @@ final class TypeInference {
             if (fields != null) {
                 final int removedIndex = index;
                 deferredConcatenations.remove(removedIndex);
-                remember(() -> deferredConcatenations.add(removedIndex, concatenation));
                 if (!hasDistinctNamesAndNumbers(fields)) {
                     return Optional.of(CONCATENATION_FIELDS);
                 }
@@ -2875,7 +3121,6 @@ final class TypeInference {
             if (union.isPresent()) {
                 final int removedIndex = index;
                 deferredTags.remove(removedIndex);
-                remember(() -> deferredTags.add(removedIndex, tag));
                 final Optional<IType> member = tagMember(union.get(), tag.tagNames(), tag.isTags());
                 if (member.isEmpty()) {
                     return Optional.of(TAG_OF_UNION);
@@ -2997,6 +3242,15 @@ final class TypeInference {
         @Nonnull
         private final ImmutableList<IFunctionFragment> variants;
         /**
+         * The variants that fitted the choice at its last test, see {@link TypeInference#fittingVariants}, and at first
+         * all variants. More requirements can only remove variants from those that fit, so the next test needs to test
+         * only these. The dependent type is the one exception, because it absorbs each requirement, see
+         * {@link TypeInference#absorb}. The trail records each change, so a trial that ends without its changes also
+         * restores the list.
+         */
+        @Nonnull
+        private ImmutableList<IFunctionFragment> fitting;
+        /**
          * The terms of each variant with a pattern key, see {@link TypeInference#patternInstance}.
          */
         @Nonnull
@@ -3008,11 +3262,6 @@ final class TypeInference {
          * a template instance of the generic function around it, see {@link TypeInference#DEPENDENT}.
          */
         private boolean isDependent;
-        /**
-         * Whether the visitor still reads the arguments of the call of the reference, see
-         * {@link TypeInference#readArguments}.
-         */
-        private boolean hasUnreadArguments;
 
         private Choice(@Nonnull final ImmutableList<Term> typeArguments, @Nonnull final Term resultType,
                        @Nonnull final ImmutableList<IFunctionFragment> variants,
@@ -3020,6 +3269,7 @@ final class TypeInference {
             this.typeArguments = typeArguments;
             this.resultType = resultType;
             this.variants = variants;
+            this.fitting = variants;
             this.patterns = patterns;
         }
 
@@ -3085,20 +3335,14 @@ final class TypeInference {
     /**
      * The cheapest combinations of variants that a search found so far, see {@link TypeInference#search}. The cost of a
      * combination is first the number of literals whose kind is not their default kind, then the cost of the
-     * nullabilities, see {@link Nullabilities.Cost} and {@link TypeInference#chooseByCost()}.
+     * nullabilities, see {@link SolutionCost} and {@link TypeInference#tryChooseByCost()}.
      */
     private static final class CheapestSolutions {
         /**
-         * The number of literals of another kind than their default kind of the cheapest combination so far, or
-         * {@link Integer#MAX_VALUE} before the first.
-         */
-        private int literals = Integer.MAX_VALUE;
-        /**
-         * The cost of the nullabilities of the cheapest combination so far, or {@code null} before
-         * the first.
+         * The cost of the cheapest combination so far, or {@code null} before the first.
          */
         @Nullable
-        private Nullabilities.Cost cost;
+        private SolutionCost cost;
         /**
          * The combinations of that cost, each with one variant for each searched choice, in order.
          */
@@ -3106,16 +3350,40 @@ final class TypeInference {
         private final List<Solution> solutions = new ArrayList<>();
 
         /**
-         * Compares a cost with the cost of the cheapest combination so far, first by the literals of another kind and
-         * then by the cost of the nullabilities.
+         * Compares a cost with the cost of the cheapest combination so far, see {@link SolutionCost}.
          *
          * @return a negative number if the cost is lower, zero if it is the same, and a positive number if it is higher
          */
-        private int compare(final int otherLiterals, @Nonnull final Nullabilities.Cost otherCost) {
-            if (cost == null) {
-                return -1;
-            }
-            return otherLiterals == literals ? otherCost.compareTo(cost) : Integer.compare(otherLiterals, literals);
+        private int compare(@Nonnull final SolutionCost otherCost) {
+            return cost == null ? -1 : otherCost.compareTo(cost);
+        }
+    }
+
+    /**
+     * The cost of a solution of the statement or of a component, see {@link TypeInference#tryChooseByCost()}. A cost is
+     * lower than another cost if it has fewer literals of another kind, or as many literals of another kind and a
+     * lower cost of the nullabilities, see {@link Nullabilities.Cost}.
+     *
+     * @param literals the number of literals whose kind is not their default kind
+     * @param nullabilities the cost of the nullabilities: the nullable literals and the nullability differences
+     */
+    private record SolutionCost(int literals, @Nonnull Nullabilities.Cost nullabilities)
+            implements Comparable<SolutionCost> {
+        @Override
+        public int compareTo(@Nonnull final SolutionCost other) {
+            return literals == other.literals
+                    ? nullabilities.compareTo(other.nullabilities)
+                    : Integer.compare(literals, other.literals);
+        }
+
+        /**
+         * Returns this cost less another cost, part by part.
+         */
+        @Nonnull
+        private SolutionCost minus(@Nonnull final SolutionCost other) {
+            return new SolutionCost(literals - other.literals, new Nullabilities.Cost(
+                    nullabilities.nullableLiterals() - other.nullabilities.nullableLiterals(),
+                    nullabilities.differences() - other.nullabilities.differences()));
         }
     }
 
@@ -3124,7 +3392,7 @@ final class TypeInference {
      *
      * @param variants one variant for each searched choice, in order
      * @param types the types of the key and of the result type of each searched choice, in the same order, see
-     *        {@link TypeInference#solutionTypes}; an element is {@code null} if the types do not resolve
+     *        {@link TypeInference#trySolutionTypes}; an element is {@code null} if the types do not resolve
      */
     private record Solution(@Nonnull List<IFunctionFragment> variants, @Nonnull List<List<IType>> types) {
     }

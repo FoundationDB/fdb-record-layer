@@ -32,12 +32,11 @@ import java.util.List;
 import java.util.Random;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * Tests the decision of open nullabilities, see {@link Nullabilities#decide}, and the cost of the nullabilities for the
- * choice of variants, see {@link Nullabilities#cheapestCost}. The random test compares the search with an enumeration
- * of all values of the open nullabilities.
+ * Tests the decision of open nullabilities, see {@link Nullabilities#tryDecide}, and the cost of the nullabilities for
+ * the choice of variants, see {@link Nullabilities#tryCheapestCost}. The random test compares the search with an
+ * enumeration of all values of the open nullabilities.
  */
 class NullabilitiesTest {
     /**
@@ -53,12 +52,13 @@ class NullabilitiesTest {
      * For random equalities, constraints, and literals, the search gives the fewest differences of an enumeration of all
      * values, and the values that are nullable only where each other cheapest values are nullable too. The literals
      * change nothing: an open literal costs nothing in the decision. The constraints never decide a nullability before
-     * {@link Nullabilities#decide}: a source "not nullable" permits both values of its target, and a target "nullable"
-     * permits both values of its source. So no literal is decided as nullable, and the cost has no nullable literal.
+     * {@link Nullabilities#tryDecide}: a source "not nullable" permits both values of its target, and a target
+     * "nullable" permits both values of its source. So no literal is decided as nullable, and the cost has no nullable
+     * literal.
      */
-    @ParameterizedTest(name = "decideOfRandomConstraintsGivesLeastCheapestValues[seed={0}]")
+    @ParameterizedTest(name = "tryDecideOfRandomConstraintsGivesLeastCheapestValues[seed={0}]")
     @RandomSeedSource({0x0fdb5eedL, 0xba5eba11L, 0x5eed1e55L})
-    void decideOfRandomConstraintsGivesLeastCheapestValues(final long seed) {
+    void tryDecideOfRandomConstraintsGivesLeastCheapestValues(final long seed) {
         final Random random = new Random(seed);
         for (int statement = 0; statement < 500; statement++) {
             checkRandomStatement(random);
@@ -69,23 +69,23 @@ class NullabilitiesTest {
      * A chain of two open nullabilities between the constants: "not nullable" to {@code a}, {@code a} to {@code b}, and
      * {@code b} to "nullable". Each value of the two has one difference. The search needs five calls: the first call,
      * "not nullable" for {@code a}, the two values of {@code b} after it, and "nullable" for {@code a}, which makes
-     * {@code b} nullable too. With a limit of four calls, it fails.
+     * {@code b} nullable too. With a limit of four calls, it fails, and so does the search for the cost.
      */
     @Test
-    void decideOfComponentAboveLimitFails() {
+    void tryDecideOfComponentAboveLimitIsFalse() {
         final Nullabilities nullabilities = new Nullabilities(undo -> { }, 4);
         chain(nullabilities);
-        assertThatThrownBy(nullabilities::decide)
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessage(TypeInference.SEARCH_LIMIT_START + 4 + TypeInference.SEARCH_LIMIT_END);
+        assertThat(nullabilities.tryCheapestCost(ImmutableList.of())).isEmpty();
+        assertThat(nullabilities.tryCheapestOpenDifferences(representative -> true)).isEmpty();
+        assertThat(nullabilities.tryDecide()).isFalse();
     }
 
     @Test
-    void decideOfComponentWithinLimitTakesNotNullable() {
+    void tryDecideOfComponentWithinLimitTakesNotNullable() {
         final Nullabilities nullabilities = new Nullabilities(undo -> { }, 5);
         final List<Nullability> chain = chain(nullabilities);
-        assertThat(nullabilities.cheapestCost(ImmutableList.of())).isEqualTo(new Nullabilities.Cost(0, 1));
-        nullabilities.decide();
+        assertThat(nullabilities.tryCheapestCost(ImmutableList.of())).contains(new Nullabilities.Cost(0, 1));
+        assertThat(nullabilities.tryDecide()).isTrue();
         assertThat(chain).noneMatch(Nullabilities::isNullable);
     }
 
@@ -96,12 +96,12 @@ class NullabilitiesTest {
      * nullability is open, the cost for the choice of variants counts no nullable literal.
      */
     @Test
-    void decideMakesLiteralNullableWithoutCost() {
+    void tryDecideMakesLiteralNullableWithoutCost() {
         final Nullabilities nullabilities = new Nullabilities(undo -> { }, 10);
         final Nullability literal = nullabilities.newNullability();
         assertThat(nullabilities.constrain(literal, Nullabilities.NULLABLE)).isTrue();
-        assertThat(nullabilities.cheapestCost(ImmutableList.of(literal))).isEqualTo(new Nullabilities.Cost(0, 0));
-        nullabilities.decide();
+        assertThat(nullabilities.tryCheapestCost(ImmutableList.of(literal))).contains(new Nullabilities.Cost(0, 0));
+        assertThat(nullabilities.tryDecide()).isTrue();
         assertThat(Nullabilities.isNullable(literal)).isTrue();
     }
 
@@ -110,13 +110,29 @@ class NullabilitiesTest {
      * argument, counts as one nullable literal for the choice of variants, once for each literal of the nullability.
      */
     @Test
-    void cheapestCostCountsLiteralsDecidedAsNullable() {
+    void tryCheapestCostCountsLiteralsDecidedAsNullable() {
         final Nullabilities nullabilities = new Nullabilities(undo -> { }, 10);
         final Nullability nullable = nullabilities.newNullability();
         final Nullability open = nullabilities.newNullability();
         assertThat(nullabilities.equate(nullable, Nullabilities.NULLABLE)).isTrue();
-        assertThat(nullabilities.cheapestCost(ImmutableList.of(nullable, nullable, open)))
-                .isEqualTo(new Nullabilities.Cost(2, 0));
+        assertThat(nullabilities.tryCheapestCost(ImmutableList.of(nullable, nullable, open)))
+                .contains(new Nullabilities.Cost(2, 0));
+    }
+
+    /**
+     * Two chains are two components with one nullability difference each, see {@link #chain}. The fewest differences of
+     * the components that a predicate selects count only these components. The representatives of one chain are
+     * selected together, as the components of a statement select them.
+     */
+    @Test
+    void tryCheapestOpenDifferencesCountsSelectedComponents() {
+        final Nullabilities nullabilities = new Nullabilities(undo -> { }, 10);
+        final List<Nullability> first = chain(nullabilities);
+        chain(nullabilities);
+        assertThat(nullabilities.tryCheapestOpenDifferences(representative -> true)).hasValue(2);
+        assertThat(nullabilities.tryCheapestOpenDifferences(first::contains)).hasValue(1);
+        assertThat(nullabilities.tryCheapestOpenDifferences(representative -> false)).hasValue(0);
+        assertThat(nullabilities.tryCheapestCost(ImmutableList.of())).contains(new Nullabilities.Cost(0, 2));
     }
 
     /**
@@ -125,7 +141,7 @@ class NullabilitiesTest {
      * need 300 calls.
      */
     @Test
-    void decideOfManyComponentsNeedsLimitOfOneComponent() {
+    void tryDecideOfManyComponentsNeedsLimitOfOneComponent() {
         final Nullabilities nullabilities = new Nullabilities(undo -> { }, 3);
         final List<Nullability> open = new ArrayList<>();
         for (int index = 0; index < 100; index++) {
@@ -134,8 +150,8 @@ class NullabilitiesTest {
             assertThat(nullabilities.constrain(nullability, Nullabilities.NULLABLE)).isTrue();
             open.add(nullability);
         }
-        assertThat(nullabilities.cheapestCost(ImmutableList.of())).isEqualTo(new Nullabilities.Cost(0, 100));
-        nullabilities.decide();
+        assertThat(nullabilities.tryCheapestCost(ImmutableList.of())).contains(new Nullabilities.Cost(0, 100));
+        assertThat(nullabilities.tryDecide()).isTrue();
         assertThat(open).noneMatch(Nullabilities::isNullable);
     }
 
@@ -197,7 +213,8 @@ class NullabilitiesTest {
                     fewest = differences;
                     least = values;
                 } else if (differences == fewest) {
-                    // the values that are nullable where both are nullable are cheapest too, see Nullabilities.decide
+                    // the values that are nullable where both are nullable are cheapest too, see
+                    // Nullabilities.tryDecide
                     least &= values;
                 }
             }
@@ -207,8 +224,8 @@ class NullabilitiesTest {
                 .collect(ImmutableList.toImmutableList());
         assertThat(meetsAll(least, constraints, equalities)).isTrue();
         assertThat(differences(least, constraints)).isEqualTo(fewest);
-        assertThat(nullabilities.cheapestCost(literalNullabilities)).isEqualTo(new Nullabilities.Cost(0, fewest));
-        nullabilities.decide();
+        assertThat(nullabilities.tryCheapestCost(literalNullabilities)).contains(new Nullabilities.Cost(0, fewest));
+        assertThat(nullabilities.tryDecide()).isTrue();
         for (int index = 0; index < size; index++) {
             assertThat(Nullabilities.isNullable(open.get(index))).isEqualTo(isNullable(least, index));
         }

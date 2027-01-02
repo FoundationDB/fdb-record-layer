@@ -34,7 +34,7 @@ import java.util.Map;
  * The components of a set of elements and of the connections between them. A connection is a pair of elements. Two
  * elements are in the same component if a sequence of connections connects them. The checker uses this class to split
  * the decisions of a statement into components that it can decide one at a time: the variants of the choices, see
- * {@code TypeInference.chooseByCost}, and the open nullabilities, see {@link Nullabilities#decide}.
+ * {@code TypeInference.tryChooseByCost}, and the open nullabilities, see {@link Nullabilities#tryDecide}.
  *
  * <p>The class is a union-find structure. It holds the components of the connections that {@link #union} received so
  * far, so at the start each element is a component of its own. Each component is a tree of parent references, and the
@@ -103,6 +103,18 @@ final class UnionFind<T> {
                 .stream()
                 .<List<E>>map(ImmutableList::copyOf)
                 .collect(ImmutableList.toImmutableList());
+    }
+
+    /**
+     * Returns whether two elements are in the same component, after the connections so far. An element that no
+     * connection named is a component of its own.
+     *
+     * @param first an element
+     * @param second another element, or the same element
+     * @return {@code true} if a sequence of connections connects the two elements, or if they are the same element
+     */
+    boolean isConnected(@Nonnull final T first, @Nonnull final T second) {
+        return root(index(first)) == root(index(second));
     }
 
     /**

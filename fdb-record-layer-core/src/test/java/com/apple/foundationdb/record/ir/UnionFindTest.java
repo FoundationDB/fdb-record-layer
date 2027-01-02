@@ -77,6 +77,23 @@ class UnionFindTest {
         assertThat(unionFind.components(elements)).containsExactly(elements);
     }
 
+    /**
+     * The connections a–b and b–c connect a and c. No connection names d, so d is a component of its own, and the
+     * query adds it to the structure.
+     */
+    @Test
+    void isConnectedAfterUnionsIsTrueForElementsOfOneComponent() {
+        final UnionFind<String> unionFind = new UnionFind<>();
+        unionFind.union("a", "b");
+        unionFind.union("b", "c");
+        assertThat(unionFind.isConnected("a", "c")).isTrue();
+        assertThat(unionFind.isConnected("c", "c")).isTrue();
+        assertThat(unionFind.isConnected("a", "d")).isFalse();
+        assertThat(unionFind.isConnected("d", "d")).isTrue();
+        assertThat(unionFind.components(ImmutableList.of("a", "b", "c", "d")))
+                .containsExactly(ImmutableList.of("a", "b", "c"), ImmutableList.of("d"));
+    }
+
     @Test
     void componentsOfNarrowerTypeGroupThoseElements() {
         final UnionFind<Object> unionFind = new UnionFind<>();

@@ -39,6 +39,7 @@ import java.util.List;
 import static com.apple.foundationdb.record.ir.FrlIrParsing.parseProgram;
 import static com.apple.foundationdb.record.ir.FrlIrParsing.referencedFunction;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
@@ -298,6 +299,73 @@ class FrlIrTemplateParsingTest {
                 (IFunctionCallFragment)FrlIrParsing.returnedValue(calledFunction(program, "r"));
         assertThat(referencedFunction(program, (IFunctionReferenceFragment)call.callee()).variant().orElseThrow()
                 .typeArguments()).containsExactly(INT, INT);
+    }
+
+    @Test
+    void parseProgramCallWhoseArgumentALaterCallMakesDependentIsDependent() {
+        // when the call one(v) ends, the parameter v of the closure has no type yet; the later call same(v, x) makes
+        // it a T, so one(v) is dependent, f is a template, and its template instance for int checks
+        final IProgramFragment program = parseProgram("""
+                overloaded func one<A>(_ a: A) {
+                    extern variant <int> -> int
+                }
+                extern func same<U>(_ a: U, _ b: U) -> U
+                func f<T>(_ x: T) -> int {
+                    let g = { v in #record(a: one(v), b: same(v, x)) }
+                    return 0
+                }
+                let r = f(5)""");
+        final List<IStatementFragment> statements = program.statements();
+        assertThat(statements.get(statements.size() - 2)).isInstanceOf(IFunctionTemplateFragment.class);
+        assertThat(calledFunction(program, "r").parameters()).extracting(IFunctionDefinitionFragment.Parameter::type)
+                .containsExactly(INT);
+    }
+
+    @Test
+    void parseProgramFieldAccessOfCallWithLiteralArgumentInGenericBodyChecks() {
+        // the literal 1 gives its kinds to the type argument of mk, so no later part of the statement can make the call
+        // dependent; rule 1 decides the call at once in the generic body, and the field access knows the record
+        final IProgramFragment program = parseProgram("""
+                overloaded func mk<A>(_ a: A) {
+                    extern variant <int> -> record<name: string>
+                    extern variant <string> -> record<id: int>
+                }
+                func f<T>(_ x: T) -> string {
+                    return mk(1).name
+                }
+                let r = f(5)""");
+        final List<IStatementFragment> statements = program.statements();
+        assertThat(statements.get(statements.size() - 2)).isNotInstanceOf(IFunctionTemplateFragment.class);
+    }
+
+    @Test
+    void parseProgramFieldAccessOfCallWithOpenArgumentInGenericBodyFails() {
+        // the type of the closure parameter v is open, and a later part of the statement could make it a T; so in the
+        // generic body, rule 1 does not decide mk(v) before the end of the statement, and the field access does not
+        // know the record
+        assertThatThrownBy(() -> parseProgram("""
+                overloaded func mk<A>(_ a: A) {
+                    extern variant <int> -> record<name: string>
+                }
+                func f<T>(_ x: T) -> int {
+                    let g = { v in mk(v).name }
+                    return 0
+                }"""))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("the type of a record must be known where a field of it is accessed");
+    }
+
+    @Test
+    void parseProgramFieldAccessOfCallWithOpenArgumentOutsideGenericBodyChecks() {
+        // outside a generic body, no call can be dependent, so rule 1 decides mk(v) at once
+        assertThatCode(() -> parseProgram("""
+                overloaded func mk<A>(_ a: A) {
+                    extern variant <int> -> record<name: string>
+                }
+                func f(_ x: int) -> int {
+                    let g = { v in mk(v).name }
+                    return 0
+                }""")).doesNotThrowAnyException();
     }
 
     /**

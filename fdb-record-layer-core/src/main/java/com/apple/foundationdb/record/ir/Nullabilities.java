@@ -33,9 +33,12 @@ import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
+import java.util.OptionalInt;
 import java.util.Set;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 
 /**
  * The nullabilities of one type inference, see {@link TypeInference}, and the requirements between them. A
@@ -56,7 +59,7 @@ import java.util.function.Consumer;
  * <p>A requirement decides a nullability at once where it can. A nullable source makes each target of its
  * constraints nullable, and a target that is not nullable makes each of its sources not nullable. If a nullability
  * must be "nullable" and "not nullable", the requirement fails, and the statement is an error. A nullability that no
- * requirement decides stays open until {@link #decide} gives it a value by the rule of Swift.</p>
+ * requirement decides stays open until {@link #tryDecide} gives it a value by the rule of Swift.</p>
  *
  * <p>The constants {@link #NULLABLE} and {@link #NOT_NULLABLE} are the nullabilities that a program states. They
  * never change, and they store no constraints, so all inferences share them.</p>
@@ -96,7 +99,7 @@ final class Nullabilities {
      *
      * @param undoLog takes an action that undoes a change, see {@code TypeInference.wouldUnify}
      * @param maxSearchCalls the limit of the number of calls of one search of the values of a component, see
-     *        {@link #decide}
+     *        {@link #tryDecide}
      */
     Nullabilities(@Nonnull final Consumer<Runnable> undoLog, final int maxSearchCalls) {
         this.undoLog = undoLog;
@@ -117,7 +120,7 @@ final class Nullabilities {
     /**
      * Returns a new open nullability.
      *
-     * @return the nullability, which only the requirements of this object and {@link #decide} can decide
+     * @return the nullability, which only the requirements of this object and {@link #tryDecide} can decide
      */
     @Nonnull
     Nullability newNullability() {
@@ -129,7 +132,7 @@ final class Nullabilities {
     }
 
     /**
-     * Returns whether a requirement or {@link #decide} decided a nullability.
+     * Returns whether a requirement or {@link #tryDecide} decided a nullability.
      *
      * @param nullability the nullability
      * @return {@code true} if the nullability is "nullable" or "not nullable", and {@code false} if it is open
@@ -238,7 +241,7 @@ final class Nullabilities {
      * <p>A literal whose type is nullable costs nothing here, as in Swift: for {@code let x: Int? = id(42)} with a
      * generic {@code id}, the Swift compiler infers {@code T = Int?} and converts the literal to an optional, but for
      * {@code id(k)} with {@code k: Int}, it infers {@code T = Int}. Only the choice of variants counts literals of a
-     * nullable type, see {@link #cheapestCost}.</p>
+     * nullable type, see {@link #tryCheapestCost}.</p>
      *
      * <p>Such values always exist. An assignment gives a value to each open nullability. Take two cheapest assignments,
      * {@code x} and {@code y}. The assignment that is "nullable" exactly where both are "nullable" meets the
@@ -258,16 +261,21 @@ final class Nullabilities {
      * <p>{@code TypeInference.solve} calls this method at the end of a statement, so the method decides all open
      * nullabilities.</p>
      *
-     * @throws IllegalArgumentException if the search of a component needs more calls than the limit of this object
+     * @return {@code false} if the search of a component needs more calls than the limit of this object; the method
+     *         then decides the nullabilities of the components before that component only
      */
-    void decide() {
+    boolean tryDecide() {
         for (final List<Nullability> component : components()) {
-            final boolean[] isNullable = new Search(component, maxSearchCalls).cheapestValues();
+            final Optional<boolean[]> isNullable = new Search(component, maxSearchCalls).tryCheapestValues();
+            if (isNullable.isEmpty()) {
+                return false;
+            }
             for (int index = 0; index < component.size(); index++) {
                 // the values of the search meet every constraint, so no decision can fail
-                Verify.verify(decideAs(component.get(index), isNullable[index]));
+                Verify.verify(decideAs(component.get(index), isNullable.get()[index]));
             }
         }
+        return true;
     }
 
     /**
@@ -279,35 +287,61 @@ final class Nullabilities {
      *     a nullable type where the literal is an argument;</li>
      *     <li>the fewest nullability differences that the requirements permit: the differences between nullabilities
      *     that are decided, and for each component of the open nullabilities the differences of the values of
-     *     {@link #decide}.</li>
+     *     {@link #tryDecide}.</li>
      * </ol>
      * The choice of variants compares the first part before the second, as Swift does: with {@code f(_: Int?, _: Int)}
      * and {@code f(_: Int, _: Int?)}, the Swift compiler calls the second for {@code f(1, k)}, and it converts even
      * five variables to optionals before it converts one literal. A literal whose nullability is still open counts
-     * as not nullable, because {@link #decide} gives it no cost later. More requirements cannot decrease either part.
-     * So the search for the variants of overloaded functions uses this cost as a lower bound, see
+     * as not nullable, because {@link #tryDecide} gives it no cost later. More requirements cannot decrease either
+     * part. So the search for the variants of overloaded functions uses this cost as a lower bound, see
      * {@code TypeInference.search}.
      *
      * @param literals the nullability of the type of each literal and each array constructor of the statement, at the
      *        top of the type, also if two of them are the same nullability; a literal whose type has no shape yet has
      *        none
-     * @return the cost of the nullabilities
-     * @throws IllegalArgumentException if the search of a component needs more calls than the limit of this object
+     * @return the cost of the nullabilities, or empty if the search of a component needs more calls than the limit of
+     *         this object
      */
     @Nonnull
-    Cost cheapestCost(@Nonnull final List<Nullability> literals) {
-        int differences = decidedDifferences();
+    Optional<Cost> tryCheapestCost(@Nonnull final List<Nullability> literals) {
+        final OptionalInt openDifferences = tryCheapestOpenDifferences(representative -> true);
+        return openDifferences.isPresent()
+                ? Optional.of(new Cost(decidedNullableLiterals(literals),
+                        decidedDifferences() + openDifferences.getAsInt()))
+                : Optional.empty();
+    }
+
+    /**
+     * Returns the fewest nullability differences of some components of the open nullabilities, see {@link #tryDecide}:
+     * the sum of the fewest differences of each component whose representatives a predicate selects. The predicate
+     * must select all representatives of a component or none of them. The components of the open parts of a statement
+     * do this, see {@code TypeInference.tryChooseByCost}, because a constraint between two open nullabilities connects
+     * them there too. The method decides no nullability.
+     *
+     * @param isSelected selects the open representatives of the components
+     * @return the fewest nullability differences of the selected components, or empty if the search of a component
+     *         needs more calls than the limit of this object
+     */
+    @Nonnull
+    OptionalInt tryCheapestOpenDifferences(@Nonnull final Predicate<Nullability> isSelected) {
+        int differences = 0;
         for (final List<Nullability> component : components()) {
-            differences += new Search(component, maxSearchCalls).cheapestDifferences();
+            if (isSelected.test(component.get(0))) {
+                final OptionalInt cheapest = new Search(component, maxSearchCalls).tryCheapestDifferences();
+                if (cheapest.isEmpty()) {
+                    return OptionalInt.empty();
+                }
+                differences += cheapest.getAsInt();
+            }
         }
-        return new Cost(decidedNullableLiterals(literals), differences);
+        return OptionalInt.of(differences);
     }
 
     /**
      * Gives each nullability constraint between two open nullabilities to an action, as the pair of the representatives
      * of its source and of its target. These pairs are the connections of the components of the open nullabilities,
-     * see {@link #decide}. The inference adds them to the connections of the components of a statement, see
-     * {@code TypeInference.chooseByCost}.
+     * see {@link #tryDecide}. The inference adds them to the connections of the components of a statement, see
+     * {@code TypeInference.tryChooseByCost}.
      *
      * @param action the action, which takes the source and then the target
      */
@@ -316,7 +350,7 @@ final class Nullabilities {
     }
 
     /**
-     * Returns the number of nullabilities of literals that are decided as "nullable", see {@link #decide}.
+     * Returns the number of nullabilities of literals that are decided as "nullable", see {@link #tryDecide}.
      */
     private static int decidedNullableLiterals(@Nonnull final List<Nullability> literals) {
         int count = 0;
@@ -373,7 +407,7 @@ final class Nullabilities {
     }
 
     /**
-     * Returns the components of the open representatives, see {@link #decide}.
+     * Returns the components of the open representatives, see {@link #tryDecide}.
      */
     @Nonnull
     private List<List<Nullability>> components() {
@@ -533,8 +567,8 @@ final class Nullabilities {
     }
 
     /**
-     * The cost of the nullabilities for the choice of variants, see {@link #cheapestCost}. A cost is lower than another
-     * cost if it has fewer nullable literals, or as many nullable literals and fewer nullability differences.
+     * The cost of the nullabilities for the choice of variants, see {@link #tryCheapestCost}. A cost is lower than
+     * another cost if it has fewer nullable literals, or as many nullable literals and fewer nullability differences.
      *
      * @param nullableLiterals the number of literals and array constructors whose type the requirements decide as
      *        nullable at its top
@@ -550,7 +584,7 @@ final class Nullabilities {
     }
 
     /**
-     * The search for the values of the open nullabilities of one component that {@link #decide} takes: the cheapest
+     * The search for the values of the open nullabilities of one component that {@link #tryDecide} takes: the cheapest
      * values that are "nullable" only where each other one of the cheapest values is "nullable" too.
      *
      * <p>The search is depth-first. It decides the nullabilities in the order of the component, which is the order of
@@ -572,8 +606,8 @@ final class Nullabilities {
      *
      * <p>The search keeps values only if they are cheaper than the values it keeps already. So it keeps the first
      * cheapest values in its order. These are the values that are "nullable" only where each other cheapest values are
-     * "nullable" too. Those values exist, see {@link #decide}, and where they differ from other cheapest values for the
-     * first time, they are "not nullable", which the search tries first.</p>
+     * "nullable" too. Those values exist, see {@link #tryDecide}, and where they differ from other cheapest values for
+     * the first time, they are "not nullable", which the search tries first.</p>
      *
      * <p>The number of calls of {@link #search} can grow exponentially with the size of the component. The search
      * fails when their number exceeds the limit, as the search for the variants of overloaded functions does, see
@@ -682,37 +716,41 @@ final class Nullabilities {
         }
 
         /**
-         * Returns the values of the nullabilities of the component that {@link #decide} takes, in the order of the
+         * Returns the values of the nullabilities of the component that {@link #tryDecide} takes, in the order of the
          * component: {@code true} for "nullable".
+         *
+         * @return the values, or empty if the search needs more calls than its limit
          */
         @Nonnull
-        private boolean[] cheapestValues() {
-            search(0);
-            return Objects.requireNonNull(cheapestValues);
+        private Optional<boolean[]> tryCheapestValues() {
+            return search(0) ? Optional.of(Objects.requireNonNull(cheapestValues)) : Optional.empty();
         }
 
         /**
-         * Returns the number of differences of the values that {@link #decide} takes for the component.
+         * Returns the number of differences of the values that {@link #tryDecide} takes for the component.
+         *
+         * @return the number, or empty if the search needs more calls than its limit
          */
-        private int cheapestDifferences() {
-            search(0);
-            return cheapest;
+        @Nonnull
+        private OptionalInt tryCheapestDifferences() {
+            return search(0) ? OptionalInt.of(cheapest) : OptionalInt.empty();
         }
 
         /**
          * Completes the running branch: decides the first open nullability from an index on with each of its two
          * values, and searches on from there. A branch without open nullabilities is complete, and its values are the
          * cheapest so far if no values that the search keeps already are as cheap.
+         *
+         * @return {@code false} if the search needs more calls than its limit
          */
-        private void search(final int start) {
+        private boolean search(final int start) {
             calls++;
             if (calls > maxCalls) {
-                throw new IllegalArgumentException(TypeInference.SEARCH_LIMIT_START + maxCalls
-                        + TypeInference.SEARCH_LIMIT_END);
+                return false;
             }
             final int bound = lowerBound();
             if (bound >= cheapest) {
-                return;
+                return true;
             }
             int next = start;
             while (next < isDecided.length && isDecided[next]) {
@@ -721,22 +759,24 @@ final class Nullabilities {
             if (next == isDecided.length) {
                 cheapest = bound;
                 cheapestValues = isNullable.clone();
-                return;
+                return true;
             }
-            branch(next, false);
-            branch(next, true);
+            return branch(next, false) && branch(next, true);
         }
 
         /**
          * Gives a value to an open nullability, searches on, and then undoes the decisions of the value.
+         *
+         * @return {@code false} if the search needs more calls than its limit
          */
-        private void branch(final int index, final boolean value) {
+        private boolean branch(final int index, final boolean value) {
             final int mark = decided.size();
             decide(index, value);
-            search(index + 1);
+            final boolean isWithinLimit = search(index + 1);
             while (decided.size() > mark) {
                 isDecided[decided.remove(decided.size() - 1)] = false;
             }
+            return isWithinLimit;
         }
 
         /**

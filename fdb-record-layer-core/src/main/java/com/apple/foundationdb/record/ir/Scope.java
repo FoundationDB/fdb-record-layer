@@ -1312,6 +1312,19 @@ final class Scope {
     }
 
     /**
+     * Returns whether this scope or an enclosing scope declares a type parameter. Then a statement in this scope can
+     * contain a dependent call, see {@link TypeInference#DEPENDENT}. The scope of a template instance declares no type
+     * parameter, because the names of the type parameters of the template stand for concrete types in it. A template
+     * instance of a function in the body of a generic function is in the scope of that body, so the type parameters of
+     * the enclosing function still count.
+     *
+     * @return {@code true} if a type parameter is in scope
+     */
+    boolean hasTypeParameters() {
+        return !typeParameters.isEmpty() || (enclosing != null && enclosing.hasTypeParameters());
+    }
+
+    /**
      * Returns the variable or function of the given name that is declared in this scope or, if there is none, in the
      * nearest enclosing scope that declares one.
      *
