@@ -1441,8 +1441,8 @@ final class TypeInference {
      * component at that time, see {@link #tryComponentCost}.</p>
      *
      * @param searched the open choices of the component, in order
-     * @param isPart tells whether an open variable or the representative of an open nullability is a part of the
-     *        component
+     * @param isPart returns whether an open variable or the representative of an open nullability is a part of
+     *        the component
      * @return the message of the failure, or {@code null} if the method commits a variant to each choice: the failure
      *         if no combination of variants fits, if no cheapest combination is nullable only where each other cheapest
      *         combination is nullable too, or if a search needs more calls than its limit
@@ -1569,8 +1569,8 @@ final class TypeInference {
      * the component has a nullable type yet, and no difference between two decided nullabilities belongs to the
      * component.
      *
-     * @param isPart tells whether an open variable or the representative of an open nullability is a part of the
-     *        component
+     * @param isPart returns whether an open variable or the representative of an open nullability is a part of
+     *        the component
      * @return the cost, or empty if the search of the nullabilities of a component needs more calls than the limit of
      *         the inference
      */

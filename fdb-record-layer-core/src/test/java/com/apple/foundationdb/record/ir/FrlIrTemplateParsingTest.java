@@ -324,7 +324,7 @@ class FrlIrTemplateParsingTest {
     @Test
     void parseProgramFieldAccessOfCallWithLiteralArgumentInGenericBodyChecks() {
         // the literal 1 gives its kinds to the type argument of mk, so no later part of the statement can make the call
-        // dependent; rule 1 decides the call at once in the generic body, and the field access knows the record
+        // dependent; rule 1 decides the call at once in the generic body, so the record is known at the field access
         final IProgramFragment program = parseProgram("""
                 overloaded func mk<A>(_ a: A) {
                     extern variant <int> -> record<name: string>
@@ -341,8 +341,8 @@ class FrlIrTemplateParsingTest {
     @Test
     void parseProgramFieldAccessOfCallWithOpenArgumentInGenericBodyFails() {
         // the type of the closure parameter v is open, and a later part of the statement could make it a T; so in the
-        // generic body, rule 1 does not decide mk(v) before the end of the statement, and the field access does not
-        // know the record
+        // generic body, rule 1 does not decide mk(v) before the end of the statement, and the record is not known at
+        // the field access
         assertThatThrownBy(() -> parseProgram("""
                 overloaded func mk<A>(_ a: A) {
                     extern variant <int> -> record<name: string>
